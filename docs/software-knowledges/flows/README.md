@@ -40,6 +40,10 @@ Design approved 2026-11-27, awaiting native acceptance:
 
 - [Control devices from the Systems board](control-devices.md).
 
+Design approved 2026-11-28, implemented, awaiting native acceptance:
+
+- [Join Wi-Fi from the Systems board and the Home map](control-wifi.md).
+
 ## Template
 
 ```markdown

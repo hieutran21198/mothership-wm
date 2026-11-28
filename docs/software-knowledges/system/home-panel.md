@@ -130,6 +130,12 @@ heading or redundant caption. Keep **↑**, **↓**, **Tab**, **Enter** and
 **Esc** as bare keycaps in a separate footer. Scroll the bounded list with
 the wheel or move the selection with the arrow keys.
 
+On Home and in a Node, project both panes sideways from their shared center
+using the [Systems board unfold](../flows/control-devices.md#control-devices-from-the-systems-board).
+Keep the pane geometry fixed. Accept input from the start of opening and
+release it when closing starts. A menu capture clears the projection before
+sampling the display.
+
 - An empty prompt lists `apps`, `nodes`, `windows`, `missions`,
   `notifications` and `settings`. Complete a module to show its available
   commands. `windows <query>` searches live windows in every Node, also

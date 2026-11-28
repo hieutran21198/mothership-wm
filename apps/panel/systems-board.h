@@ -2,11 +2,14 @@
 #define MOTHERSHIP_SYSTEMS_BOARD_H
 #include <gtk/gtk.h>
 
-// The Systems board: Sound and Bluetooth device control, projected above
-// the Systems dock button (Home) or the Volume button (Node).
-enum systems_module { SYSTEMS_LAST=-1, SYSTEMS_SOUND=0, SYSTEMS_BLUETOOTH=1 };
+// The Systems board: Sound, Bluetooth and Network (Wi-Fi) control,
+// projected above the Systems dock button on Home.
+enum systems_module { SYSTEMS_LAST=-1, SYSTEMS_SOUND=0, SYSTEMS_BLUETOOTH=1, SYSTEMS_NETWORK=2 };
 
 void systems_board_init(GtkOverlay *root,void (*region)(void));
+// The shell's opener, which enforces Home scope and takes the keyboard;
+// systems_board_open_network() goes through it.
+void systems_board_set_opener(void (*opener)(enum systems_module));
 GtkWidget *systems_board_widget(void);
 // Open and owning input; false while the close animation runs.
 gboolean systems_board_visible(void);
@@ -14,6 +17,11 @@ void systems_board_open(enum systems_module module);
 gboolean systems_board_close(void);
 void systems_board_layout(int width,int height,int anchor_x,int bottom);
 void systems_board_scan(void);
+// Opens Network and requests one Wi-Fi scan.
+void systems_board_wifi_scan(void);
+// Opens Network with that network's row focused, and its password field
+// when it needs one. key is a struct wifi_network key.
+void systems_board_open_network(const char *key);
 // The open board's rectangle in output logical px, for the Home map.
 gboolean systems_board_bounds(double *x,double *y,double *w,double *h);
 // The board's 20-unit device glyphs, shared with the Home map.

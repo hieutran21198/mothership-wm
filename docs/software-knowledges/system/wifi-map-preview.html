@@ -1,0 +1,1054 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wi-Fi Map Preview</title>
+<style>
+  @font-face { font-family: "Black Ops One"; src: url("../../../internal/shellfonts/fonts/black-ops-one/BlackOpsOne-Regular.ttf"); }
+  @font-face { font-family: "Chakra Petch"; src: url("../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-Regular.ttf"); }
+  @font-face { font-family: "Chakra Petch"; src: url("../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-SemiBold.ttf"); font-weight: 600; }
+  :root { --background: #081218; --panel: #0d1d25; --line: #2b4a57; --ink: #cfe6ec; --dim: #7f9ca6; --accent: #8fd9e3; --amber: #f2c14e; }
+  * { box-sizing: border-box; }
+  html { background: var(--background); }
+  body { margin: 0; background: var(--background); color: var(--ink); font: 14px/1.45 "Chakra Petch", system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 4px 16px 8px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; letter-spacing: .02em; }
+  p.lede { margin: 0 0 14px; color: var(--dim); max-width: 900px; }
+  .tag { display: inline-block; color: var(--amber); font-size: 12px; border: 1px solid #5a4a22; padding: 0 6px; margin-left: 6px; }
+  .stage { position: relative; border: 1px solid var(--line); background: #050b0f; }
+  canvas { display: block; width: 100%; height: auto; }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px 18px; margin-top: 12px;
+    padding: 12px 14px; background: var(--panel); border: 1px solid var(--line);
+    clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+  fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; align-content: start; min-width: 0; }
+  legend { color: var(--accent); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 4px; }
+  label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  label:has(select) { display: grid; gap: 3px; }
+  select { width: 100%; }
+  select { background: #0a171e; color: var(--ink); border: 1px solid var(--line); padding: 3px 6px; font: inherit; min-width: 0; max-width: 100%; }
+  button { background: #0a171e; color: var(--ink); border: 1px solid var(--line); padding: 3px 10px; font: inherit; cursor: pointer;
+    clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px); }
+  button:hover:not(:disabled) { border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .4; cursor: default; }
+  .net { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; min-height: 28px; }
+  .net small { color: var(--dim); display: block; font-size: 11px; line-height: 1.2; }
+  .net small.warn { color: var(--amber); }
+  .meter { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 12px; }
+  .notes { margin-top: 14px; color: var(--dim); font-size: 13px; }
+  .notes b { color: var(--ink); font-weight: 600; }
+  .notes li { margin: 4px 0; }
+  .targets { position: absolute; inset: 0; pointer-events: none; }
+  .targets button { position: absolute; pointer-events: auto; clip-path: none; border: 0; padding: 0; background: none; }
+  .targets button:is(:hover, :focus-visible, [aria-expanded="true"]), .net-card .actions button:is(:hover, :focus-visible) {
+    --c: var(--accent);
+    background-image: linear-gradient(135deg, transparent 4px, var(--c) 4px 5px, transparent 5px),
+      linear-gradient(225deg, transparent 4px, var(--c) 4px 5px, transparent 5px),
+      linear-gradient(45deg, transparent 4px, var(--c) 4px 5px, transparent 5px),
+      linear-gradient(315deg, transparent 4px, var(--c) 4px 5px, transparent 5px);
+    background-position: top left, top right, bottom left, bottom right; background-size: 9px 9px; background-repeat: no-repeat;
+  }
+  .net-card { --cut: 10px; position: absolute; margin: 0; z-index: 1; isolation: isolate;
+    clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)),
+      calc(100% - var(--cut)) 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut));
+    background: #628495; color: #dceef5; border: 0; padding: 16px; width: 292px; max-width: calc(100% - 20px); }
+  .net-card::before { content: ""; position: absolute; z-index: -1; inset: 1px; background: #101f2c;
+    clip-path: polygon(9.4px 0, calc(100% - 9.4px) 0, 100% 9.4px, 100% calc(100% - 9.4px), calc(100% - 9.4px) 100%, 9.4px 100%, 0 calc(100% - 9.4px), 0 9.4px); }
+  .net-card.below-map { position: relative; margin: 8px auto; inset: auto; }
+  .net-card h2, #forgetTitle { font: 19px/1.15 "Black Ops One", system-ui, sans-serif; margin: 0; padding-right: 28px; overflow-wrap: anywhere; }
+  .kind, #forgetCopy { color: #9fb5c5; margin: 3px 0 0; font-size: 13px; }
+  .readouts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; }
+  #netStatus { color: #a8bfcc; } #netStatus.ok { color: #9ce5ea; } #netStatus.warn { color: var(--amber); }
+  #netSignal { margin-left: auto; color: #b6cfdb; font-variant-numeric: tabular-nums; }
+  .info { margin: 8px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .info dt { color: #8aa3b2; } .info dd { margin: 0; }
+  .info:empty { display: none; }
+  .pw { margin-top: 12px; display: grid; gap: 4px; }
+  .pw[hidden] { display: none; }
+  .pw label { color: #9fb5c5; font-size: 12px; cursor: default; }
+  .pwrow { display: flex; gap: 6px; }
+  .pwrow input { flex: 1; min-width: 0; background: #0a171e; color: var(--ink); border: 1px solid #36586a; padding: 4px 8px; font: inherit; }
+  .pwrow input:focus { outline: 1px solid var(--accent); outline-offset: -1px; }
+  #netError { margin: 8px 0 0; color: var(--amber); } #netError:empty { display: none; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .net-card button { background-color: #162c3a; border: 0; padding: 5px 10px; min-height: 32px; }
+  .net-card button:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
+  #netConnect { color: #b0fbff; background-color: #16424d; }
+  #netForget, .forget-commit { color: #f1cb86; }
+  #netPortal { color: var(--amber); }
+  #netClose { position: absolute; top: 10px; right: 10px; padding: 0; width: 32px; font-size: 20px; line-height: 1; }
+  #forgetConfirm { width: 320px; max-width: calc(100vw - 30px); position: fixed; inset: 0; margin: auto; height: fit-content; }
+  #forgetConfirm::backdrop { background: rgb(3 11 16 / .55); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Wi-Fi on the Home map: sonar and relay beacons <span class="tag">Design approved 2026-11-28 · implemented, awaiting native acceptance</span></h1>
+  <p class="lede">Approved by the owner on 2026-11-28; the preview opens on the chosen options. Wi-Fi networks show on Home as <b>relay beacons</b> at random free spots.
+    Scanning uses the Bluetooth sonar in <b>Wi-Fi green</b> (Bluetooth becomes <b>purple</b>). The connected network grows into a larger relay beacon that sends a
+    <b>burst ring</b> with each burst of traffic, like a music relay; nothing links it to Mothership and nothing circles. A <b>relay satellite</b> carries the connection out and docks into the beacon.
+    Wi-Fi motion runs at <b>0.35×</b> the first draft's rates. Press <b>Scan</b>, then click a beacon or a row to connect. Use <b>wrong123</b> to see a rejected password. All data is simulated.</p>
+  <div class="stage" id="stage">
+    <canvas id="map" width="1160" height="640"></canvas>
+    <div class="targets" id="targets"></div>
+    <dialog id="netCard" class="net-card" aria-labelledby="netName">
+      <h2 id="netName"></h2>
+      <p class="kind" id="netKind"></p>
+      <button id="netClose" type="button" aria-label="Close network details">×</button>
+      <div class="readouts"><span id="netStatus" role="status"></span><span id="netSignal"></span></div>
+      <dl class="info" id="netInfo"></dl>
+      <form class="pw" id="pwForm" hidden>
+        <label for="pw">Password</label>
+        <div class="pwrow"><input id="pw" type="password" autocomplete="off" spellcheck="false"><button type="button" id="pwShow">Show</button></div>
+      </form>
+      <p id="netError" role="alert"></p>
+      <div class="actions">
+        <button id="netConnect" type="button"></button>
+        <button id="netPortal" type="button" hidden>Sign in…</button>
+        <button id="netForget" type="button">Forget…</button>
+      </div>
+    </dialog>
+  </div>
+  <dialog id="forgetConfirm" class="net-card" aria-labelledby="forgetTitle" aria-describedby="forgetCopy">
+    <h1 id="forgetTitle"></h1>
+    <p id="forgetCopy">Mothership forgets the saved password. You'll need to enter it again to connect.</p>
+    <form class="actions" method="dialog">
+      <button type="submit" value="cancel" autofocus>Cancel</button>
+      <button class="forget-commit" type="submit" value="forget">Forget network</button>
+    </form>
+  </dialog>
+  <div class="controls">
+    <fieldset>
+      <legend>Systems · Network (board mock)</legend>
+      <label><input id="radio" type="checkbox" checked> Wi-Fi on</label>
+      <div><button id="scan">Scan</button> <span class="meter" id="scanMeter">Idle</span></div>
+      <label>Wi-Fi color
+        <select id="wcolor"><option value="green" selected>Green (chosen)</option><option value="orange">Orange</option><option value="blue">Blue</option></select></label>
+      <label><input id="btToo" type="checkbox"> Bluetooth scan running too (purple, chosen)</label>
+      <label><input id="ruler" type="checkbox" checked> Channel ruler on the bottom edge (chosen, when it fits)</label>
+      <label><input id="short" type="checkbox"> Short frame (under 480 px): no room for the ruler</label>
+    </fieldset>
+    <fieldset id="netList"><legend>Networks</legend></fieldset>
+    <fieldset>
+      <legend>Map</legend>
+      <label>Relay beacon animation
+        <select id="relayStyle"><option value="arcs">A · Broadcast arcs</option><option value="rings" selected>B · Burst rings (chosen)</option><option value="bars">C · Level bars</option></select></label>
+      <label>Traffic (simulated)
+        <select id="traffic"><option value="0.2">Idle</option><option value="300" selected>Browsing · bursts</option><option value="2500">Video · a chunk every 2 s</option><option value="40000">Download · steady 40 MB/s</option></select></label>
+      <label>Connect animation
+        <select id="anim"><option value="beam">A · Beam handshake</option><option value="sat" selected>B · Relay satellite that docks (chosen)</option><option value="lock">C · Lock-on brackets</option><option value="tune">D · Tuning wave</option></select></label>
+      <label>Beacon placement
+        <select id="place"><option value="edge">Docked on the frame edge</option><option value="free" selected>Random free spot, like Bluetooth (chosen)</option></select></label>
+      <label>After a scan
+        <select id="after"><option value="fade" selected>Beacons fade after 30 s (chosen)</option><option value="stay">Stay while listed</option><option value="burst">Leave when the scan ends</option></select></label>
+      <label><input id="motion" type="checkbox" checked> Motion</label>
+      <label><input id="zoom" type="checkbox"> Zoom 3× on the relay beacon</label>
+      <label>Wi-Fi motion speed <select id="rate"><option value=".35" selected>0.35× (chosen)</option><option value="1">1× (first draft)</option></select></label>
+    </fieldset>
+    <fieldset>
+      <legend>Simulate</legend>
+      <label><input id="failNext" type="checkbox"> Next connect: network out of reach</label>
+      <label><input id="portalAll" type="checkbox"> Every open network needs sign-in</label>
+      <label><input id="limited" type="checkbox"> Connected but no internet</label>
+    </fieldset>
+  </div>
+  <ul class="notes">
+    <li><b>Colors.</b> Each radio has its own signal color: <b>Bluetooth purple</b> and <b>Wi-Fi green</b>. A radio's color paints its sonar, beacons, connect animation and relay rings.
+      Shell selection marks stay cyan and warnings stay amber. The Bluetooth map is purple in the native build too.</li>
+    <li><b>Speed.</b> Wi-Fi motion runs at 0.35× the first draft: sonar rings travel 126 px/s, one every 6.9 s; a beacon pops in 0.9 s; a relay beacon grows in 1.3 s;
+      the satellite flies out in 2.6 s, orbits once per 3.4 s and docks in 1.7 s; a burst ring lasts 2.3 s; steady heavy traffic pulses about every 3.4 s.
+      The Bluetooth sonar keeps its own speed. The card's status text always shows the real state; when NetworkManager is ahead, the map catches up (not shown here, since the simulated replies are slowed too).</li>
+    <li><b>Scan = sonar, like Bluetooth.</b> A thin ring leaves Mothership and runs across the frame, fading with distance, with a short flash ring on the hull, and four transponder ticks mark the hull.
+      When NetworkManager reports the scan, no new ring starts, but the sonar keeps running until a ring has reached every network found; each beacon appears as a ring reaches it.</li>
+    <li><b>Beacons.</b> Each network (SSID and security, grouped across access points) is a small diamond at a random free spot, clear of ships, labels, other devices, the card and the ruler strip.
+      It keeps its spot for the session while the spot stays free. The label shows a lock, the SSID, signal bars and ×N access points; the light blinks at the band's rate.
+      Hidden networks are small dim diamonds, counted and not selectable. Beacons fade 30 s after the scan ends unless selected or connected.
+      <b>Saved networks in reach stay on Home</b> as dim beacons between scans, like paired Bluetooth planets, and can be selected to connect; a scan brightens them when a ring reaches them.</li>
+    <li><b>Channel ruler</b> (when the frame is at least 480 logical px tall; otherwise hidden). Bands for 2.4, 5 and 6 GHz along the bottom edge, one peak per visible network at its channel,
+      height by signal; the connected network's peak is bright. It shows during a scan and fades with the beacons.</li>
+    <li><b>Connect: relay satellite.</b> Associating: Mothership launches a small satellite on a curved course with a dotted wake. Authenticating: it orbits the beacon and the lock glows.
+      Getting address: the beacon grows into the relay beacon. Connected (only after ACTIVATED): the link draws back from the beacon to Mothership, the satellite docks into the beacon and disappears,
+      then the link fades. Failure: the satellite drifts off and fades, and the beacon shakes for a wrong password.</li>
+    <li><b>Relay beacon: burst rings.</b> A larger diamond with an inset rim and a core light. A traffic burst (the byte rate jumping well above its recent average, like a kick in music)
+      flashes the core and sends one ring; a bigger burst reaches further (up to 34 px). Steady heavy traffic sends a soft ring now and then; idle is still. Rates come from the same counters as NET telemetry.</li>
+    <li><b>Honest states.</b> Captive portal: amber relay beacon, no rings, <b>Sign in…</b> on the card. No internet: the beacon goes dark with an amber rim. Disconnect: it shrinks back to a plain beacon.</li>
+    <li><b>Passwords</b> are saved by NetworkManager in the connection profile (system-wide), so any user of the machine can join that network.</li>
+    <li><b>Scope.</b> Home only; entering a Node closes the card. Motion Off: still rings for the scan, beacons appear at once, no rings from the relay beacon, no blinking.</li>
+  </ul>
+</main>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const canvas = $("map"), ctx = canvas.getContext("2d");
+const W = 1160, H = 640, DPR = Math.min(2, window.devicePixelRatio || 1);
+canvas.width = W * DPR; canvas.height = H * DPR;
+const rgb = (r, g, b, a = 1) => `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)},${a})`;
+const CYAN = [.56, .85, .89], BRIGHT = [.80, .97, .98], ZONE = [.34, .83, .87], AMBER = [.95, .76, .31];
+// Radio colors: Bluetooth purple; Wi-Fi from the selector. WC main, WB bright, WZ dim.
+const BT_PURPLE = [.70, .56, 1], BT_PURPLE_HI = [.86, .80, 1];
+const WIFI_COLORS = {green: [[.45, .88, .62], [.80, .99, .87], [.30, .78, .52]], orange: [[1, .63, .36], [1, .86, .72], [.88, .5, .25]], blue: [[.45, .64, 1], [.78, .86, 1], [.33, .5, .92]]};
+let WC, WB, WZ;
+function setWifiColor() { [WC, WB, WZ] = WIFI_COLORS[document.getElementById("wcolor").value]; }
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const easeOut = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+const easeInOut = t => { t = clamp(t, 0, 1); return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+const TAU = Math.PI * 2;
+const rate = () => +$("rate").value;
+setWifiColor(); $("wcolor").onchange = setWifiColor;
+const motionOn = () => $("motion").checked;
+
+// ---- Fleet (copied from the Bluetooth preview) --------------------------------
+const NODE = [[0,-12.6],[4.3,-7.8],[5,-2.6],[10.6,3.4],[10.6,7.2],[6,6.3],[3.5,3.8],[2.6,8.9],[1.8,9.8],[-1.8,9.8],[-2.6,8.9],[-3.5,3.8],[-6,6.3],[-10.6,7.2],[-10.6,3.4],[-5,-2.6],[-4.3,-7.8]];
+const NODE_RIGHT = [[0,-12.6],[4.2,-8],[5,-2],[10.6,3.4],[10.6,7.2],[3.5,3.8],[0,6.5]];
+const NODE_GLASS = [[0,-7.5],[2.2,-4.9],[1.7,-2.5],[-1.7,-2.5],[-2.2,-4.9]];
+const MOTHER = [[0,-13],[4,-9],[5.6,-3.8],[11.3,-1.3],[16.5,3.6],[16.5,8.1],[10.6,7.3],[8,9.5],[5.6,7.8],[4.1,11.6],[2.6,13],[1.8,11.6],[-1.8,11.6],[-2.6,13],[-4.1,11.6],[-5.6,7.8],[-8,9.5],[-10.6,7.3],[-16.5,8.1],[-16.5,3.6],[-11.3,-1.3],[-5.6,-3.8],[-4,-9]];
+const M_RIGHT = [[0,-13],[4,-9],[6,-3],[12,-1],[16,4],[16,8],[10,6],[6,9],[0,10]];
+const M_GLASS = [[0,-8],[2.5,-5.6],[2.5,-3],[0,-1.6],[-2.5,-3],[-2.5,-5.6]];
+const frame = {x: 24, y: 24, w: W - 48, h: H - 48, cut: 14};
+const area = {x: frame.x + 64, y: frame.y + 64, w: frame.w - 128, h: frame.h - 112};
+const LABEL_FONT = "13px 'Black Ops One', 'Chakra Petch', sans-serif";
+function ship(label, x, y, mother = false) { return {label, x, y, vx: 0, vy: 0, h: Math.random() * 6.28 - 3.14, tx: NaN, ty: NaN, speed: 20, leg: 0, mother}; }
+const fleet = [ship("Mothership", W * .5, H * .45, true), ship("2  Studio", W * .3, H * .32), ship("3  Ops", W * .7, H * .3), ship("4  Lounge", W * .72, H * .68), ship("5  Mail", W * .34, H * .7)];
+const mother = fleet[0];
+function labelWidth(s) { ctx.font = LABEL_FONT; return ctx.measureText(s.label).width; }
+function box(s, x = s.x, y = s.y) { const r = s.mother ? 18.4 : 13.6; return {l: x - r, t: y - r - 2, r: x + r + 23 + labelWidth(s), b: y + r}; }
+const gap = (a, b) => Math.max(b.l - a.r, a.l - b.r, b.t - a.b, a.t - b.b);
+function obstacles(s) {
+  const out = [];
+  for (const o of fleet) if (o !== s) { out.push(box(o)); if (!isNaN(o.tx)) out.push(box(o, o.tx, o.ty)); }
+  for (const n of nets) if (n.vis.shown > .01) out.push(netBox(n));
+  if (cardBox) out.push(cardBox);
+  return out;
+}
+function pickTarget(s) {
+  let best = -1e9; const obs = obstacles(s);
+  for (let c = 0; c < 16; c++) {
+    const b0 = box(s, 0, 0);
+    const cx = area.x - b0.l + Math.random() * (area.w - (b0.r - b0.l)), cy = area.y - b0.t + Math.random() * (area.h - (b0.b - b0.t));
+    let room = 140; for (const o of obs) room = Math.min(room, gap(box(s, cx, cy), o));
+    const score = room + .25 * Math.min(Math.hypot(cx - s.x, cy - s.y), 400) + Math.random() * 8;
+    if (score > best) { best = score; s.tx = cx; s.ty = cy; }
+  }
+  s.speed = (s.mother ? 13 : 22) * (.7 + Math.random() * .6);
+  s.leg = Math.hypot(s.tx - s.x, s.ty - s.y) / s.speed * 1.8 + 3;
+}
+function steer(s, dt) {
+  s.leg -= dt;
+  if (isNaN(s.tx) || s.leg <= 0 || Math.hypot(s.tx - s.x, s.ty - s.y) < 40) pickTarget(s);
+  const dx = s.tx - s.x, dy = s.ty - s.y, len = Math.max(1, Math.hypot(dx, dy));
+  let ax = (dx / len * s.speed - s.vx) * .9, ay = (dy / len * s.speed - s.vy) * .9;
+  const me = box(s);
+  for (const ob of obstacles(s)) {
+    const ox = Math.min(me.r, ob.r) - Math.max(me.l, ob.l) + 18, oy = Math.min(me.b, ob.b) - Math.max(me.t, ob.t) + 18;
+    if (ox > 0 && oy > 0) { const px = (me.l + me.r - ob.l - ob.r) / 2, py = (me.t + me.b - ob.t - ob.b) / 2, pl = Math.hypot(px, py) || 1;
+      const push = Math.min(46, 2.4 * Math.min(ox, oy)); ax += px / pl * push; ay += py / pl * push; }
+  }
+  const m = Math.hypot(ax, ay); if (m > 33) { ax *= 33 / m; ay *= 33 / m; }
+  s.vx += ax * dt; s.vy += ay * dt;
+  const top = s.speed * 1.4, sp = Math.hypot(s.vx, s.vy); if (sp > top) { s.vx *= top / sp; s.vy *= top / sp; }
+  s.x += s.vx * dt; s.y += s.vy * dt;
+  const b0 = box(s, 0, 0);
+  s.x = clamp(s.x, area.x - b0.l, area.x + area.w - b0.r); s.y = clamp(s.y, area.y - b0.t, area.y + area.h - b0.b);
+  if (Math.hypot(s.vx, s.vy) > 2) { let d = Math.atan2(s.vx, -s.vy) - s.h; d = Math.atan2(Math.sin(d), Math.cos(d)); s.h += d * Math.min(1, dt * 2.6); }
+}
+
+// ---- Wi-Fi model (simulated NetworkManager) -------------------------------------
+const nets = [
+  {ssid: "Hangar-5G", sec: "WPA3", band: 5, ch: 44, sig: 82, aps: 2, saved: true, connected: true, conn: "full"},
+  {ssid: "Hangar", sec: "WPA2", band: 2.4, ch: 6, sig: 74, aps: 2, saved: true},
+  {ssid: "Orbital Café", sec: "Open", band: 2.4, ch: 1, sig: 58, aps: 1, portal: true},
+  {ssid: "Lab-6E", sec: "WPA3", band: 6, ch: 37, sig: 47, aps: 1},
+  {ssid: "DIRECT-Printer-2F", sec: "WPA2", band: 2.4, ch: 11, sig: 36, aps: 1},
+  {ssid: "Floor3_8A2F", sec: "WPA2", band: 5, ch: 149, sig: 29, aps: 1},
+  {ssid: "Neighbor-Guest", sec: "WPA2", band: 2.4, ch: 6, sig: 18, aps: 1},
+  {ssid: "", sec: "WPA2", band: 5, ch: 36, sig: 40, aps: 1},
+  {ssid: "", sec: "WPA2", band: 2.4, ch: 11, sig: 22, aps: 1},
+];
+nets.forEach((n, i) => {
+  n.id = i; n.stage = null; n.error = ""; n.found = false; n.foundAt = .3 + Math.random() * 3.6; n.seen = -1e9;
+  n.vis = {x: 0, y: 0, nx: 0, ny: 1, slot: -1, shown: 0, want: 0, pending: false, morph: n.connected ? 1 : 0, beam: n.connected ? 1 : 0,
+    head: -1, act: -1, waves: [], nextBurst: 0, burstEnd: 0, burstKb: 0, stageT: 0, lastStage: null, orbit: Math.random() * TAU, shake: 0, flash: 0, ring: Math.random() * TAU, blink: Math.random(), down: 0, up: 0, hb: 0, auth: 0};
+});
+const named = n => !!n.ssid;
+const secured = n => n.sec !== "Open";
+const bars = sig => sig >= 70 ? 4 : sig >= 50 ? 3 : sig >= 30 ? 2 : 1;
+const connected = () => nets.find(n => n.connected);
+const scan = {on: false, start: 0, open: 0, pings: [], nextPing: 0, lastEnd: -1e9};
+const btScan = {pings: [], nextPing: 0};
+const SCAN_S = 6, FADE_AFTER = 30;
+let t = 0, cardBox = null, selected = null, forgetNet = null;
+
+// Edge slots: top, left and right edges (bottom holds the ruler). Inner
+// outline at inset 22 from the frame line.
+const IN = 34;
+const slots = [];
+for (let x = frame.x + 150; x <= frame.x + frame.w - 150; x += 162) slots.push({x, y: frame.y + IN, nx: 0, ny: 1});
+for (let y = frame.y + 120; y <= frame.y + frame.h - 130; y += 112) { slots.push({x: frame.x + IN, y, nx: 1, ny: 0}); slots.push({x: frame.x + frame.w - IN, y, nx: -1, ny: 0}); }
+// Perimeter position (clockwise from top-left) for the bezel tracer.
+const PER = 2 * (frame.w + frame.h);
+function perimOf(x, y) {
+  if (y <= frame.y + IN + 1) return x - frame.x;
+  if (x >= frame.x + frame.w - IN - 1) return frame.w + (y - frame.y);
+  if (x <= frame.x + IN + 1) return 2 * frame.w + frame.h + (frame.y + frame.h - y);
+  return frame.w + frame.h + (frame.x + frame.w - x);
+}
+function perimPoint(p, inset) {
+  p = ((p % PER) + PER) % PER;
+  const {x, y, w, h} = frame;
+  if (p < w) return [x + p, y + inset];
+  if (p < w + h) return [x + w - inset, y + p - w];
+  if (p < 2 * w + h) return [x + w - (p - w - h), y + h - inset];
+  return [x + inset, y + h - (p - 2 * w - h)];
+}
+function hash(s) { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
+function place(n) {
+  const v = n.vis;
+  if ($("place").value === "edge") {
+    if (v.slot < 0 || v.slotMode !== "edge") {
+      const taken = new Set(nets.filter(o => o !== n && o.vis.slotMode === "edge").map(o => o.vis.slot));
+      let k = hash(n.ssid || "hidden" + n.id) % slots.length;
+      while (taken.has(k)) k = (k + 1) % slots.length;
+      v.slot = k; v.slotMode = "edge";
+    }
+    Object.assign(v, slots[v.slot]);
+  } else if (v.slotMode !== "free") {
+    let best = null, room = -1e9;
+    const obs = fleet.map(s => box(s)).concat(nets.filter(o => o !== n && o.vis.slotMode === "free").map(o => netBox(o)));
+    for (let c = 0; c < 60; c++) {
+      const x = area.x + Math.random() * area.w, y = area.y + Math.random() * (area.h - 40);
+      let r = 120; for (const o of obs) r = Math.min(r, gap(netBox(n, x, y, 0, 1), o));
+      if (r > room) { room = r; best = [x, y]; }
+    }
+    [v.x, v.y] = best; v.nx = 0; v.ny = 1; v.slotMode = "free";
+  }
+}
+$("place").onchange = () => { nets.forEach(n => { n.vis.slotMode = null; n.vis.slot = -1; }); nets.forEach(place); syncTargets(); placeCard(); };
+
+const relayMode = () => "globe";
+const EARTH_R = 9, RISE_R = 66, RISE_OUT = 44;   // EARTH_R: the relay beacon's half-diagonal
+const bodyR = n => n.connected || n.vis.morph > .5 ? (relayMode() === "station" ? 15 : EARTH_R) : named(n) ? 5.5 + 2.5 * n.sig / 100 : 3.5;
+// Where the relay beacon sits (the old Earthrise branch is unused).
+// rises over the inner bezel; it rises in as the beacon unfolds.
+function earthGeom(n, m = easeOut(n.vis.morph)) {
+  const v = n.vis;
+  if (relayMode() === "rise" && v.slotMode === "edge") {
+    const out = RISE_OUT + (1 - m) * (RISE_R - RISE_OUT + 12);
+    return {x: v.x - v.nx * out, y: v.y - v.ny * out, r: RISE_R};
+  }
+  // The relay beacon sits 12 px further in than its slot so its signal clears the bezel.
+  const shift = v.slotMode === "edge" ? 12 * m : 0;   // a free spot needs no clearance from the bezel
+  return {x: v.x + v.nx * shift, y: v.y + v.ny * shift, r: EARTH_R * (.6 + .4 * m)};
+}
+function labelText(n) { return n.ssid; }
+function netLabelBox(n) {
+  const v = n.vis, r = v.slotMode === "edge" ? 12 + RELAY_REACH + 8 : EARTH_R + 12;
+  ctx.font = "600 10px 'Chakra Petch', sans-serif";
+  const w = ctx.measureText(n.ssid).width + 50;
+  if (v.nx > 0) return {l: v.x + r, t: v.y - 8, r: v.x + r + w, b: v.y + 20};
+  if (v.nx < 0) return {l: v.x - r - w, t: v.y - 8, r: v.x - r, b: v.y + 20};
+  return {l: v.x - w / 2, t: v.y + r, r: v.x + w / 2, b: v.y + r + 28};
+}
+function netBox(n, x = n.vis.x, y = n.vis.y, nx = n.vis.nx, ny = n.vis.ny) {
+  let r = bodyR(n) + 9;
+  if (n.connected || n.vis.morph > .5) {
+    const g = earthGeom(n, 1), z = RELAY_REACH + 4;
+    const lab = netLabelBox(n);
+    return {l: Math.min(g.x - z, lab.l), t: Math.min(g.y - z, lab.t), r: Math.max(g.x + z, lab.r), b: Math.max(g.y + z, lab.b)};
+  }
+  ctx.font = "10px 'Chakra Petch', sans-serif";
+  const lw = named(n) ? ctx.measureText(labelText(n)).width + 34 : 0;
+  if (nx > 0) return {l: x - r, t: y - r, r: x + r + 8 + lw, b: y + r};
+  if (nx < 0) return {l: x - r - 8 - lw, t: y - r, r: x + r, b: y + r};
+  return {l: x - Math.max(r, lw / 2), t: y - r, r: x + Math.max(r, lw / 2), b: y + r + (named(n) ? 30 : 0)};
+}
+function scanShows(n) {
+  if (!n.found) return false;
+  const after = $("after").value;
+  if (scan.on) return n.revealed;
+  if (after === "stay") return n.revealed;
+  if (after === "burst") return false;
+  return n.revealed && t - scan.lastEnd < FADE_AFTER;
+}
+// 1 = full, SAVED_DIM = a saved network in reach between scans (like a paired
+// Bluetooth planet, it stays on Home), 0 = hidden.
+const SAVED_DIM = .55;
+function wantLevel(n) {
+  if (!$("radio").checked) return 0;
+  if (n.connected || n.stage || n === selected || scanShows(n)) return 1;
+  return n.saved && named(n) ? SAVED_DIM : 0;   // every simulated network is in reach
+}
+const wantVisible = n => wantLevel(n) > 0;
+
+// ---- Connection (NetworkManager device states, simulated) -----------------------
+const STAGE_TEXT = {associating: "Associating…", authenticating: "Authenticating…", address: "Getting address…", disconnecting: "Disconnecting…"};
+// Simulated NetworkManager replies run on the preview clock (scaled by Speed).
+let timers = [];
+const later = (ms, f) => timers.push({at: t + ms / 1000 / rate(), f});
+function cancelTimers() { timers = []; }
+function runTimers() { const due = timers.filter(x => x.at <= t); timers = timers.filter(x => x.at > t); due.forEach(x => x.f()); }
+function needsPassword(n) { return secured(n) && !n.saved; }
+function connect(n) {
+  if (n.stage) return;
+  const pw = $("pw").value;
+  if (needsPassword(n)) {
+    if ($("pwForm").hidden || !pw) { n.error = ""; $("pwForm").hidden = false; render(); $("pw").focus(); return; }
+    if (pw.length < 8) { n.error = "WPA passwords have at least 8 characters."; render(); return; }
+  }
+  const fail = $("failNext").checked; $("failNext").checked = false;
+  const prev = connected();
+  n.error = ""; cancelTimers();
+  const go = () => {
+    n.stage = "associating"; n.vis.want = 1; render();
+    later(900, () => {
+      if (fail) return reject(n, "Could not connect: the network is out of reach.");
+      if (secured(n)) { n.stage = "authenticating"; render(); }
+      later(secured(n) ? 1000 : 0, () => {
+        if (secured(n) && pw === "wrong123") { $("pw").value = ""; $("pwForm").hidden = false; return reject(n, "Wrong password. Try again.", true); }
+        n.stage = "address"; render();
+        later(1000, () => {
+          n.stage = null; n.connected = true; n.saved = true; n.vis.head = 0; n.vis.act = 0; n.vis.flash = 1;
+          n.conn = (n.portal || ($("portalAll").checked && !secured(n))) ? "portal" : $("limited").checked ? "limited" : "full";
+          $("pwForm").hidden = true; $("pw").value = ""; render();
+        });
+      });
+    });
+  };
+  if (prev && prev !== n) { disconnect(prev, go); } else go();
+}
+function reject(n, msg, shake) {
+  n.stage = null; n.error = msg; n.vis.shake = 1; render();
+  if (!$("pwForm").hidden) $("pw").focus();
+}
+function disconnect(n, then) {
+  n.stage = "disconnecting"; render();
+  later(500, () => { n.stage = null; n.connected = false; n.conn = null; render(); if (then) later(250, then); });
+}
+function cancelConnect(n) { cancelTimers(); n.stage = null; n.error = ""; render(); }
+
+// ---- Card -----------------------------------------------------------------------
+const card = $("netCard"), confirmForget = $("forgetConfirm"), targets = new Map();
+function statusOf(n) {
+  if (n.stage) return [STAGE_TEXT[n.stage], ""];
+  if (n.connected) {
+    if (n.conn === "portal") return ["Connected · sign-in required", "warn"];
+    if (n.conn === "limited") return ["Connected · no internet", "warn"];
+    return ["Connected", "ok"];
+  }
+  return [n.saved ? "Saved · not connected" : "Not connected", ""];
+}
+function fmtRate(kb) { return kb >= 1000 ? `${(kb / 1000).toFixed(1)} MB/s` : `${kb < 1 ? kb.toFixed(1) : Math.round(kb)} KB/s`; }
+function renderCard() {
+  const n = selected; if (!n) return;
+  $("netName").textContent = n.ssid;
+  $("netKind").textContent = `${n.sec === "Open" ? "Open network" : n.sec} · ${n.band} GHz · channel ${n.ch}` + (n.aps > 1 ? ` · ${n.aps} access points` : "");
+  const [s, cls] = statusOf(n);
+  if ($("netStatus").textContent !== s) $("netStatus").textContent = s;
+  $("netStatus").className = cls;
+  $("netSignal").textContent = `Signal ${n.sig}%`;
+  const kb = +$("traffic").value;
+  $("netInfo").innerHTML = n.connected && !n.stage ? `<dt>Address</dt><dd>10.0.4.23</dd><dt>Traffic</dt><dd>↓ ${n.conn === "limited" ? "0 KB/s" : fmtRate(kb)} · ↑ ${n.conn === "limited" ? "0 KB/s" : fmtRate(kb * .12)}</dd>` : "";
+  if ($("netError").textContent !== n.error) $("netError").textContent = n.error;
+  const c = $("netConnect");
+  c.textContent = n.stage && n.stage !== "disconnecting" ? "Cancel" : n.connected ? "Disconnect" : "Connect";
+  c.disabled = n.stage === "disconnecting";
+  $("netPortal").hidden = !(n.connected && n.conn === "portal" && !n.stage);
+  $("netForget").hidden = !n.saved; $("netForget").disabled = !!n.stage;
+}
+function openCard(n) {
+  if (selected !== n) { $("pw").value = ""; $("pwForm").hidden = true; }
+  selected = n; renderCard();
+  if (!card.open) card.show();
+  $("netClose").focus({preventScroll: true});
+  syncTargets(); placeCard();
+}
+function closeCard(restore) {
+  const tg = targets.get(selected); selected = null; cardBox = null; card.close();
+  tg?.setAttribute("aria-expanded", "false"); if (restore) tg?.focus({preventScroll: true});
+}
+function placeCard() {
+  const n = selected; if (!card.open || !n) return;
+  const ratio = canvas.clientWidth / W; if (!ratio) return;
+  if ($("zoom").checked) { cardBox = null; card.classList.add("below-map"); card.style.left = card.style.top = ""; return; }
+  const w = card.offsetWidth / ratio, h = card.offsetHeight / ratio, m = 10 / ratio, sp = 12 / ratio;
+  const L = frame.x + m, R = frame.x + frame.w - m, T = frame.y + m, B = frame.y + frame.h - m;
+  const o = netBox(n), cx = clamp(n.vis.x - w / 2, L, R - w), cy = clamp(n.vis.y - h / 2, T, B - h);
+  const spots = [[cx, o.b + sp], [o.r + sp, cy], [o.l - sp - w, cy], [cx, o.t - sp - h]];
+  const blocked = fleet.map(s => box(s));
+  cardBox = spots.map(([l, tp]) => ({l, t: tp, r: l + w, b: tp + h})).find(r => r.l >= L && r.t >= T && r.r <= R && r.b <= B && blocked.every(b => gap(r, b) >= 4))
+    ?? spots.map(([l, tp]) => ({l, t: tp, r: l + w, b: tp + h})).find(r => r.l >= L && r.t >= T && r.r <= R && r.b <= B) ?? null;
+  card.classList.toggle("below-map", !cardBox);
+  card.style.left = cardBox ? `${cardBox.l * ratio}px` : ""; card.style.top = cardBox ? `${cardBox.t * ratio}px` : "";
+}
+function syncTargets() {
+  const ratio = canvas.clientWidth / W, live = new Set();
+  for (const n of nets) {
+    if (!named(n) || n.vis.shown < .5) continue;   // dim saved beacons can be selected too
+    live.add(n);
+    let b = targets.get(n);
+    if (!b) {
+      b = document.createElement("button"); b.type = "button";
+      b.setAttribute("aria-label", `${n.ssid}, Wi-Fi network`); b.setAttribute("aria-controls", "netCard");
+      b.onclick = () => openCard(n); $("targets").append(b); targets.set(n, b);
+    }
+    const r = bodyR(n) + 8, x = n.vis.x, y = n.vis.y;
+    b.style.left = `${(x - r) * ratio}px`; b.style.top = `${(y - r) * ratio}px`;
+    b.style.width = b.style.height = `${2 * r * ratio}px`;
+    b.setAttribute("aria-expanded", String(selected === n));
+  }
+  for (const [n, b] of targets) if (!live.has(n)) { b.remove(); targets.delete(n); }
+}
+$("netClose").onclick = () => closeCard(true);
+$("netConnect").onclick = () => { const n = selected; if (n.stage) cancelConnect(n); else if (n.connected) disconnect(n); else connect(n); };
+$("pwForm").onsubmit = e => { e.preventDefault(); connect(selected); };
+$("pwShow").onclick = () => { const p = $("pw"); p.type = p.type === "password" ? "text" : "password"; $("pwShow").textContent = p.type === "password" ? "Show" : "Hide"; };
+$("netPortal").onclick = () => { selected.error = "(preview) Opens the portal page in the default browser."; renderCard(); };
+$("netForget").onclick = () => { forgetNet = selected; $("forgetTitle").textContent = `Forget ${forgetNet.ssid}?`; confirmForget.showModal(); };
+confirmForget.onclose = () => {
+  if (confirmForget.returnValue === "forget" && forgetNet) {
+    const n = forgetNet; const done = () => { n.saved = false; render(); };
+    if (n.connected) disconnect(n, done); else done();
+  }
+  confirmForget.returnValue = ""; forgetNet = null;
+};
+canvas.onclick = () => { if (selected) closeCard(false); };
+document.addEventListener("keydown", e => { if (e.key === "Escape" && card.open && !confirmForget.open) closeCard(true); });
+new ResizeObserver(() => { syncTargets(); placeCard(); }).observe(canvas);
+
+// ---- Board list -------------------------------------------------------------------
+function render() {
+  const list = $("netList"); list.querySelectorAll(".net").forEach(e => e.remove());
+  const shown = nets.filter(n => named(n) && (n.connected || n.saved || n.found || n.stage))
+    .sort((a, b) => (b.connected - a.connected) || (b.saved - a.saved) || (b.sig - a.sig));
+  if (!$("radio").checked) list.insertAdjacentHTML("beforeend", `<div class="net"><div>Wi-Fi is off<small>Turn it on to see networks</small></div></div>`);
+  else for (const n of shown) {
+    const [s, cls] = statusOf(n);
+    const el = document.createElement("div"); el.className = "net";
+    el.innerHTML = `<div>${n.ssid} <span class="meter">${"▮".repeat(bars(n.sig))}${"▯".repeat(4 - bars(n.sig))}</span><small class="${cls === "warn" || n.error ? "warn" : ""}">${n.error || s} · ${n.sec} · ${n.band} GHz</small></div>`;
+    const b = document.createElement("button"); b.textContent = n.connected ? "Details" : "Connect…";
+    b.onclick = () => { n.found = true; n.revealed = true; openCard(n); if (!n.connected) connect(n); };
+    el.append(b); list.append(el);
+  }
+  const hidden = nets.filter(n => !named(n) && n.found).length;
+  if (hidden && $("radio").checked) list.insertAdjacentHTML("beforeend", `<div class="net"><div>${hidden} hidden networks<small>Dim diamonds, not selectable</small></div></div>`);
+  $("scan").textContent = scan.on ? "Scanning…" : "Scan";
+  $("scan").disabled = scan.on || !$("radio").checked;
+  renderCard(); syncTargets(); placeCard();
+}
+$("scan").onclick = () => {
+  scan.on = true; scan.nmDone = false; scan.start = t; scan.nextPing = t;
+  for (const n of nets) { n.found = false; n.revealed = false; }
+  render();
+};
+$("radio").onchange = () => {
+  if (!$("radio").checked) { cancelTimers(); for (const n of nets) { n.stage = null; n.connected = false; } if (selected) closeCard(false); scan.on = false; }
+  render();
+};
+$("traffic").onchange = $("limited").onchange = () => { const c = connected(); if (c && c.conn !== "portal") c.conn = $("limited").checked ? "limited" : "full"; render(); };
+$("after").onchange = render;
+
+// ---- Paint --------------------------------------------------------------------------
+function poly(points) { ctx.beginPath(); points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); }
+function drawHull(s) {
+  ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.h);
+  const o = s.mother ? MOTHER : NODE;
+  poly(o); ctx.fillStyle = rgb(.08, .168, .216); ctx.fill();
+  ctx.save(); poly(o); ctx.clip();
+  poly(s.mother ? M_RIGHT : NODE_RIGHT); ctx.fillStyle = rgb(.15, .28, .34); ctx.fill();
+  poly(s.mother ? M_GLASS : NODE_GLASS); ctx.fillStyle = rgb(.66, .88, .9); ctx.fill();
+  ctx.restore();
+  poly(o); ctx.strokeStyle = s.mother ? rgb(...CYAN) : rgb(.61, .77, .81); ctx.lineWidth = 1.3; ctx.stroke();
+  ctx.restore();
+  ctx.font = LABEL_FONT; ctx.textBaseline = "middle"; ctx.fillStyle = s.mother ? rgb(.56, .8, .87, .95) : "#cfe3e8";
+  ctx.fillText(s.label, s.x + (s.mother ? 24 : 23), s.y - 6);
+}
+function chamferPath(x, y, w, h, c, inset = 0) {
+  ctx.beginPath(); ctx.moveTo(x + c + inset, y + inset); ctx.lineTo(x + w - c - inset, y + inset); ctx.lineTo(x + w - inset, y + c + inset);
+  ctx.lineTo(x + w - inset, y + h - c - inset); ctx.lineTo(x + w - c - inset, y + h - inset); ctx.lineTo(x + c + inset, y + h - inset);
+  ctx.lineTo(x + inset, y + h - c - inset); ctx.lineTo(x + inset, y + c + inset); ctx.closePath();
+}
+function drawFrame() {
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, "#0a1820"); g.addColorStop(.55, "#0d2530"); g.addColorStop(1, "#06101a");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const {x, y, w, h, cut} = frame;
+  chamferPath(x, y, w, h, cut); ctx.strokeStyle = "rgba(120,149,165,.9)"; ctx.lineWidth = 1; ctx.stroke();
+  chamferPath(x, y, w, h, cut, 5); ctx.strokeStyle = "rgba(120,149,165,.45)"; ctx.stroke();
+}
+// Octagon of apothem r centred on (x, y): the shell's 45° corner language.
+function octagon(x, y, r) {
+  const c = r * (Math.SQRT2 - 1);
+  ctx.beginPath(); ctx.moveTo(x - c, y - r); ctx.lineTo(x + c, y - r); ctx.lineTo(x + r, y - c); ctx.lineTo(x + r, y + c);
+  ctx.lineTo(x + c, y + r); ctx.lineTo(x - c, y + r); ctx.lineTo(x - r, y + c); ctx.lineTo(x - r, y - c); ctx.closePath();
+}
+const octDist = (dx, dy) => Math.max(Math.abs(dx), Math.abs(dy), (Math.abs(dx) + Math.abs(dy)) / Math.SQRT2);
+function reachOct() { let m = 0; for (const [x, y] of [[frame.x, frame.y], [frame.x + frame.w, frame.y], [frame.x, frame.y + frame.h], [frame.x + frame.w, frame.y + frame.h]]) m = Math.max(m, octDist(x - mother.x, y - mother.y)); return m; }
+
+// Sonar like Bluetooth: rings leave Mothership every 2.4 s at 360 px/s and
+// fade with distance; rings already out finish their run. Ticks show the scan.
+const PING_EVERY = 2.4, PING_SPEED = 360;
+function reachR() { let m = 0; for (const [x, y] of [[frame.x, frame.y], [frame.x + frame.w, frame.y], [frame.x, frame.y + frame.h], [frame.x + frame.w, frame.y + frame.h]]) m = Math.max(m, Math.hypot(x - mother.x, y - mother.y)); return m; }
+function sonar(pings, hi, lo, motion, tickR, tickDir, open) {
+  const {x, y} = mother, R = reachR();
+  for (const p of pings) {
+    const a = .55 * Math.pow(1 - p.r / R, 1.3); if (a <= .01) continue;
+    ctx.beginPath(); ctx.arc(x, y, p.r, 0, TAU); ctx.strokeStyle = rgb(...hi, a); ctx.lineWidth = 1.3; ctx.stroke();
+    if (p.r > 8) { ctx.beginPath(); ctx.arc(x, y, p.r - 6, 0, TAU); ctx.strokeStyle = rgb(...lo, a * .4); ctx.lineWidth = 1; ctx.stroke(); }
+    const g = ctx.createRadialGradient(x, y, Math.max(0, p.r - 40), x, y, p.r);
+    g.addColorStop(0, rgb(...lo, 0)); g.addColorStop(1, rgb(...lo, a * .12));
+    ctx.beginPath(); ctx.arc(x, y, p.r, 0, TAU); ctx.fillStyle = g; ctx.fill();
+    if (motion && p.r < 34) { ctx.beginPath(); ctx.arc(x, y, 20 + p.r * .3, 0, TAU); ctx.strokeStyle = rgb(...hi, .8 * (1 - p.r / 34)); ctx.lineWidth = 1.4; ctx.stroke(); }
+  }
+  if (open <= 0) return;
+  const spin = motion ? t * 1.2 * tickDir : 0;
+  ctx.save(); ctx.globalAlpha = open; ctx.strokeStyle = rgb(...hi, .85); ctx.lineWidth = 1.3; ctx.lineCap = "round";
+  for (let i = 0; i < 4; i++) { const a = spin + i * Math.PI / 2; ctx.beginPath(); ctx.arc(x, y, tickR, a - .22, a + .22); ctx.stroke(); }
+  ctx.restore();
+}
+function drawScan(motion) {
+  const R = reachR();
+  const still = [{r: R * .22}, {r: R * .5}, {r: R * .78}];
+  if ($("btToo").checked) sonar(motion ? btScan.pings : still.map(p => ({r: p.r * .8})), BT_PURPLE_HI, BT_PURPLE, motion, 24, 1, 1);
+  sonar(motion ? scan.pings : (scan.on ? still : []), WB, WZ, motion, 28, -1, scan.open);
+}
+// Channel ruler: 2.4, 5 and 6 GHz bands along the bottom edge.
+const RULER = {y: frame.y + frame.h - 26, h: 24};
+const bandsX = [
+  {band: 2.4, x0: frame.x + 60, x1: frame.x + 290, lo: -1, hi: 15, label: "2.4"},
+  {band: 5, x0: frame.x + 320, x1: frame.x + 760, lo: 30, hi: 170, label: "5"},
+  {band: 6, x0: frame.x + 790, x1: frame.x + frame.w - 60, lo: -3, hi: 237, label: "6 GHz"},
+];
+function chX(n) { const b = bandsX.find(b => b.band === n.band); return b.x0 + (b.x1 - b.x0) * (n.ch - b.lo) / (b.hi - b.lo); }
+const rulerFits = () => $("ruler").checked && !$("short").checked;   // needs a frame at least 480 logical px tall
+function drawRuler() {
+  const vis = nets.filter(n => n.vis.shown > .01);
+  const a = rulerFits() ? Math.max(scan.open, ...vis.filter(n => !n.connected).map(n => n.vis.shown), 0) : 0;
+  if (a <= .01) return;
+  ctx.save(); ctx.globalAlpha = a;
+  ctx.font = "9px 'Chakra Petch', sans-serif"; ctx.textBaseline = "top";
+  for (const b of bandsX) {
+    ctx.beginPath(); ctx.moveTo(b.x0, RULER.y); ctx.lineTo(b.x1, RULER.y); ctx.strokeStyle = "rgba(120,149,165,.6)"; ctx.lineWidth = 1; ctx.stroke();
+    for (let x = b.x0; x <= b.x1; x += (b.x1 - b.x0) / 12) { ctx.beginPath(); ctx.moveTo(x, RULER.y); ctx.lineTo(x, RULER.y + 3); ctx.stroke(); }
+    ctx.fillStyle = "rgba(160,190,200,.75)"; ctx.fillText(b.label, b.x0, RULER.y + 5);
+  }
+  for (const n of vis) {
+    const x = chX(n), hgt = RULER.h * n.sig / 100 * n.vis.shown, wd = n.band === 2.4 ? 34 : 18;
+    ctx.beginPath(); ctx.moveTo(x - wd, RULER.y);
+    ctx.bezierCurveTo(x - wd * .45, RULER.y, x - wd * .4, RULER.y - hgt, x, RULER.y - hgt);
+    ctx.bezierCurveTo(x + wd * .4, RULER.y - hgt, x + wd * .45, RULER.y, x + wd, RULER.y);
+    const on = n.connected;
+    ctx.fillStyle = rgb(...WZ, on ? .22 : .07); ctx.fill();
+    ctx.strokeStyle = on ? rgb(...WB, .95) : rgb(...WC, named(n) ? .55 : .25); ctx.lineWidth = on ? 1.3 : 1; ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Link endpoints: from the Mothership hull to the beacon or station.
+function linkOf(n) {
+  const big = n.connected || n.vis.morph > .5, g = big ? earthGeom(n, 1) : {x: n.vis.x, y: n.vis.y, r: bodyR(n)};
+  const dx = g.x - mother.x, dy = g.y - mother.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len, r = g.r + (big ? 8 : 6);
+  return {ax: mother.x + ux * 22, ay: mother.y + uy * 22, ux, uy, len: len - 22 - r};
+}
+function headAt(L, k, dir, color = WB, off = 0) {
+  const px = -L.uy * off, py = L.ux * off;
+  const hx = L.ax + L.ux * L.len * k + px, hy = L.ay + L.uy * L.len * k + py, tail = Math.min(12, L.len * .4);
+  const g = ctx.createLinearGradient(hx - L.ux * tail * dir, hy - L.uy * tail * dir, hx, hy);
+  g.addColorStop(0, rgb(...color, 0)); g.addColorStop(1, rgb(...color, .95));
+  ctx.beginPath(); ctx.moveTo(hx - L.ux * tail * dir, hy - L.uy * tail * dir); ctx.lineTo(hx, hy); ctx.strokeStyle = g; ctx.lineWidth = 1.6; ctx.lineCap = "round"; ctx.stroke();
+}
+function drawUplink(n, motion) {
+  const v = n.vis; if (v.beam <= .01 || v.shown <= .01) return;
+  const L = linkOf(n); if (L.len < 6) return;
+  const len = L.len * easeOut(v.beam), ex = L.ax + L.ux * len, ey = L.ay + L.uy * len;
+  const solid = n.connected && !n.stage, warn = solid && n.conn !== "full";
+  const col = warn ? AMBER : ZONE, style = animMode();
+  ctx.save(); ctx.lineCap = "butt";
+  const growing = solid && v.act >= 0 && style !== "beam";
+  if (style === "tune" && (!solid || growing) && n.stage !== "disconnecting") {
+    drawWave(n, L, len, motion);
+  } else if ((style === "sat" || style === "lock") && !solid) {
+    // B and C show no beam until the link is up; C keeps a faint bearing line.
+    if (style === "lock" && n.stage) { ctx.setLineDash([1, 5]); ctx.beginPath(); ctx.moveTo(L.ax, L.ay); ctx.lineTo(ex, ey); ctx.strokeStyle = rgb(...WZ, .25); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); }
+  } else if (growing) {
+    // The link draws in: B from the satellite back to Mothership, C fires out fast.
+    const f = easeOut(v.act), from = style === "sat" ? 1 - f : 0, to = style === "sat" ? 1 : f;
+    for (const off of [-2, 2]) {
+      ctx.beginPath(); ctx.moveTo(L.ax + L.ux * L.len * from - L.uy * off, L.ay + L.uy * L.len * from + L.ux * off);
+      ctx.lineTo(L.ax + L.ux * L.len * to - L.uy * off, L.ay + L.uy * L.len * to + L.ux * off);
+      ctx.strokeStyle = rgb(...WB, .9 - .55 * f); ctx.lineWidth = 1.2; ctx.stroke();
+    }
+    headAt(L, style === "sat" ? from : to, style === "sat" ? -1 : 1);
+  } else if (!solid || n.conn === "portal") {
+    // Pending beam: dashes moving outward.
+    ctx.setLineDash(n.conn === "portal" ? [1.5, 4] : [5, 4]); ctx.lineDashOffset = motion ? -t * 24 : 0;
+    ctx.beginPath(); ctx.moveTo(L.ax, L.ay); ctx.lineTo(ex, ey); ctx.strokeStyle = rgb(...col, .7); ctx.lineWidth = 1.1; ctx.stroke(); ctx.setLineDash([]);
+  } else {
+    for (const off of [-2, 2]) {
+      ctx.beginPath(); ctx.moveTo(L.ax - L.uy * off, L.ay + L.ux * off); ctx.lineTo(ex - L.uy * off, ey + L.ux * off);
+      ctx.strokeStyle = rgb(...col, .32); ctx.lineWidth = 1; ctx.stroke();
+    }
+  }
+  // Authenticating: pulses out and back on the dashed beam.
+  if (style === "beam" && n.stage === "authenticating" && motion && v.beam > .99) {
+    const p = (v.auth % 1), dir = Math.floor(v.auth) % 2 ? -1 : 1;
+    headAt(L, dir > 0 ? easeInOut(p) : 1 - easeInOut(p), dir);
+  }
+  // Activation head runs out once.
+  if (style === "beam" && v.head >= 0 && motion) headAt(L, easeInOut(v.head), 1);
+  ctx.restore();
+}
+function lockGlyph(x, y, a, lit) {
+  ctx.save(); ctx.strokeStyle = lit ? rgb(...WB, a) : `rgba(190,215,225,${a * .8})`; ctx.lineWidth = 1;
+  ctx.strokeRect(x - 3, y - 1, 6, 4.5);
+  ctx.beginPath(); ctx.arc(x, y - 1, 2, Math.PI, 0); ctx.stroke(); ctx.restore();
+}
+function barsGlyph(x, y, sig, a) {
+  const b = bars(sig);
+  for (let i = 0; i < 4; i++) { ctx.fillStyle = i < b ? rgb(...WC, a) : `rgba(90,120,135,${a * .6})`; ctx.fillRect(x + i * 3.2, y - 2 - i * 1.6, 2, 3 + i * 1.6); }
+}
+function wifiGlyph(x, y, sig, a, col = BRIGHT) {
+  const lit = bars(sig) - 1;
+  ctx.save(); ctx.lineCap = "round";
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath(); ctx.arc(x, y + 4, 3.5 + i * 3.2, -Math.PI * .75, -Math.PI * .25);
+    ctx.strokeStyle = i < lit ? rgb(...col, a) : `rgba(90,120,135,${a * .7})`; ctx.lineWidth = 1.3; ctx.stroke();
+  }
+  ctx.beginPath(); ctx.arc(x, y + 4, 1.2, 0, TAU); ctx.fillStyle = rgb(...col, a); ctx.fill();
+  ctx.restore();
+}
+// ---- Relay beacon (traffic) ---------------------------------------------------------
+// The connected network's beacon grows into a relay beacon. Nothing rotates
+// and nothing links it to Mothership; traffic shows on the beacon itself.
+const RELAY_REACH = 34;
+const relayStyle = () => $("relayStyle").value;
+// Simulated byte rate (KB/s): browsing bursts, a video chunk every 2 s, a
+// steady download, or idle.
+function rateNow(profile, v) {
+  if (profile < 1) return .2;
+  if (profile < 1000) { if (t >= v.nextBurst) { v.burstEnd = t + .3 + Math.random() * .5; v.burstKb = 400 + Math.random() * 1100; v.nextBurst = t + 1 + Math.random() * 3; } return t < v.burstEnd ? v.burstKb : 5; }
+  if (profile < 10000) return (t % 2) < .6 ? 6000 : 50;
+  return 38000 + Math.random() * 4000;
+}
+function relayUpdate(n, k, motion) {
+  const v = n.vis;
+  if (!n.connected || n.stage) { v.waves = []; v.core = 0; return; }
+  const kb = n.conn === "full" ? rateNow(+$("traffic").value, v) : 0;
+  const e = Math.log10(kb + 1), lvl = clamp(e / 4.7, 0, 1), lvu = clamp(Math.log10(kb * .12 + 1) / 4.7, 0, 1);
+  if (!motion) { v.ls = lvl; v.vd = lvl; v.vu = lvu; v.vdp = lvl; v.vup = lvu; return; }
+  v.avg = v.avg ?? e; v.since = (v.since ?? 9) + k;
+  // A burst is the rate jumping well above its recent average, like a kick in music.
+  if (e > v.avg + .5 && v.since > .25) { v.waves.push({age: 0, k: clamp((e - v.avg) / 2, .35, 1)}); v.since = 0; v.core = 1; }
+  else if (lvl > .6 && v.since > 1.2) { v.waves.push({age: 0, k: .35 + .25 * lvl}); v.since = 0; v.core = .6; }
+  v.avg += (e - v.avg) * Math.min(1, k / 2);
+  for (const w of v.waves) w.age += k / .8;
+  v.waves = v.waves.filter(w => w.age < 1).slice(-5);
+  v.core = Math.max(0, (v.core ?? 0) - k / .35);
+  v.ls = v.ls ?? lvl; v.ls += (lvl - v.ls) * Math.min(1, k / .6);
+  // Level meters: fast up, slow fall, peak hold.
+  for (const [key, val] of [["vd", lvl], ["vu", lvu]]) {
+    const cur = v[key] ?? 0;
+    v[key] = val > cur ? cur + (val - cur) * .6 : Math.max(val, cur - k * .8);
+    v[key + "p"] = Math.max(v[key], (v[key + "p"] ?? 0) - k * .25);
+  }
+}
+function diamond(x, y, r) { ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); }
+function drawRelayBeacon(n, g, shake, motion) {
+  const v = n.vis, x = g.x + shake, y = g.y, r = g.r;
+  const live = n.connected && !n.stage, warn = live && n.conn !== "full", dark = live && n.conn === "limited";
+  const col = warn ? AMBER : WC, hi = warn ? AMBER : WB, lo = warn ? AMBER : WZ;
+  const style = relayStyle(), face = Math.atan2(v.ny, v.nx);   // faces into the map, fixed per slot
+  const stillWaves = [{age: .35, k: .8}];
+  const waves = !live || dark || n.conn === "portal" ? [] : motion ? (v.waves || []) : stillWaves;
+  ctx.save();
+  if (live && style === "arcs") {
+    // A · Three arcs facing the map. Lit arcs show the current level (1–3);
+    // each burst runs out through them and leaves one faint echo arc.
+    const lit = dark ? 0 : v.ls > .65 ? 3 : v.ls > .35 ? 2 : v.ls > .05 ? 1 : 0;
+    ctx.lineCap = "round";
+    for (let i = 0; i < 3; i++) {
+      const R = r + 6 + i * 7;
+      let a = i < lit ? .75 : .16, flash = 0;
+      for (const w of waves) flash = Math.max(flash, w.k * Math.max(0, 1 - Math.abs(w.age * 4.2 - i - .5)));
+      ctx.beginPath(); ctx.arc(x, y, R, face - .62, face + .62);
+      ctx.strokeStyle = flash > .05 ? rgb(...hi, Math.min(1, a + flash)) : rgb(...(i < lit ? col : lo), a);
+      ctx.lineWidth = 1.6; ctx.stroke();
+    }
+    for (const w of waves) if (w.age > .6) {
+      const q = (w.age - .6) / .4, R = r + 27 + q * 12;
+      ctx.beginPath(); ctx.arc(x, y, R, face - .62, face + .62); ctx.strokeStyle = rgb(...lo, w.k * .5 * (1 - q)); ctx.lineWidth = 1.2; ctx.stroke();
+    }
+  } else if (live && style === "rings") {
+    // B · One ring per burst, like a music kick; a bigger burst reaches further.
+    for (const w of waves) {
+      const e = 1 - Math.pow(1 - w.age, 3), R = r + 4 + (RELAY_REACH - r - 4) * e * (.55 + .45 * w.k);
+      const a = w.k * Math.min(1, w.age / .08) * Math.pow(1 - w.age, 1.4) * .9;
+      ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.strokeStyle = w.age < .25 ? rgb(...hi, a) : rgb(...lo, a);
+      ctx.lineWidth = Math.max(.7, (.8 + 1.8 * w.k) * (1 - w.age)); ctx.stroke();
+    }
+  } else if (live && style === "bars") {
+    // C · Two level bars beside the beacon, download (bright) and upload (dim),
+    // with a peak-hold tick. Fast up, slow fall, like a VU meter.
+    const side = v.ny !== 0 ? 1 : v.nx, bx = x + side * (r + 7), base = y + 10;
+    for (const [i, key, c] of [[0, "vd", hi], [1, "vu", lo]]) {
+      const val = dark ? 0 : (v[key] ?? 0), pk = dark ? 0 : (v[key + "p"] ?? 0), xx = bx + side * i * 6 - (side < 0 ? 4 : 0);
+      ctx.fillStyle = rgb(...lo, .18); ctx.fillRect(xx, base - 20, 4, 20);
+      ctx.fillStyle = rgb(...c, .85); ctx.fillRect(xx, base - 20 * val, 4, 20 * val);
+      if (motion && pk > .02) { ctx.fillStyle = rgb(...hi, .9); ctx.fillRect(xx, base - 20 * pk - 1.5, 4, 1); }
+    }
+  }
+  // Body: a larger diamond with an inset rim and a core light that flashes on a burst.
+  diamond(x, y, r); ctx.fillStyle = "rgba(8,22,30,.95)"; ctx.fill();
+  const pending = n.stage === "address", blink = pending && motion ? .45 + .45 * Math.sin(t * TAU / .6) : 1;
+  ctx.strokeStyle = v.flash > .05 ? rgb(...WB, .6 + .4 * v.flash) : rgb(...col, .95 * blink); ctx.lineWidth = 1.4; ctx.stroke();
+  diamond(x, y, r - 3.2); ctx.strokeStyle = rgb(...col, .3); ctx.lineWidth = .8; ctx.stroke();
+  const core = dark ? .12 : .45 + .55 * Math.max(v.core ?? 0, (v.ls ?? 0) * .5);
+  ctx.beginPath(); ctx.arc(x, y, 2 + 1.4 * (v.core ?? 0), 0, TAU); ctx.fillStyle = rgb(...hi, core); ctx.fill();
+  ctx.restore();
+}
+// ---- Connect animations -------------------------------------------------------------
+const animMode = () => $("anim").value;
+const ACT_S = {beam: .2, sat: .6, lock: .35, tune: .6};
+// What the animation aims at: the beacon, or the relay beacon once it grows.
+// (The Earthrise branch is unused.)
+function aim(n) {
+  const v = n.vis, big = n.connected || v.morph > .5 || n.stage === "address";
+  if (!big) return {x: v.x, y: v.y, r: bodyR({...n, connected: false, vis: {morph: 0}})};
+  if (relayMode() === "rise" && v.slotMode === "edge") return {x: v.x, y: v.y, r: 22};
+  const g = earthGeom(n); return {x: g.x, y: g.y, r: Math.max(g.r, 8)};
+}
+// D · The beam is static noise while associating, settles into a clean sine
+// while authenticating, calms while the address comes, and straightens into
+// the two lanes once ACTIVATED.
+function drawWave(n, L, len, motion) {
+  const v = n.vis, q = clamp(v.stageT / 1, 0, 1);
+  let noise = 0, amp = 0;
+  if (n.stage === "associating" || (!n.stage && !n.connected)) noise = 6;
+  else if (n.stage === "authenticating") { noise = 6 * (1 - q); amp = 5 * q; }
+  else if (n.stage === "address") amp = 5 - 3 * q;
+  else amp = 2 * (1 - easeOut(v.act));
+  const tt = motion ? t : 0, steps = Math.max(8, Math.round(len / 3));
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i++) {
+    const sd = len * i / steps, env = Math.sin(Math.PI * i / steps);
+    const nz = noise * (Math.sin(sd * .9 + tt * 23) * .5 + Math.sin(sd * 2.3 - tt * 31) * .3 + Math.sin(sd * .37 + tt * 11) * .2);
+    const off = env * (nz + amp * Math.sin(sd / 9 - tt * 9));
+    const x = L.ax + L.ux * sd - L.uy * off, y = L.ay + L.uy * sd + L.ux * off;
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  }
+  const settled = n.connected ? .5 + .5 * easeOut(v.act) : 0;
+  ctx.strokeStyle = rgb(...(noise > 3 ? CYAN : BRIGHT), .55 + .4 * settled + .2 * (amp > 0)); ctx.lineWidth = 1.1; ctx.lineJoin = "round"; ctx.stroke();
+}
+// C · Four 45° corner brackets close in on the target, breathe while it
+// authenticates, widen to fit the relay beacon for the address, then snap and fade.
+function drawLock(n, motion) {
+  const v = n.vis, a = aim(n), tt = motion ? t : 0;
+  let half, alpha = 1, col = BRIGHT;
+  if (n.stage === "associating") { const q = easeOut(clamp(v.stageT / .8, 0, 1)); half = a.r + 10 + 50 * (1 - q); alpha = .4 + .6 * q; }
+  else if (n.stage === "authenticating") half = a.r + 10 + 2 * Math.sin(tt * TAU / .45);
+  else if (n.stage === "address") half = a.r + 10;
+  else if (n.connected && v.act >= 0) { const q = easeOut(v.act); half = a.r + 10 - 4 * Math.sin(Math.PI * Math.min(1, q * 2)); alpha = 1 - q; }
+  else if (v.shake > 0) { half = a.r + 10 + 24 * (1 - v.shake); alpha = v.shake; col = AMBER; }
+  else return;
+  const rot = n.stage === "associating" ? (1 - easeOut(clamp(v.stageT / .8, 0, 1))) * Math.PI / 4 : 0, arm = Math.max(5, half * .35);
+  ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(rot);
+  ctx.strokeStyle = rgb(...col, alpha); ctx.lineWidth = 1.4; ctx.lineCap = "butt";
+  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    ctx.beginPath(); ctx.moveTo(sx * half, sy * (half - arm)); ctx.lineTo(sx * half, sy * half); ctx.lineTo(sx * (half - arm), sy * half); ctx.stroke();
+  }
+  ctx.restore();
+}
+// B · Mothership launches a relay satellite. It flies a curved course to the
+// target while associating, orbits it while authenticating and while the
+// address comes, then the link draws back from it to Mothership. It stays in a
+// slow orbit (10 s) as the relay while connected.
+function satPos(n) {
+  const v = n.vis, a = aim(n), rx = a.r + 13, ry = rx * .42, tilt = -.3;
+  const orbit = ang => { const ex = Math.cos(ang) * rx, ey = Math.sin(ang) * ry;
+    return {x: a.x + ex * Math.cos(tilt) - ey * Math.sin(tilt), y: a.y + ex * Math.sin(tilt) + ey * Math.cos(tilt), front: Math.sin(ang) > 0}; };
+  if (n.stage === "associating") {
+    const q = easeInOut(clamp(v.stageT / .9, 0, 1)), end = orbit(v.orbit);
+    const mx = (mother.x + end.x) / 2, my = (mother.y + end.y) / 2, dx = end.x - mother.x, dy = end.y - mother.y;
+    const cx = mx - dy * .25, cy = my + dx * .25, u = 1 - q;
+    return {x: u * u * mother.x + 2 * u * q * cx + q * q * end.x, y: u * u * mother.y + 2 * u * q * cy + q * q * end.y, front: true, path: [mother.x, mother.y, cx, cy, q]};
+  }
+  const o = orbit(v.orbit);
+  if (n.connected && v.act >= 0) { const q = easeInOut(v.act); return {x: o.x + (a.x - o.x) * q, y: o.y + (a.y - o.y) * q, front: true, dock: q}; }
+  return o;
+}
+function drawSat(n, front, motion) {
+  const v = n.vis;
+  const on = n.stage === "associating" || n.stage === "authenticating" || n.stage === "address" || (n.connected && !n.stage && v.act >= 0);
+  const fade = on ? 1 : v.shake;
+  if (fade <= .01 || v.shown <= .01) return;
+  const p = satPos(n); if (p.front !== front) return;
+  ctx.save(); ctx.globalAlpha = fade * (p.front ? 1 : .5) * (1 - (p.dock ?? 0));
+  if (p.path && motion) {
+    // Dotted wake along the course already flown.
+    const [x0, y0, cx, cy, q] = p.path; ctx.setLineDash([1.5, 4]); ctx.beginPath(); ctx.moveTo(x0, y0);
+    for (let i = 1; i <= 16; i++) { const s = q * i / 16, u = 1 - s; ctx.lineTo(u * u * x0 + 2 * u * s * cx + s * s * p.x, u * u * y0 + 2 * u * s * cy + s * s * p.y); }
+    ctx.strokeStyle = rgb(...WZ, .4); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.translate(p.x, p.y); ctx.rotate(Math.atan2(mother.y - p.y, mother.x - p.x) + Math.PI / 2);
+  ctx.strokeStyle = rgb(...WB, .9); ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(-2.5, 0); ctx.moveTo(2.5, 0); ctx.lineTo(7, 0); ctx.stroke();   // solar panels
+  ctx.fillStyle = "#0b1c24"; ctx.fillRect(-2.2, -2.2, 4.4, 4.4); ctx.strokeRect(-2.2, -2.2, 4.4, 4.4);
+  const blink = motion ? (Math.sin(t * TAU / .5) > .6 ? 1 : .3) : 1;
+  ctx.beginPath(); ctx.arc(0, -4, 1.1, 0, TAU); ctx.fillStyle = rgb(...WB, n.connected ? 1 : blink); ctx.fill();
+  ctx.restore();
+}
+const BLINK = {2.4: 1.6, 5: .9, 6: .55};
+function drawNet(n, motion) {
+  const v = n.vis; if (v.shown <= .01) return;
+  const s = .55 + .45 * n.sig / 100, shake = v.shake > 0 ? Math.sin(v.shake * 40) * 4 * v.shake : 0;
+  const x = v.x + shake, y = v.y, m = easeOut(v.morph);
+  ctx.save(); ctx.globalAlpha = v.shown;
+  const warn = n.connected && n.conn !== "full" && !n.stage;
+  const col = warn ? AMBER : CYAN;
+  // Beacon diamond fades as the station unfolds.
+  if (m < 1) {
+    const r = bodyR({...n, connected: false, vis: {morph: 0}}) * (1 + m * .8);
+    ctx.globalAlpha = v.shown * (1 - m);
+    ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath();
+    ctx.fillStyle = "rgba(8,22,30,.9)"; ctx.fill();
+    ctx.strokeStyle = v.flash > .05 ? rgb(...WB, .6 + .4 * v.flash) : rgb(...WC, named(n) ? .35 + .6 * s : .3); ctx.lineWidth = 1.1; ctx.stroke();
+    // Band light.
+    const per = BLINK[n.band], ph = motion ? ((t / per + v.blink) % 1) : .5;
+    const lit = motion ? (ph < .14 ? 1 : .25) : .7;
+    ctx.beginPath(); ctx.arc(x, y, named(n) ? 1.8 : 1.2, 0, TAU); ctx.fillStyle = rgb(...WB, lit * (named(n) ? 1 : .5)); ctx.fill();
+    if (lit > .9) { ctx.beginPath(); ctx.arc(x, y, 4.5, 0, TAU); ctx.fillStyle = rgb(...WZ, .18); ctx.fill(); }
+  }
+  if (m > 0 && relayMode() !== "station") { ctx.globalAlpha = v.shown * Math.min(1, m * 1.6); drawRelayBeacon(n, earthGeom(n, m), shake, motion); }
+  // Old: chamfered octagon body, Wi-Fi glyph, turning ring of four segments.
+  if (m > 0 && relayMode() === "station") {
+    ctx.globalAlpha = v.shown * m;
+    const R = 15 * (.6 + .4 * m);
+    const g = ctx.createRadialGradient(x - R * .4, y - R * .4, R * .1, x, y, R * 1.2);
+    g.addColorStop(0, "#1f4553"); g.addColorStop(1, "#08141b");
+    octagon(x, y, R); ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = v.flash > .05 ? rgb(...WB, .6 + .4 * v.flash) : rgb(...col, .95); ctx.lineWidth = 1.2; ctx.stroke();
+    octagon(x, y, R - 3); ctx.strokeStyle = rgb(...col, .2); ctx.lineWidth = .8; ctx.stroke();
+    wifiGlyph(x, y - 2, n.sig, .95, warn ? AMBER : BRIGHT);
+    const rr = R + 7, pending = n.stage === "address";
+    ctx.lineWidth = 1.3; ctx.lineCap = "butt";
+    if (pending) { ctx.setLineDash([3, 3]); ctx.lineDashOffset = motion ? -t * 18 : 0; ctx.beginPath(); ctx.arc(x, y, rr, 0, TAU); ctx.strokeStyle = rgb(...WC, .7); ctx.stroke(); ctx.setLineDash([]); }
+    else for (let i = 0; i < 4; i++) {
+      const a0 = v.ring + i * TAU / 4;
+      ctx.beginPath(); ctx.arc(x, y, rr, a0, a0 + TAU / 4 - .5); ctx.strokeStyle = rgb(...col, .75); ctx.stroke();
+    }
+  }
+  // Lock glows while authenticating.
+  ctx.globalAlpha = v.shown;
+  // Label: inward from the edge.
+  if (named(n)) {
+    // A free-spot label sits under the beacon like a Bluetooth name; burst rings pass under it.
+    const r = (m > .5 ? (v.slotMode === "edge" ? 12 + RELAY_REACH : EARTH_R + 4) : bodyR({...n, connected: false, vis: {morph: 0}})) + 8;
+    ctx.font = (n.connected || n.stage ? "600 " : "") + "10px 'Chakra Petch', sans-serif"; ctx.textBaseline = "middle";
+    const text = labelText(n), tw = ctx.measureText(text).width, a = n.connected || n.stage ? .95 : .45 + .5 * s;
+    const extra = secured(n) ? 10 : 0, total = extra + tw + 6 + 13 + (n.aps > 1 ? 16 : 0);
+    let lx, ly;
+    if (v.nx > 0) { lx = x + r; ly = y; } else if (v.nx < 0) { lx = x - r - total; ly = y; } else { lx = x - total / 2; ly = y + r + 4; }
+    if (secured(n)) lockGlyph(lx + 3, ly, a, n.stage === "authenticating");
+    ctx.fillStyle = warn ? rgb(...AMBER, .95) : `rgba(207,230,236,${a})`; ctx.textAlign = "left";
+    ctx.fillText(text, lx + extra, ly);
+    barsGlyph(lx + extra + tw + 6, ly + 3, n.sig, a);
+    if (n.aps > 1) { ctx.fillStyle = `rgba(150,180,190,${a * .8})`; ctx.fillText(`×${n.aps}`, lx + extra + tw + 21, ly); }
+    const sub = n.stage ? STAGE_TEXT[n.stage] : n.connected ? (n.conn === "portal" ? "Sign-in required" : n.conn === "limited" ? "No internet" : null) : null;
+    if (sub) { ctx.font = "10px 'Chakra Petch', sans-serif"; ctx.fillStyle = warn ? rgb(...AMBER, .9) : rgb(...WC, .9); ctx.fillText(sub, lx + extra, ly + 13); }
+  }
+  ctx.restore();
+}
+
+// ---- Update -----------------------------------------------------------------------
+function update(dt, motion) {
+  const k = dt * rate();
+  runTimers();
+  if (motion) for (const s of fleet) steer(s, dt);
+  if (scan.on && !scan.nmDone && t - scan.start >= SCAN_S) { scan.nmDone = true; render(); }
+  if (scan.on && scan.nmDone) {
+    // NetworkManager is done; the sonar runs until a ring has reached every network it found.
+    if (!nets.some(n => n.found && !n.revealed)) { scan.on = false; scan.lastEnd = t; render(); }
+    else if (motion && !scan.pings.length) scan.pings.push({r: 0, prev: 0});
+  }
+  scan.open = motion ? clamp(scan.open + (scan.on ? 1 : -1) * k / .14, 0, 1) : scan.on ? 1 : 0;
+  if (motion) {
+    const R = reachR();
+    if (scan.on && !scan.nmDone && t >= scan.nextPing) { scan.pings.push({r: 0, prev: 0}); scan.nextPing = t + PING_EVERY / rate(); }
+    if ($("btToo").checked && t >= btScan.nextPing) { btScan.pings.push({r: 0, prev: 0}); btScan.nextPing = t + PING_EVERY; }
+    for (const p of scan.pings) { p.prev = p.r; p.r += PING_SPEED * k; }
+    for (const p of btScan.pings) { p.prev = p.r; p.r += PING_SPEED * dt; }
+    scan.pings = scan.pings.filter(p => p.r < R); btScan.pings = btScan.pings.filter(p => p.r < R);
+  }
+  let changed = false;
+  for (const n of nets) {
+    if (scan.on && !n.found && t - scan.start >= n.foundAt / rate()) { n.found = true; n.revealed = !motion; changed = true; }
+    if (scan.on && n.found && !n.revealed) {
+      const v = n.vis;
+      const d = Math.hypot(v.x - mother.x, v.y - mother.y);
+      const hit = scan.pings.some(p => p.prev < d && p.r >= d);
+      if (hit) { n.revealed = true; n.vis.flash = 1; changed = true; }
+    }
+    const v = n.vis, want = wantLevel(n);
+    const before = v.shown;
+    v.shown = !motion ? want : v.shown < want ? Math.min(want, v.shown + k / .3) : Math.max(want, v.shown - k / .5);
+    if ((before < .5) !== (v.shown < .5)) changed = true;
+    const beamWant = (n.stage && n.stage !== "disconnecting") || (n.connected && !n.stage && (v.act >= 0 || v.head >= 0)) ? 1 : 0;
+    v.beam = motion ? clamp(v.beam + (beamWant ? 1 / .3 : -1 / .25) * k, 0, 1) : beamWant;
+    const morphWant = n.connected && n.stage !== "disconnecting" || n.stage === "address" ? 1 : 0;
+    v.morph = motion ? clamp(v.morph + (morphWant ? 1 : -1) * k / .45, 0, 1) : morphWant;
+    if (v.head >= 0) { v.head += k / .2; if (v.head >= 1) v.head = -1; }
+    if (v.lastStage !== n.stage) { v.lastStage = n.stage; v.stageT = 0; }
+    if (motion) v.stageT += k; else v.stageT = 9;
+    if (v.act >= 0) { v.act = motion ? v.act + k / ACT_S[animMode()] : 1; if (v.act >= 1) v.act = -1; }
+    if (motion) v.orbit += k * TAU / (n.connected && !n.stage ? 10 : 1.2);
+    if (n.stage === "authenticating") v.auth += k / .45; else v.auth = 0;
+    if (motion && n.connected) {
+      v.ring += k * TAU / 12;
+      const kb = +$("traffic").value, sp = 30 + 40 * Math.log10(kb + 1);
+      v.down += k * sp; v.up += k * sp * .8; v.hb += k;
+    }
+    relayUpdate(n, k, motion);
+    v.shake = Math.max(0, v.shake - k / .45);
+    v.flash *= Math.exp(-dt * 5);
+  }
+  if (changed) render();
+  $("scanMeter").textContent = scan.on ? `Scanning · ${nets.filter(n => n.found).length} found` : connected() ? `On · ${connected().ssid}` : $("radio").checked ? "On · not connected" : "Off";
+}
+
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; t += dt;
+  const motion = motionOn();
+  update(dt, motion);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  drawFrame();
+  ctx.save(); ctx.beginPath(); ctx.rect(frame.x + 6, frame.y + 6, frame.w - 12, frame.h - 12); ctx.clip();
+  const focus = $("zoom").checked && (nets.find(n => n.stage && n.stage !== "disconnecting") || connected());
+  if (focus) { const g = earthGeom(focus), z = 3;
+    const fx = clamp(focus.connected ? g.x : focus.vis.x, frame.x + W / (2 * z), frame.x + frame.w - W / (2 * z)), fy = clamp(focus.connected ? g.y : focus.vis.y, frame.y + H / (2 * z), frame.y + frame.h - H / (2 * z));
+    ctx.translate(W / 2, H / 2); ctx.scale(z, z); ctx.translate(-fx, -fy); void g; }
+  drawScan(motion);
+  drawRuler();
+  for (const n of nets) drawUplink(n, motion);
+  const anim = animMode();
+  if (anim === "sat") for (const n of nets) drawSat(n, false, motion);
+  for (const n of nets) drawNet(n, motion);
+  if (anim === "sat") for (const n of nets) drawSat(n, true, motion);
+  if (anim === "lock") for (const n of nets) drawLock(n, motion);
+  for (const s of fleet) drawHull(s);
+  ctx.restore();
+  if (selected) placeCard();
+  requestAnimationFrame(tick);
+}
+nets.forEach(place);   // after every helper it uses is defined
+document.fonts.ready.then(render);
+render();
+// Open mid-scan: start one scan and pre-roll 3 s so the first view shows it.
+$("scan").click();
+function preroll(sec) { for (let i = 0; i < sec * 60; i++) { t += 1 / 60; update(1 / 60, motionOn()); } }
+preroll(3);
+window.wifiPreview = {preroll};
+requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

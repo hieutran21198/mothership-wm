@@ -2,9 +2,11 @@
 
 #include "systems-board.h"
 #include "systems-bluetooth.h"
+#include "systems-wifi.h"
 #include "analog-button.h"
 #include "analog-glass.h"
 #include "home-panel.h"
+#include "overlay-unfold.h"
 #include "shell-type.h"
 #include <math.h>
 #include <stdlib.h>
@@ -15,9 +17,8 @@ extern void panelSystemsSound(int,char *,int);
 
 enum { OP_SINK, OP_SINK_VOLUME, OP_SINK_MUTE, OP_SOURCE, OP_SOURCE_VOLUME, OP_SOURCE_MUTE };
 enum { BOARD_WIDTH=560, BOARD_MIN_HEIGHT=480, HEADER=50, FOOTER=50, GUT=30, ROW=38, BT_ROW=44,
-	MAX_SINKS=6, MAX_SOURCES=5, MAX_PAIRED=5, RADAR_HEIGHT=200, MAX_ITEMS=96 };
-#define OPEN_MS 120.
-#define CLOSE_MS 140.
+	MAX_SINKS=6, MAX_SOURCES=5, MAX_PAIRED=5, RADAR_HEIGHT=200, MAX_ITEMS=96,
+	MODULES=3, MAX_NETS=7, NET_ERR_H=14, NET_PW_H=34, NET_CONFIRM_H=50, PW_MAX_CHARS=128 };
 #define FADE_IN_MS 150.
 #define FADE_OUT_MS 180.
 #define HEAD_MS 200.
@@ -29,8 +30,7 @@ G_DECLARE_FINAL_TYPE(SystemsFrame,systems_frame,SYSTEMS,FRAME,GtkWidget)
 struct _SystemsFrame { GtkWidget parent; GtkWidget *child; };
 G_DEFINE_TYPE(SystemsFrame,systems_frame,GTK_TYPE_WIDGET)
 
-static double unfold,unfold_target,unfold_from; // 0 closed, 1 open
-static gint64 unfold_start; // frame time of the first frame of this run
+static struct overlay_unfold unfold;
 static int unfold_anchor_x;
 
 static void frame_dispose(GObject *o) {
@@ -47,16 +47,12 @@ static void frame_allocate(GtkWidget *w,int width,int height,int baseline) {
 	if(f->child) gtk_widget_allocate(f->child,width,height,baseline,NULL);
 }
 static double ease(double t) {t=CLAMP(t,0,1);return t<.5?4*t*t*t:1-pow(-2*t+2,3)/2;}
-static double ease_out(double t) {t=CLAMP(t,0,1);return t*(2-t);}
 static void frame_snapshot(GtkWidget *w,GtkSnapshot *s) {
 	SystemsFrame *f=SYSTEMS_FRAME(w);
 	if(!f->child) return;
-	double W=gtk_widget_get_width(w),H=gtk_widget_get_height(w),u=unfold;
-	if(u>=1) {gtk_widget_snapshot_child(w,f->child,s);return;}
-	if(W<=0 || H<=0) return;
-	double anchor=CLAMP(unfold_anchor_x,0,W),t=ease_out(u);
-	double left=anchor*(1-t);
-	gtk_snapshot_push_clip(s,&GRAPHENE_RECT_INIT(left,0,W*t,H));
+	if(unfold.progress>=1.) {gtk_widget_snapshot_child(w,f->child,s);return;}
+	if(gtk_widget_get_width(w)<=0 || gtk_widget_get_height(w)<=0) return;
+	overlay_unfold_clip(s,w,unfold_anchor_x,unfold.progress);
 	gtk_widget_snapshot_child(w,f->child,s);
 	gtk_snapshot_pop(s);
 }
@@ -72,7 +68,9 @@ static void systems_frame_init(SystemsFrame *f) {(void)f;}
 /* ---------- state ---------- */
 struct snd { char *name,*desc,*kind,*icon; int percent; gboolean muted,def; };
 enum item_kind { IT_CLOSE=1, IT_MODULE, IT_SINK, IT_SOURCE, IT_OUT_MUTE, IT_OUT_LEVEL, IT_IN_MUTE, IT_IN_LEVEL,
-	IT_POWER, IT_PAIRED, IT_PAIRED_ACT, IT_SCAN, IT_NEAR, IT_CONFIRM, IT_REJECT };
+	IT_POWER, IT_PAIRED, IT_PAIRED_ACT, IT_SCAN, IT_NEAR, IT_CONFIRM, IT_REJECT, IT_WPOWER, IT_WSCAN,
+	// Network rows and their parts; every kind from IT_NET on belongs to one row.
+	IT_NET, IT_NET_ACT, IT_NET_FORGET, IT_NET_PORTAL, IT_NET_PASS, IT_NET_SHOW, IT_NET_KEEP, IT_NET_FORGET_OK };
 struct item { int kind,index; double x,y,w,h; gboolean focusable; };
 struct glow { int key; double a; };
 
@@ -108,6 +106,15 @@ static guint forget_timer;
 static char entry[8];
 static GHashTable *dot_radius;
 static gboolean scan_on_ready;
+static void (*opener)(enum systems_module);
+// Network: first listed row, the row asking for a password, a submitted
+// password waiting for NetworkManager, a row to focus when it appears, and a
+// row confirming Forget. The typed password lives only in pw.
+static int net_first;
+static char *pw_key,*pw_wait,*net_want,*confirm_key,*pw_error;
+static char pw[PW_MAX_CHARS*4+4];
+static size_t pw_caret;
+static gboolean pw_show,wifi_scan_ready;
 
 static int key_of(int kind,int index) {return kind*256+index;}
 static void snd_clear(GArray *a) {
@@ -131,7 +138,10 @@ static void motion_refresh(void) {
 	motion=allowed;
 }
 static void ensure_tick(void);
-static void redraw(void) {if(canvas) gtk_widget_queue_draw(canvas);ensure_tick();}
+static void resize(void);
+// Network rows grow for an error, the password field or a confirmation, so
+// every redraw also fits the board to its content.
+static void redraw(void) {resize();if(canvas) gtk_widget_queue_draw(canvas);ensure_tick();}
 
 /* ---------- drawing helpers ---------- */
 static void rgba(cairo_t *cr,unsigned rgb,double a) {
@@ -220,6 +230,10 @@ static void glyph_path(cairo_t *cr,const char *g) {
 	} else if(!strcmp(g,"bt")) {
 		cairo_move_to(cr,6,6.5);cairo_line_to(cr,14,13.5);cairo_line_to(cr,10,17);cairo_line_to(cr,10,3);
 		cairo_line_to(cr,14,6.5);cairo_line_to(cr,6,13.5);
+	} else if(!strcmp(g,"wifi")) {
+		// Three arcs over a dot.
+		for(int i=0;i<3;i++) {cairo_new_sub_path(cr);cairo_arc(cr,10,15.5,3.8+i*3.6,-.75*G_PI,-.25*G_PI);}
+		cairo_new_sub_path(cr);cairo_arc(cr,10,15.5,.6,0,2*G_PI);
 	} else if(!strcmp(g,"close")) {
 		cairo_move_to(cr,5.5,5.5);cairo_line_to(cr,14.5,14.5);cairo_move_to(cr,14.5,5.5);cairo_line_to(cr,5.5,14.5);
 	} else {
@@ -337,11 +351,121 @@ static gboolean card_shown(void) {
 	const struct bt_pairing *p=bt_pairing();
 	return p->path!=NULL;
 }
+static GPtrArray *net_list(int *hidden) {
+	if(hidden) *hidden=0;
+	return wifi_state()==WIFI_ON?wifi_networks(hidden):NULL;
+}
+static int net_total(void) {GPtrArray *l=net_list(NULL);return l?(int)MIN(l->len,200):0;}
+static const struct wifi_network *net_at(int i) {
+	GPtrArray *l=net_list(NULL);
+	return l && i>=0 && i<net_total()?g_ptr_array_index(l,i):NULL;
+}
+static int net_index(const char *key) {
+	for(int i=0;i<net_total();i++) if(!g_strcmp0(net_at(i)->key,key)) return i;
+	return -1;
+}
+static gboolean net_connecting(const struct wifi_network *n) {
+	return !n->connected && n->stage>=WIFI_STAGE_ASSOCIATING && n->stage<=WIFI_STAGE_ADDRESS;
+}
+static gboolean net_portal(const struct wifi_network *n) {return n->connected && wifi_connectivity()==WIFI_NET_PORTAL;}
+static const char *net_message(const struct wifi_network *n) {
+	return pw_error && !g_strcmp0(pw_key,n->key)?pw_error:n->error;
+}
+static gboolean net_asks(const struct wifi_network *n) {return pw_key && !strcmp(pw_key,n->key);}
+static gboolean net_confirming(const struct wifi_network *n) {return confirm_key && !strcmp(confirm_key,n->key);}
+// A row is 44 px; its error line, password field and Forget confirmation
+// follow it in that order.
+static double net_height(const struct wifi_network *n) {
+	return BT_ROW+(net_message(n)?NET_ERR_H:0)+(net_asks(n)?NET_PW_H:0)+(net_confirming(n)?NET_CONFIRM_H:0);
+}
+static const char *net_act(const struct wifi_network *n,gboolean *off) {
+	*off=n->busy && !net_connecting(n);
+	return n->connected?"Disconnect":net_connecting(n)?"Cancel":"Connect";
+}
+static double label_width(const char *s) {return g_utf8_strlen(s,-1)*7.2+22;}
+struct net_rows { double radio,label,rows,tail; int first,count,total,hidden; };
+// The rows that fit, starting at net_first; at most MAX_NETS.
+static struct net_rows net_rows(void) {
+	struct net_rows r={0};
+	r.radio=HEADER+12;
+	r.label=r.radio+(wifi_adapter_error()?78:62);
+	r.rows=r.label+16;
+	net_list(&r.hidden);
+	r.total=net_total();
+	double room=avail_height-FOOTER-24-r.rows,used=0;
+	net_first=CLAMP(net_first,0,MAX(0,r.total-1));
+	for(int i=net_first;i<r.total && r.count<MAX_NETS;i++) {
+		double h=net_height(net_at(i));
+		if(r.count && used+h>room) break;
+		used+=h;r.count++;
+	}
+	while(net_first>0 && r.count<MAX_NETS) {
+		double h=net_height(net_at(net_first-1));
+		if(used+h>room) break;
+		net_first--;used+=h;r.count++;
+	}
+	r.first=net_first;
+	r.tail=r.rows+MAX(used,BT_ROW)+8;
+	return r;
+}
+// Scroll the list so row i shows.
+static void net_reveal(int i) {
+	if(i<0) return;
+	if(i<net_first) net_first=i;
+	for(int guard=0;guard<256;guard++) {
+		struct net_rows r=net_rows();
+		if(i<r.first+r.count || r.first>=i) break;
+		net_first++;
+	}
+}
+static gboolean net_hot(int i) {
+	return (focus_kind>=IT_NET && focus_index==i) || (hover_key>=0 && hover_key/256>=IT_NET && hover_key%256==i);
+}
+static void layout_network(void) {
+	double cx=CX(),cw=CW();
+	enum wifi_state st=wifi_state();
+	if(st==WIFI_LOADING || st==WIFI_NO_SERVICE || st==WIFI_NO_ADAPTER) return;
+	struct net_rows r=net_rows();
+	if(st!=WIFI_BLOCKED) {
+		add_item(IT_WPOWER,0,cx+cw-104,r.radio+6,48,26,FALSE);
+		add_item(IT_WPOWER,1,cx+cw-50,r.radio+6,48,26,FALSE);
+		add_item(IT_WPOWER,2,cx-6,r.radio-2,cw+12,40,TRUE);
+	}
+	if(st!=WIFI_ON) return;
+	add_item(IT_WSCAN,0,cx+cw-64,r.label-13,64,26,TRUE);
+	double y=r.rows;
+	for(int i=r.first;i<r.first+r.count;i++) {
+		const struct wifi_network *n=net_at(i);
+		gboolean off;
+		const char *act=net_act(n,&off);
+		double right=cx+cw,bw=label_width(act),p=y+40;
+		add_item(IT_NET,i,cx-6,y-3,cw+12,40,TRUE);
+		add_item(IT_NET_ACT,i,right-bw,y+4,bw,26,FALSE);right-=bw+6;
+		if(net_portal(n)) {bw=label_width("Sign in…");add_item(IT_NET_PORTAL,i,right-bw,y+4,bw,26,TRUE);right-=bw+6;}
+		// Forget… shows on the row in use; Backspace reaches it when Sign in… takes the room.
+		if(n->saved && !n->busy && !net_confirming(n) && net_hot(i) && !net_portal(n)) {
+			bw=label_width("Forget…");
+			add_item(IT_NET_FORGET,i,right-bw,y+4,bw,26,FALSE);
+		}
+		if(net_message(n)) p+=NET_ERR_H;
+		if(net_asks(n)) {
+			add_item(IT_NET_PASS,i,cx+30,p,cw-30-66,26,TRUE);
+			add_item(IT_NET_SHOW,i,cx+cw-58,p,58,26,TRUE);
+			p+=NET_PW_H;
+		}
+		if(net_confirming(n)) {
+			add_item(IT_NET_KEEP,i,cx+cw-210,p+18,76,26,TRUE);
+			add_item(IT_NET_FORGET_OK,i,cx+cw-128,p+18,128,26,TRUE);
+		}
+		y+=net_height(n);
+	}
+}
 static void layout_items(void) {
 	n_items=0;
 	add_item(IT_CLOSE,0,width-44,12,28,26,FALSE);
-	for(int i=0;i<2;i++) add_item(IT_MODULE,i,12,HEADER+12+i*60,rail_width(),52,FALSE);
+	for(int i=0;i<MODULES;i++) add_item(IT_MODULE,i,12,HEADER+12+i*60,rail_width(),52,FALSE);
 	double cx=CX(),cw=CW();
+	if(module==SYSTEMS_NETWORK) {layout_network();return;}
 	if(module==SYSTEMS_SOUND) {
 		if(sound_error || !sound_known) return;
 		struct sound_rows r=sound_rows();
@@ -389,6 +513,7 @@ static int needed_height(void) {
 	int h=BOARD_MIN_HEIGHT;
 	h=MAX(h,(int)sound_rows().bottom+FOOTER);
 	h=MAX(h,(int)bt_rows().bottom+FOOTER);
+	h=MAX(h,(int)net_rows().tail+24+FOOTER);
 	return MIN(h,avail_height);
 }
 static void resize(void) {
@@ -429,6 +554,8 @@ static void focus_fix(void) {
 		if(find_item(IT_SINK,idx)) {focus_kind=IT_SINK;focus_index=idx;return;}
 	}
 	if(card_shown() && find_item(IT_CONFIRM,0)) {focus_kind=IT_CONFIRM;focus_index=0;return;}
+	// Network starts on the first network row, so Enter never turns Wi-Fi off by surprise.
+	if(module==SYSTEMS_NETWORK) for(int i=0;i<n_items;i++) if(items[i].kind==IT_NET) {focus_kind=IT_NET;focus_index=items[i].index;return;}
 	focus_nth(0);
 }
 
@@ -452,6 +579,11 @@ static void glows_snap(void) {
 }
 static gboolean glows_step(double dt) {
 	gboolean moving=FALSE;
+	// Drop settled glows of items that are gone (scrolled network rows).
+	int kept=0;
+	for(int i=0;i<n_glows;i++)
+		if(glows[i].a>0 || find_item(glows[i].key/256,glows[i].key%256)) glows[kept++]=glows[i];
+	n_glows=kept;
 	for(int i=0;i<n_items;i++) if(items[i].focusable) glow_slot(key_of(items[i].kind,items[i].index));
 	for(int i=0;i<n_glows;i++) {
 		int kind=glows[i].key/256,index=glows[i].key%256;
@@ -472,8 +604,8 @@ static void draw_header(cairo_t *cr) {
 	struct item *c=find_item(IT_CLOSE,0);
 	if(c) button(cr,c->x,c->y,c->w,c->h,NULL,"close",FALSE,FALSE,hover_key==key_of(IT_CLOSE,0),FALSE);
 	cairo_rectangle(cr,14,HEADER,width-28,1);rgba(cr,0x2a3f4c,1);cairo_fill(cr);
-	const char *names[]={"Sound","Bluetooth"};
-	for(int i=0;i<2;i++) {
+	const char *names[]={"Sound","Bluetooth","Network"};
+	for(int i=0;i<MODULES;i++) {
 		double y=HEADER+12+i*60;
 		gboolean sel=module==i;
 		if(sel) item_highlight(cr,12,y,rail_width(),52,1);
@@ -485,6 +617,13 @@ static void draw_header(cairo_t *cr) {
 			g=d && d->muted?"speaker-muted":"speaker";
 			status=sound_error?g_strdup("Unavailable"):!d?g_strdup(sound_known?"No output":"Loading…"):
 				d->muted?g_strdup_printf("Muted · %s",d->desc):g_strdup_printf("%d%% · %s",d->percent,d->desc);
+		} else if(i==2) {
+			g="wifi";
+			enum wifi_state st=wifi_state();
+			const struct wifi_network *n=st==WIFI_ON?net_at(0):NULL;
+			status=g_strdup(st==WIFI_LOADING?"Loading…":st==WIFI_NO_SERVICE?"Unavailable":st==WIFI_NO_ADAPTER?"No adapter":
+				st==WIFI_BLOCKED?"Blocked":st==WIFI_OFF?"Off":NULL);
+			if(!status) status=n && n->connected?g_strdup_printf("%s · %d%%",n->ssid,n->strength):g_strdup("Not connected");
 		} else {
 			enum bt_state st=bt_state(NULL);
 			int on=0;GPtrArray *p=bt_paired();
@@ -505,8 +644,19 @@ static void draw_footer(cairo_t *cr) {
 	struct {const char *keys[2];const char *cap;} groups[]={{{"Tab",NULL},"module"},{{"W","S"},"move"},
 		{{"A","D"},module==SYSTEMS_SOUND?"level":"power"},{{"Enter",NULL},"choose"},
 		{{"Space",NULL},module==SYSTEMS_SOUND?"mute":"toggle"},{{"Esc",NULL},NULL}};
+	if(module==SYSTEMS_NETWORK && focus_kind==IT_NET_PASS) {
+		// Typing: W / A / S / D are text, so the guide names the keys that still act.
+		groups[0].keys[0]="↑";groups[0].keys[1]="↓";groups[0].cap="move";
+		groups[1].keys[0]="Enter";groups[1].keys[1]=NULL;groups[1].cap="join";
+		groups[2].keys[0]="Ctrl";groups[2].keys[1]="V";groups[2].cap="paste";
+		groups[3].keys[0]="Esc";groups[3].keys[1]=NULL;groups[3].cap="cancel";
+		groups[4].keys[0]=NULL;groups[5].keys[0]=NULL;
+	} else if(module==SYSTEMS_NETWORK && focus_kind==IT_NET && net_at(focus_index) && net_at(focus_index)->saved) {
+		groups[4].keys[0]="Bksp";groups[4].cap="forget";
+	}
 	double x=16;
 	for(size_t g=0;g<G_N_ELEMENTS(groups);g++) {
+		if(!groups[g].keys[0]) continue;
 		for(int k=0;k<2 && groups[g].keys[k];k++) {double w;keycap(cr,x,fy,groups[g].keys[k],&w);x+=w+4;}
 		if(groups[g].cap) x+=text(cr,groups[g].cap,x+2,fy+10,0,10,PANGO_WEIGHT_NORMAL,0x5d7180,1,0,FALSE)+14;
 		else x+=6;
@@ -590,9 +740,9 @@ static void draw_sound(cairo_t *cr) {
 		draw_level(cr,set,set?r.in_level:r.out_level);
 	}
 }
-static void draw_message(cairo_t *cr,const char *title,const char *body) {
+static void draw_message(cairo_t *cr,const char *g,const char *title,const char *body) {
 	double cx=CX(),cw=CW();
-	glyph(cr,"bt",cx,HEADER+22,.9,0x9fb3c0,1);
+	glyph(cr,g,cx,HEADER+22,.9,0x9fb3c0,1);
 	text(cr,title,cx+28,HEADER+32,cw-28,13,PANGO_WEIGHT_SEMIBOLD,0xe6f1f6,1,0,FALSE);
 	if(body) text(cr,body,cx+28,HEADER+50,cw-28,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
 }
@@ -684,8 +834,8 @@ static void draw_bluetooth(cairo_t *cr) {
 	const char *adapter=NULL;
 	enum bt_state st=bt_state(&adapter);
 	double cx=CX(),cw=CW();
-	if(st==BT_LOADING) {draw_message(cr,"Looking for Bluetooth…",NULL);return;}
-	if(st==BT_NO_ADAPTER) {draw_message(cr,"No Bluetooth adapter","bluetoothd is not running or no adapter is present.");return;}
+	if(st==BT_LOADING) {draw_message(cr,"bt","Looking for Bluetooth…",NULL);return;}
+	if(st==BT_NO_ADAPTER) {draw_message(cr,"bt","No Bluetooth adapter","bluetoothd is not running or no adapter is present.");return;}
 	struct bt_rows r=bt_rows();
 	item_highlight(cr,cx-6,r.adapter-2,cw+12,40,glow_of(IT_POWER,2));
 	text(cr,"Adapter",cx,r.adapter+12,0,13,PANGO_WEIGHT_SEMIBOLD,0xe6f1f6,1,0,FALSE);
@@ -737,6 +887,7 @@ static void draw_bluetooth(cairo_t *cr) {
 		double spin=motion?sweep*2*G_PI:0;
 		double dash[]={6,4};
 		cairo_set_dash(cr,dash,2,spin*4);
+		cairo_new_path(cr);
 		cairo_arc(cr,sx,sy,4,0,2*G_PI);rgba(cr,0x56d4dd,1);cairo_set_line_width(cr,1.4);cairo_stroke(cr);
 		cairo_set_dash(cr,NULL,0,0);
 		g_autofree char *left=g_strdup_printf("Scanning · %d s",bt_scan_seconds_left());
@@ -752,6 +903,140 @@ static void draw_bluetooth(cairo_t *cr) {
 	}
 	draw_radar(cr,r.near,near,unnamed);
 }
+static void signal_bars(cairo_t *cr,double x,double bottom,int strength,gboolean on) {
+	int lit=strength>=75?4:strength>=50?3:strength>=25?2:strength>0?1:0;
+	for(int b=0;b<4;b++) {
+		double h=4+b*3.5;
+		cairo_rectangle(cr,x+b*5,bottom-h,3,h);rgba(cr,b<lit?(on?0xa8f1f6:0x6cc3cc):0x2f4552,1);cairo_fill(cr);
+	}
+}
+static double text_width(cairo_t *cr,const char *s,double size) {
+	return text(cr,s,0,0,0,size,PANGO_WEIGHT_NORMAL,0,0,0,FALSE);
+}
+// The password: bullets unless Show, scrolled so the caret stays in view.
+static void draw_field(cairo_t *cr,const struct item *f,gboolean focused) {
+	chamfer(cr,f->x,f->y,f->w,f->h,3);rgba(cr,0x0a171e,1);cairo_fill_preserve(cr);
+	rgba(cr,focused?0x56d4dd:0x36586a,1);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	double x=f->x+8,y=f->y+f->h/2,max=f->w-16;
+	if(!*pw && !focused) {text(cr,"Password",x,y,max,11,PANGO_WEIGHT_NORMAL,0x5d7180,1,0,FALSE);return;}
+	glong n=g_utf8_strlen(pw,-1),caret=g_utf8_pointer_to_offset(pw,pw+pw_caret),from=0;
+	GString *shown=g_string_new(NULL);
+	if(pw_show) g_string_append(shown,pw); else for(glong i=0;i<n;i++) g_string_append(shown,"•");
+	const char *at=g_utf8_offset_to_pointer(shown->str,caret);
+	for(;from<caret;from++) {
+		g_autofree char *before=g_strndup(g_utf8_offset_to_pointer(shown->str,from),at-g_utf8_offset_to_pointer(shown->str,from));
+		if(text_width(cr,before,11)<=max-4) break;
+	}
+	const char *start=g_utf8_offset_to_pointer(shown->str,from);
+	g_autofree char *before=g_strndup(start,at-start);
+	double cw=text_width(cr,before,11);
+	text(cr,start,x,y,max,11,PANGO_WEIGHT_NORMAL,0xe6f1f6,1,0,FALSE);
+	if(focused) {cairo_rectangle(cr,x+cw,y-7,1.5,14);rgba(cr,0xa8f1f6,1);cairo_fill(cr);}
+	// The shown copy holds the password too.
+	memset(shown->str,0,shown->len);
+	g_string_free(shown,TRUE);
+}
+static void draw_net_row(cairo_t *cr,int i,double y) {
+	const struct wifi_network *n=net_at(i);
+	double cx=CX(),cw=CW();
+	item_highlight(cr,cx-6,y-3,cw+12,40,glow_of(IT_NET,i));
+	signal_bars(cr,cx+2,y+24,n->strength,n->connected);
+	gboolean off;
+	const char *act=net_act(n,&off);
+	struct item *a=find_item(IT_NET_ACT,i),*portal=find_item(IT_NET_PORTAL,i),*forget=find_item(IT_NET_FORGET,i);
+	double left=forget?forget->x:portal?portal->x:a?a->x:cx+cw,tw=MAX(20,left-(cx+30)-8);
+	text(cr,n->ssid,cx+30,y+11,tw,13,PANGO_WEIGHT_SEMIBOLD,n->connected?0xe6f1f6:0xc9dde6,1,0,FALSE);
+	enum wifi_connectivity net=wifi_connectivity();
+	unsigned ink=n->connected?(net==WIFI_NET_FULL || net==WIFI_NET_UNKNOWN?0x8fd9df:0xf2c14e):
+		n->busy || net_connecting(n)?0xa8f1f6:0x9fb3c0;
+	double sw=text(cr,n->status,cx+30,y+26,tw,10,PANGO_WEIGHT_NORMAL,ink,1,0,FALSE);
+	const char *band=n->band<3?"2.4":n->band<5.9?"5":"6";
+	g_autofree char *meta=n->ap_count>1?g_strdup_printf(" · %s · %s GHz · ×%d",n->security_label,band,n->ap_count):
+		g_strdup_printf(" · %s · %s GHz",n->security_label,band);
+	if(sw+12<tw) text(cr,meta,cx+30+sw,y+26,tw-sw,10,PANGO_WEIGHT_NORMAL,0x5d7180,1,0,FALSE);
+	if(a) button(cr,a->x,a->y,a->w,a->h,act,NULL,FALSE,glow_of(IT_NET,i)>.5,hover_key==key_of(IT_NET_ACT,i),off);
+	if(portal) button(cr,portal->x,portal->y,portal->w,portal->h,"Sign in…",NULL,FALSE,glow_of(IT_NET_PORTAL,i)>.5,
+		hover_key==key_of(IT_NET_PORTAL,i),FALSE);
+	if(forget) button(cr,forget->x,forget->y,forget->w,forget->h,"Forget…",NULL,FALSE,FALSE,hover_key==key_of(IT_NET_FORGET,i),FALSE);
+	double p=y+40;
+	const char *message=net_message(n);
+	if(message) {text(cr,message,cx+30,p+5,cw-30,10,PANGO_WEIGHT_NORMAL,0xf2c14e,1,0,FALSE);p+=NET_ERR_H;}
+	if(net_asks(n)) {
+		struct item *f=find_item(IT_NET_PASS,i),*show=find_item(IT_NET_SHOW,i);
+		if(f) draw_field(cr,f,focus_kind==IT_NET_PASS && focus_index==i);
+		if(show) button(cr,show->x,show->y,show->w,show->h,pw_show?"Hide":"Show",NULL,pw_show,glow_of(IT_NET_SHOW,i)>.5,
+			hover_key==key_of(IT_NET_SHOW,i),FALSE);
+		p+=NET_PW_H;
+	}
+	if(net_confirming(n)) {
+		g_autofree char *q=g_strdup_printf("Forget %s?",n->ssid);
+		double qw=text(cr,q,cx+30,p+8,cw-30,11,PANGO_WEIGHT_SEMIBOLD,0xe6f1f6,1,0,FALSE);
+		if(qw+60<cw-30) text(cr,"Joining again needs its password.",cx+36+qw,p+8,cw-36-qw,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		struct item *k=find_item(IT_NET_KEEP,i),*ok=find_item(IT_NET_FORGET_OK,i);
+		if(k) button(cr,k->x,k->y,k->w,k->h,"Cancel",NULL,FALSE,glow_of(IT_NET_KEEP,i)>.5,hover_key==key_of(IT_NET_KEEP,i),FALSE);
+		if(ok) button(cr,ok->x,ok->y,ok->w,ok->h,"Forget network",NULL,FALSE,glow_of(IT_NET_FORGET_OK,i)>.5,
+			hover_key==key_of(IT_NET_FORGET_OK,i),FALSE);
+	}
+}
+static void draw_network(cairo_t *cr) {
+	enum wifi_state st=wifi_state();
+	double cx=CX(),cw=CW();
+	if(st==WIFI_LOADING) {draw_message(cr,"wifi","Looking for Wi-Fi…",NULL);return;}
+	if(st==WIFI_NO_SERVICE) {
+		draw_message(cr,"wifi","Network unavailable","NetworkManager is not running.");
+		text(cr,"Sound and Bluetooth still work.",cx+28,HEADER+66,cw-28,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		return;
+	}
+	if(st==WIFI_NO_ADAPTER) {draw_message(cr,"wifi","No Wi-Fi adapter","NetworkManager reports no Wi-Fi device.");return;}
+	struct net_rows r=net_rows();
+	item_highlight(cr,cx-6,r.radio-2,cw+12,40,glow_of(IT_WPOWER,2));
+	text(cr,"Wi-Fi",cx,r.radio+12,0,13,PANGO_WEIGHT_SEMIBOLD,0xe6f1f6,1,0,FALSE);
+	const char *address=wifi_address();
+	g_autofree char *sub=address?g_strdup_printf("Address %s",address):g_strdup("NetworkManager");
+	text(cr,sub,cx,r.radio+28,cw-180,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+	if(st==WIFI_BLOCKED) {
+		text(cr,"Wi-Fi is blocked by the system",cx,r.radio+50,cw,12,PANGO_WEIGHT_SEMIBOLD,0xf2c14e,1,0,FALSE);
+		text(cr,"Airplane mode or a hardware switch.",cx,r.radio+66,cw,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		return;
+	}
+	gboolean toggling=wifi_toggling();
+	for(int i=0;i<2;i++) {
+		struct item *b=find_item(IT_WPOWER,i);
+		if(b) button(cr,b->x,b->y,b->w,b->h,i?"On":"Off",NULL,(st==WIFI_ON)==i,FALSE,hover_key==key_of(IT_WPOWER,i),toggling);
+	}
+	const char *radio_error=wifi_adapter_error();
+	// A refused scan is only a note: the list is still current.
+	if(radio_error) text(cr,radio_error,cx,r.radio+50,cw,10,PANGO_WEIGHT_NORMAL,
+		!strcmp(radio_error,"Scanned moments ago")?0x9fb3c0:0xf2c14e,1,0,FALSE);
+	if(st!=WIFI_ON) {
+		text(cr,"Turn Wi-Fi on to see networks.",cx,r.label+4,cw,11,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		return;
+	}
+	double lw=text(cr,"NETWORKS",cx,r.label,0,10,PANGO_WEIGHT_SEMIBOLD,0x9fb3c0,1,0,FALSE);
+	gboolean scanning=wifi_scanning();
+	if(scanning) {
+		double sx=cx+lw+16,sy=r.label;
+		double dash[]={6,4};
+		cairo_set_dash(cr,dash,2,motion?sweep*8*G_PI:0);
+		// The label leaves a current point; start the ring on its own.
+		cairo_new_path(cr);
+		cairo_arc(cr,sx,sy,4,0,2*G_PI);rgba(cr,0x56d4dd,1);cairo_set_line_width(cr,1.4);cairo_stroke(cr);
+		cairo_set_dash(cr,NULL,0,0);
+		text(cr,"Scanning…",sx+10,sy,0,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+	}
+	struct item *scan=find_item(IT_WSCAN,0);
+	if(scan) button(cr,scan->x,scan->y,scan->w,scan->h,"Scan",NULL,FALSE,glow_of(IT_WSCAN,0)>.5,hover_key==key_of(IT_WSCAN,0),scanning);
+	if(!r.total) text(cr,scanning?"Looking for networks…":"No networks in reach. Scan to look again.",cx,r.rows+16,cw,11,
+		PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+	double y=r.rows;
+	for(int i=r.first;i<r.first+r.count;i++) {draw_net_row(cr,i,y);y+=net_height(net_at(i));}
+	int more=r.total-r.first-r.count;
+	GString *tail=g_string_new(NULL);
+	if(r.hidden) g_string_append_printf(tail,r.hidden==1?"1 hidden network":"%d hidden networks",r.hidden);
+	if(r.first || more) g_string_append_printf(tail,"%s%d of %d shown · W / S to see more",tail->len?" · ":"",r.count,r.total);
+	if(tail->len) text(cr,tail->str,cx,r.tail+6,cw,10,PANGO_WEIGHT_NORMAL,0x5d7180,1,0,FALSE);
+	g_string_free(tail,TRUE);
+}
 static void draw_board(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
 	(void)area;(void)data;
 	width=w;height=h;
@@ -759,7 +1044,7 @@ static void draw_board(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer dat
 	focus_fix();
 	draw_header(cr);
 	if(content_fade<1) cairo_push_group(cr);
-	if(module==SYSTEMS_SOUND) draw_sound(cr); else draw_bluetooth(cr);
+	if(module==SYSTEMS_SOUND) draw_sound(cr); else if(module==SYSTEMS_NETWORK) draw_network(cr); else draw_bluetooth(cr);
 	if(content_fade<1) {cairo_pop_group_to_source(cr);cairo_paint_with_alpha(cr,ease(content_fade));}
 	draw_footer(cr);
 }
@@ -771,20 +1056,13 @@ static gboolean tick(GtkWidget *w,GdkFrameClock *clock,gpointer data) {
 	double dt=last_frame?MIN(50.,(now-last_frame)/1000.):16;
 	last_frame=now;
 	gboolean busy=FALSE;
-	gboolean unfolding=unfold!=unfold_target;
-	if(unfolding) {
-		// Driven by elapsed time, so a slow first frame skips ahead
-		// instead of stretching the whole projection.
-		if(!unfold_start) unfold_start=now;
-		double span=fabs(unfold_target-unfold_from)*(unfold_target>unfold_from?OPEN_MS:CLOSE_MS);
-		double p=!motion || span<=0?1:(now-unfold_start)/1000./span;
-		unfold=p>=1?unfold_target:unfold_from+(unfold_target-unfold_from)*p;
+	if(unfold.progress!=unfold.target) {
+		overlay_unfold_advance(&unfold,now,motion);
 		gtk_widget_queue_draw(pane);
-		if(unfold==0 && !open) gtk_widget_set_visible(pane,FALSE);
-		busy|=unfold!=unfold_target;
+		if(unfold.progress==0. && !open) gtk_widget_set_visible(pane,FALSE);
 		// Content animations wait: the board's pixels stay cached while
 		// only the projection clip changes.
-		if(unfold!=unfold_target) return G_SOURCE_CONTINUE;
+		if(unfold.progress!=unfold.target) return G_SOURCE_CONTINUE;
 	}
 	if(!open) {tick_id=0;last_frame=0;return G_SOURCE_REMOVE;}
 	gboolean draw=FALSE;
@@ -811,7 +1089,7 @@ static gboolean tick(GtkWidget *w,GdkFrameClock *clock,gpointer data) {
 			else *r=target;
 		}
 	}
-	if(open && module==SYSTEMS_BLUETOOTH && (bt_scanning() || card_shown())) {
+	if(open && ((module==SYSTEMS_BLUETOOTH && (bt_scanning() || card_shown())) || (module==SYSTEMS_NETWORK && wifi_scanning()))) {
 		// Sweep left to right every 2 s while scanning; also tick the
 		// countdowns once per frame. Nothing runs after the scan ends.
 		if(motion) sweep=fmod(sweep+dt/2000,1);
@@ -964,19 +1242,178 @@ static void paired_action(int i) {
 	else bt_connect(d->path,!d->connected);
 }
 
+/* ---------- network ---------- */
+static void pw_wipe(void) {memset(pw,0,sizeof pw);pw_caret=0;}
+static void pw_close(void) {
+	pw_wipe();
+	pw_show=FALSE;
+	g_clear_pointer(&pw_key,g_free);g_clear_pointer(&pw_error,g_free);
+}
+static void net_reset(void) {
+	pw_close();
+	g_clear_pointer(&pw_wait,g_free);g_clear_pointer(&net_want,g_free);g_clear_pointer(&confirm_key,g_free);
+}
+static void net_focus(int kind,int i) {net_reveal(i);focus_kind=kind;focus_index=i;}
+static void pw_open(int i) {
+	const struct wifi_network *n=net_at(i);
+	if(!n) return;
+	if(!net_asks(n)) {pw_close();pw_key=g_strdup(n->key);}
+	g_clear_pointer(&confirm_key,g_free);
+	net_focus(IT_NET_PASS,i);
+}
+static void pw_submit(void) {
+	int i=net_index(pw_key);
+	const struct wifi_network *n=net_at(i);
+	if(!n) return;
+	g_clear_pointer(&pw_error,g_free);
+	if(g_utf8_strlen(pw,-1)<8) {pw_error=g_strdup("WPA passwords have at least 8 characters.");return;}
+	g_free(pw_wait);pw_wait=g_strdup(n->key);
+	wifi_clear_error(n->key);
+	wifi_connect(n->key,pw);
+	pw_close();
+	net_focus(IT_NET,i);
+}
+static void net_action(int i) {
+	const struct wifi_network *n=net_at(i);
+	if(!n) return;
+	wifi_clear_error(n->key);
+	if(n->connected) {if(!n->busy) wifi_disconnect(n->key);}
+	else if(net_connecting(n)) {wifi_cancel(n->key);g_clear_pointer(&pw_wait,g_free);}
+	else if(n->busy) return;
+	else if(net_asks(n)) pw_submit();
+	else if(n->needs_password && n->supported) pw_open(i);
+	else wifi_connect(n->key,NULL);
+}
+static void net_confirm(int i) {
+	const struct wifi_network *n=net_at(i);
+	if(!n || !n->saved || n->busy) return;
+	g_free(confirm_key);confirm_key=g_strdup(n->key);
+	// Cancel has initial focus.
+	net_focus(IT_NET_KEEP,i);
+}
+// Follow NetworkManager: reopen the field after a refused password, and
+// focus a network the map asked for once it is listed.
+static void net_follow(void) {
+	if(pw_wait) {
+		const struct wifi_network *n=wifi_find(pw_wait);
+		if(!n || n->connected) g_clear_pointer(&pw_wait,g_free);
+		else if(!n->busy && !net_connecting(n) && n->error) {
+			int i=net_index(n->key);
+			// Only a refused password asks again; other failures stay on the row.
+			gboolean again=n->needs_password && !strcmp(n->error,"Wrong password. Try again.") &&
+				module==SYSTEMS_NETWORK && !pw_key && i>=0;
+			g_clear_pointer(&pw_wait,g_free);
+			if(again) pw_open(i);
+		}
+	}
+	if(pw_key) {
+		const struct wifi_network *n=wifi_find(pw_key);
+		if(n && (n->connected || net_connecting(n))) pw_close();
+	}
+	if(net_want && module==SYSTEMS_NETWORK) {
+		int i=net_index(net_want);
+		const struct wifi_network *n=net_at(i);
+		enum wifi_state st=wifi_state();
+		if(n) {
+			g_clear_pointer(&net_want,g_free);
+			if(n->needs_password && n->supported && !n->connected && !n->busy && !net_connecting(n)) pw_open(i);
+			else net_focus(IT_NET,i);
+		} else if(st!=WIFI_LOADING && st!=WIFI_ON) g_clear_pointer(&net_want,g_free);
+	}
+}
+static void wifi_changed(void) {
+	if(wifi_scan_ready) {
+		enum wifi_state st=wifi_state();
+		if(st==WIFI_ON) {wifi_scan_ready=FALSE;wifi_scan();}
+		else if(st!=WIFI_LOADING) wifi_scan_ready=FALSE;
+	}
+	if(pane && open) {net_follow();resize();layout_items();redraw();}
+}
+static void pw_insert(const char *s) {
+	size_t len=strlen(pw),add=0;
+	glong chars=g_utf8_strlen(pw,-1);
+	char clean[sizeof pw];
+	for(const char *c=s;*c && chars<PW_MAX_CHARS;c=g_utf8_next_char(c)) {
+		gunichar u=g_utf8_get_char_validated(c,-1);
+		if(u==(gunichar)-1 || u==(gunichar)-2) break;
+		if(u<0x20 || u==0x7f || !g_unichar_isprint(u)) continue;
+		int n=g_unichar_to_utf8(u,clean+add);
+		if(len+add+n>=sizeof pw-1) break;
+		add+=n;chars++;
+	}
+	if(!add) return;
+	memmove(pw+pw_caret+add,pw+pw_caret,len-pw_caret+1);
+	memcpy(pw+pw_caret,clean,add);
+	pw_caret+=add;
+	memset(clean,0,sizeof clean);
+	g_clear_pointer(&pw_error,g_free);
+}
+static void pasted(GObject *source,GAsyncResult *result,gpointer data) {
+	(void)data;
+	char *t=gdk_clipboard_read_text_finish(GDK_CLIPBOARD(source),result,NULL);
+	if(!t) return;
+	if(open && pw_key && focus_kind==IT_NET_PASS) {pw_insert(t);redraw();}
+	memset(t,0,strlen(t));
+	g_free(t);
+}
+// Keys for the focused password field. Letters, W / A / S / D and Space are
+// text; arrows move the caret (Up and Down leave the field).
+static gboolean pw_key_pressed(guint keyval,GdkModifierType mods) {
+	size_t len=strlen(pw);
+	if(mods&GDK_CONTROL_MASK) {
+		if(gdk_keyval_to_lower(keyval)==GDK_KEY_v) gdk_clipboard_read_text_async(gtk_widget_get_clipboard(canvas),NULL,pasted,NULL);
+		return TRUE;
+	}
+	switch(keyval) {
+	case GDK_KEY_Return: case GDK_KEY_KP_Enter: pw_submit();break;
+	case GDK_KEY_BackSpace:
+		if(pw_caret) {
+			const char *prev=g_utf8_find_prev_char(pw,pw+pw_caret);
+			size_t n=pw+pw_caret-prev;
+			memmove(pw+pw_caret-n,pw+pw_caret,len-pw_caret+1);pw_caret-=n;
+			memset(pw+len-n,0,n);
+		}
+		break;
+	case GDK_KEY_Delete: case GDK_KEY_KP_Delete:
+		if(pw_caret<len) {
+			size_t n=g_utf8_next_char(pw+pw_caret)-(pw+pw_caret);
+			memmove(pw+pw_caret,pw+pw_caret+n,len-pw_caret-n+1);
+			memset(pw+len-n,0,n);
+		}
+		break;
+	case GDK_KEY_Left: case GDK_KEY_KP_Left: if(pw_caret) pw_caret=g_utf8_find_prev_char(pw,pw+pw_caret)-pw;break;
+	case GDK_KEY_Right: case GDK_KEY_KP_Right: if(pw_caret<len) pw_caret=g_utf8_next_char(pw+pw_caret)-pw;break;
+	case GDK_KEY_Home: case GDK_KEY_KP_Home: pw_caret=0;break;
+	case GDK_KEY_End: case GDK_KEY_KP_End: pw_caret=len;break;
+	default: {
+		gunichar u=gdk_keyval_to_unicode(keyval);
+		// Tab and Esc map to control characters; they keep their board meaning.
+		if(u<0x20 || u==0x7f) return FALSE;
+		char s[8]={0};
+		g_unichar_to_utf8(u,s);
+		pw_insert(s);
+		memset(s,0,sizeof s);
+	}
+	}
+	redraw();
+	return TRUE;
+}
+
 /* ---------- activation ---------- */
 static void set_module(int m) {
 	if(m==module) return;
 	module=m;
 	focus_kind=0;
 	forget_reset();
+	net_reset();
 	content_fade=motion?0:1;
 	if(module==SYSTEMS_BLUETOOTH) bt_start(bt_changed);
+	if(module==SYSTEMS_NETWORK) wifi_start(wifi_changed);
 	layout_items();
 	focus_fix();
 	redraw();
 	gtk_accessible_update_property(GTK_ACCESSIBLE(canvas),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
-		module==SYSTEMS_SOUND?"Sound devices":"Bluetooth devices",-1);
+		module==SYSTEMS_SOUND?"Sound devices":module==SYSTEMS_NETWORK?"Wi-Fi networks":"Bluetooth devices",-1);
 }
 static void activate(int kind,int index) {
 	switch(kind) {
@@ -1006,6 +1443,21 @@ static void activate(int kind,int index) {
 	}
 	case IT_CONFIRM: bt_pair_answer(TRUE,entry);memset(entry,0,sizeof entry);break;
 	case IT_REJECT: bt_pair_answer(FALSE,NULL);memset(entry,0,sizeof entry);break;
+	case IT_WPOWER: wifi_set_enabled(index==2?wifi_state()!=WIFI_ON:index==1);break;
+	case IT_WSCAN: wifi_scan();break;
+	case IT_NET: case IT_NET_ACT: net_action(index);break;
+	case IT_NET_FORGET: net_confirm(index);break;
+	case IT_NET_PORTAL: wifi_open_portal();break;
+	case IT_NET_PASS: pw_submit();break;
+	case IT_NET_SHOW: pw_show=!pw_show;break;
+	case IT_NET_KEEP: g_clear_pointer(&confirm_key,g_free);net_focus(IT_NET,index);break;
+	case IT_NET_FORGET_OK: {
+		const struct wifi_network *n=net_at(index);
+		if(n) wifi_forget(n->key);
+		g_clear_pointer(&confirm_key,g_free);
+		net_focus(IT_NET,index);
+		break;
+	}
 	default: break;
 	}
 	redraw();
@@ -1016,7 +1468,8 @@ static struct item *hit(double x,double y) {
 	for(int i=0;i<n_items;i++) {
 		struct item *it=&items[i];
 		if(x<it->x || y<it->y || x>it->x+it->w || y>it->y+it->h) continue;
-		if(!it->focusable || it->kind==IT_SCAN || it->kind==IT_CONFIRM || it->kind==IT_REJECT) return it;
+		if(!it->focusable || it->kind==IT_SCAN || it->kind==IT_CONFIRM || it->kind==IT_REJECT || it->kind==IT_WSCAN ||
+			it->kind>IT_NET) return it;
 		if(!row) row=it;
 	}
 	return row;
@@ -1040,7 +1493,9 @@ static void pressed(GtkGestureClick *g,int n,double x,double y,gpointer data) {
 	}
 	if(it->focusable) {focus_kind=it->kind;focus_index=it->index;}
 	// Rows only take focus on a click; their buttons act.
-	if(it->kind==IT_OUT_LEVEL || it->kind==IT_IN_LEVEL || it->kind==IT_PAIRED || (it->kind==IT_POWER && it->index==2)) {
+	g_clear_pointer(&net_want,g_free);
+	if(it->kind==IT_OUT_LEVEL || it->kind==IT_IN_LEVEL || it->kind==IT_PAIRED || (it->kind==IT_POWER && it->index==2) ||
+			it->kind==IT_NET || it->kind==IT_NET_PASS || (it->kind==IT_WPOWER && it->index==2)) {
 		forget_reset();
 		redraw();
 		return;
@@ -1083,6 +1538,13 @@ static void move_focus(int step) {
 	int n=focus_count();
 	if(!n) return;
 	int p=focus_position();
+	if(module==SYSTEMS_NETWORK && p>=0 && focus_kind>=IT_NET) {
+		// Past the first or last listed row, the list scrolls by one.
+		struct net_rows r=net_rows();
+		int next=focus_index+step;
+		gboolean edge=step>0?p==n-1:focus_kind==IT_NET && focus_index==r.first;
+		if(edge && next>=0 && next<r.total) {net_focus(IT_NET,next);forget_reset();redraw();return;}
+	}
 	p=p<0?0:CLAMP(p+step,0,n-1);
 	focus_nth(p);
 	forget_reset();
@@ -1091,9 +1553,12 @@ static void move_focus(int step) {
 static gboolean key(GtkEventControllerKey *k,guint keyval,guint code,GdkModifierType mods,gpointer data) {
 	(void)k;(void)code;(void)data;
 	if(!open) return FALSE;
-	if(mods&(GDK_CONTROL_MASK|GDK_ALT_MASK|GDK_SUPER_MASK|GDK_META_MASK)) return FALSE;
+	if(mods&(GDK_ALT_MASK|GDK_SUPER_MASK|GDK_META_MASK)) return FALSE;
 	layout_items();
 	focus_fix();
+	g_clear_pointer(&net_want,g_free);
+	if(module==SYSTEMS_NETWORK && focus_kind==IT_NET_PASS && pw_key && pw_key_pressed(keyval,mods)) return TRUE;
+	if(mods&(GDK_CONTROL_MASK|GDK_ALT_MASK|GDK_SUPER_MASK|GDK_META_MASK)) return FALSE;
 	const struct bt_pairing *p=bt_pairing();
 	gboolean typing=module==SYSTEMS_BLUETOOTH && p->path && (p->prompt==BT_PROMPT_PIN || p->prompt==BT_PROMPT_PASSKEY);
 	if(typing && keyval<128 && g_ascii_isdigit((char)keyval)) {
@@ -1105,8 +1570,17 @@ static gboolean key(GtkEventControllerKey *k,guint keyval,guint code,GdkModifier
 	if(typing && keyval==GDK_KEY_BackSpace) {size_t n=strlen(entry);if(n) entry[n-1]=0;redraw();return TRUE;}
 	guint lower=gdk_keyval_to_lower(keyval);
 	switch(lower) {
-	case GDK_KEY_Escape: systems_board_close();return TRUE;
-	case GDK_KEY_Tab: case GDK_KEY_ISO_Left_Tab: set_module(!module);return TRUE;
+	case GDK_KEY_Escape:
+		// Esc closes the innermost question first: Forget, then the password.
+		if(module==SYSTEMS_NETWORK && (confirm_key || pw_key)) {
+			int i=net_index(confirm_key?confirm_key:pw_key);
+			if(confirm_key) g_clear_pointer(&confirm_key,g_free); else pw_close();
+			if(i>=0) net_focus(IT_NET,i);
+			redraw();
+		} else systems_board_close();
+		return TRUE;
+	case GDK_KEY_Tab: set_module((module+1)%MODULES);return TRUE;
+	case GDK_KEY_ISO_Left_Tab: set_module((module+MODULES-1)%MODULES);return TRUE;
 	case GDK_KEY_w: case GDK_KEY_Up: move_focus(-1);return TRUE;
 	case GDK_KEY_s: case GDK_KEY_Down: move_focus(1);return TRUE;
 	case GDK_KEY_a: case GDK_KEY_Left: case GDK_KEY_d: case GDK_KEY_Right: {
@@ -1117,6 +1591,7 @@ static gboolean key(GtkEventControllerKey *k,guint keyval,guint code,GdkModifier
 			int base=local_level[set]>=0?local_level[set]:d?d->percent:0;
 			set_level(set,(base/5+(dir>0?1:(base%5?0:-1)))*5);
 		} else if(focus_kind==IT_POWER) bt_set_power(dir>0);
+		else if(focus_kind==IT_WPOWER) wifi_set_enabled(dir>0);
 		return TRUE;
 	}
 	case GDK_KEY_Return: case GDK_KEY_KP_Enter:
@@ -1127,6 +1602,7 @@ static gboolean key(GtkEventControllerKey *k,guint keyval,guint code,GdkModifier
 		else if(focus_kind) activate(focus_kind,focus_index);
 		return TRUE;
 	case GDK_KEY_BackSpace:
+		if(focus_kind==IT_NET) {net_confirm(focus_index);redraw();}
 		if(focus_kind==IT_PAIRED) {
 			struct bt_device *d=paired_at(focus_index);
 			if(!d) return TRUE;
@@ -1143,6 +1619,14 @@ static gboolean key(GtkEventControllerKey *k,guint keyval,guint code,GdkModifier
 		// Own the keyboard while open so Home shortcuts do not fire behind it.
 		return TRUE;
 	}
+}
+
+static gboolean scrolled(GtkEventControllerScroll *c,double dx,double dy,gpointer data) {
+	(void)c;(void)dx;(void)data;
+	if(!open || module!=SYSTEMS_NETWORK || dy==0) return FALSE;
+	net_first=MAX(0,net_first+(dy>0?1:-1));
+	layout_items();focus_fix();redraw();
+	return TRUE;
 }
 
 /* ---------- public ---------- */
@@ -1179,6 +1663,9 @@ void systems_board_init(GtkOverlay *root,void (*region)(void)) {
 	g_signal_connect(hover,"motion",G_CALLBACK(motion_at),NULL);
 	g_signal_connect(hover,"leave",G_CALLBACK(motion_leave),NULL);
 	gtk_widget_add_controller(canvas,hover);
+	GtkEventController *wheel=gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL|GTK_EVENT_CONTROLLER_SCROLL_DISCRETE);
+	g_signal_connect(wheel,"scroll",G_CALLBACK(scrolled),NULL);
+	gtk_widget_add_controller(canvas,wheel);
 	GtkEventController *keys=gtk_event_controller_key_new();
 	gtk_event_controller_set_propagation_phase(keys,GTK_PHASE_CAPTURE);
 	g_signal_connect(keys,"key-pressed",G_CALLBACK(key),NULL);
@@ -1192,6 +1679,7 @@ gboolean systems_board_visible(void) {return pane && open;}
 void systems_board_open(enum systems_module m) {
 	if(!pane) return;
 	motion_refresh();
+	if(m!=SYSTEMS_LAST && m!=module) net_reset();
 	if(m!=SYSTEMS_LAST) module=m;
 	gboolean was_open=open;
 	open=TRUE;
@@ -1202,11 +1690,13 @@ void systems_board_open(enum systems_module m) {
 	gtk_widget_set_size_request(canvas,width,needed_height());
 	gtk_widget_set_visible(pane,TRUE);
 	if(!was_open) {
-		unfold_from=unfold;unfold_target=1;unfold_start=0;
-		if(!motion) unfold=1;
+		overlay_unfold_start(&unfold,TRUE);
+		if(!motion) unfold.progress=1.;
 		panelSystemsWatch(1);
 	}
 	if(module==SYSTEMS_BLUETOOTH) bt_start(bt_changed);
+	// Network state also feeds the rail status; the watch starts no scan.
+	wifi_start(wifi_changed);
 	layout_items();
 	focus_fix();
 	glows_snap();
@@ -1221,13 +1711,16 @@ gboolean systems_board_close(void) {
 	hover_key=-1;
 	forget_reset();
 	bt_stop();
+	wifi_stop();
+	net_reset();
+	wifi_scan_ready=FALSE;
 	panelSystemsWatch(0);
 	g_clear_pointer(&row_error_name,g_free);
 	// Input is released at once; the fold-back plays without it.
 	gtk_widget_set_can_target(pane,FALSE);
-	unfold_from=unfold;unfold_target=0;unfold_start=0;
-	if(!motion || unfold==0) {
-		unfold=0;
+	overlay_unfold_start(&unfold,FALSE);
+	if(!motion || unfold.progress==0.) {
+		unfold.progress=0.;
 		if(tick_id) gtk_widget_remove_tick_callback(pane,tick_id);
 		tick_id=0;
 		last_frame=0;
@@ -1259,6 +1752,26 @@ void systems_board_scan(void) {
 	systems_board_open(SYSTEMS_BLUETOOTH);
 	if(bt_state(NULL)==BT_ON) bt_scan(TRUE);
 	else scan_on_ready=TRUE;
+	redraw();
+}
+void systems_board_wifi_scan(void) {
+	systems_board_open(SYSTEMS_NETWORK);
+	if(wifi_state()==WIFI_ON) wifi_scan();
+	else wifi_scan_ready=wifi_state()==WIFI_LOADING;
+	redraw();
+}
+void systems_board_set_opener(void (*f)(enum systems_module)) {opener=f;}
+void systems_board_open_network(const char *key) {
+	if(!key) return;
+	if(opener) opener(SYSTEMS_NETWORK); else systems_board_open(SYSTEMS_NETWORK);
+	if(!open || module!=SYSTEMS_NETWORK) return;
+	if(pw_key && strcmp(pw_key,key)) pw_close();
+	g_clear_pointer(&confirm_key,g_free);
+	g_free(net_want);net_want=g_strdup(key);
+	net_follow();
+	layout_items();
+	focus_fix();
+	glows_snap();
 	redraw();
 }
 void systems_board_toggle_mute(void) {toggle_mute(0);}

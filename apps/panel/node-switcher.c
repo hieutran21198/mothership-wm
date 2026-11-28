@@ -16,8 +16,17 @@ struct switcher_node {
 	int window_count;
 };
 
+typedef struct {
+	GtkWidget parent;
+	GskRenderNode *strip;
+	int width, height;
+} SwitcherCanvas;
+
+typedef struct { GtkWidgetClass parent_class; } SwitcherCanvasClass;
+G_DEFINE_TYPE(SwitcherCanvas,switcher_canvas,GTK_TYPE_WIDGET)
+
 static GtkWindow *layer;
-static GtkWidget *canvas;
+static SwitcherCanvas *canvas;
 static struct switcher_node *nodes;
 static size_t node_count, current_node, selected_node;
 static gboolean beam;
@@ -190,11 +199,7 @@ static void draw_guide(cairo_t *cr, PangoLayout *layout, int width, int y,
 	label(cr,layout,&quiet,actions + 178,action_y + 1,38,PANGO_ALIGN_LEFT,"Cancel");
 }
 
-static void draw(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer data) {
-	(void)area;
-	(void)data;
-	struct strip_geometry g;
-	if (!strip_geometry(w,h,&g)) return;
+static void draw_strip(cairo_t *cr, struct strip_geometry g) {
 	const int width = g.width, padding = g.padding, inside = g.inside, height = g.height;
 	const gboolean stacked = g.stacked;
 	const size_t visible = g.visible, first = g.first;
@@ -312,28 +317,57 @@ static void draw(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer data)
 
 // The tractor beam: a dashed cyan line from the dragged card to the
 // highlighted tile, or to the pointer while nothing is highlighted.
-static void draw_beam(cairo_t *cr, int w, int h) {
-	struct strip_geometry g;
-	if (!beam || !strip_geometry(w,h,&g)) return;
+static void snapshot_beam(GtkSnapshot *snapshot, struct strip_geometry g) {
 	double tx = beam_x, ty = beam_y;
 	if (selected_node < node_count && selected_node >= g.first && selected_node < g.first + g.visible) {
 		tx = g.ox + (g.padding + (selected_node - g.first) * (g.tile + TILE_GAP) + g.tile / 2) * g.scale;
 		ty = g.oy + (TILE_TOP + TILE_HEIGHT) * g.scale;
 	}
-	const double dash[] = {5,4};
-	cairo_save(cr);
-	cairo_set_dash(cr,dash,2,0);
-	cairo_set_line_width(cr,1.5);
-	cairo_set_source_rgba(cr,.56,.85,.89,.9);
-	cairo_move_to(cr,beam_from_x,beam_from_y);
-	cairo_line_to(cr,tx,ty);
-	cairo_stroke(cr);
-	cairo_restore(cr);
+	if (beam_from_x == tx && beam_from_y == ty) return;
+	const float dash[] = {5,4};
+	const GdkRGBA ink = {.56,.85,.89,.9};
+	GskPathBuilder *builder = gsk_path_builder_new();
+	gsk_path_builder_move_to(builder,beam_from_x,beam_from_y);
+	gsk_path_builder_line_to(builder,tx,ty);
+	g_autoptr(GskPath) path = gsk_path_builder_free_to_path(builder);
+	g_autoptr(GskStroke) stroke = gsk_stroke_new(1.5);
+	gsk_stroke_set_dash(stroke,dash,G_N_ELEMENTS(dash));
+	gtk_snapshot_append_stroke(snapshot,path,stroke,&ink);
 }
 
-static void draw_layer(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer data) {
-	draw(area,cr,w,h,data);
-	draw_beam(cr,w,h);
+static void switcher_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot) {
+	SwitcherCanvas *self = (SwitcherCanvas *)widget;
+	int w = gtk_widget_get_width(widget), h = gtk_widget_get_height(widget);
+	struct strip_geometry g;
+	if (!strip_geometry(w,h,&g)) return;
+	// Retain the strip while the beam moves over the same selection.
+	if (!self->strip || self->width != w || self->height != h) {
+		g_clear_pointer(&self->strip,gsk_render_node_unref);
+		graphene_rect_t bounds = GRAPHENE_RECT_INIT(g.ox,g.oy,g.width*g.scale,g.height*g.scale);
+		self->strip = gsk_cairo_node_new(&bounds);
+		cairo_t *cr = gsk_cairo_node_get_draw_context(self->strip);
+		draw_strip(cr,g);
+		cairo_destroy(cr);
+		self->width = w;
+		self->height = h;
+	}
+	gtk_snapshot_append_node(snapshot,self->strip);
+	if (beam) snapshot_beam(snapshot,g);
+}
+
+static void switcher_canvas_dispose(GObject *object) {
+	SwitcherCanvas *self = (SwitcherCanvas *)object;
+	g_clear_pointer(&self->strip,gsk_render_node_unref);
+	G_OBJECT_CLASS(switcher_canvas_parent_class)->dispose(object);
+}
+
+static void switcher_canvas_class_init(SwitcherCanvasClass *klass) {
+	GTK_WIDGET_CLASS(klass)->snapshot = switcher_canvas_snapshot;
+	G_OBJECT_CLASS(klass)->dispose = switcher_canvas_dispose;
+}
+
+static void switcher_canvas_init(SwitcherCanvas *self) {
+	gtk_widget_set_can_target(GTK_WIDGET(self),FALSE);
 }
 
 static void clear_nodes(void) {
@@ -362,10 +396,13 @@ void node_switcher_show(const char *const *names, const char *const *description
 	current_node = current;
 	selected_node = selected;
 	if (!layer) {
-		layer = paint_only_layer("mothership-node-switcher","Mothership Node Switcher",draw_layer,&canvas);
+		layer = paint_only_layer("mothership-node-switcher","Mothership Node Switcher",NULL,NULL);
+		canvas = g_object_new(switcher_canvas_get_type(),NULL);
+		gtk_window_set_child(layer,GTK_WIDGET(canvas));
 		g_object_add_weak_pointer(G_OBJECT(layer),(gpointer *)&layer);
 	}
-	gtk_widget_queue_draw(canvas);
+	g_clear_pointer(&canvas->strip,gsk_render_node_unref);
+	gtk_widget_queue_draw(GTK_WIDGET(canvas));
 	gtk_widget_set_visible(GTK_WIDGET(layer),TRUE);
 }
 
@@ -374,7 +411,10 @@ bool node_switcher_visible(void) {
 }
 
 void node_switcher_hide(void) {
-	if (layer) gtk_widget_set_visible(GTK_WIDGET(layer),FALSE);
+	if (layer) {
+		gtk_widget_set_visible(GTK_WIDGET(layer),FALSE);
+		g_clear_pointer(&canvas->strip,gsk_render_node_unref);
+	}
 	clear_nodes();
 	beam = FALSE;
 }
@@ -389,12 +429,11 @@ void node_switcher_beam(const char *const *names, const char *const *description
 }
 
 size_t node_switcher_beam_move(double x, double y) {
-	if (!beam || !canvas) return SIZE_MAX;
-	beam_x = x;
-	beam_y = y;
+	if (!beam || !layer) return SIZE_MAX;
+	GtkWidget *widget = GTK_WIDGET(canvas);
 	struct strip_geometry g;
 	size_t hit = SIZE_MAX;
-	if (strip_geometry(gtk_widget_get_width(canvas),gtk_widget_get_height(canvas),&g)) {
+	if (strip_geometry(gtk_widget_get_width(widget),gtk_widget_get_height(widget),&g)) {
 		double lx = (x - g.ox) / g.scale - g.padding, ly = (y - g.oy) / g.scale;
 		if (lx >= 0 && ly >= TILE_TOP && ly <= TILE_TOP + TILE_HEIGHT) {
 			size_t i = g.first + (size_t)(lx / (g.tile + TILE_GAP));
@@ -402,7 +441,14 @@ size_t node_switcher_beam_move(double x, double y) {
 			if (i < g.first + g.visible && within <= g.tile && beam_eligible(i)) hit = i;
 		}
 	}
-	selected_node = hit;
-	gtk_widget_queue_draw(canvas);
+	if (hit != selected_node) {
+		selected_node = hit;
+		g_clear_pointer(&canvas->strip,gsk_render_node_unref);
+		gtk_widget_queue_draw(widget);
+	} else if (hit == SIZE_MAX && (x != beam_x || y != beam_y)) {
+		gtk_widget_queue_draw(widget);
+	}
+	beam_x = x;
+	beam_y = y;
 	return hit;
 }

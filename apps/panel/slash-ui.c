@@ -8,13 +8,36 @@
 #include "map-fleet.h"
 #include "map-guide.h"
 #include "map_hud.h"
+#include "overlay-unfold.h"
 #include "screenshot.h"
+
+#define SLASH_TYPE_BOX (slash_box_get_type())
+G_DECLARE_FINAL_TYPE(SlashBox,slash_box,SLASH,BOX,GtkBox)
+struct _SlashBox { GtkBox parent; };
+G_DEFINE_TYPE(SlashBox,slash_box,GTK_TYPE_BOX)
+
+static struct overlay_unfold unfold;
+static guint unfold_tick;
+
+static void slash_box_snapshot(GtkWidget *widget,GtkSnapshot *snapshot) {
+	if(unfold.progress<=0.) return;
+	if(unfold.progress<1.)
+		overlay_unfold_clip(snapshot,widget,gtk_widget_get_width(widget)/2.,unfold.progress);
+	GTK_WIDGET_CLASS(slash_box_parent_class)->snapshot(widget,snapshot);
+	if(unfold.progress<1.) gtk_snapshot_pop(snapshot);
+}
+static void slash_box_class_init(SlashBoxClass *klass) {
+	GTK_WIDGET_CLASS(klass)->snapshot=slash_box_snapshot;
+}
+static void slash_box_init(SlashBox *box) {
+	gtk_box_set_spacing(GTK_BOX(box),9);
+}
 
 enum slash_kind {
 	MODULE_APPS,MODULE_NODES,MODULE_WINDOWS,MODULE_MISSIONS,MODULE_SYSTEMS,MODULE_NOTIFICATIONS,MODULE_SETTINGS,MODULE_SCREENSHOT,
 	COMMAND_CONNECT,COMMAND_NEW,COMMAND_DELETE,COMMAND_FORCE,COMMAND_LAUNCH,
 	COMMAND_DISPLAY,COMMAND_SHORTCUTS,
-	COMMAND_SYS_SOUND,COMMAND_SYS_BLUETOOTH,COMMAND_SYS_SCAN,COMMAND_SYS_MUTE,
+	COMMAND_SYS_SOUND,COMMAND_SYS_BLUETOOTH,COMMAND_SYS_SCAN,COMMAND_SYS_MUTE,COMMAND_SYS_NETWORK,COMMAND_SYS_WIFI_SCAN,
 	RESULT_APP,RESULT_NODE,RESULT_DELETE,RESULT_FORCE,RESULT_WINDOW,RESULT_LAUNCH
 };
 static const struct {
@@ -31,6 +54,8 @@ static const struct {
 	{MODULE_SYSTEMS,COMMAND_SYS_SOUND,"sound","systems sound"},
 	{MODULE_SYSTEMS,COMMAND_SYS_BLUETOOTH,"bluetooth","systems bluetooth"},
 	{MODULE_SYSTEMS,COMMAND_SYS_SCAN,"scan","systems scan"},
+	{MODULE_SYSTEMS,COMMAND_SYS_NETWORK,"network","systems network"},
+	{MODULE_SYSTEMS,COMMAND_SYS_WIFI_SCAN,"wifi scan","systems wifi scan"},
 	{MODULE_SYSTEMS,COMMAND_SYS_MUTE,"mute","systems mute"}
 };
 static const struct {
@@ -183,7 +208,7 @@ static void glyph(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
 		cairo_move_to(cr,-3,0);cairo_line_to(cr,7,0);
 		cairo_move_to(cr,-7,4);cairo_line_to(cr,-1,4);
 	} else if(kind==MODULE_SYSTEMS || kind==COMMAND_SYS_SOUND || kind==COMMAND_SYS_BLUETOOTH ||
-			kind==COMMAND_SYS_SCAN || kind==COMMAND_SYS_MUTE) {
+			kind==COMMAND_SYS_SCAN || kind==COMMAND_SYS_MUTE || kind==COMMAND_SYS_NETWORK || kind==COMMAND_SYS_WIFI_SCAN) {
 		// Systems: three control tracks, like the dock button.
 		for(int k=0;k<3;k++) {
 			double x=-5+5*k,knob=k==0?2:k==1?-3:4;
@@ -295,9 +320,11 @@ static void activation(GtkEntry *input,gpointer data) {
 		close_slash();show_view(SLASH_SCREENSHOT);break;
 	case MODULE_MISSIONS:
 		close_slash();show_view(SLASH_MISSIONS);break;
-	case MODULE_SYSTEMS: case COMMAND_SYS_SOUND: case COMMAND_SYS_BLUETOOTH: case COMMAND_SYS_SCAN: case COMMAND_SYS_MUTE: {
+	case MODULE_SYSTEMS: case COMMAND_SYS_SOUND: case COMMAND_SYS_BLUETOOTH: case COMMAND_SYS_SCAN: case COMMAND_SYS_MUTE:
+	case COMMAND_SYS_NETWORK: case COMMAND_SYS_WIFI_SCAN: {
 		enum slash_view view=s->kind==COMMAND_SYS_SOUND?SLASH_SYSTEMS_SOUND:s->kind==COMMAND_SYS_BLUETOOTH?SLASH_SYSTEMS_BLUETOOTH:
-			s->kind==COMMAND_SYS_SCAN?SLASH_SYSTEMS_SCAN:s->kind==COMMAND_SYS_MUTE?SLASH_SYSTEMS_MUTE:SLASH_SYSTEMS;
+			s->kind==COMMAND_SYS_SCAN?SLASH_SYSTEMS_SCAN:s->kind==COMMAND_SYS_MUTE?SLASH_SYSTEMS_MUTE:
+			s->kind==COMMAND_SYS_NETWORK?SLASH_SYSTEMS_NETWORK:s->kind==COMMAND_SYS_WIFI_SCAN?SLASH_SYSTEMS_WIFI_SCAN:SLASH_SYSTEMS;
 		close_slash();show_view(view);break;
 	}
 	case RESULT_APP:
@@ -541,7 +568,7 @@ static void refresh(void) {
 }
 static void edited(GtkEditable *editable,gpointer data) {
 	(void)editable;(void)data;
-	if(filling) return;
+	if(filling || !unfold.target) return;
 	g_clear_pointer(&delete_confirmation,g_free);
 	g_clear_pointer(&delete_status,g_free);
 	g_clear_pointer(&node_error,g_free);
@@ -592,7 +619,7 @@ GtkWidget *slash_ui_new(void (*close)(void),void (*enter_node)(const char *,gboo
 		void (*open_view)(enum slash_view),void (*layout_changed)(void),void (*delete)(const char *,int)) {
 	close_slash=close;open_node=enter_node;show_view=open_view;notify_region=layout_changed;delete_node=delete;
 	results=g_ptr_array_new_with_free_func(suggestion_free);
-	root=gtk_box_new(GTK_ORIENTATION_VERTICAL,9);
+	root=g_object_new(SLASH_TYPE_BOX,"orientation",GTK_ORIENTATION_VERTICAL,NULL);
 	gtk_widget_set_halign(root,GTK_ALIGN_CENTER);
 	gtk_widget_set_valign(root,GTK_ALIGN_END);
 	gtk_widget_set_margin_bottom(root,HOME_BOTTOM+HOME_HEIGHT+9);
@@ -640,6 +667,33 @@ GtkWidget *slash_ui_new(void (*close)(void),void (*enter_node)(const char *,gboo
 	gtk_widget_set_visible(root,FALSE);
 	return root;
 }
+
+static gboolean slash_animations(void) {
+	gboolean enabled=TRUE;
+	g_object_get(gtk_widget_get_settings(root),"gtk-enable-animations",&enabled,NULL);
+	return enabled;
+}
+static gboolean unfold_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
+	(void)data;
+	overlay_unfold_advance(&unfold,gdk_frame_clock_get_frame_time(clock),slash_animations());
+	gtk_widget_queue_draw(widget);
+	if(unfold.progress!=unfold.target) return G_SOURCE_CONTINUE;
+	unfold_tick=0;
+	if(!unfold.target) gtk_widget_set_visible(widget,FALSE);
+	return G_SOURCE_REMOVE;
+}
+static void animate_slash(gboolean open,gboolean enabled) {
+	if(unfold_tick) gtk_widget_remove_tick_callback(root,unfold_tick);
+	unfold_tick=0;
+	overlay_unfold_start(&unfold,open);
+	if(enabled && unfold.progress!=unfold.target) {
+		unfold_tick=gtk_widget_add_tick_callback(root,unfold_frame,NULL,NULL);
+	} else {
+		unfold.progress=unfold.target;
+		if(!open) gtk_widget_set_visible(root,FALSE);
+	}
+	gtk_widget_queue_draw(root);
+}
 void slash_ui_show(gboolean in_node) {
 	node_scope=in_node;
 	g_clear_pointer(&catalog,g_ptr_array_unref);
@@ -647,10 +701,17 @@ void slash_ui_show(gboolean in_node) {
 	windows_reset();
 	g_clear_pointer(&filled_app,g_free);
 	composing=tab_held=enter_held=FALSE;
+	gtk_widget_set_can_target(root,TRUE);
+	gtk_widget_set_can_focus(root,TRUE);
 	gtk_widget_set_visible(root,TRUE);
+	animate_slash(TRUE,slash_animations());
 	fill_text("");
 }
 void slash_ui_hide(void) {
+	// Release input while the projection is still on screen.
+	animate_slash(FALSE,gtk_widget_get_mapped(root) && slash_animations());
+	gtk_widget_set_can_target(root,FALSE);
+	gtk_widget_set_can_focus(root,FALSE);
 	composing=tab_held=enter_held=FALSE;
 	windows_reset();
 	g_clear_pointer(&delete_confirmation,g_free);
@@ -658,7 +719,9 @@ void slash_ui_hide(void) {
 	g_clear_pointer(&node_error,g_free);
 	node_request=0;
 	gtk_editable_set_editable(GTK_EDITABLE(entry),TRUE);
-	gtk_widget_set_visible(root,FALSE);
+}
+void slash_ui_finish_close(void) {
+	if(root && !unfold.target && unfold_tick) animate_slash(FALSE,FALSE);
 }
 struct node_result { guint64 request; char *message; };
 static void free_node_result(gpointer data) {
@@ -668,7 +731,7 @@ static void free_node_result(gpointer data) {
 }
 static gboolean show_node_error(gpointer data) {
 	struct node_result *result=data;
-	if(result->request!=node_request || !gtk_widget_get_visible(root)) return G_SOURCE_REMOVE;
+	if(result->request!=node_request || !unfold.target) return G_SOURCE_REMOVE;
 	node_request=0;
 	node_error=g_strdup(result->message);
 	gtk_editable_set_editable(GTK_EDITABLE(entry),TRUE);
@@ -683,7 +746,7 @@ void slash_ui_node_error(guint64 request,const char *message) {
 static gboolean finish_command(gpointer data) {
 	guint64 request=GPOINTER_TO_SIZE(data);
 	// The acknowledged selection may already have closed Slash.
-	if(request!=node_request || !gtk_widget_get_visible(root)) return G_SOURCE_REMOVE;
+	if(request!=node_request || !unfold.target) return G_SOURCE_REMOVE;
 	node_request=0;
 	gtk_editable_set_editable(GTK_EDITABLE(entry),TRUE);
 	close_slash();
@@ -723,11 +786,11 @@ void slash_ui_window_end(guint32 serial) {
 		w->info=catalog_app(w->app);
 		g_ptr_array_add(window_rows,w);
 	}
-	if(root && gtk_widget_get_visible(root)) refresh();
+	if(unfold.target) refresh();
 }
 static gboolean show_delete_result(gpointer data) {
 	delete_pending=FALSE;
-	if(gtk_widget_get_visible(root)) {
+	if(unfold.target) {
 		g_free(delete_status);
 		delete_status=g_strdup(data);
 		refresh();
@@ -743,7 +806,7 @@ void slash_ui_fit(int width,int height) {
 	int next=CLAMP((height-HOME_BOTTOM-HOME_HEIGHT-140)/(ROW_HEIGHT+6),1,ROW_COUNT);
 	if(next!=limit) {
 		limit=next;
-		if(gtk_widget_get_visible(root)) {
+		if(unfold.target) {
 			first=MAX(0,chosen-limit+1);
 			draw_rows();
 		}
@@ -754,5 +817,5 @@ void slash_ui_nodes(const char *list_text) {
 	g_clear_pointer(&delete_confirmation,g_free);
 	g_clear_pointer(&node_names,g_strfreev);
 	node_names=g_strsplit(list_text?list_text:"","\n",-1);
-	if(root && gtk_widget_get_visible(root)) refresh();
+	if(unfold.target) refresh();
 }

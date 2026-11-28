@@ -5,7 +5,8 @@
 #include <glib.h>
 
 // Bluetooth on the Home map: sonar pings from Mothership, Nearby bubbles and
-// a planet per paired device. Connected planets have a pulsing link to
+// planets for connected devices and, during a scan, disconnected paired
+// devices. Connected planets have a pulsing link to
 // Mothership. The state comes from the Panel's BlueZ watch. Coordinates are
 // logical px; spots are kept relative to the area, so a resize keeps them.
 // The clock advances only through map_devices_step, so a paused Home
@@ -34,6 +35,12 @@ gboolean map_devices_visible(void);
 gboolean map_devices_animating(void);
 // Painted boxes of bubbles and planets, for the roaming ships to avoid.
 guint map_devices_avoid(const struct map_devices_scene *scene,struct map_devices_rect *out,guint max);
+enum map_device_hit { MAP_DEVICE_MISS, MAP_DEVICE_NEARBY, MAP_DEVICE_PLANET };
+// Hit testing uses the painted body and name. Paths are owned by the map.
+enum map_device_hit map_devices_hit(const struct map_devices_scene *,double x,double y,const char **path);
+const char *map_devices_next_planet(const char *after,gboolean reverse);
+gboolean map_devices_planet(const struct map_devices_scene *,const char *path,
+	struct map_devices_rect *footprint,struct map_devices_rect *focus);
 // Sonar rings centred on Mothership, innermost first; paint them under the
 // parts. They span the map, so the HUD draws them as GPU borders.
 struct map_devices_ring { double radius,alpha; };

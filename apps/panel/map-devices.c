@@ -26,6 +26,19 @@ enum { MAX_PINGS=8 };
 #define PROBE_SPEED 700.
 #define RING_TILT (-.32)
 #define MOTHER_GAP 21.
+// A connected planet turns (SPIN_S a turn) and has a small moon (MOON_S a
+// turn). A damped spring kicks it when a pulse lands or leaves; a small wave
+// spreads on landing.
+#define SPIN_S 8.
+#define MOON_S 5.5
+#define MOON_GAP 15.
+#define MOON_R 2.6
+#define ALIVE_S .4
+#define SPRING_K 160.
+#define SPRING_C 9.
+#define KICK_IN 1.7
+#define KICK_OUT .7
+#define WAVE_S .55
 
 // PH_WAIT: a found device hidden until a sonar ring reaches its spot.
 enum phase { PH_WAIT, PH_PROBE, PH_IN, PH_HERE, PH_OUT };
@@ -43,6 +56,8 @@ struct dev {
 	double pulse,next;      // pulse progress (<0 idle) and its next start
 	int dir;
 	double flash,name_w;
+	double spin,moon,alive; // surface and moon angles; alive 0..1 eases with connection
+	double sx,sv,wave;      // spring offset of the scale and its speed; wave age (<0 none)
 };
 
 static GPtrArray *devs;
@@ -68,7 +83,7 @@ static void dev_pos(const struct dev *d,const struct map_devices_scene *s,double
 	*y=s->area.y+d->v*s->area.height;
 }
 static struct map_devices_rect dev_box(const struct dev *d,double x,double y,double k) {
-	double r=radius(d,k),w=MAX(r+(d->planet?9*k:0),d->named?d->name_w/2+2:0);
+	double r=radius(d,k),w=MAX(r+(d->planet?(MOON_GAP+MOON_R+1)*k:0),d->named?d->name_w/2+2:0);
 	double below=d->named?r+(d->planet?7:4)*k+13:r+4*k;
 	return (struct map_devices_rect){x-w,y-r-4*k,2*w,r+4*k+below};
 }
@@ -117,7 +132,11 @@ static void enter(const struct bt_device *b,gboolean planet,gboolean motion) {
 	d->pulse=-1;d->dir=1;
 	// Planets start out of step, at a stable fraction of the period.
 	d->next=clock_s+PULSE_EVERY*(.25+(g_str_hash(b->path)%1000)/1333.);
-	// A paired planet can appear without a probe if it is offline.
+	d->spin=(g_str_hash(b->path)%628)/100.;
+	d->moon=(g_str_hash(b->path)/628%628)/100.;
+	d->alive=d->connected && (!primed || !motion)?1:0;
+	d->wave=-1;
+	// A scan can show a disconnected planet without an arrival probe.
 	if(!primed || !motion) d->phase=PH_HERE;
 	else if(!planet) d->phase=PH_WAIT;
 	else d->phase=d->connected?PH_PROBE:PH_IN;
@@ -156,6 +175,7 @@ void map_devices_sync(gboolean motion) {
 		GPtrArray *paired=bt_paired();
 		for(guint i=0;i<paired->len;i++) {
 			struct bt_device *b=g_ptr_array_index(paired,i);
+			if(!b->connected && !scanning) continue;
 			g_hash_table_insert(want,b->path,b);
 			g_hash_table_add(as_planet,b->path);
 		}
@@ -291,6 +311,22 @@ void map_devices_step(double dt,const struct map_devices_scene *s) {
 		d->strength+=(d->target-d->strength)*MIN(1,dt*2);
 		d->flash*=exp(-dt*5);
 		if(d->planet && d->morph<1) d->morph=MIN(1,d->morph+dt/MORPH_S);
+		if(d->planet) {
+			gboolean live=d->connected && d->phase!=PH_OUT;
+			d->alive=live?MIN(1,d->alive+dt/ALIVE_S):MAX(0,d->alive-dt/ALIVE_S);
+			if(d->alive>0) {
+				d->spin=fmod(d->spin+dt*2*G_PI/SPIN_S*d->alive,2*G_PI);
+				d->moon=fmod(d->moon+dt*2*G_PI/MOON_S*d->alive,2*G_PI);
+			}
+			// Semi-implicit Euler in short steps keeps the stiff spring stable.
+			int n=(int)ceil(dt*240);
+			for(int j=0;j<n;j++) {
+				double h=dt/n;
+				d->sv+=(-SPRING_K*d->sx-SPRING_C*d->sv)*h;d->sx+=d->sv*h;
+			}
+			if(fabs(d->sx)<1e-4 && fabs(d->sv)<1e-3) d->sx=d->sv=0;
+			if(d->wave>=0 && (d->wave+=dt/WAVE_S)>=1) d->wave=-1;
+		}
 		switch(d->phase) {
 		case PH_WAIT: {
 			double x,y;dev_pos(d,s,&x,&y);
@@ -316,11 +352,17 @@ void map_devices_step(double dt,const struct map_devices_scene *s) {
 			break;
 		case PH_HERE:
 			if(!d->planet || !d->connected) break;
-			if(d->pulse<0 && clock_s>=d->next) {d->pulse=0;d->next=clock_s+PULSE_EVERY;}
+			if(d->pulse<0 && clock_s>=d->next) {
+				d->pulse=0;d->next=clock_s+PULSE_EVERY;
+				if(d->dir<0) d->sv-=KICK_OUT; // sending one back: a small squeeze
+			}
 			if(d->pulse>=0) {
 				struct link l=link_of(d,s,k);
 				d->pulse+=dt/MAX(.45,l.len/(PULSE_SPEED*k));
-				if(d->pulse>=1) {d->pulse=-1;if(d->dir>0) d->flash=1;d->dir=-d->dir;}
+				if(d->pulse>=1) {
+					if(d->dir>0) {d->flash=1;d->sv+=KICK_IN;d->wave=0;}
+					d->pulse=-1;d->dir=-d->dir;
+				}
 			}
 			break;
 		}
@@ -337,6 +379,8 @@ void map_devices_settle(void) {
 		d->morph=d->planet?1:0;
 		d->pulse=-1;d->flash=0;
 		d->strength=d->target;
+		d->alive=d->planet && d->connected?1:0;
+		d->sx=d->sv=0;d->wave=-1;
 	}
 }
 
@@ -345,7 +389,7 @@ gboolean map_devices_animating(void) {
 	if(scanning || presence>0 || ping_count) return TRUE;
 	for(guint i=0;devs && i<devs->len;i++) {
 		const struct dev *d=g_ptr_array_index(devs,i);
-		if(d->phase!=PH_HERE || !d->planet || d->connected || d->morph<1 || d->flash>.02) return TRUE;
+		if(d->phase!=PH_HERE || !d->planet || d->connected || d->morph<1 || d->flash>.02 || d->alive>0 || d->sx!=0 || d->wave>=0) return TRUE;
 	}
 	return FALSE;
 }
@@ -362,13 +406,59 @@ guint map_devices_avoid(const struct map_devices_scene *s,struct map_devices_rec
 	return n;
 }
 
+static gboolean planet_target(const struct dev *d) {
+	return d->planet && d->placed && d->phase==PH_HERE;
+}
+
+gboolean map_devices_planet(const struct map_devices_scene *s,const char *path,
+		struct map_devices_rect *footprint,struct map_devices_rect *focus) {
+	struct dev *d=path?find(path):NULL;
+	if(!d || !planet_target(d)) return FALSE;
+	double x,y,k=kscale(s);
+	dev_pos(d,s,&x,&y);
+	*footprint=dev_box(d,x,y,k);
+	// Clear the battery orbit and stop the corner marks above the label.
+	double rx=radius(d,k)+10*k,ry=radius(d,k)+4*k;
+	*focus=(struct map_devices_rect){x-rx,y-ry,rx*2,ry*2};
+	return TRUE;
+}
+
+const char *map_devices_next_planet(const char *after,gboolean reverse) {
+	gboolean take_next=after==NULL;
+	for(guint i=0;devs && i<devs->len;i++) {
+		const struct dev *d=g_ptr_array_index(devs,reverse?devs->len-i-1:i);
+		if(!planet_target(d)) continue;
+		if(take_next) return d->path;
+		if(g_str_equal(d->path,after)) take_next=TRUE;
+	}
+	return NULL;
+}
+
+enum map_device_hit map_devices_hit(const struct map_devices_scene *s,double px,double py,const char **path) {
+	double k=kscale(s);
+	for(guint i=devs?devs->len:0;i-->0;) {
+		const struct dev *d=g_ptr_array_index(devs,i);
+		if(!d->placed || (d->phase!=PH_HERE && d->phase!=PH_IN)) continue;
+		double x,y,r=radius(d,k);
+		dev_pos(d,s,&x,&y);
+		double label=y+r+(d->planet?7:4)*k;
+		if(hypot(px-x,py-y)>r*(d->planet?MAX(1,1+d->sx):1)+1 &&
+				!(d->named && fabs(px-x)<=d->name_w*.5 && py>=label && py<=label+13)) continue;
+		if(!planet_target(d)) return MAP_DEVICE_NEARBY;
+		*path=d->path;
+		return MAP_DEVICE_PLANET;
+	}
+	return MAP_DEVICE_MISS;
+}
+
 /* ---- paint ---- */
 static void rgba(cairo_t *cr,unsigned rgb,double a) {
 	cairo_set_source_rgba(cr,(rgb>>16&255)/255.,(rgb>>8&255)/255.,(rgb&255)/255.,a);
 }
-#define CYAN 0x8fd9e3
-#define BRIGHT 0xccf7fa
-#define ZONE 0x57d4de
+// Bluetooth purple: main, bright and dim. The battery warning stays amber.
+#define PURPLE 0xb38fff
+#define BRIGHT 0xdcccff
+#define DIM 0x9a7be6
 #define AMBER 0xf2c14e
 static double ease_out(double t) {t=CLAMP(t,0,1);return 1-pow(1-t,3);}
 static double ease_in_out(double t) {t=CLAMP(t,0,1);return t<.5?4*t*t*t:1-pow(-2*t+2,3)/2;}
@@ -418,8 +508,8 @@ static void draw_head(cairo_t *cr,struct link l,double p,int dir,double k) {
 	double hx=l.ax+(l.bx-l.ax)*p,hy=l.ay+(l.by-l.ay)*p;
 	double ux=(l.bx-l.ax)/l.len*dir,uy=(l.by-l.ay)/l.len*dir,tail=MIN(14*k,l.len*.5);
 	cairo_pattern_t *g=cairo_pattern_create_linear(hx-ux*tail,hy-uy*tail,hx,hy);
-	cairo_pattern_add_color_stop_rgba(g,0,.80,.97,.98,0);
-	cairo_pattern_add_color_stop_rgba(g,1,.80,.97,.98,.95);
+	cairo_pattern_add_color_stop_rgba(g,0,.86,.80,1,0);
+	cairo_pattern_add_color_stop_rgba(g,1,.86,.80,1,.95);
 	cairo_move_to(cr,hx-ux*tail,hy-uy*tail);cairo_line_to(cr,hx,hy);
 	cairo_set_source(cr,g);cairo_set_line_width(cr,1.6);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_stroke(cr);
 	cairo_pattern_destroy(g);
@@ -432,7 +522,7 @@ static void glyph_at(cairo_t *cr,const char *glyph,double x,double y,double g,do
 	cairo_new_path(cr);
 	systems_glyph_path(cr,glyph);
 	cairo_restore(cr);
-	cairo_set_source_rgba(cr,.85,.96,.98,a);cairo_set_line_width(cr,1.3);
+	cairo_set_source_rgba(cr,.93,.90,1,a);cairo_set_line_width(cr,1.3);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);cairo_stroke(cr);
 }
 
@@ -440,7 +530,7 @@ static void glyph_at(cairo_t *cr,const char *glyph,double x,double y,double g,do
 static void bubble_body(cairo_t *cr,const struct dev *d,double x,double y,double r,double s,gboolean motion,double k) {
 	gboolean link=d->planet;
 	cairo_pattern_t *g=cairo_pattern_create_radial(x-r*.35,y-r*.4,r*.1,x,y,r);
-	cairo_pattern_add_color_stop_rgba(g,0,.34,.83,.87,link?.2:.12*s);
+	cairo_pattern_add_color_stop_rgba(g,0,.60,.48,.90,link?.2:.12*s);
 	cairo_pattern_add_color_stop_rgba(g,1,.03,.086,.118,link?.88:.55*s);
 	cairo_new_sub_path(cr);cairo_arc(cr,x,y,r,0,2*G_PI);
 	cairo_set_source(cr,g);cairo_fill_preserve(cr);
@@ -450,38 +540,59 @@ static void bubble_body(cairo_t *cr,const struct dev *d,double x,double y,double
 		cairo_set_dash(cr,dash,2,motion?-clock_s*14*k:0);
 	}
 	if(d->flash>.02) rgba(cr,BRIGHT,.6+.4*d->flash);
-	else rgba(cr,CYAN,link?.95:.4+.5*s);
+	else rgba(cr,PURPLE,link?.95:.4+.5*s);
 	cairo_set_line_width(cr,link?1.2:1);cairo_stroke(cr);
 	cairo_set_dash(cr,NULL,0,0);
 	cairo_new_sub_path(cr);cairo_arc(cr,x,y,MAX(.5,r-1.6),-2.5,-1.75);
-	cairo_set_source_rgba(cr,.86,.97,.98,.5*s);cairo_set_line_width(cr,1);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_stroke(cr);
+	cairo_set_source_rgba(cr,.93,.90,1,.5*s);cairo_set_line_width(cr,1);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_stroke(cr);
 	glyph_at(cr,d->glyph,x,y,r/22,link?.95:.55+.4*s);
 }
 
 // Tilted orbit ring; its lit length is the battery level. Two halves so
 // the front one crosses over the planet.
-static void ring_half(cairo_t *cr,const struct dev *d,double x,double y,double r,double k,gboolean front) {
+static void ring_half(cairo_t *cr,const struct dev *d,double x,double y,double r,double k,double tilt,gboolean front) {
 	double rx=r+8*k,ry=rx*.3,h0=front?0:G_PI,h1=front?G_PI:2*G_PI;
 	int bat=d->battery;
 	cairo_save(cr);
-	cairo_translate(cr,x,y);cairo_rotate(cr,RING_TILT);cairo_scale(cr,rx,ry);
+	cairo_translate(cr,x,y);cairo_rotate(cr,tilt);cairo_scale(cr,rx,ry);
 	cairo_new_path(cr);cairo_arc(cr,0,0,1,h0,h1);
 	cairo_restore(cr);
 	if(bat>=0) cairo_set_source_rgba(cr,96/255.,128/255.,142/255.,.75);
-	else rgba(cr,CYAN,.5);
+	else rgba(cr,PURPLE,.5);
 	cairo_set_line_width(cr,1.4);cairo_set_line_cap(cr,CAIRO_LINE_CAP_BUTT);cairo_stroke(cr);
 	if(bat<0) return;
 	// Lit from the left end, over the back, then along the front.
 	double end=G_PI+2*G_PI*CLAMP(bat,0,100)/100.,a=front?0:G_PI,b=front?end-2*G_PI:MIN(end,2*G_PI);
 	if(b<=a) return;
 	cairo_save(cr);
-	cairo_translate(cr,x,y);cairo_rotate(cr,RING_TILT);cairo_scale(cr,rx,ry);
+	cairo_translate(cr,x,y);cairo_rotate(cr,tilt);cairo_scale(cr,rx,ry);
 	cairo_new_path(cr);cairo_arc(cr,0,0,1,a,b);
 	cairo_restore(cr);
-	rgba(cr,bat<=20?AMBER:ZONE,.95);cairo_stroke(cr);
+	rgba(cr,bat<=20?AMBER:DIM,.95);cairo_stroke(cr);
+}
+// The moon rides a wider tilted orbit; on the far half it is dim and the
+// disc covers it.
+static void moon_at(const struct dev *d,double x,double y,double r,double k,double tilt,double *mx,double *my) {
+	double rx=r+MOON_GAP*k,ry=rx*.3,ex=cos(d->moon)*rx,ey=sin(d->moon)*ry;
+	*mx=x+ex*cos(tilt)-ey*sin(tilt);
+	*my=y+ex*sin(tilt)+ey*cos(tilt);
+}
+static void draw_moon(cairo_t *cr,double x,double y,double k,double a) {
+	double R=MOON_R*k;
+	cairo_pattern_t *g=cairo_pattern_create_radial(x-.8*k,y-.8*k,.2*k,x,y,R);
+	cairo_pattern_add_color_stop_rgba(g,0,.86,.80,1,a);
+	cairo_pattern_add_color_stop_rgba(g,1,.70,.56,1,a*.7);
+	cairo_new_sub_path(cr);cairo_arc(cr,x,y,R,0,2*G_PI);
+	cairo_set_source(cr,g);cairo_fill_preserve(cr);
+	cairo_pattern_destroy(g);
+	cairo_set_source_rgba(cr,5/255.,12/255.,16/255.,.8*a);cairo_set_line_width(cr,.8);cairo_stroke(cr);
 }
 static void planet_body(cairo_t *cr,const struct dev *d,double x,double y,double r,double k) {
-	ring_half(cr,d,x,y,r,k,FALSE);
+	double tilt=RING_TILT+1.4*d->sx,mx=0,my=0;
+	gboolean moon=d->alive>0,front=sin(d->moon)>0;
+	if(moon) moon_at(d,x,y,r,k,tilt,&mx,&my);
+	if(moon && !front) draw_moon(cr,mx,my,k,.6*d->alive);
+	ring_half(cr,d,x,y,r,k,tilt,FALSE);
 	cairo_pattern_t *g=cairo_pattern_create_radial(x-r*.45,y-r*.45,r*.15,x,y,r*1.05);
 	cairo_pattern_add_color_stop_rgb(g,0,0x1f/255.,0x45/255.,0x53/255.);
 	cairo_pattern_add_color_stop_rgb(g,.7,0x0f/255.,0x26/255.,0x31/255.);
@@ -491,16 +602,29 @@ static void planet_body(cairo_t *cr,const struct dev *d,double x,double y,double
 	cairo_pattern_destroy(g);
 	cairo_save(cr);
 	cairo_new_sub_path(cr);cairo_arc(cr,x,y,r,0,2*G_PI);cairo_clip(cr);
-	// Surface bands follow the ring tilt.
+	// Surface bands follow the ring tilt. Spots ride the turning surface:
+	// they enter at the left limb, flatten toward the edges and leave at the
+	// right limb.
 	cairo_save(cr);
-	cairo_translate(cr,x,y);cairo_rotate(cr,RING_TILT);
+	cairo_translate(cr,x,y);cairo_rotate(cr,tilt);
+	static const double spots_at[4][3]={{.38,.3,.22},{-.3,2.4,.18},{.02,4.2,.26},{-.55,5.4,.15}};
+	for(int i=0;i<4;i++) {
+		double a=spots_at[i][1]+d->spin,c=cos(a),lat=spots_at[i][0],sz=spots_at[i][2];
+		if(c<=.04) continue;
+		cairo_save(cr);
+		cairo_translate(cr,sin(a)*sqrt(1-lat*lat)*r,lat*r);cairo_scale(cr,sz*r*c,sz*r*.62);
+		cairo_new_path(cr);cairo_arc(cr,0,0,1,0,2*G_PI);
+		cairo_restore(cr);
+		rgba(cr,DIM,.24*c);cairo_fill_preserve(cr);
+		rgba(cr,PURPLE,.6*c);cairo_set_line_width(cr,.8);cairo_stroke(cr);
+	}
 	static const double bands[3][2]={{-.55,.8},{-.15,1},{.3,.85}};
 	for(int i=0;i<3;i++) {
 		cairo_save(cr);
 		cairo_translate(cr,0,bands[i][0]*r);cairo_scale(cr,bands[i][1]*r,.1*r);
 		cairo_new_path(cr);cairo_arc(cr,0,0,1,0,G_PI);
 		cairo_restore(cr);
-		rgba(cr,CYAN,.3);cairo_set_line_width(cr,1);cairo_stroke(cr);
+		rgba(cr,PURPLE,.3);cairo_set_line_width(cr,1);cairo_stroke(cr);
 	}
 	cairo_restore(cr);
 	// Night side to the lower right.
@@ -514,10 +638,15 @@ static void planet_body(cairo_t *cr,const struct dev *d,double x,double y,double
 	cairo_restore(cr);
 	cairo_new_sub_path(cr);cairo_arc(cr,x,y,r,0,2*G_PI);
 	if(d->flash>.02) rgba(cr,BRIGHT,.6+.4*d->flash);
-	else rgba(cr,CYAN,.9);
+	else rgba(cr,PURPLE,.9);
 	cairo_set_line_width(cr,1.1);cairo_stroke(cr);
 	glyph_at(cr,d->glyph,x,y,r/24,.95);
-	ring_half(cr,d,x,y,r,k,TRUE);
+	ring_half(cr,d,x,y,r,k,tilt,TRUE);
+	if(moon && front) draw_moon(cr,mx,my,k,d->alive);
+	if(d->wave>=0) {
+		cairo_new_sub_path(cr);cairo_arc(cr,x,y,r+3*k+16*k*ease_out(d->wave),0,2*G_PI);
+		rgba(cr,BRIGHT,.55*(1-d->wave));cairo_set_line_width(cr,1.2*(1-d->wave)+.3);cairo_stroke(cr);
+	}
 }
 
 static void draw_name(cairo_t *cr,struct dev *d,const double *ink,double x,double y,double a) {
@@ -553,7 +682,7 @@ static void draw_dev(cairo_t *cr,struct dev *d,const struct map_devices_scene *s
 	}
 	if(d->planet && m>0) {
 		cairo_push_group(cr);
-		planet_body(cr,d,x,y,r*(.85+.15*m),k);
+		planet_body(cr,d,x,y,r*(.85+.15*m)*(1+d->sx),k);
 		cairo_pop_group_to_source(cr);cairo_paint_with_alpha(cr,alpha*m);
 	}
 	if(d->named && d->name) draw_name(cr,d,s->ink,x,y+radius(d,k)+(d->planet?7:4)*k,alpha*(d->planet?.85:.5+.45*sig));
@@ -584,14 +713,16 @@ guint map_devices_parts(const struct map_devices_scene *s,struct map_devices_rec
 			const struct dev *d=g_ptr_array_index(devs,(p-1)/2);
 			double x=0,y=0;
 			if(d->placed) dev_pos(d,s,&x,&y);
-			gboolean link=d->phase==PH_PROBE || (d->planet && d->connected && d->phase!=PH_OUT && d->phase!=PH_WAIT);
+			gboolean link=d->phase==PH_PROBE || (d->planet && d->connected && d->phase==PH_HERE && d->pulse>=0);
 			if(d->placed && p%2 && link) {
 				struct link l=link_of(d,s,k);
 				double pad=4;
 				r=(struct map_devices_rect){MIN(l.ax,l.bx)-pad,MIN(l.ay,l.by)-pad,fabs(l.bx-l.ax)+2*pad,fabs(l.by-l.ay)+2*pad};
 			} else if(d->placed && !(p%2) && d->phase!=PH_PROBE && d->phase!=PH_WAIT) {
-				double rad=radius(d,k)*1.35,half=MAX(rad+9*k+2,MAX(rad*1.25+3*k+2,d->name_w/2+4));
-				r=(struct map_devices_rect){x-half,y-rad-6*k,2*half,2*rad+13*k+18};
+				double rad=radius(d,k)*1.35,half=MAX(rad+9*k+2,MAX(rad*1.25+3*k+2,d->name_w/2+4)),top=rad+6*k;
+				// A planet reaches further: the moon's orbit, a kick, the wave.
+				if(d->planet) {double ext=(PLANET_R*1.15+19)*k+3;half=MAX(half,ext);top=MAX(top,ext);}
+				r=(struct map_devices_rect){x-half,y-top,2*half,top+rad+7*k+18};
 			}
 		}
 		bounds[p]=r;
@@ -609,18 +740,15 @@ void map_devices_draw_part(cairo_t *cr,const struct map_devices_scene *s,gboolea
 		struct link l=link_of(d,s,k);
 		if(d->phase==PH_WAIT) return;
 		if(d->phase==PH_PROBE) {draw_head(cr,l,ease_in_out(d->t),1,k);return;}
-		if(!d->planet || !d->connected || d->phase==PH_OUT || l.len<4) return;
-		gboolean pulsing=motion && d->pulse>=0;
-		double shown=d->phase==PH_HERE?1:ease_out(d->t);
+		// The dotted link shows only while a pulse runs on it.
+		if(!motion || !d->planet || !d->connected || d->phase!=PH_HERE || d->pulse<0 || l.len<4) return;
 		const double dash[2]={1.5,4};
 		cairo_move_to(cr,l.ax,l.ay);cairo_line_to(cr,l.bx,l.by);
 		cairo_set_dash(cr,dash,2,0);
-		rgba(cr,ZONE,(pulsing?.45:.24)*shown);cairo_set_line_width(cr,1);cairo_set_line_cap(cr,CAIRO_LINE_CAP_BUTT);
+		rgba(cr,DIM,.45*CLAMP(MIN(d->pulse,1-d->pulse)*6,0,1));cairo_set_line_width(cr,1);cairo_set_line_cap(cr,CAIRO_LINE_CAP_BUTT);
 		cairo_stroke(cr);
 		cairo_set_dash(cr,NULL,0,0);
-		if(pulsing) {
-			double p=ease_in_out(d->pulse);
-			draw_head(cr,l,d->dir>0?p:1-p,d->dir,k);
-		}
+		double p=ease_in_out(d->pulse);
+		draw_head(cr,l,d->dir>0?p:1-p,d->dir,k);
 	} else draw_dev(cr,d,s,motion,k);
 }

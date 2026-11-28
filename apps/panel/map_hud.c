@@ -15,7 +15,11 @@
 #include "map-radar.h"
 #include "map-drift.h"
 #include "map-devices.h"
+#include "map-device-detail.h"
+#include "map-wifi.h"
+#include "map-wifi-detail.h"
 #include "systems-bluetooth.h"
+#include "systems-wifi.h"
 #include "systems-board.h"
 
 #include "shell-paint.h"
@@ -24,7 +28,7 @@
 static GtkWindow *hud;
 static GtkWidget *notice_layer;
 static GtkWidget *canvas, *annotations, *intro_layer, *relay_layer, *origin_layer, *route_layer, *detail_layer, *zone_layer;
-static GtkWidget *arcade_layer,*pin_count_layer,*device_layer;
+static GtkWidget *arcade_layer,*pin_count_layer,*device_layer,*wifi_layer,*planet_detail_layer;
 static GArray *pinned_windows,*pin_counts;
 static GHashTable *pin_members;
 static char *pin_membership_rows;
@@ -64,7 +68,7 @@ static GHashTable *profile_data;
 static gboolean detail_open;
 static guint detail_age_refresh;
 static gboolean on_home, showing_map, frosted_map;
-static int view_w,view_h,guide_height;
+static int view_w,view_h,guide_height,guide_x,guide_width;
 static PangoFontDescription *label_font;
 static GdkRGBA tint, text_color, border_color;
 static void clear_marker_labels(void);
@@ -73,6 +77,29 @@ static void sync_drift_motion(void);
 static gboolean route_source_visible(void);
 static void map_origin_point(double *x,double *y);
 static void sync_detail(void);
+static void sync_planet_detail(void);
+static gboolean clear_planet_detail(void);
+static gboolean planet_card_click(double x,double y);
+static enum map_device_hit planet_at(double x,double y,const char **path);
+static void open_planet_detail(const char *path,gboolean keyboard);
+static enum device_control planet_control_at(double x,double y);
+static char *planet_path,*planet_focus;
+static gboolean planet_confirming;
+static enum device_control planet_control,planet_pressed;
+static struct device_detail_layout planet_layout;
+static struct map_devices_rect planet_marker;
+// The Wi-Fi network card (map-wifi-detail.c); one Map card at a time.
+static void sync_wifi_detail(void);
+static gboolean clear_wifi_detail(void);
+static gboolean wifi_card_click(double x,double y);
+static enum wifi_control wifi_control_at(double x,double y);
+static gboolean wifi_at(double x,double y,const char **key);
+static void open_wifi_detail(const char *key,gboolean keyboard);
+static char *wifi_key,*wifi_focus;
+static gboolean wifi_confirming;
+static enum wifi_control wifi_control,wifi_pressed;
+static struct wifi_detail_layout wifi_layout;
+static struct map_devices_rect wifi_marker;
 // Pressed Detail action: 0 none, 1 Connect, 2 Silent running.
 static int detail_pressed;
 static void (*stealth_toggle)(const char *);
@@ -253,12 +280,15 @@ static gint64 intro_start, intro_elapsed, intro_scan_us;
 static gboolean intro_suppressed,native_radar,radar_tried;
 static void redraw_fleet(void) {
 	clear_intro_labels();
+	sync_planet_detail();
+	sync_wifi_detail();
 	sync_pin_layout();
 	if (!showing_map) return;
 	if (annotations) gtk_widget_queue_draw(annotations);
 	if (origin_layer) gtk_widget_queue_draw(origin_layer);
 	if (zone_layer && gtk_widget_get_visible(zone_layer)) gtk_widget_queue_draw(zone_layer);
 	if (device_layer && gtk_widget_get_visible(device_layer)) gtk_widget_queue_draw(device_layer);
+	if (wifi_layer && gtk_widget_get_visible(wifi_layer)) gtk_widget_queue_draw(wifi_layer);
 	if (notice_layer && gtk_widget_get_visible(notice_layer)) gtk_widget_queue_draw(notice_layer);
 	if (route_layer && gtk_widget_get_visible(route_layer)) gtk_widget_queue_draw(route_layer);
 	sync_route_motion();
@@ -292,14 +322,24 @@ static void fit_fleet(void) {
 	fleet.scale=MIN(1,MIN(fleet.cell_w/54,fleet.cell_h/42));
 	fleet.offset=MIN(fleet.cell_w*.5,MAX(22*fleet.scale,fleet.cell_w*.23));
 	clear_marker_labels();
+	planet_layout.card=(struct profile_rect){0};
+	wifi_layout.card=(struct profile_rect){0};
 	redraw_fleet();
 }
 
-void map_hud_viewport(int width,int height,int guide) {
-	if (view_w==width && view_h==height && guide_height==guide) return;
+void map_hud_viewport(int width,int height,int guide,int guide_left,int guide_w) {
+	if (view_w==width && view_h==height && guide_height==guide &&
+			guide_x==guide_left && guide_width==guide_w) return;
+	gboolean fleet_changed=view_w!=width || view_h!=height || guide_height!=guide;
 	view_w=width;
 	view_h=height;
 	guide_height=guide;
+	guide_x=guide_left;
+	guide_width=guide_w;
+	if(!fleet_changed) {
+		if(wifi_layer) gtk_widget_queue_draw(wifi_layer);
+		return;
+	}
 	fit_fleet();
 	if(arcade_playing) sync_arcade_layout();
 }
@@ -554,7 +594,12 @@ static double annotation_reach(const char *name) {
 struct map_label {
 	PangoLayout *layout;
 	PangoRectangle ink,logical;
+	double cap_mid; // layout top to the middle of a capital
 };
+
+// The unread badge sits 6 px after the name and fits the 34 px the label
+// reserves for it, up to "99+".
+enum { NOTICE_GAP=6, NOTICE_ROOM=34, NOTICE_HEIGHT=15, NOTICE_CUT=3 };
 
 static struct map_label *mothership_label;
 
@@ -574,11 +619,18 @@ static struct map_label *new_marker_label(const char *text,double reach,unsigned
 	struct map_label *label=g_new0(struct map_label,1);
 	PangoContext *ctx=pango_font_map_create_context(pango_cairo_font_map_get_default());
 	label->layout=pango_layout_new(ctx);
+	PangoLayout *cap=pango_layout_new(ctx);
 	g_object_unref(ctx);
+	pango_layout_set_font_description(cap,label_font);
+	pango_layout_set_text(cap,"H",-1);
+	PangoRectangle cap_ink;
+	pango_layout_get_pixel_extents(cap,&cap_ink,NULL);
+	label->cap_mid=cap_ink.y+cap_ink.height*.5;
+	g_object_unref(cap);
 	pango_layout_set_font_description(label->layout,label_font);
 	pango_layout_set_single_paragraph_mode(label->layout,TRUE);
 	pango_layout_set_text(label->layout,text,-1);
-	int room=MAX(1,(int)floor(fleet.cell_w-fleet.offset-reach-10-(badge?34:0)));
+	int room=MAX(1,(int)floor(fleet.cell_w-fleet.offset-reach-10-(badge?NOTICE_ROOM:0)));
 	pango_layout_get_pixel_extents(label->layout,&label->ink,&label->logical);
 	if(MAX(label->logical.width,label->ink.x+label->ink.width)>room) {
 		pango_layout_set_width(label->layout,room*PANGO_SCALE);
@@ -592,6 +644,25 @@ static double marker_label_top(const struct map_label *label,double y) {
 	return y-6-label->logical.height*.5;
 }
 
+// The badge centres on the name's cap height.
+static double notice_badge_mid(const struct map_label *label,double y) {
+	return marker_label_top(label,y)+label->cap_mid;
+}
+
+// The painted box of a Node's name and unread badge, grown by pad.
+static graphene_rect_t label_box(const char *name,const struct map_label *label,
+		double x,double y,double reach,double pad) {
+	double top=marker_label_top(label,y)+label->ink.y,bottom=top+label->ink.height;
+	double width=label->ink.width;
+	if(notice_count(name)) {
+		double mid=notice_badge_mid(label,y);
+		width+=NOTICE_ROOM;
+		top=MIN(top,floor(mid-NOTICE_HEIGHT*.5));
+		bottom=MAX(bottom,ceil(mid+NOTICE_HEIGHT*.5));
+	}
+	return GRAPHENE_RECT_INIT(x+reach+6+label->ink.x-pad,top-pad,width+2*pad,bottom-top+2*pad);
+}
+
 // Cache the fitted label until its slot, font, shortcut or badge changes.
 static struct map_label *map_label_for(const char *name) {
 	if (!label_font) map_hud_set_font(shell_font_family(),13);
@@ -600,9 +671,11 @@ static struct map_label *map_label_for(const char *name) {
 	struct map_label *label=g_hash_table_lookup(map_labels,name);
 	if(label) return label;
 	struct profile_data *record=profile_for(name);
+	g_autofree char *title=g_strdup(name);
+	title[0]=g_ascii_toupper(title[0]);
 	g_autofree char *with_slot=record && record->shortcut?
-		g_strdup_printf("%d  %s",record->shortcut,name):NULL;
-	label=new_marker_label(with_slot?with_slot:name,annotation_reach(name),notice_count(name));
+		g_strdup_printf("%02d  %s",record->shortcut,title):NULL;
+	label=new_marker_label(with_slot?with_slot:title,annotation_reach(name),notice_count(name));
 	g_hash_table_insert(map_labels,g_strdup(name),label);
 	return label;
 }
@@ -685,12 +758,15 @@ static void sync_layers(void) {
 	gtk_widget_set_visible(notice_layer,world && (!intro || reveal));
 	gtk_widget_set_visible(zone_layer,world && !intro);
 	gtk_widget_set_visible(device_layer,world && !intro);
+	gtk_widget_set_visible(wifi_layer,world && !intro);
 	gtk_widget_set_visible(origin_layer,world && (!intro ||
 		(reveal && map_intro_beats_at(intro_elapsed-reveal_start).icon>=1)));
 	// The fast scan has its own surface. Hide, rather than just stop
 	// invalidating, the opening widget so GTK cannot keep a cached frame.
 	gtk_widget_set_visible(intro_layer,intro && !reveal && (!frame || !native_radar));
 	sync_detail();
+	sync_planet_detail();
+	sync_wifi_detail();
 	gtk_widget_set_visible(fps,fps_enabled && world && !intro);
 	gtk_widget_set_visible(GTK_WIDGET(hud),paint);
 	sync_pin_layout();
@@ -860,7 +936,7 @@ static gboolean profile_layout_at(int w,int h,struct profile_layout *layout,stru
 	double reach=is_default?FLEET_MOTHERSHIP_REACH*fleet.scale:annotation_reach(selected_node);
 	if (is_default && !mothership_label) mothership_label=new_marker_label("Mothership",FLEET_MOTHERSHIP_REACH*fleet.scale,0);
 	const struct map_label *label=is_default?mothership_label:map_label_for(selected_node);
-	int width=MAX(label->logical.width,label->ink.x+label->ink.width)+(notice_count(selected_node)?34:0);
+	int width=MAX(label->logical.width,label->ink.x+label->ink.width)+(notice_count(selected_node)?NOTICE_ROOM:0);
 	// Prefer the approved width. Compact only when no side fits at that size.
 	double height=profile_height(*record);
 	double radius=is_default?reach:painted_marker_radius(selected_node);
@@ -905,7 +981,17 @@ static gboolean detail_at(int w,int h,double x,double y,struct profile_layout *l
 		profile_layout_at(w,h,layout,&record) && profile_contains(layout->card,PROFILE_CORNER,x,y);
 }
 
-void map_hud_press_connect(gboolean down,double x,double y) {
+void map_hud_press(gboolean down,double x,double y) {
+	enum device_control device=down?planet_control_at(x,y):DEVICE_NO_CONTROL;
+	if(device!=planet_pressed) {
+		planet_pressed=device;
+		gtk_widget_queue_draw(planet_detail_layer);
+	}
+	enum wifi_control network=down?wifi_control_at(x,y):WIFI_NO_CONTROL;
+	if(network!=wifi_pressed) {
+		wifi_pressed=network;
+		gtk_widget_queue_draw(planet_detail_layer);
+	}
 	struct profile_layout card;
 	int pressed=0;
 	if(down && annotations &&
@@ -971,7 +1057,9 @@ static void reset_route(void) {
 }
 
 gboolean map_hud_deselect(void) {
-	if (!selected_node) return FALSE;
+	gboolean planet=clear_planet_detail();
+	planet|=clear_wifi_detail();
+	if (!selected_node) return planet;
 	g_clear_pointer(&selected_node,g_free);
 	detail_open=FALSE;
 	sync_detail();
@@ -982,6 +1070,8 @@ gboolean map_hud_deselect(void) {
 
 void map_hud_restore_selection(const char *name) {
 	if (!name || (*name && (!names || !g_strv_contains((const char *const *)names,name)))) return;
+	clear_planet_detail();
+	clear_wifi_detail();
 	if(g_strcmp0(selected_node,name)==0) map_hud_pause_route();
 	else reset_route();
 	g_free(selected_node);
@@ -1034,6 +1124,8 @@ const char *map_hud_selected(void) { return selected_node; }
 
 void map_hud_click(double px,double py,void (*connect)(const char *)) {
 	if (!annotations || !showing_map || intro_tick || intro_suppressed) return;
+	if(planet_card_click(px,py)) return;
+	if(wifi_card_click(px,py)) return;
 	int w=gtk_widget_get_width(annotations),h=gtk_widget_get_height(annotations);
 	struct profile_layout card;
 	if (detail_at(w,h,px,py,&card)) {
@@ -1047,6 +1139,19 @@ void map_hud_click(double px,double py,void (*connect)(const char *)) {
 	double inset;
 	struct plane frame=border_plane(w,h,&inset);
 	const char *selected=mothership_at(frame,inset,px,py) && panel_default_node_enabled()?"" : node_at(w,h,px,py);
+	if(!selected && content_contains(frame,inset,px,py)) {
+		const char *path;
+		// Wi-Fi paints over Bluetooth, so its beacons hit first.
+		if(wifi_at(px,py,&path)) {
+			open_wifi_detail(path,FALSE);
+			return;
+		}
+		enum map_device_hit hit=planet_at(px,py,&path);
+		if(hit==MAP_DEVICE_PLANET) open_planet_detail(path,FALSE);
+		if(hit!=MAP_DEVICE_MISS) return;
+	}
+	clear_planet_detail();
+	clear_wifi_detail();
 	if (g_strcmp0(selected_node,selected)==0) {
 		if (!selected || detail_open) return;
 	} else {
@@ -1201,7 +1306,7 @@ static struct profile_rect map_pin_marker(const char *name,double x,double y) {
 	double top=MIN(y-upper,label_y+label->ink.y);
 	double bottom=MAX(y+lower,label_y+label->ink.y+label->ink.height);
 	double reach=is_default?radius:annotation_reach(name);
-	double right=MAX(x+radius,x+reach+6+label->ink.x+label->ink.width+(notice_count(name)?34:0));
+	double right=MAX(x+radius,x+reach+6+label->ink.x+label->ink.width+(notice_count(name)?NOTICE_ROOM:0));
 	if(notice_count(name)) {
 		top=MIN(top,y-18);
 		bottom=MAX(bottom,y+7);
@@ -1287,7 +1392,7 @@ static void draw_pin_counts(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointe
 
 static gboolean pins_visible(void) {
 	return on_home && showing_map && !intro_tick && !intro_suppressed &&
-		!arcade_playing && !relay_node && !retract_tick && !pins_covered &&
+		!arcade_playing && !relay_node && !retract_tick && !pins_covered && !planet_confirming && !wifi_confirming &&
 		hud && gtk_widget_get_mapped(GTK_WIDGET(hud)) && map_frame_available(view_w,view_h);
 }
 
@@ -1323,7 +1428,9 @@ static gboolean apply_pin_layout(gpointer unused) {
 	struct plane plane=node_plane(view_w,view_h);
 	struct profile_layout layout;
 	struct profile_data *record;
-	struct profile_rect *detail=profile_layout_at(view_w,view_h,&layout,&record)?&layout.card:NULL;
+	struct profile_rect *detail=profile_layout_at(view_w,view_h,&layout,&record)?&layout.card:
+		planet_layout.confirmation.w>0?&planet_layout.confirmation:planet_layout.card.w>0?&planet_layout.card:
+		wifi_layout.confirmation.w>0?&wifi_layout.confirmation:wifi_layout.card.w>0?&wifi_layout.card:NULL;
 	double hx,hy,x,y,inset;
 	struct plane frame=border_plane(view_w,view_h,&inset);
 	struct map_pin_route span, *route=NULL;
@@ -1425,8 +1532,11 @@ void map_hud_pin_covered(gboolean covered) {
 
 static double music_boost(const char *name);
 #define DEVICE_AVOID_MAX 24
+#define WIFI_AVOID_MAX 24
 static guint device_avoid(struct map_drift_area *out,guint max);
+static guint wifi_avoid(struct map_drift_area *out,guint max);
 static void sync_device_tick(void);
+static void sync_wifi_tick(void);
 
 // Roaming fleet. The tick runs only on focused, settled Home with motion;
 // focus loss, overlays that pause the route, the radar and Arcade freeze it.
@@ -1488,15 +1598,22 @@ static gboolean drift_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unus
 	}
 	g_hash_table_unref(pinned);
 	struct plane p=node_plane(view_w,view_h);
-	struct map_drift_area area={p.x,p.y,p.width,p.height},avoid[1+DEVICE_AVOID_MAX];
+	struct map_drift_area area={p.x,p.y,p.width,p.height},avoid[5+DEVICE_AVOID_MAX+WIFI_AVOID_MAX];
 	guint avoid_count=0;
 	struct profile_layout card;
 	struct profile_data *record;
 	gboolean card_open=detail_layer && gtk_widget_get_visible(detail_layer) &&
 		profile_layout_at(view_w,view_h,&card,&record);
 	if(card_open) avoid[avoid_count++]=(struct map_drift_area){card.card.x,card.card.y,card.card.w,card.card.h};
-	// Ships steer around Bluetooth bubbles and planets too.
+	struct profile_rect device_card=planet_layout.card;
+	if(device_card.w>0) avoid[avoid_count++]=(struct map_drift_area){device_card.x,device_card.y,device_card.w,device_card.h};
+	device_card=planet_layout.confirmation;
+	if(device_card.w>0) avoid[avoid_count++]=(struct map_drift_area){device_card.x,device_card.y,device_card.w,device_card.h};
+	device_card=wifi_layout.confirmation.w>0?wifi_layout.confirmation:wifi_layout.card;
+	if(device_card.w>0) avoid[avoid_count++]=(struct map_drift_area){device_card.x,device_card.y,device_card.w,device_card.h};
+	// Ships steer around Bluetooth bubbles and planets and Wi-Fi beacons too.
 	avoid_count+=device_avoid(avoid+avoid_count,DEVICE_AVOID_MAX);
+	avoid_count+=wifi_avoid(avoid+avoid_count,WIFI_AVOID_MAX);
 	map_drift_step(area,elapsed/1e6,MAX(.6,fleet.scale),relay_node?relay_node:selected_node,
 		avoid,avoid_count);
 	gtk_widget_queue_draw(annotations);
@@ -1531,6 +1648,7 @@ static void sync_drift_motion(void) {
 		drift_tick=0;drift_last=0;
 	}
 	sync_device_tick();
+	sync_wifi_tick();
 }
 
 // Bluetooth devices (map-devices.c). The scene is the roam area with the
@@ -1540,7 +1658,9 @@ static void sync_drift_motion(void) {
 static guint device_tick;
 static gint64 device_last;
 
-static GArray *device_scene(struct map_devices_scene *scene) {
+// Ships, their labels, an open Detail card and the board; with cards, the
+// open Map device or network card too.
+static GArray *map_avoid(gboolean include_cards) {
 	GArray *avoid=g_array_new(FALSE,FALSE,sizeof(struct map_devices_rect));
 	struct plane p=node_plane(view_w,view_h);
 	double hx,hy;
@@ -1559,15 +1679,266 @@ static GArray *device_scene(struct map_devices_scene *scene) {
 		g_array_append_val(avoid,((struct map_devices_rect){card.card.x,card.card.y,card.card.w,card.card.h}));
 	struct map_devices_rect board;
 	if(systems_board_bounds(&board.x,&board.y,&board.width,&board.height)) g_array_append_val(avoid,board);
-	*scene=(struct map_devices_scene){{p.x,p.y,p.width,p.height},fleet.scale,hx,hy,ship_heading(""),
-		(const struct map_devices_rect *)avoid->data,avoid->len,{text_color.red,text_color.green,text_color.blue}};
+	if(include_cards) {
+		const struct profile_rect popups[]={planet_layout.card,planet_layout.confirmation,wifi_layout.card,wifi_layout.confirmation};
+		for(guint i=0;i<G_N_ELEMENTS(popups);i++)
+			if(popups[i].w>0) g_array_append_val(avoid,((struct map_devices_rect){popups[i].x,popups[i].y,popups[i].w,popups[i].h}));
+	}
 	return avoid;
+}
+
+static struct map_devices_scene map_scene(const GArray *avoid) {
+	struct plane p=node_plane(view_w,view_h);
+	double hx,hy;
+	map_origin_point(&hx,&hy);
+	return (struct map_devices_scene){{p.x,p.y,p.width,p.height},fleet.scale,hx,hy,ship_heading(""),
+		(const struct map_devices_rect *)avoid->data,avoid->len,{text_color.red,text_color.green,text_color.blue}};
+}
+
+// Mount the ruler inside the frame's bottom edge, beside the Home guide.
+static struct map_devices_rect wifi_ruler(void) {
+	double inset;
+	struct plane frame=border_plane(view_w,view_h,&inset);
+	if(frame.height-2*inset<480) return (struct map_devices_rect){0};
+	const double frame_inset=map_frame_content_inset(0);
+	const double side=frame_inset+map_frame_cut_at(frame_inset)+1;
+	const double strip_height=42,guide_gap=8,min_width=160;
+	double left=frame.x+side,right=frame.x+frame.width-side;
+	double bottom=frame.y+frame.height-frame_inset-2;
+	if(guide_width>0) {
+		double left_end=CLAMP(guide_x-guide_gap,left,right);
+		double right_start=CLAMP(guide_x+guide_width+guide_gap,left,right);
+		double left_width=left_end-left,right_width=right-right_start;
+		if(MAX(left_width,right_width)<min_width) {
+			// A narrow frame needs its full width for all three bands.
+			bottom=frame.y+frame.height-guide_height+MAP_PANEL_GAP-guide_gap;
+		} else if(left_width>right_width) {
+			right=left_end;
+		} else {
+			left=right_start;
+		}
+	}
+	return (struct map_devices_rect){left,bottom-strip_height,right-left,strip_height};
+}
+
+// Bluetooth devices keep clear of Wi-Fi beacons and the other way round.
+static GArray *device_scene(struct map_devices_scene *scene,gboolean include_cards) {
+	GArray *avoid=map_avoid(include_cards);
+	if(map_wifi_visible()) {
+		struct map_wifi_scene other={.map=map_scene(avoid)};
+		struct map_devices_rect boxes[32];
+		guint n=map_wifi_avoid(&other,boxes,G_N_ELEMENTS(boxes));
+		g_array_append_vals(avoid,boxes,n);
+	}
+	*scene=map_scene(avoid);
+	return avoid;
+}
+
+static GArray *wifi_scene(struct map_wifi_scene *scene,gboolean include_cards) {
+	GArray *avoid=map_avoid(include_cards);
+	if(map_devices_visible()) {
+		struct map_devices_scene other=map_scene(avoid);
+		struct map_devices_rect boxes[48];
+		guint n=map_devices_avoid(&other,boxes,G_N_ELEMENTS(boxes));
+		g_array_append_vals(avoid,boxes,n);
+	}
+	scene->map=map_scene(avoid);
+	scene->ruler=wifi_ruler();
+	return avoid;
+}
+
+static const struct bt_device *planet_device(void) {
+	if(!planet_path || bt_state(NULL)!=BT_ON) return NULL;
+	GPtrArray *paired=bt_paired();
+	for(guint i=0;i<paired->len;i++) {
+		const struct bt_device *device=g_ptr_array_index(paired,i);
+		if(g_str_equal(device->path,planet_path)) return device;
+	}
+	return NULL;
+}
+
+static void reset_planet_target(void) {
+	g_clear_pointer(&planet_path,g_free);
+	g_clear_pointer(&planet_focus,g_free);
+	planet_confirming=FALSE;
+	planet_control=planet_pressed=DEVICE_NO_CONTROL;
+}
+
+static gboolean planet_detail_allowed(void) {
+	return on_home && showing_map && !intro_tick && !intro_suppressed && !arcade_playing &&
+		!relay_node && !retract_tick && map_frame_available(view_w,view_h);
+}
+
+// The device and network cards share one layer.
+static void sync_card_layer(void) {
+	gboolean visible=planet_path || planet_focus || wifi_key || wifi_focus;
+	gtk_widget_set_visible(planet_detail_layer,visible);
+	if(visible) gtk_widget_queue_draw(planet_detail_layer);
+}
+
+static void sync_planet_detail(void) {
+	if(!planet_detail_layer) return;
+	gboolean had_card=planet_layout.card.w>0;
+	if(!planet_detail_allowed()) reset_planet_target();
+	planet_marker=(struct map_devices_rect){0};
+	const char *target=planet_path?planet_path:planet_focus;
+	if(target) {
+		struct map_devices_scene scene;
+		g_autoptr(GArray) avoid=device_scene(&scene,FALSE);
+		struct map_devices_rect footprint;
+		const struct bt_device *device=planet_device();
+		if((planet_path && !device) || !map_devices_planet(&scene,target,&footprint,&planet_marker)) {
+			reset_planet_target();
+		} else if(device) {
+			struct map_devices_rect boxes[48];
+			guint count=map_devices_avoid(&scene,boxes,G_N_ELEMENTS(boxes));
+			g_array_append_vals(avoid,boxes,count);
+			struct map_devices_rect r=scene.area;
+			if(!device_detail_layout(&planet_layout,
+					(struct profile_rect){r.x+5,r.y+5,r.width-10,r.height-10},
+					footprint,avoid,device,planet_confirming))
+				planet_confirming=FALSE;
+		}
+	}
+	if(!planet_path) planet_layout=(struct device_detail_layout){0};
+	sync_card_layer();
+	if(had_card || planet_layout.card.w>0) sync_pin_layout();
+}
+
+void map_hud_device_board_changed(void) {
+	if(systems_board_visible() && planet_confirming) {
+		planet_confirming=FALSE;
+		planet_control=DEVICE_FORGET;
+	}
+	if(systems_board_visible() && wifi_confirming) {
+		wifi_confirming=FALSE;
+		wifi_control=WIFI_FORGET;
+	}
+	if(planet_path) sync_planet_detail();
+	if(wifi_key) sync_wifi_detail();
+}
+
+static gboolean clear_planet_detail(void) {
+	if(!planet_path && !planet_focus) return FALSE;
+	reset_planet_target();
+	sync_planet_detail();
+	return TRUE;
+}
+
+static enum map_device_hit planet_at(double x,double y,const char **path) {
+	if(!map_devices_visible()) return MAP_DEVICE_MISS;
+	struct map_devices_scene scene;
+	g_autoptr(GArray) avoid=device_scene(&scene,TRUE);
+	return map_devices_hit(&scene,x,y,path);
+}
+
+static void open_planet_detail(const char *path,gboolean keyboard) {
+	map_hud_deselect();
+	planet_path=g_strdup(path);
+	planet_control=keyboard?DEVICE_CLOSE:DEVICE_NO_CONTROL;
+	sync_planet_detail();
+}
+
+static enum device_control planet_control_at(double x,double y) {
+	if(planet_layout.card.w<=0) return DEVICE_NO_CONTROL;
+	enum device_control start=planet_confirming?DEVICE_CANCEL:DEVICE_CLOSE;
+	enum device_control end=planet_confirming?DEVICE_REMOVE:DEVICE_FORGET;
+	for(enum device_control n=start;n<=end;n++)
+		if(profile_contains(planet_layout.controls[n],4,x,y)) return n;
+	return DEVICE_NO_CONTROL;
+}
+
+static void close_planet_card(gboolean restore_focus) {
+	char *path=restore_focus?g_strdup(planet_path):NULL;
+	reset_planet_target();
+	planet_focus=path;
+	sync_planet_detail();
+}
+
+static void planet_activate(enum device_control control,gboolean keyboard) {
+	const struct bt_device *device=planet_device();
+	if(!device) return;
+	switch(control) {
+	case DEVICE_CLOSE: close_planet_card(keyboard);return;
+	case DEVICE_CONNECTION: if(!device->busy) bt_connect(device->path,!device->connected);return;
+	case DEVICE_FORGET:
+		if(device->busy) return;
+		planet_confirming=TRUE;
+		planet_control=DEVICE_CANCEL;
+		break;
+	case DEVICE_CANCEL:
+	case DEVICE_REMOVE:
+		if(control==DEVICE_REMOVE && !device->busy) bt_forget(device->path);
+		planet_confirming=FALSE;
+		planet_control=keyboard?DEVICE_FORGET:DEVICE_NO_CONTROL;
+		break;
+	default: return;
+	}
+	sync_planet_detail();
+}
+
+static gboolean planet_card_click(double x,double y) {
+	if(planet_layout.card.w<=0) return FALSE;
+	if(!planet_confirming && !profile_contains(planet_layout.card,10,x,y)) return FALSE;
+	enum device_control control=planet_control_at(x,y);
+	if(!planet_confirming && planet_control!=DEVICE_NO_CONTROL) {
+		planet_control=DEVICE_NO_CONTROL;
+		gtk_widget_queue_draw(planet_detail_layer);
+	}
+	planet_activate(control,FALSE);
+	return TRUE;
+}
+
+static gboolean wifi_type(guint key,GdkModifierType mods);
+static gboolean wifi_card_key(guint key,GdkModifierType mods,gboolean reverse);
+static gboolean map_focus_next(gboolean reverse);
+
+gboolean map_hud_device_key(guint key,GdkModifierType mods) {
+	if(!planet_detail_allowed()) return FALSE;
+	// The password field takes text first, W, A, S and D included.
+	if(wifi_layout.card.w>0 && !wifi_confirming && wifi_control==WIFI_FIELD && wifi_type(key,mods)) return TRUE;
+	if(mods & (GDK_CONTROL_MASK|GDK_ALT_MASK|GDK_SUPER_MASK|GDK_META_MASK|GDK_HYPER_MASK)) return FALSE;
+	gboolean reverse=key==GDK_KEY_ISO_Left_Tab || (mods&GDK_SHIFT_MASK)!=0;
+	if(wifi_key || wifi_focus) return wifi_card_key(key,mods,reverse);
+	if(key==GDK_KEY_Tab || key==GDK_KEY_ISO_Left_Tab) {
+		if(planet_layout.card.w>0) {
+			const struct bt_device *device=planet_device();
+			if(!device) return FALSE;
+			enum device_control first=planet_confirming?DEVICE_CANCEL:DEVICE_CLOSE;
+			enum device_control last=device->busy?first:planet_confirming?DEVICE_REMOVE:DEVICE_FORGET;
+			if(planet_control<first || planet_control>last) planet_control=reverse?last:first;
+			else if(reverse) planet_control=planet_control==first?last:planet_control-1;
+			else planet_control=planet_control==last?first:planet_control+1;
+			gtk_widget_queue_draw(planet_detail_layer);
+			return TRUE;
+		}
+		return map_focus_next(reverse);
+	}
+	if(mods&GDK_SHIFT_MASK) return FALSE;
+	if(key==GDK_KEY_Escape) {
+		if(planet_confirming) planet_activate(DEVICE_CANCEL,TRUE);
+		else if(planet_path) close_planet_card(TRUE);
+		else return clear_planet_detail();
+		return TRUE;
+	}
+	if(key==GDK_KEY_Return || key==GDK_KEY_KP_Enter || key==GDK_KEY_space) {
+		if(planet_layout.card.w>0) {
+			planet_activate(planet_control,TRUE);
+			return TRUE;
+		}
+		if(planet_focus) {
+			g_autofree char *path=g_strdup(planet_focus);
+			open_planet_detail(path,TRUE);
+			return TRUE;
+		}
+	}
+	return planet_confirming;
 }
 
 static guint device_avoid(struct map_drift_area *out,guint max) {
 	if(!map_devices_visible()) return 0;
 	struct map_devices_scene scene;
-	g_autoptr(GArray) avoid=device_scene(&scene);
+	g_autoptr(GArray) avoid=device_scene(&scene,TRUE);
 	struct map_devices_rect rects[DEVICE_AVOID_MAX];
 	guint n=map_devices_avoid(&scene,rects,MIN(max,DEVICE_AVOID_MAX));
 	for(guint i=0;i<n;i++) out[i]=(struct map_drift_area){rects[i].x,rects[i].y,rects[i].width,rects[i].height};
@@ -1590,7 +1961,7 @@ static gboolean device_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unu
 	// Do not jump through an interval without frames (occluded, paused).
 	if(elapsed>0 && elapsed<=250000) {
 		struct map_devices_scene scene;
-		g_autoptr(GArray) avoid=device_scene(&scene);
+		g_autoptr(GArray) avoid=device_scene(&scene,TRUE);
 		map_devices_place(&scene);
 		map_devices_step(elapsed/1e6,&scene);
 	}
@@ -1612,6 +1983,7 @@ static void sync_device_tick(void) {
 
 static void devices_changed(void) {
 	map_devices_sync(transit_motion());
+	sync_planet_detail();
 	sync_device_tick();
 }
 
@@ -1631,16 +2003,19 @@ static void sonar_circle(GtkSnapshot *snap,double x,double y,double r,float widt
 }
 
 // A sonar ring: bright front, a faint echo 6 px inside and a light tint
-// that fades in over the 40 px behind the front.
-static void sonar_ring(GtkSnapshot *snap,double x,double y,double r,double alpha,double k) {
-	sonar_circle(snap,x,y,r,1.3,(GdkRGBA){.80,.97,.98,alpha});
-	sonar_circle(snap,x,y,r-6*k,1,(GdkRGBA){.34,.83,.87,alpha*.4});
+// that fades in over the 40 px behind the front. Each radio has its color:
+// Bluetooth purple, Wi-Fi green.
+static const GdkRGBA bt_ring_hi={.86,.80,1,1},bt_ring_lo={.70,.56,1,1};
+static const GdkRGBA wifi_ring_hi={.80,.99,.87,1},wifi_ring_lo={.30,.78,.52,1};
+static void sonar_ring(GtkSnapshot *snap,double x,double y,double r,double alpha,double k,GdkRGBA hi,GdkRGBA lo) {
+	sonar_circle(snap,x,y,r,1.3,(GdkRGBA){hi.red,hi.green,hi.blue,alpha});
+	sonar_circle(snap,x,y,r-6*k,1,(GdkRGBA){lo.red,lo.green,lo.blue,alpha*.4});
 	if(r<4) return;
 	graphene_rect_t box=GRAPHENE_RECT_INIT(x-r,y-r,2*r,2*r);
 	GskRoundedRect circle;
 	gsk_rounded_rect_init_from_rect(&circle,&box,r);
 	gtk_snapshot_push_rounded_clip(snap,&circle);
-	const GskColorStop stops[2]={{0,{.34,.83,.87,0}},{1,{.34,.83,.87,alpha*.12}}};
+	const GskColorStop stops[2]={{0,{lo.red,lo.green,lo.blue,0}},{1,{lo.red,lo.green,lo.blue,alpha*.12}}};
 	gtk_snapshot_append_radial_gradient(snap,&box,&GRAPHENE_POINT_INIT(x,y),r,r,MAX(0,(r-40*k)/r),1,stops,2);
 	gtk_snapshot_pop(snap);
 }
@@ -1652,7 +2027,7 @@ static void devices_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	double inset;
 	struct plane border=border_plane(w,h,&inset);
 	struct map_devices_scene scene;
-	g_autoptr(GArray) avoid=device_scene(&scene);
+	g_autoptr(GArray) avoid=device_scene(&scene,TRUE);
 	map_devices_place(&scene);
 	gboolean motion=transit_motion();
 	struct map_devices_ring rings[8];
@@ -1662,7 +2037,7 @@ static void devices_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 			MAX(0,border.width-2*inset),MAX(0,border.height-2*inset));
 		gtk_snapshot_push_clip(snap,&inside);
 		for(guint i=0;i<ring_count;i++)
-			sonar_ring(snap,scene.mx,scene.my,rings[i].radius,rings[i].alpha,MAX(.6,fleet.scale));
+			sonar_ring(snap,scene.mx,scene.my,rings[i].radius,rings[i].alpha,MAX(.6,fleet.scale),bt_ring_hi,bt_ring_lo);
 		gtk_snapshot_pop(snap);
 	}
 	struct map_devices_rect parts[1+2*48];
@@ -1691,6 +2066,483 @@ static void map_device_layer_init(MapDeviceLayer *self) {
 	gtk_widget_set_hexpand(GTK_WIDGET(self),TRUE);gtk_widget_set_vexpand(GTK_WIDGET(self),TRUE);
 	g_signal_connect(self,"map",G_CALLBACK(devices_layer_mapped),NULL);
 	g_signal_connect(self,"unmap",G_CALLBACK(devices_layer_mapped),NULL);
+}
+
+// Wi-Fi networks (map-wifi.c) and their card (map-wifi-detail.c). The card
+// shares the device card layer; opening one Map card closes the other.
+static char *wifi_seen_error;
+static gboolean wifi_field_open,wifi_reveal;
+static GString *wifi_password;
+static guint wifi_traffic_timer;
+static guint64 wifi_rx_last,wifi_tx_last;
+static gint64 wifi_bytes_at;
+static double wifi_rx=-1,wifi_tx=-1;
+
+static const struct wifi_network *wifi_card_network(void) {
+	if(!wifi_key || wifi_state()!=WIFI_ON) return NULL;
+	return wifi_find(wifi_key);
+}
+
+static struct wifi_detail_state wifi_card_state(void) {
+	return (struct wifi_detail_state){wifi_field_open,wifi_reveal,wifi_confirming,
+		wifi_password?wifi_password->str:"",wifi_rx,wifi_tx};
+}
+
+static void wipe_password(void) {
+	if(!wifi_password) return;
+	memset(wifi_password->str,0,wifi_password->len);
+	g_string_truncate(wifi_password,0);
+}
+
+static void reset_wifi_target(void) {
+	g_clear_pointer(&wifi_key,g_free);
+	g_clear_pointer(&wifi_focus,g_free);
+	g_clear_pointer(&wifi_seen_error,g_free);
+	wifi_confirming=wifi_field_open=wifi_reveal=FALSE;
+	wipe_password();
+	wifi_control=wifi_pressed=WIFI_NO_CONTROL;
+	map_wifi_select(NULL);
+}
+
+// The connected network's card shows live traffic, sampled once a second.
+static gboolean wifi_traffic(gpointer unused) {
+	(void)unused;
+	guint64 rx,tx;
+	gint64 now=g_get_monotonic_time();
+	if(wifi_bytes(&rx,&tx)) {
+		if(wifi_bytes_at && now>wifi_bytes_at && rx>=wifi_rx_last && tx>=wifi_tx_last) {
+			double seconds=(now-wifi_bytes_at)/1e6;
+			wifi_rx=(rx-wifi_rx_last)/seconds;
+			wifi_tx=(tx-wifi_tx_last)/seconds;
+		}
+		wifi_rx_last=rx;wifi_tx_last=tx;wifi_bytes_at=now;
+	} else {
+		wifi_rx=wifi_tx=-1;
+		wifi_bytes_at=0;
+	}
+	if(planet_detail_layer) gtk_widget_queue_draw(planet_detail_layer);
+	return G_SOURCE_CONTINUE;
+}
+
+static void sync_wifi_traffic(gboolean on) {
+	if(on && !wifi_traffic_timer) {
+		wifi_bytes_at=0;
+		wifi_rx=wifi_tx=-1;
+		wifi_traffic(NULL);
+		wifi_traffic_timer=g_timeout_add(1000,wifi_traffic,NULL);
+	} else if(!on) g_clear_handle_id(&wifi_traffic_timer,g_source_remove);
+}
+
+static void sync_wifi_detail(void) {
+	if(!planet_detail_layer) return;
+	gboolean had_card=wifi_layout.card.w>0;
+	if(!planet_detail_allowed()) reset_wifi_target();
+	wifi_marker=(struct map_devices_rect){0};
+	const char *target=wifi_key?wifi_key:wifi_focus;
+	const struct wifi_network *network=NULL;
+	if(target) {
+		struct map_wifi_scene scene;
+		g_autoptr(GArray) avoid=wifi_scene(&scene,FALSE);
+		struct map_devices_rect footprint;
+		network=wifi_card_network();
+		if((wifi_key && !network) || !map_wifi_beacon(&scene,target,&footprint,&wifi_marker)) {
+			reset_wifi_target();
+			network=NULL;
+		} else if(network) {
+			struct map_devices_rect boxes[32];
+			guint count=map_wifi_avoid(&scene,boxes,G_N_ELEMENTS(boxes));
+			g_array_append_vals(avoid,boxes,count);
+			struct map_devices_rect r=scene.map.area;
+			struct wifi_detail_state state=wifi_card_state();
+			if(!wifi_detail_layout(&wifi_layout,(struct profile_rect){r.x+5,r.y+5,r.width-10,r.height-10},
+					footprint,avoid,network,&state))
+				wifi_confirming=FALSE;
+		}
+	}
+	if(!wifi_key) wifi_layout=(struct wifi_detail_layout){0};
+	if(wifi_control!=WIFI_NO_CONTROL && wifi_layout.controls[wifi_control].w<=0) wifi_control=WIFI_NO_CONTROL;
+	sync_wifi_traffic(network && network->connected);
+	sync_card_layer();
+	if(had_card || wifi_layout.card.w>0) sync_pin_layout();
+}
+
+static gboolean clear_wifi_detail(void) {
+	if(!wifi_key && !wifi_focus) return FALSE;
+	reset_wifi_target();
+	sync_wifi_detail();
+	return TRUE;
+}
+
+static gboolean wifi_at(double x,double y,const char **key) {
+	if(!map_wifi_visible()) return FALSE;
+	struct map_wifi_scene scene;
+	g_autoptr(GArray) avoid=wifi_scene(&scene,TRUE);
+	return map_wifi_hit(&scene,x,y,key);
+}
+
+static void sync_wifi_tick(void);
+static void open_wifi_detail(const char *key,gboolean keyboard) {
+	g_autofree char *copy=g_strdup(key);
+	map_hud_deselect();
+	wifi_key=g_steal_pointer(&copy);
+	map_wifi_select(wifi_key);
+	const struct wifi_network *network=wifi_card_network();
+	wifi_seen_error=g_strdup(network?network->error:NULL);
+	wifi_control=keyboard?WIFI_CLOSE:WIFI_NO_CONTROL;
+	sync_wifi_detail();
+	sync_wifi_tick();
+}
+
+static enum wifi_control wifi_control_at(double x,double y) {
+	if(wifi_layout.card.w<=0) return WIFI_NO_CONTROL;
+	enum wifi_control start=wifi_confirming?WIFI_CANCEL:WIFI_CLOSE;
+	enum wifi_control end=wifi_confirming?WIFI_REMOVE:WIFI_FORGET;
+	for(enum wifi_control n=start;n<=end;n++)
+		if(wifi_layout.controls[n].w>0 && profile_contains(wifi_layout.controls[n],4,x,y)) return n;
+	return WIFI_NO_CONTROL;
+}
+
+static void close_wifi_card(gboolean restore_focus) {
+	char *key=restore_focus?g_strdup(wifi_key):NULL;
+	reset_wifi_target();
+	wifi_focus=key;
+	sync_wifi_detail();
+	sync_wifi_tick();
+}
+
+// A wrong password opens the field with focus; joining closes it.
+static void wifi_card_changed(void) {
+	const struct wifi_network *n=wifi_card_network();
+	if(!n) return;
+	if(n->error && g_strcmp0(n->error,wifi_seen_error) && n->needs_password &&
+			g_str_has_prefix(n->error,"Wrong password")) {
+		wifi_field_open=TRUE;
+		wifi_control=WIFI_FIELD;
+	}
+	g_free(wifi_seen_error);
+	wifi_seen_error=g_strdup(n->error);
+	if(n->connected && wifi_field_open) {
+		wifi_field_open=wifi_reveal=FALSE;
+		wipe_password();
+		if(wifi_control==WIFI_FIELD || wifi_control==WIFI_SHOW) wifi_control=WIFI_NO_CONTROL;
+	}
+}
+
+static void wifi_activate(enum wifi_control control,gboolean keyboard) {
+	const struct wifi_network *n=wifi_card_network();
+	if(!n || !wifi_detail_enabled(&wifi_layout,n,control)) return;
+	g_autofree char *key=g_strdup(n->key);
+	if(!wifi_password) wifi_password=g_string_sized_new(128);
+	switch(control) {
+	case WIFI_CLOSE: close_wifi_card(keyboard);return;
+	case WIFI_FIELD: wifi_control=WIFI_FIELD;break;
+	case WIFI_SHOW: wifi_reveal=!wifi_reveal;break;
+	case WIFI_PRIMARY:
+		if(wifi_detail_connecting(n)) wifi_cancel(key);
+		else if(n->connected) wifi_disconnect(key);
+		else if(n->needs_password && (!wifi_field_open || !wifi_password->len)) {
+			// The password is asked for in the card.
+			if(n->error) wifi_clear_error(key);
+			wifi_field_open=TRUE;
+			wifi_control=WIFI_FIELD;
+		} else {
+			const char *password=wifi_field_open && wifi_password->len?wifi_password->str:NULL;
+			gboolean psk=n->security==WIFI_WPA_PSK || n->security==WIFI_SAE;
+			// A short WPA password is refused locally; keep it to correct.
+			gboolean keep=password && psk && strlen(password)<8;
+			wifi_connect(key,password);
+			if(!keep) wipe_password();
+		}
+		break;
+	case WIFI_PORTAL: wifi_open_portal();break;
+	case WIFI_FORGET:
+		wifi_confirming=TRUE;
+		wifi_control=WIFI_CANCEL;
+		break;
+	case WIFI_CANCEL:
+	case WIFI_REMOVE:
+		if(control==WIFI_REMOVE) wifi_forget(key);
+		wifi_confirming=FALSE;
+		wifi_control=keyboard?WIFI_FORGET:WIFI_NO_CONTROL;
+		break;
+	default: return;
+	}
+	sync_wifi_detail();
+}
+
+static gboolean wifi_card_click(double x,double y) {
+	if(wifi_layout.card.w<=0) return FALSE;
+	if(!wifi_confirming && !profile_contains(wifi_layout.card,10,x,y)) return FALSE;
+	enum wifi_control control=wifi_control_at(x,y);
+	if(!wifi_confirming && wifi_control!=WIFI_NO_CONTROL && control!=WIFI_FIELD) {
+		wifi_control=WIFI_NO_CONTROL;
+		gtk_widget_queue_draw(planet_detail_layer);
+	}
+	wifi_activate(control,FALSE);
+	return TRUE;
+}
+
+static void wifi_paste_done(GObject *source,GAsyncResult *result,gpointer unused) {
+	(void)unused;
+	g_autofree char *text=gdk_clipboard_read_text_finish(GDK_CLIPBOARD(source),result,NULL);
+	if(!text) return;
+	if(wifi_key && wifi_field_open && wifi_password) {
+		for(const char *p=text;*p;p=g_utf8_next_char(p)) {
+			gunichar c=g_utf8_get_char(p);
+			if(g_unichar_iscntrl(c)) continue;
+			if(g_utf8_strlen(wifi_password->str,-1)>=64) break;
+			g_string_append_unichar(wifi_password,c);
+		}
+		gtk_widget_queue_draw(planet_detail_layer);
+	}
+	memset(text,0,strlen(text));
+}
+
+// Typed text for the focused password field; Tab, Enter and Escape pass.
+static gboolean wifi_type(guint key,GdkModifierType mods) {
+	const GdkModifierType other=GDK_ALT_MASK|GDK_SUPER_MASK|GDK_META_MASK|GDK_HYPER_MASK;
+	if(!wifi_password) wifi_password=g_string_sized_new(128);
+	if((mods&GDK_CONTROL_MASK) && !(mods&other) && gdk_keyval_to_lower(key)==GDK_KEY_v) {
+		gdk_clipboard_read_text_async(gdk_display_get_clipboard(gdk_display_get_default()),NULL,wifi_paste_done,NULL);
+		return TRUE;
+	}
+	if(mods&(GDK_CONTROL_MASK|other)) return FALSE;
+	if(key==GDK_KEY_BackSpace) {
+		if(wifi_password->len) {
+			const char *prev=g_utf8_find_prev_char(wifi_password->str,wifi_password->str+wifi_password->len);
+			gsize cut=prev?(gsize)(prev-wifi_password->str):0;
+			memset(wifi_password->str+cut,0,wifi_password->len-cut);
+			g_string_truncate(wifi_password,cut);
+		}
+		gtk_widget_queue_draw(planet_detail_layer);
+		return TRUE;
+	}
+	gunichar c=gdk_keyval_to_unicode(key);
+	if(!c || g_unichar_iscntrl(c)) return FALSE;
+	if(g_utf8_strlen(wifi_password->str,-1)<64) g_string_append_unichar(wifi_password,c);
+	gtk_widget_queue_draw(planet_detail_layer);
+	return TRUE;
+}
+
+// Tab walks the planets, then the Wi-Fi beacons; Shift+Tab walks back.
+static gboolean map_focus_next(gboolean reverse) {
+	const char *next=NULL;
+	gboolean network=FALSE;
+	if(!reverse) {
+		if(wifi_focus) {next=map_wifi_next(wifi_focus,FALSE);network=TRUE;}
+		else if(!(next=map_devices_next_planet(planet_focus,FALSE))) {next=map_wifi_next(NULL,FALSE);network=TRUE;}
+	} else if(planet_focus) next=map_devices_next_planet(planet_focus,TRUE);
+	else if((next=map_wifi_next(wifi_focus,TRUE))) network=TRUE;
+	else next=map_devices_next_planet(NULL,TRUE);
+	char *copy=g_strdup(next);
+	g_clear_pointer(&planet_focus,g_free);
+	g_clear_pointer(&wifi_focus,g_free);
+	if(network) wifi_focus=copy;
+	else planet_focus=copy;
+	sync_planet_detail();
+	sync_wifi_detail();
+	return copy!=NULL;
+}
+
+static gboolean wifi_card_key(guint key,GdkModifierType mods,gboolean reverse) {
+	if(key==GDK_KEY_Tab || key==GDK_KEY_ISO_Left_Tab) {
+		if(wifi_layout.card.w<=0) return map_focus_next(reverse);
+		const struct wifi_network *n=wifi_card_network();
+		if(!n) return FALSE;
+		static const enum wifi_control card_order[]={WIFI_CLOSE,WIFI_FIELD,WIFI_SHOW,WIFI_PRIMARY,WIFI_PORTAL,WIFI_FORGET};
+		static const enum wifi_control confirm_order[]={WIFI_CANCEL,WIFI_REMOVE};
+		const enum wifi_control *order=wifi_confirming?confirm_order:card_order;
+		guint count=wifi_confirming?G_N_ELEMENTS(confirm_order):G_N_ELEMENTS(card_order);
+		enum wifi_control live[G_N_ELEMENTS(card_order)];
+		guint n_live=0;
+		int at=-1;
+		for(guint i=0;i<count;i++) {
+			if(!wifi_detail_enabled(&wifi_layout,n,order[i])) continue;
+			if(order[i]==wifi_control) at=n_live;
+			live[n_live++]=order[i];
+		}
+		if(!n_live) return TRUE;
+		if(at<0) wifi_control=live[reverse?n_live-1:0];
+		else wifi_control=live[(at+(reverse?n_live-1:1))%n_live];
+		gtk_widget_queue_draw(planet_detail_layer);
+		return TRUE;
+	}
+	if(mods&GDK_SHIFT_MASK) return FALSE;
+	if(key==GDK_KEY_Escape) {
+		if(wifi_confirming) wifi_activate(WIFI_CANCEL,TRUE);
+		else if(wifi_key) close_wifi_card(TRUE);
+		else return clear_wifi_detail();
+		return TRUE;
+	}
+	if(key==GDK_KEY_Return || key==GDK_KEY_KP_Enter || key==GDK_KEY_space) {
+		if(wifi_layout.card.w>0) {
+			// Enter in the password field connects; it never cancels.
+			const struct wifi_network *n=wifi_card_network();
+			if(wifi_control!=WIFI_FIELD) wifi_activate(wifi_control,TRUE);
+			else if(n && !n->connected && !wifi_detail_connecting(n)) wifi_activate(WIFI_PRIMARY,TRUE);
+			return TRUE;
+		}
+		if(wifi_focus) {
+			g_autofree char *key_copy=g_strdup(wifi_focus);
+			open_wifi_detail(key_copy,TRUE);
+			return TRUE;
+		}
+	}
+	return wifi_confirming;
+}
+
+static guint wifi_avoid(struct map_drift_area *out,guint max) {
+	if(!map_wifi_visible()) return 0;
+	struct map_wifi_scene scene;
+	g_autoptr(GArray) avoid=wifi_scene(&scene,TRUE);
+	struct map_devices_rect rects[WIFI_AVOID_MAX];
+	guint n=map_wifi_avoid(&scene,rects,MIN(max,WIFI_AVOID_MAX));
+	for(guint i=0;i<n;i++) out[i]=(struct map_drift_area){rects[i].x,rects[i].y,rects[i].width,rects[i].height};
+	return n;
+}
+
+// Frames run while something moves. A still map wakes only when a band light
+// blinks or traffic is due a sample, so an idle Home does not redraw.
+static guint wifi_tick,wifi_wake_timer,wifi_fade_timer;
+static gint64 wifi_last;
+
+static gboolean wifi_can_move(void) {
+	return drift_can_move() && wifi_layer && gtk_widget_get_mapped(wifi_layer);
+}
+
+static void close_hidden_wifi_target(void) {
+	const char *target=wifi_key?wifi_key:wifi_focus;
+	if(target && !map_wifi_target_available(target)) clear_wifi_detail();
+}
+
+static void wifi_advance(gint64 now,gint64 limit) {
+	gint64 elapsed=wifi_last?now-wifi_last:0;
+	wifi_last=now;
+	// Do not jump through an interval without frames (occluded, paused).
+	if(elapsed<=0 || elapsed>limit) return;
+	struct map_wifi_scene scene;
+	g_autoptr(GArray) avoid=wifi_scene(&scene,TRUE);
+	map_wifi_place(&scene);
+	map_wifi_step(elapsed/1e6,&scene);
+	close_hidden_wifi_target();
+}
+
+static gboolean wifi_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
+	(void)unused;
+	if(!wifi_can_move() || !map_wifi_animating()) {
+		wifi_tick=0;
+		sync_wifi_tick();
+		return G_SOURCE_REMOVE;
+	}
+	wifi_advance(gdk_frame_clock_get_frame_time(clock),250000);
+	gtk_widget_queue_draw(widget);
+	return G_SOURCE_CONTINUE;
+}
+
+static gboolean wifi_wake(gpointer unused) {
+	(void)unused;
+	wifi_wake_timer=0;
+	if(wifi_can_move()) wifi_advance(g_get_monotonic_time(),2000000);
+	sync_wifi_tick();
+	return G_SOURCE_REMOVE;
+}
+
+static void wifi_changed(void);
+static gboolean wifi_fade_done(gpointer unused) {
+	(void)unused;
+	wifi_fade_timer=0;
+	map_wifi_expire();
+	wifi_changed();
+	return G_SOURCE_REMOVE;
+}
+
+static void sync_wifi_tick(void) {
+	if(!wifi_layer) return;
+	gboolean motion=transit_motion();
+	if(!motion) {
+		map_wifi_settle();
+		close_hidden_wifi_target();
+	}
+	gboolean can=wifi_can_move();
+	g_clear_handle_id(&wifi_wake_timer,g_source_remove);
+	if(can && map_wifi_animating()) {
+		if(!wifi_tick) wifi_tick=gtk_widget_add_tick_callback(wifi_layer,wifi_frame,NULL,NULL);
+	} else {
+		if(wifi_tick) {
+			gtk_widget_remove_tick_callback(wifi_layer,wifi_tick);
+			wifi_tick=0;
+		}
+		double wake=can?map_wifi_wake():-1;
+		if(wake>=0) {
+			if(!wifi_last) wifi_last=g_get_monotonic_time();
+			wifi_wake_timer=g_timeout_add((guint)ceil(wake*1000),wifi_wake,NULL);
+		}
+	}
+	if(!can) wifi_last=0;
+	// Motion Off has no Wi-Fi clock: a timer ends the wait after a scan.
+	double left=motion?-1:map_wifi_fade_left();
+	if(left<=0) g_clear_handle_id(&wifi_fade_timer,g_source_remove);
+	else if(!wifi_fade_timer) wifi_fade_timer=g_timeout_add((guint)ceil(left*1000),wifi_fade_done,NULL);
+	gtk_widget_queue_draw(wifi_layer);
+}
+
+static void wifi_changed(void) {
+	map_wifi_sync(transit_motion());
+	wifi_card_changed();
+	sync_wifi_detail();
+	sync_wifi_tick();
+}
+
+typedef GtkWidget MapWifiLayer;
+typedef GtkWidgetClass MapWifiLayerClass;
+G_DEFINE_TYPE(MapWifiLayer,map_wifi_layer,GTK_TYPE_WIDGET)
+
+static void wifi_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
+	if(intro_tick || arcade_playing || relay_node || !map_wifi_visible()) return;
+	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
+	if(!map_frame_available(w,h)) return;
+	double inset;
+	struct plane border=border_plane(w,h,&inset);
+	struct map_wifi_scene scene;
+	g_autoptr(GArray) avoid=wifi_scene(&scene,TRUE);
+	map_wifi_place(&scene);
+	gboolean motion=transit_motion();
+	struct map_devices_ring rings[8];
+	guint ring_count=map_wifi_rings(&scene,motion,rings,G_N_ELEMENTS(rings));
+	if(ring_count) {
+		graphene_rect_t inside=GRAPHENE_RECT_INIT(border.x+inset,border.y+inset,
+			MAX(0,border.width-2*inset),MAX(0,border.height-2*inset));
+		gtk_snapshot_push_clip(snap,&inside);
+		for(guint i=0;i<ring_count;i++)
+			sonar_ring(snap,scene.map.mx,scene.map.my,rings[i].radius,rings[i].alpha,MAX(.6,fleet.scale),wifi_ring_hi,wifi_ring_lo);
+		gtk_snapshot_pop(snap);
+	}
+	struct map_devices_rect parts[2+3*64];
+	guint n=map_wifi_parts(&scene,parts,G_N_ELEMENTS(parts));
+	graphene_rect_t screen=GRAPHENE_RECT_INIT(0,0,w,h);
+	for(guint i=0;i<n;i++) {
+		if(parts[i].width<=0 || parts[i].height<=0) continue;
+		graphene_rect_t bounds=GRAPHENE_RECT_INIT(parts[i].x,parts[i].y,parts[i].width,parts[i].height),clipped;
+		if(!graphene_rect_intersection(&bounds,&screen,&clipped)) continue;
+		cairo_t *cr=gtk_snapshot_append_cairo(snap,&clipped);
+		plane_outline(cr,border,i==MAP_WIFI_RULER_PART?map_frame_content_inset(0):inset);
+		cairo_clip(cr);
+		map_wifi_draw_part(cr,&scene,motion,i);
+		cairo_destroy(cr);
+	}
+}
+
+static void wifi_layer_mapped(GtkWidget *widget,gpointer unused) {
+	(void)widget;(void)unused;
+	sync_wifi_tick();
+}
+
+static void map_wifi_layer_class_init(MapWifiLayerClass *c) { GTK_WIDGET_CLASS(c)->snapshot=wifi_snapshot; }
+static void map_wifi_layer_init(MapWifiLayer *self) {
+	gtk_widget_set_can_target(GTK_WIDGET(self),FALSE);
+	gtk_widget_set_hexpand(GTK_WIDGET(self),TRUE);gtk_widget_set_vexpand(GTK_WIDGET(self),TRUE);
+	g_signal_connect(self,"map",G_CALLBACK(wifi_layer_mapped),NULL);
+	g_signal_connect(self,"unmap",G_CALLBACK(wifi_layer_mapped),NULL);
 }
 
 static gboolean route_source_visible(void) {
@@ -2045,7 +2897,9 @@ static unsigned notice_count(const char *node) {
 	return notice_counts?GPOINTER_TO_UINT(g_hash_table_lookup(notice_counts,node)):0;
 }
 
-static void draw_notice_count(cairo_t *cr,const char *name,double x,double y) {
+// A chamfered lavender tag: thin edge on dark violet glass, 45° cuts at the
+// top-left and bottom-right, shell figures centred in it.
+static void draw_notice_count(cairo_t *cr,const char *name,double x,double mid) {
 	unsigned count=notice_count(name);
 	if(!count) return;
 	char text[8];
@@ -2053,14 +2907,23 @@ static void draw_notice_count(cairo_t *cr,const char *name,double x,double y) {
 	else g_snprintf(text,sizeof text,"%u",count);
 	PangoLayout *layout=pango_cairo_create_layout(cr);
 	pango_layout_set_text(layout,text,-1);
-	PangoFontDescription *font=pango_font_description_from_string("Sans Bold 8");
+	PangoFontDescription *font=shell_font_description(shell_font_family(),11,PANGO_WEIGHT_SEMIBOLD);
 	pango_layout_set_font_description(layout,font);
 	pango_font_description_free(font);
-	int tw,th;pango_layout_get_pixel_size(layout,&tw,&th);
-	cairo_rectangle(cr,x,y-(th+2)*.5,tw+8,th+2);
-	cairo_set_source_rgba(cr,.19,.13,.31,.91);cairo_fill_preserve(cr);
-	cairo_set_source_rgba(cr,.77,.65,1,.8);cairo_set_line_width(cr,1);cairo_stroke(cr);
-	cairo_move_to(cr,x+4,y-th*.5);pango_cairo_show_layout(cr,layout);g_object_unref(layout);
+	PangoRectangle ink,logical;
+	pango_layout_get_pixel_extents(layout,&ink,&logical);
+	double h=NOTICE_HEIGHT,w=CLAMP(logical.width+10,h,NOTICE_ROOM-NOTICE_GAP);
+	x=round(x);
+	double top=round(mid-h*.5),c=NOTICE_CUT;
+	double l=x+.5,t=top+.5,r=x+w-.5,b=top+h-.5;
+	cairo_move_to(cr,l+c,t);cairo_line_to(cr,r,t);cairo_line_to(cr,r,b-c);
+	cairo_line_to(cr,r-c,b);cairo_line_to(cr,l,b);cairo_line_to(cr,l,t+c);cairo_close_path(cr);
+	cairo_set_source_rgba(cr,.106,.082,.188,.92);cairo_fill_preserve(cr);
+	cairo_set_source_rgb(cr,.702,.616,1);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	cairo_move_to(cr,round(x+(w-logical.width)*.5-logical.x),round(top+h*.5-(ink.y+ink.height*.5)));
+	cairo_set_source_rgb(cr,.863,.824,1);
+	pango_cairo_show_layout(cr,layout);
+	g_object_unref(layout);
 }
 
 // Arrival is the last 21% of a packet's phase: a ring at the target, and
@@ -2580,10 +3443,9 @@ static void zone_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 		// Keep 3 px clear around the Node's own name and unread badge.
 		const struct map_label *label=map_label_for(*n);
 		double reach=annotation_reach(*n),pad=3;
-		double lx=x+reach+6+label->ink.x-pad,ly=marker_label_top(label,y)+label->ink.y-pad;
-		double lw=label->ink.width+(notice_count(*n)?34:0)+2*pad,lh=label->ink.height+2*pad;
+		graphene_rect_t clear=label_box(*n,label,x,y,reach,pad);
 		cairo_rectangle(cr,x-R,y-R,2*R,2*R);
-		cairo_rectangle(cr,lx,ly,lw,lh);
+		cairo_rectangle(cr,clear.origin.x,clear.origin.y,clear.size.width,clear.size.height);
 		cairo_set_fill_rule(cr,CAIRO_FILL_RULE_EVEN_ODD);
 		cairo_clip(cr);
 		cairo_set_fill_rule(cr,CAIRO_FILL_RULE_WINDING);
@@ -2709,12 +3571,7 @@ static gboolean paint_ship_pass(GtkSnapshot *snap,int pass,const char *name,doub
 		radius=MAX(radius,(FLEET_NODE_HALF_HEIGHT+18)*fleet.scale);
 	double reach=annotation_reach(name);
 	graphene_rect_t bounds=GRAPHENE_RECT_INIT(x-radius,y-radius,2*radius,2*radius);
-	if(pass) {
-		const struct map_label *label=map_label_for(name);
-		bounds=GRAPHENE_RECT_INIT(x+reach+6+label->ink.x-2,
-			marker_label_top(label,y)+label->ink.y-2,
-			label->ink.width+4+(notice_count(name)?34:0),label->ink.height+4);
-	}
+	if(pass) bounds=label_box(name,map_label_for(name),x,y,reach,2);
 	graphene_rect_t clipped;
 	if(!graphene_rect_intersection(&bounds,screen,&clipped)) return FALSE;
 	if (pass && revealing) {
@@ -2736,7 +3593,8 @@ static gboolean paint_ship_pass(GtkSnapshot *snap,int pass,const char *name,doub
 	} else {
 		draw_label(cr,name,x,y,reach);
 		const struct map_label *label=map_label_for(name);
-		draw_notice_count(cr,name,x+reach+12+label->ink.x+label->ink.width,y);
+		draw_notice_count(cr,name,x+reach+6+label->ink.x+label->ink.width+NOTICE_GAP,
+			notice_badge_mid(label,y));
 	}
 	if(alpha<1) {
 		cairo_pop_group_to_source(cr);
@@ -2815,6 +3673,27 @@ static void detail_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 
 static void map_detail_class_init(MapDetailClass *c) { GTK_WIDGET_CLASS(c)->snapshot=detail_snapshot; }
 static void map_detail_init(MapDetail *self) {
+	gtk_widget_set_can_target(GTK_WIDGET(self),FALSE);
+	gtk_widget_set_hexpand(GTK_WIDGET(self),TRUE);gtk_widget_set_vexpand(GTK_WIDGET(self),TRUE);
+}
+
+typedef GtkWidget MapPlanetDetail;
+typedef GtkWidgetClass MapPlanetDetailClass;
+G_DEFINE_TYPE(MapPlanetDetail,map_planet_detail,GTK_TYPE_WIDGET)
+
+static void planet_detail_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
+	(void)widget;
+	device_detail_focus(snap,planet_marker);
+	const struct bt_device *device=planet_device();
+	if(device) device_detail_snapshot(snap,&planet_layout,device,planet_control,planet_pressed);
+	device_detail_focus(snap,wifi_marker);
+	const struct wifi_network *network=wifi_card_network();
+	struct wifi_detail_state state=wifi_card_state();
+	if(network) wifi_detail_snapshot(snap,&wifi_layout,network,&state,wifi_control,wifi_pressed);
+}
+
+static void map_planet_detail_class_init(MapPlanetDetailClass *c) { GTK_WIDGET_CLASS(c)->snapshot=planet_detail_snapshot; }
+static void map_planet_detail_init(MapPlanetDetail *self) {
 	gtk_widget_set_can_target(GTK_WIDGET(self),FALSE);
 	gtk_widget_set_hexpand(GTK_WIDGET(self),TRUE);gtk_widget_set_vexpand(GTK_WIDGET(self),TRUE);
 }
@@ -2905,10 +3784,13 @@ void map_hud_init(void) {
 	zone_layer=g_object_new(map_zone_get_type(),NULL);
 	gtk_overlay_add_overlay(GTK_OVERLAY(overlay),zone_layer);
 	gtk_widget_set_visible(zone_layer,FALSE);
-	// Bluetooth devices paint under the ships and labels too.
+	// Bluetooth devices and Wi-Fi networks paint under the ships and labels too.
 	device_layer=g_object_new(map_device_layer_get_type(),NULL);
 	gtk_overlay_add_overlay(GTK_OVERLAY(overlay),device_layer);
 	gtk_widget_set_visible(device_layer,FALSE);
+	wifi_layer=g_object_new(map_wifi_layer_get_type(),NULL);
+	gtk_overlay_add_overlay(GTK_OVERLAY(overlay),wifi_layer);
+	gtk_widget_set_visible(wifi_layer,FALSE);
 	origin_layer=g_object_new(map_origin_get_type(),NULL);
 	gtk_overlay_add_overlay(GTK_OVERLAY(overlay),origin_layer);
 	gtk_widget_set_visible(origin_layer,FALSE);
@@ -2932,6 +3814,9 @@ void map_hud_init(void) {
 	detail_layer=g_object_new(map_detail_get_type(),NULL);
 	gtk_overlay_add_overlay(GTK_OVERLAY(overlay),detail_layer);
 	gtk_widget_set_visible(detail_layer,FALSE);
+	planet_detail_layer=g_object_new(map_planet_detail_get_type(),NULL);
+	gtk_overlay_add_overlay(GTK_OVERLAY(overlay),planet_detail_layer);
+	gtk_widget_set_visible(planet_detail_layer,FALSE);
 	arcade_layer=map_arcade_new(draw_fleet_ship);
 	gtk_overlay_add_overlay(GTK_OVERLAY(overlay),arcade_layer);
 	gtk_widget_set_visible(arcade_layer,FALSE);
@@ -2940,6 +3825,7 @@ void map_hud_init(void) {
 	if (canvas) gtk_widget_queue_draw(canvas);
 	install_fps(GTK_OVERLAY(overlay));
 	bt_watch(devices_changed);
+	wifi_watch(wifi_changed);
 }
 
 // Preserve live slot order when a newly-created name sorts before its peers.

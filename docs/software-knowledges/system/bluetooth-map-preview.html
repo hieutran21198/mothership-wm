@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bluetooth Map Preview</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Chakra+Petch:wght@400;600&display=swap" rel="stylesheet">
 <style>
+  @font-face { font-family: "Black Ops One"; src: url("../../../internal/shellfonts/fonts/black-ops-one/BlackOpsOne-Regular.ttf"); }
+  @font-face { font-family: "Chakra Petch"; src: url("../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-Regular.ttf"); }
+  @font-face { font-family: "Chakra Petch"; src: url("../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-SemiBold.ttf"); font-weight: 600; }
   :root {
     --background: #081218; --panel: #0d1d25; --line: #2b4a57; --ink: #cfe6ec; --dim: #7f9ca6; --accent: #8fd9e3; --amber: #f2c14e;
   }
@@ -37,6 +38,61 @@
   .notes { margin-top: 14px; color: var(--dim); font-size: 13px; }
   .notes b { color: var(--ink); font-weight: 600; }
   .notes li { margin: 3px 0; }
+  .planet-targets { position: absolute; inset: 0; pointer-events: none; }
+  .planet-targets button { position: absolute; pointer-events: auto; clip-path: none; border: 0; padding: 0; background: none; }
+  .planet-targets button::before {
+    content: ""; position: absolute; inset: var(--marker); pointer-events: none;
+  }
+  .planet-targets button:is(:hover, :focus-visible, [aria-expanded="true"])::before,
+  .device-card button:is(:hover, :focus-visible) {
+    --corner-ink: var(--accent);
+    background-image: linear-gradient(135deg, transparent 4px, var(--corner-ink) 4px 5px, transparent 5px),
+      linear-gradient(225deg, transparent 4px, var(--corner-ink) 4px 5px, transparent 5px),
+      linear-gradient(45deg, transparent 4px, var(--corner-ink) 4px 5px, transparent 5px),
+      linear-gradient(315deg, transparent 4px, var(--corner-ink) 4px 5px, transparent 5px);
+    background-position: top left, top right, bottom left, bottom right;
+    background-size: 9px 9px;
+    background-repeat: no-repeat;
+  }
+  .device-card {
+    --cut: 10px;
+    --face: #101f2c;
+    clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut),
+      100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%,
+      0 calc(100% - var(--cut)), 0 var(--cut));
+    isolation: isolate; box-sizing: border-box;
+    background: #628495; color: #dceef5; border: 0; padding: 16px;
+    width: 282px; max-width: calc(100% - 20px);
+  }
+  .device-card::before {
+    content: ""; position: absolute; z-index: -1; inset: 1px; background: var(--face);
+    clip-path: polygon(9.4px 0, calc(100% - 9.4px) 0, 100% 9.4px,
+      100% calc(100% - 9.4px), calc(100% - 9.4px) 100%, 9.4px 100%,
+      0 calc(100% - 9.4px), 0 9.4px);
+  }
+  #deviceDetail { margin: 0; z-index: 1; }
+  #deviceDetail.below-map { position: relative; margin: 8px auto; inset: auto; }
+  .device-heading { padding-right: 27px; }
+  .device-heading h2, #forgetTitle {
+    font: 19px/1.15 "Black Ops One", system-ui, sans-serif;
+    letter-spacing: 0; margin: 0; overflow-wrap: anywhere;
+  }
+  .device-kind, #forgetCopy { color: #9fb5c5; margin: 3px 0 0; }
+  .device-readouts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 12px; }
+  #deviceStatus { color: #a8bfcc; }
+  #deviceStatus.connected { color: #9ce5ea; }
+  #deviceBattery { color: #b6cfdb; margin-left: auto; }
+  #deviceBattery.low, #deviceError { color: #f2c14e; }
+  #deviceError { margin: 8px 0 0; }
+  #deviceError:empty { display: none; }
+  .device-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .device-card button { background-color: #162c3a; border: 0; padding: 5px 10px; min-height: 32px; }
+  .device-card button:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
+  #deviceConnection { color: #b0fbff; background-color: #16424d; }
+  #deviceForget, .forget-commit { color: #f1cb86; }
+  #deviceClose { position: absolute; top: 10px; right: 10px; padding: 0; width: 32px; font-size: 20px; line-height: 1; }
+  #forgetConfirm { width: 310px; max-width: calc(100vw - 30px); overscroll-behavior: contain; }
+  #forgetConfirm::backdrop { background: rgb(3 11 16 / .55); overflow: hidden; overscroll-behavior: contain; }
 </style>
 </head>
 <body>
@@ -44,9 +100,37 @@
   <h1>Bluetooth trên map Home: bong bóng và hành tinh</h1>
   <p class="lede">Bản nháp để duyệt trước khi sửa native. Tàu trôi như map Home thật. Bấm <b>Scan 30 s</b>:
     tàu mẹ phát sóng scan (redesign: chọn A, B hoặc C ở <b>Kiểu scan</b>), thiết bị tìm thấy hiện thành bong bóng đứng yên ở chỗ ngẫu nhiên trên map.
-    Thiết bị đã connect là hành tinh đứng yên (hoặc bong bóng sáng hơn, chọn ở mục Xem), thỉnh thoảng có xung chạy qua lại với tàu mẹ.
+    Thiết bị đã pair là hành tinh đứng yên. Thiết bị đang kết nối thỉnh thoảng trao đổi xung với tàu mẹ.
     Dữ liệu ở đây là giả lập.</p>
-  <div class="stage"><canvas id="map" width="1160" height="640"></canvas></div>
+  <p class="lede" lang="en">Detail draft · Select a paired planet or its name. Changes use simulated Bluetooth devices.</p>
+  <div class="stage" id="stage">
+    <canvas id="map" width="1160" height="640"></canvas>
+    <div class="planet-targets" id="planetTargets"></div>
+    <dialog id="deviceDetail" class="device-card" lang="en" aria-labelledby="deviceName">
+      <header class="device-heading">
+        <h2 id="deviceName"></h2>
+        <p class="device-kind" id="deviceKind"></p>
+      </header>
+      <button id="deviceClose" type="button" aria-label="Close device details">×</button>
+      <div class="device-readouts">
+        <span id="deviceStatus" role="status"></span>
+        <span id="deviceBattery"></span>
+      </div>
+      <p id="deviceError" role="alert"></p>
+      <div class="device-actions">
+        <button id="deviceConnection" type="button"></button>
+        <button id="deviceForget" type="button">Forget…</button>
+      </div>
+    </dialog>
+  </div>
+  <dialog id="forgetConfirm" class="device-card" lang="en" aria-labelledby="forgetTitle" aria-describedby="forgetCopy">
+    <h1 id="forgetTitle"></h1>
+    <p id="forgetCopy">You’ll need to pair this device again before you can connect.</p>
+    <form class="device-actions" method="dialog">
+      <button type="submit" value="cancel" autofocus>Cancel</button>
+      <button class="forget-commit" type="submit" value="forget">Forget device</button>
+    </form>
+  </dialog>
   <div class="controls">
     <fieldset>
       <legend>Scan</legend>
@@ -68,14 +152,24 @@
     <fieldset id="nearList"><legend>Lân cận (sau khi scan)</legend></fieldset>
     <fieldset>
       <legend>Xem</legend>
+      <label lang="en"><input id="failAction" type="checkbox"> Fail next device action</label>
       <label>Đã connect
         <select id="style"><option value="planet">Hành tinh (đã chọn)</option><option value="bubble">Bong bóng</option></select></label>
       <label><input id="motion" type="checkbox" checked> Motion</label>
       <label><input id="light" type="checkbox"> Nền sáng (kiểm tra tương phản)</label>
       <label>Dây nối
-        <select id="tether"><option value="always">Luôn hiện, mờ</option><option value="pulse">Chỉ khi có xung</option></select></label>
+        <select id="tether"><option value="pulse" selected>Chỉ khi có xung (đã chọn)</option><option value="always">Luôn hiện, mờ</option></select></label>
       <label><input id="names" type="checkbox" checked> Tên dưới bong bóng đã connect</label>
       <label>Xung mỗi ~<span id="everyOut">3</span> s <input id="every" type="range" min="3" max="15" step="1" value="3"></label>
+    </fieldset>
+    <fieldset>
+      <legend>Hành tinh chuyển động (đã chọn A + B + C)</legend>
+      <label><input id="aSpin" type="checkbox" checked> A · Tự quay: vết bề mặt trôi qua đĩa, 8 s/vòng</label>
+      <label><input id="aMoon" type="checkbox" checked> B · Mặt trăng nhỏ bay quanh, 5.5 s/vòng, khuất sau đĩa</label>
+      <label><input id="aReact" type="checkbox" checked> C · Nảy khi nhận xung, vành lắc, sóng nhỏ tỏa ra</label>
+      <label><input id="aBob" type="checkbox"> D · Lơ lửng: nhấp nhô ±1.5 px, vành nghiêng qua lại</label>
+      <label><input id="aZoom" type="checkbox"> Phóng to 4× vào hành tinh đầu tiên</label>
+      <label>Tốc độ xem thử <select id="aRate"><option value="1" selected>1×</option><option value=".4">0.4× (xem chậm)</option></select></label>
     </fieldset>
   </div>
   <ul class="notes">
@@ -96,13 +190,21 @@
       và tàu mẹ gửi ngay một xung tới nó.</li>
     <li><b>Hành tinh:</b> đĩa thép tối, sáng từ trên trái, có mặt tối ở dưới phải, ba vệt bề mặt mờ, viền cyan mảnh, không glow.
       Icon thiết bị ở giữa. Vành quỹ đạo nghiêng là mức pin: phần sáng chạy từ đầu trái qua phía sau rồi ra phía trước (≤20% thì màu hổ phách).
-      Thiết bị không báo pin thì vành sáng đều, mờ. Disconnect: hành tinh thu nhỏ rồi biến mất, không vỡ.</li>
+      Thiết bị không báo pin thì vành sáng đều, mờ. Disconnect: hành tinh vẫn ở nguyên chỗ. Forget: hành tinh thu nhỏ rồi biến mất.</li>
     <li><b>Đã connect, kiểu bong bóng:</b> bong bóng sáng hơn, có viền kép, icon, cung pin quanh viền (≤20% thì màu hổ phách) và tên tùy chọn.
       Connect từ danh sách thì bong bóng nổi lên ở chỗ trống ngẫu nhiên. Disconnect thì bong bóng vỡ.
       Các tàu đang chạy, kể cả tàu mẹ, đi vòng qua bong bóng.</li>
     <li><b>Xung:</b> với mỗi bong bóng đã connect, sau một khoảng ngẫu nhiên quanh mức đã chọn, có một đầu sáng chạy dọc dây nối chấm mảnh,
       lần lượt từ tàu mẹ ra rồi từ thiết bị về. Tốc độ xung cố định nên dây dài thì xung chạy lâu hơn. Chỉ vẽ frame trong lúc xung chạy.
-      Dây nối là chấm mảnh để không lẫn với route nét đứt của Node đang chọn.</li>
+      Dây nối là chấm mảnh để không lẫn với route nét đứt của Node đang chọn. Đã chọn: dây chỉ hiện trong lúc có xung, hiện dần ở đầu và mờ dần ở cuối.</li>
+    <li><b>Hành tinh chuyển động (đã chọn A + B + C; D không làm):</b>
+      <b>A · Tự quay:</b> vài vết tối trôi từ mép trái qua mép phải, bẹt dần ở hai mép như mặt cầu đang quay; vệt bề mặt và mặt tối đứng yên. 8 s một vòng.
+      <b>B · Mặt trăng:</b> một chấm sáng bay trên quỹ đạo nghiêng rộng hơn vành pin, 5.5 s một vòng, mờ và bị đĩa che ở nửa phía sau.
+      <b>C · Nảy theo xung:</b> xung tới thì hành tinh phồng lên khoảng 8% rồi nảy về như lò xo, vành lắc theo và một sóng nhỏ tỏa ra;
+      lúc hành tinh gửi xung về thì nó co nhẹ.
+      <b>D · Lơ lửng:</b> nhấp nhô ±1.5 px mỗi 4.2 s, vành nghiêng qua lại 3°. Tên đứng yên cho dễ đọc.
+      Mỗi hành tinh bắt đầu ở pha ngẫu nhiên nên không chuyển động đồng loạt. Chỉ hành tinh đang connect mới quay và có mặt trăng; mất kết nối thì chậm dần trong 0.4 s và mặt trăng mờ đi.
+      Motion Off: hành tinh đứng yên như cũ.</li>
     <li>Motion Off: bong bóng hiện và mất ngay, không nổi, không vỡ, không xung, quạt đứng yên với vạch quét ở giữa.</li>
   </ul>
 </main>
@@ -175,11 +277,13 @@ function bubbleBox(b, x = b.x, y = b.y, r = effR(b)) {
   return {l: x - w, t: y - r - 4, r: x + w, b: y + r + (b.dev.name ? 18 : 4)};
 }
 const boardBox = () => ({l: boardRect.x - 8, t: boardRect.y - 8, r: boardRect.x + boardRect.w + 8, b: boardRect.y + boardRect.h + 8});
+let detailBox = null;
 function obstacles(s) {
   const out = [];
   for (const o of fleet) if (o !== s) { out.push(box(o)); if (!isNaN(o.tx)) out.push(box(o, o.tx, o.ty)); }
   for (const b of bubbles) if (b.phase !== "out") out.push(bubbleBox(b));
   if ($("board").checked) out.push(boardBox());
+  if (detailBox) out.push(detailBox);
   return out;
 }
 function gap(a, b) { return Math.max(b.l - a.r, a.l - b.r, b.t - a.b, a.t - b.b); }
@@ -230,6 +334,7 @@ function freeSpot(b) {
   for (const s of fleet) obs.push(box(s));
   for (const o of bubbles) if (o !== b && o.phase !== "out") obs.push(bubbleBox(o));
   if ($("board").checked) obs.push(boardBox());
+  if (detailBox) obs.push(detailBox);
   for (let c = 0; c < 60; c++) {
     const x = area.x + 20 + Math.random() * (area.w - 40), y = area.y + 20 + Math.random() * (area.h - 50);
     let room = 120;
@@ -271,7 +376,8 @@ const motionOn = () => $("motion").checked;
 function bubbleOf(dev) { return bubbles.find(b => b.dev === dev && b.phase !== "out"); }
 function addBubble(dev, link, probe, wait) {
   const b = {dev, link, r: link ? LINK_R : dev.name ? 10 + 4 * strength(dev) : 5.5, phase: "in", t: 0, delay: 0,
-    next: t + 2 + Math.random() * 4, pulse: -1, dir: 1, flash: 0, x: 0, y: 0, morph: link ? 1 : 0};
+    next: t + 2 + Math.random() * 4, pulse: -1, dir: 1, flash: 0, x: 0, y: 0, morph: link ? 1 : 0,
+    spin: Math.random() * 6.2832, moon: Math.random() * 6.2832, bob: Math.random() * 6.2832, sx: 0, sv: 0, waves: []};
   [b.x, b.y] = freeSpot(b);
   if (!motionOn()) b.phase = "here";
   else if (wait) b.phase = "wait";   // hidden until the ping or the beam reaches it
@@ -284,17 +390,32 @@ function burst(b, delay = 0) {
   b.phase = "out"; b.t = 0; b.delay = delay; b.pulse = -1;
 }
 function firePulse(b) { if (motionOn()) { b.pulse = 0; b.dir = 1; } }
-for (const d of paired) if (d.connected) addBubble(d, true).phase = "here";
+for (const d of paired) addBubble(d, true).phase = "here";
 
-function connect(d) {
-  d.busy = true; render();
+function deviceAction(d, action) {
+  if (d.busy) return;
+  const fail = $("failAction").checked;
+  $("failAction").checked = false;
+  d.error = "";
+  d.busy = {connect: "Connecting…", disconnect: "Disconnecting…", forget: "Forgetting…"}[action];
+  render();
   setTimeout(() => {
-    d.busy = false; d.connected = true;
-    const b = addBubble(d, true, false); b.next = t + POP_S; // first pulse once it has popped
+    d.busy = false;
+    const b = bubbleOf(d);
+    if (fail) d.error = `Could not ${action}. Try again.`;
+    else if (action === "forget") {
+      paired.splice(paired.indexOf(d), 1);
+      if (b) burst(b);
+    } else {
+      d.connected = action === "connect";
+      if (b) {
+        b.pulse = -1;
+        b.next = t + .3;
+      }
+    }
     render();
-  }, 900);
+  }, 700);
 }
-function disconnect(d) { d.connected = false; const b = bubbleOf(d); if (b) burst(b); render(); }
 function pairAndConnect(d) {
   d.busy = true; render();
   setTimeout(() => {
@@ -324,6 +445,146 @@ function stopScan() {
 }
 
 // ---- Controls ---------------------------------------------------------------
+const detail = $("deviceDetail");
+const confirmForget = $("forgetConfirm");
+const targets = new Map();
+const kinds = {headphones: "Headphones", mouse: "Mouse", "speaker-box": "Speaker",
+  keyboard: "Keyboard", phone: "Phone", monitor: "Display"};
+let selectedDevice = null;
+let forgetDevice = null;
+
+function placeDetail() {
+  const planet = selectedDevice && bubbleOf(selectedDevice);
+  if (!detail.open || !planet) return;
+  const ratio = canvas.clientWidth / W;
+  if (!ratio) return;
+  const w = detail.offsetWidth / ratio, h = detail.offsetHeight / ratio;
+  const margin = 10 / ratio, space = 12 / ratio;
+  const left = frame.x + margin, right = frame.x + frame.w - margin;
+  const top = frame.y + margin, bottom = frame.y + frame.h - margin;
+  const origin = bubbleBox(planet);
+  const cx = clamp(planet.x - w / 2, left, right - w);
+  const cy = clamp(planet.y - h / 2, top, bottom - h);
+  const spots = [[origin.r + space, cy], [origin.l - space - w, cy],
+    [cx, origin.t - space - h], [cx, origin.b + space]];
+  const blocked = fleet.map(ship => box(ship));
+  for (const b of bubbles) if (b.phase !== "out") blocked.push(bubbleBox(b));
+  if ($("board").checked) blocked.push(boardBox());
+  detailBox = spots.map(([l, t]) => ({l, t, r: l + w, b: t + h})).find(r =>
+    r.l >= left && r.t >= top && r.r <= right && r.b <= bottom &&
+    blocked.every(other => gap(r, other) >= 6)) ?? null;
+  detail.classList.toggle("below-map", !detailBox);
+  detail.style.left = detailBox ? `${detailBox.l * ratio}px` : "";
+  detail.style.top = detailBox ? `${detailBox.t * ratio}px` : "";
+}
+
+function renderDetail() {
+  const d = selectedDevice;
+  if (!d) return;
+  if (!paired.includes(d)) { closeDetail(false); return; }
+  $("deviceName").textContent = d.name;
+  $("deviceKind").textContent = kinds[d.kind] || "Bluetooth device";
+  const status = d.busy || (d.connected ? "Connected" : "Not connected");
+  if ($("deviceStatus").textContent !== status) $("deviceStatus").textContent = status;
+  $("deviceStatus").classList.toggle("connected", d.connected && !d.busy);
+  $("deviceBattery").hidden = d.battery < 0;
+  $("deviceBattery").textContent = `Battery ${d.battery}%`;
+  $("deviceBattery").classList.toggle("low", d.battery <= 20);
+  if ($("deviceError").textContent !== (d.error || "")) $("deviceError").textContent = d.error || "";
+  $("deviceConnection").textContent = d.connected ? "Disconnect" : "Connect";
+  $("deviceConnection").disabled = $("deviceForget").disabled = Boolean(d.busy);
+}
+
+function openDetail(d) {
+  selectedDevice = d;
+  renderDetail();
+  if (!detail.open) detail.show();
+  $("deviceClose").focus({preventScroll: true});
+  syncTargets();
+  placeDetail();
+}
+
+function closeDetail(restore) {
+  const target = targets.get(selectedDevice);
+  selectedDevice = null;
+  detailBox = null;
+  detail.close();
+  target?.setAttribute("aria-expanded", "false");
+  if (restore) target?.focus({preventScroll: true});
+}
+
+function syncTargets() {
+  const visible = new Set();
+  const ratio = canvas.clientWidth / W;
+  if ($("style").value === "planet" && !$("aZoom").checked) {
+    for (const b of bubbles) {
+      if (!b.link || b.phase !== "here") continue;
+      const d = b.dev;
+      visible.add(d);
+      let button = targets.get(d);
+      if (!button) {
+        button = document.createElement("button");
+        button.type = "button";
+        button.setAttribute("aria-label", d.name);
+        button.setAttribute("aria-controls", "deviceDetail");
+        let press;
+        button.onpointerdown = e => { press = e; };
+        button.onclick = e => {
+          if (e.detail && press && Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) > 6) return;
+          openDetail(d);
+        };
+        $("planetTargets").append(button);
+        targets.set(d, button);
+      }
+      // Positions are stable in map coordinates. A hit area includes the name
+      // when shown, but the visible selection corners surround the planet.
+      const hit = bubbleBox(b), marker = PLANET_R + 9;
+      hit.b = $("names").checked ? hit.b : b.y + marker;
+      hit.t = b.y - marker;
+      button.style.left = `${hit.l * ratio}px`;
+      button.style.top = `${hit.t * ratio}px`;
+      button.style.width = `${(hit.r - hit.l) * ratio}px`;
+      button.style.height = `${(hit.b - hit.t) * ratio}px`;
+      const side = (hit.r - b.x - marker) * ratio;
+      const upright = PLANET_R + 4;
+      button.style.setProperty("--marker", `${(marker - upright) * ratio}px ${side}px ${(hit.b - b.y - upright) * ratio}px`);
+      button.setAttribute("aria-expanded", String(selectedDevice === d));
+    }
+  }
+  for (const [d, button] of targets) if (!visible.has(d)) {
+    button.remove(); targets.delete(d);
+    if (selectedDevice === d) closeDetail(false);
+  }
+}
+
+$("deviceClose").onclick = () => closeDetail(true);
+let canvasPress;
+canvas.onpointerdown = e => { canvasPress = e; };
+canvas.onclick = e => {
+  if (selectedDevice && canvasPress && Math.hypot(e.clientX - canvasPress.clientX, e.clientY - canvasPress.clientY) <= 6)
+    closeDetail(false);
+};
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && detail.open && !confirmForget.open) closeDetail(true);
+});
+$("deviceConnection").onclick = () => {
+  const d = selectedDevice;
+  deviceAction(d, d.connected ? "disconnect" : "connect");
+};
+$("deviceForget").onclick = () => {
+  forgetDevice = selectedDevice;
+  $("forgetTitle").textContent = `Forget ${forgetDevice.name}?`;
+  confirmForget.showModal();
+};
+confirmForget.onclose = () => {
+  if (confirmForget.returnValue === "forget") deviceAction(forgetDevice, "forget");
+  confirmForget.returnValue = "";
+  forgetDevice = null;
+};
+new ResizeObserver(() => { syncTargets(); placeDetail(); }).observe(canvas);
+document.fonts.ready.then(() => { syncTargets(); placeDetail(); });
+$("style").onchange = $("aZoom").onchange = $("names").onchange = syncTargets;
+
 function row(parent, title, sub, low, btn, onClick, disabled) {
   const el = document.createElement("div"); el.className = "dev";
   el.innerHTML = `<div>${title}<small${low ? ' class="low"' : ""}>${sub}</small></div>`;
@@ -335,9 +596,9 @@ function render() {
   pl.querySelectorAll(".dev").forEach(e => e.remove()); nl.querySelectorAll(".dev").forEach(e => e.remove());
   for (const d of paired) {
     const bat = d.battery >= 0 ? ` · ${d.battery}%` : "";
-    const sub = d.busy ? "Connecting…" : d.connected ? "Connected" + bat : "Not connected";
+    const sub = d.busy || (d.connected ? "Connected" + bat : "Not connected");
     row(pl, d.name, sub, d.connected && d.battery >= 0 && d.battery <= 20, d.connected ? "Disconnect" : "Connect",
-      () => d.connected ? disconnect(d) : connect(d), d.busy);
+      () => deviceAction(d, d.connected ? "disconnect" : "connect"), d.busy);
   }
   const named = nearby.filter(d => d.name && d.found).sort((a, b) => b.rssi - a.rssi);
   if (!named.length) row(nl, "—", scan.on ? "Đang tìm…" : "Bấm Scan để tìm thiết bị");
@@ -346,6 +607,9 @@ function render() {
   if (anon) row(nl, `${anon} thiết bị không tên`, "Bong bóng rỗng, không chọn được");
   $("scan").textContent = scan.on ? "Stop" : "Scan 30 s";
   $("scan").disabled = !$("board").checked;
+  syncTargets();
+  renderDetail();
+  placeDetail();
 }
 $("scan").onclick = () => scan.on ? stopScan() : startScan();
 $("board").onchange = () => { if (!$("board").checked && scan.on) stopScan(); render(); };
@@ -544,12 +808,13 @@ function drawLinks(motion) {
       const L = link(b); if (L.len > 4) drawHead(L, easeInOut(b.t), 1);
       continue;
     }
-    if (!b.link || b.phase === "out") continue;
+    if (!b.link || !b.dev.connected || b.phase === "out") continue;
     const L = link(b); if (L.len < 4) continue;
     const pulsing = b.pulse >= 0 && motion, show = b.phase === "here" ? 1 : easeOut(b.t);
     if (always || pulsing) {
       ctx.beginPath(); ctx.moveTo(L.ax, L.ay); ctx.lineTo(L.bx, L.by);
-      ctx.setLineDash([1.5, 4]); ctx.strokeStyle = rgb(...ZONE, (pulsing ? .45 : .24) * show); ctx.lineWidth = 1; ctx.lineCap = "butt"; ctx.stroke(); ctx.setLineDash([]);
+      const fade = pulsing ? clamp(Math.min(b.pulse, 1 - b.pulse) * 6, 0, 1) : 1;
+      ctx.setLineDash([1.5, 4]); ctx.strokeStyle = rgb(...ZONE, (pulsing ? .45 * (always ? 1 : fade) : .24) * show); ctx.lineWidth = 1; ctx.lineCap = "butt"; ctx.stroke(); ctx.setLineDash([]);
     }
     if (pulsing) { const p = easeInOut(b.pulse); drawHead(L, b.dir > 0 ? p : 1 - p, b.dir); }
   }
@@ -583,35 +848,64 @@ function bubbleBody(b, x, y, r, s, motion) {
 // Orbit ring, tilted; the battery is the lit length of the ring. Drawn in
 // two halves so the front half crosses over the planet.
 const RING_TILT = -.32;
-function ringHalf(b, x, y, r, front) {
+// Planet motion candidates. A: surface spots drift across the disc as it
+// turns (8 s a turn); the bands and the night side stay put. B: a small moon
+// on a wider tilted orbit (5.5 s a turn), hidden behind the disc on the far
+// half. C: a damped spring kicks the planet when a pulse lands or leaves; the
+// ring wobbles with it and a small wave spreads. D: a slow bob and ring sway.
+const SPIN_S = 8, MOON_S = 5.5, BOB_S = 4.2, SPRING_K = 160, SPRING_C = 9;
+const SPOTS = [[.38, .3, .22], [-.3, 2.4, .18], [.02, 4.2, .26], [-.55, 5.4, .15]];
+const anim = id => motionOn() && $(id).checked;
+function ringHalf(b, x, y, r, front, tilt = RING_TILT) {
   const rx = r + 8, ry = (r + 8) * .3, bat = b.dev.battery;
   const [h0, h1] = front ? [0, Math.PI] : [Math.PI, 2 * Math.PI];
   ctx.lineCap = "butt";
-  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, RING_TILT, h0, h1);
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, tilt, h0, h1);
   ctx.strokeStyle = bat >= 0 ? "rgba(96,128,142,.75)" : rgb(...CYAN, .5); ctx.lineWidth = 1.4; ctx.stroke();
   if (bat < 0) return;
   // Lit length runs from the left end, over the back, then along the front.
   const end = Math.PI + 2 * Math.PI * bat / 100;
   const segs = front ? (end > 2 * Math.PI ? [[0, end - 2 * Math.PI]] : []) : [[Math.PI, Math.min(end, 2 * Math.PI)]];
   for (const [a, c] of segs) {
-    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, RING_TILT, a, c);
+    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, tilt, a, c);
     ctx.strokeStyle = bat <= 20 ? hex(0xf2c14e, .95) : rgb(...ZONE, .95); ctx.lineWidth = 1.4; ctx.stroke();
   }
 }
-function planetBody(b, x, y, r) {
-  ringHalf(b, x, y, r, false);
+function moonAt(b, x, y, r, tilt) {
+  const rx = r + 15, ry = rx * .3, ex = Math.cos(b.moon) * rx, ey = Math.sin(b.moon) * ry;
+  return {x: x + ex * Math.cos(tilt) - ey * Math.sin(tilt), y: y + ex * Math.sin(tilt) + ey * Math.cos(tilt), front: Math.sin(b.moon) > 0};
+}
+function drawMoon(m, alpha) {
+  const g = ctx.createRadialGradient(m.x - .8, m.y - .8, .2, m.x, m.y, 2.6);
+  g.addColorStop(0, rgb(...BRIGHT, alpha)); g.addColorStop(1, rgb(...ZONE, alpha * .7));
+  ctx.beginPath(); ctx.arc(m.x, m.y, 2.6, 0, 6.2832); ctx.fillStyle = g; ctx.fill();
+  ctx.strokeStyle = `rgba(5,12,16,${alpha * .8})`; ctx.lineWidth = .8; ctx.stroke();
+}
+function planetBody(b, x, y, r, tilt = RING_TILT) {
+  const moon = anim("aMoon") ? moonAt(b, x, y, r, tilt) : null;
+  if (moon && !moon.front) drawMoon(moon, .6);
+  ringHalf(b, x, y, r, false, tilt);
   // Disc: dark steel, lit from the upper left, terminator to the lower right.
   const g = ctx.createRadialGradient(x - r * .45, y - r * .45, r * .15, x, y, r * 1.05);
   g.addColorStop(0, "#1f4553"); g.addColorStop(.7, "#0f2631"); g.addColorStop(1, "#08141b");
   ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fillStyle = g; ctx.fill();
   ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.clip();
   // Surface bands follow the ring tilt.
-  ctx.translate(x, y); ctx.rotate(RING_TILT);
+  ctx.translate(x, y); ctx.rotate(tilt);
+  // Spots ride the turning surface: they enter at the left limb, flatten
+  // toward the edges and leave at the right limb.
+  if (anim("aSpin")) for (const [lat, lon, s] of SPOTS) {
+    const a = lon + b.spin, c = Math.cos(a); if (c <= .04) continue;
+    const half = Math.sqrt(1 - lat * lat) * r;
+    ctx.beginPath(); ctx.ellipse(Math.sin(a) * half, lat * r, s * r * c, s * r * .62, 0, 0, 6.2832);
+    ctx.fillStyle = rgb(...ZONE, .24 * c); ctx.fill();
+    ctx.strokeStyle = rgb(...CYAN, .6 * c); ctx.lineWidth = .8; ctx.stroke();
+  }
   ctx.strokeStyle = rgb(...CYAN, .3); ctx.lineWidth = 1;
   for (const [dy, w] of [[-r * .55, .8], [-r * .15, 1], [r * .3, .85]]) {
     ctx.beginPath(); ctx.ellipse(0, dy, r * w, r * .1, 0, 0, Math.PI); ctx.stroke();
   }
-  ctx.rotate(-RING_TILT);
+  ctx.rotate(-tilt);
   // Night side crescent.
   ctx.beginPath(); ctx.arc(r * .35, r * .35, r * 1.05, 0, 6.2832); ctx.arc(-r * .2, -r * .2, r * 1.05, 0, 6.2832, true);
   ctx.fillStyle = "rgba(3,9,13,.62)"; ctx.fill("evenodd");
@@ -619,10 +913,17 @@ function planetBody(b, x, y, r) {
   ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832);
   ctx.strokeStyle = b.flash > .02 ? rgb(...BRIGHT, .6 + .4 * b.flash) : rgb(...CYAN, .9); ctx.lineWidth = 1.1; ctx.stroke();
   glyphAt(b.dev.kind, x, y, r / 24, .95);
-  ringHalf(b, x, y, r, true);
+  ringHalf(b, x, y, r, true, tilt);
+  if (moon && moon.front) drawMoon(moon, 1);
+  for (const w of b.waves) {
+    const k = easeOut(w.age);
+    ctx.beginPath(); ctx.arc(x, y, r + 3 + 16 * k, 0, 6.2832);
+    ctx.strokeStyle = rgb(...BRIGHT, .55 * (1 - w.age)); ctx.lineWidth = 1.2 * (1 - w.age) + .3; ctx.stroke();
+  }
 }
 function drawBubble(b, light, motion) {
   if (b.phase === "probe" || b.phase === "wait") return;
+  if (b.link && !b.dev.connected && !planetMode()) return;
   let scale = 1, alpha = 1, k = 0;
   const planet = b.link && planetMode(), m = planet ? b.morph : 0;
   if (b.phase === "in") { scale = planet ? .6 + .4 * easeOut(b.t) : easeBack(b.t); alpha = clamp(b.t * 3, 0, 1); }
@@ -634,7 +935,12 @@ function drawBubble(b, light, motion) {
   const {x, y} = b, r = effR(b) * scale, s = b.link ? 1 : .45 + .55 * strength(b.dev);
   ctx.save();
   if (m < 1) { ctx.globalAlpha = alpha * (1 - m); bubbleBody(b, x, y, planet ? b.r * scale + (r - b.r * scale) * m : r, s, motion); }
-  if (planet && m > 0) { ctx.globalAlpha = alpha * m; planetBody(b, x, y, r * (.85 + .15 * m)); }
+  if (planet && m > 0) {
+    ctx.globalAlpha = alpha * m;
+    const bobbing = anim("aBob"), py = bobbing ? y + 1.5 * Math.sin(b.bob) : y;
+    const tilt = RING_TILT + (bobbing ? .06 * Math.sin(b.bob * .5 + 1) : 0) + 1.4 * b.sx;
+    planetBody(b, x, py, r * (.85 + .15 * m) * (1 + b.sx), tilt);
+  }
   ctx.globalAlpha = alpha;
   if (b.dev.name && (!b.link || $("names").checked)) {
     ctx.font = "10px 'Chakra Petch', sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
@@ -707,19 +1013,38 @@ function update(dt, motion) {
       if (hit) { b.phase = motion ? "in" : "here"; b.t = 0; b.flash = 1; }
     }
     else if (b.phase === "probe") { b.t += dt / b.probeS; if (b.t >= 1) { b.phase = "in"; b.t = 0; } }
-    else if (b.phase === "in") { b.t += dt / POP_S; if (b.t >= 1) b.phase = "here"; }
+    else if (b.phase === "in") {
+      b.t += dt / POP_S;
+      if (b.t >= 1) {
+        b.phase = "here";
+        if (b.link) syncTargets();
+      }
+    }
     else if (b.phase === "out") b.t += dt;
     else if (b.phase === "here" && b.link) {
-      if (!motion) { b.pulse = -1; continue; }
-      if (b.pulse < 0 && t >= b.next) b.pulse = 0;
+      if (!motion) { b.pulse = -1; b.sx = b.sv = 0; b.waves = []; continue; }
+      if (b.dev.connected && b.pulse < 0 && t >= b.next) {
+        b.pulse = 0;
+        if (b.dir < 0 && anim("aReact")) b.sv -= .7;   // the planet sends one back: a small squeeze
+      }
       if (b.pulse >= 0) {
         const dur = Math.max(.45, link(b).len / PULSE_SPEED);
         b.pulse += dt / dur;
         if (b.pulse >= 1) {
+          if (b.dir > 0 && anim("aReact")) { b.sv += 1.7; b.waves.push({age: 0}); }
           b.pulse = -1; if (b.dir > 0) b.flash = 1; b.dir = -b.dir;
           b.next = t + (+$("every").value) * (.7 + Math.random() * .6);
         }
       }
+    }
+    if (b.link) {
+      const a = dt * (+$("aRate").value);
+      if (motion && b.dev.connected) {
+        b.spin += a * 6.2832 / SPIN_S; b.moon += a * 6.2832 / MOON_S; b.bob += a * 6.2832 / BOB_S;
+        b.sv += (-SPRING_K * b.sx - SPRING_C * b.sv) * a; b.sx += b.sv * a;
+        for (const w of b.waves) w.age += a / .55;
+        b.waves = b.waves.filter(w => w.age < 1);
+      } else { b.sx = b.sv = 0; b.waves = []; }
     }
     if (b.link && b.morph < 1) b.morph = motion ? Math.min(1, b.morph + dt / .45) : 1;
     b.flash *= Math.exp(-dt * 5);
@@ -740,6 +1065,8 @@ function tick(now) {
   drawFrame(light);
   ctx.save();
   ctx.beginPath(); ctx.rect(frame.x + 6, frame.y + 6, frame.w - 12, frame.h - 12); ctx.clip();
+  const focus = $("aZoom").checked && bubbles.find(b => b.link && b.phase !== "out");
+  if (focus) { ctx.translate(W / 2, H / 2); ctx.scale(4, 4); ctx.translate(-focus.x, -focus.y - 6); }
   drawScan(motion);
   drawMusicZone(motion);
   drawLinks(motion);

@@ -39,6 +39,10 @@ Design approved 2026-11-27, awaiting native acceptance:
 
 - [Control sound and Bluetooth devices from the shell](control-devices.md).
 
+Design approved 2026-11-28, implemented, awaiting native acceptance:
+
+- [Join Wi-Fi networks from the shell](control-wifi.md).
+
 ## Template
 
 ```markdown

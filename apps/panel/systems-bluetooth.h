@@ -2,10 +2,10 @@
 #define MOTHERSHIP_SYSTEMS_BLUETOOTH_H
 #include <gio/gio.h>
 
-// BlueZ for the Systems board and the Home map. bt_start() serves the board:
-// discovery, the pairing agent and device actions exist only between it and
-// bt_stop(). bt_watch() keeps a passive object watch for the Home map; the
-// bus watch ends when neither holds it.
+// BlueZ for the Systems board and the Home map. bt_start() and bt_stop()
+// manage board updates and pairing. bt_watch() keeps the object watch for
+// the Home map so discovery and paired-device actions can continue after
+// the board closes. The bus watch ends when neither surface holds it.
 enum bt_state { BT_LOADING, BT_NO_ADAPTER, BT_BLOCKED, BT_OFF, BT_ON };
 enum bt_prompt { BT_PROMPT_NONE, BT_PROMPT_WORKING, BT_PROMPT_CONFIRM, BT_PROMPT_DISPLAY, BT_PROMPT_PIN, BT_PROMPT_PASSKEY };
 

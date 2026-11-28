@@ -2056,6 +2056,16 @@ static void start_view_move(void *data, struct nested_hit hit, double x, double 
 		struct xdg_view *v=hit.handle;
 		wm->group_grab=(__typeof__(wm->group_grab)){.source=v->id,.x=x,.y=y,
 			.from_x=x,.from_y=y,.tray=hit.tray};
+		if(hit.tray) {
+			struct wlr_scene_buffer *image=wm->preview[v->slot].image;
+			int ix,iy;
+			wm->group_grab.pickup=(struct rect){0,0,66,38};
+			if(wlr_scene_node_coords(&image->node,&ix,&iy) &&
+					image->dst_width>0 && image->dst_height>0) {
+				wm->group_grab.pickup=(struct rect){ix-round(x),iy-round(y),
+					image->dst_width,image->dst_height};
+			}
+		}
 		return;
 	}
 	if(wm->drag && wm->mode_slide_view==wm->drag){
@@ -3950,28 +3960,18 @@ static void group_frame(struct nested *wm,struct timespec now) {
 	struct xdg_view *joining=find_view(wm,wm->group_join.id);
 	if((group_large(wm) || wm->group_grab.beam) && !wm->revealing && drag && drag->slot>=0 && wm->group_grab.moved) {
 		if(wm->group_grab.tray) {
-			struct rect *from=&wm->group_grab.pickup;
-			if(!from->width) {
-				struct wlr_scene_buffer *image=wm->preview[drag->slot].image;
-				int ix,iy;
-				if(wlr_scene_node_coords(&image->node,&ix,&iy) &&
-						image->dst_width>0 && image->dst_height>0) {
-					*from=(struct rect){ix,iy,image->dst_width,image->dst_height};
-				} else {
-					*from=(struct rect){wm->group_grab.x,wm->group_grab.y,66,38};
-				}
-				wm->group_grab.pickup_started=ms;
-			}
+			const struct rect *from=&wm->group_grab.pickup;
+			if(!wm->group_grab.pickup_started)wm->group_grab.pickup_started=ms;
 			double scale=fmin(66./from->width,38./from->height);
 			int width=fmax(1,round(from->width*scale));
 			int height=fmax(1,round(from->height*scale));
-			int x=clamp_int(wm->group_grab.x+12,0,lane.width-width);
-			int y=clamp_int(wm->group_grab.y-height-12,0,lane.height-height);
 			double t=wm->strip_motion?fmin(1.,(ms-wm->group_grab.pickup_started)/120.):1.;
 			double eased=stage_ease(t);
-			ghost=strip_image(wm->group_ghost,drag,&lane,
-				preview_mix(from->x,x,eased),preview_mix(from->y,y,eased),
-				preview_mix(from->width,width,eased),preview_mix(from->height,height,eased));
+			int w=preview_mix(from->width,width,eased),h=preview_mix(from->height,height,eased);
+			// Ease the grab offset while following the pointer on every frame.
+			int x=clamp_int(round(wm->group_grab.x)+preview_mix(from->x,12,eased),0,lane.width-w);
+			int y=clamp_int(round(wm->group_grab.y)+preview_mix(from->y,-height-12,eased),0,lane.height-h);
+			ghost=strip_image(wm->group_ghost,drag,&lane,x,y,w,h);
 			if(ghost)wlr_scene_buffer_set_opacity(wm->group_ghost,1-.18*eased);
 			advance=t<1;
 		}

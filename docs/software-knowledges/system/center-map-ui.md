@@ -133,6 +133,13 @@ read-only. Detail and shell overlays have pointer priority.
   paused, including during a relay. Custom Node SVGs keep their artwork and
   scaling inside the same ring. Check
   actual painted contours and retain idle contrast over light and dark wallpaper.
+- **Unread badge** (owner-approved 2026-11-28, option A in the
+  [Unread badge preview](notification-badge-preview.html)): a 15 logical
+  px chamfered tag 6 px after the name, centred on the name's cap height.
+  It has 3 px 45° cuts at top-left and bottom-right, a 1 px lavender
+  `#B39DFF` edge on dark violet glass and an 11 px semibold shell-font count
+  (above 99 reads 99+). It fits the label's 34 px badge reserve and adds
+  no glow, motion or hit target.
 - Two activity states are approved in addition to idle, unread and
   selected (see the [Fleet Ops preview, scene 1](fleet-ops-preview.html)
   and [Show ship status](../flows/show-ship-status.md)). **Comms**: three
@@ -159,12 +166,15 @@ read-only. Detail and shell overlays have pointer priority.
   and struck. Details are in [Show ship status](../flows/show-ship-status.md#f-ship-4).
 - **Bluetooth devices** are the second approved exception (owner-approved
   2026-11-28, see [Bluetooth on the map](#bluetooth-devices)).
+- **Wi-Fi networks** are the third (owner-approved 2026-11-28, awaiting
+  native acceptance; see [Wi-Fi networks](#wi-fi-networks)).
 - Use the same [shell typeface and role weights](../../../internal/shellfonts/fonts/chakra-petch/README.md)
   across Mothership-owned text; external applications keep their own fonts.
   Mothership, numbered Node names and unnumbered Node names share the
-  configured Map font and baseline. Focus can change ink or weight, not
-  size. Keep ship names on one line and bound their ink and hit targets to
-  their slots.
+  configured Map font and baseline. Capitalize the first character of each
+  ship label's name. Display single-digit ship numbers with a leading zero,
+  as in `02 Dev`. Focus can change ink or weight while preserving font size.
+  Keep ship names on one line and bound their ink and hit targets to their slots.
 - Keep a visible route gap to the real painted endpoint contours, including
   the focus stroke. Intersect the route ray with the padded ship hull or
   custom focus contour, accounting for line/stroke widths and diagonal
@@ -191,19 +201,81 @@ Devices are machine state, so they appear on Home only.
   ring reaches it, and stays still. Named bubbles carry the class
   glyph and name; unnamed ones are small and empty. They burst when the
   scan ends.
-- **Planets:** each paired device, 18 logical px radius at 1×, with a
+- **Planets:** connected paired devices stay visible on Home. Show
+  disconnected paired devices during Mothership's Bluetooth scan and
+  dismiss their cards when their planets leave. Each planet has an 18 logical
+  px radius at 1×, a
   tilted orbit ring for the battery level (amber at 20% or less), its
-  glyph and name. A connected device has a faint dotted link to Mothership
-  that carries a pulse every 3 s. A paired device stays in place when it
-  disconnects and loses the link and its pulses. Dotted, never dashed, so it does not read as the selected route.
+  glyph and name. A connected planet is alive: surface spots drift across
+  the disc (8 s a turn) and a small moon circles on a wider tilted orbit
+  (5.5 s a turn), hidden behind the disc on the far half. Every 3 s a
+  pulse runs between it and Mothership on a dotted link that shows only
+  while the pulse runs, fading in and out. A landing pulse kicks the
+  planet about 8% larger on a damped spring, wobbles its ring and sends a
+  small wave out; sending one back squeezes it slightly. On disconnect the
+  pulses end. During a scan the planet stops turning and its moon fades.
+  Outside a scan the planet leaves the map. Dotted, never dashed, so the link does
+  not read as the selected route.
 - Rings, bubbles, planets and links paint under every ship, label, route
-  and badge, add no hit target and never move a marker or a route
-  endpoint. A random spot keeps clear of ships, labels, other devices,
+  and badge. The paired planet body and name can be selected. Effects and
+  Nearby bubbles leave the current selection alone. A random spot keeps clear of ships, labels, other devices,
   the open Systems board and the Home guide. Roaming ships steer around
   bubbles and planets as they do around an open Detail card.
 - Motion follows the roaming fleet: focus loss, pausing overlays, the
   radar, Arcade and the relay freeze it, and Motion Off shows every state
   at once with no pulse.
+
+### Bluetooth planet detail
+
+Select a paired planet or its visible name to open a compact card on Home.
+Use Tab to focus a planet and Enter to open its card.
+Use four small cyan corner marks to identify the selected planet. Match the
+dark navy surface and 45° cuts of Node Detail. Show the device name, kind,
+connection state, and the battery percentage when BlueZ reports it. A
+reported level of 20% or less uses amber. Omit the battery row when the
+level is unavailable.
+
+Give the card one connection button whose label is **Connect** or
+**Disconnect**, a separate **Forget…** button, and a close control. Fit it
+beside the planet, flipping sides or placing it above or below on compact
+outputs. Keep it within the fleet frame and clear of the Home guide. Choose a
+spot clear of markers, their labels and the Systems board when there is room.
+In a crowded frame, keep the controls inside the frame and minimize overlap,
+giving priority to keeping the selected planet visible. Only one Map detail
+card is open at a time.
+
+The [interactive preview](bluetooth-map-preview.html) shows the
+card and simulated device states. The [device flow](../flows/control-devices.md#f-dev-5)
+owns the actions and confirmation.
+
+## Wi-Fi networks
+
+Owner-approved 2026-11-28, implemented in `apps/panel/map-wifi.c` and awaiting native acceptance; see the [Wi-Fi map preview](wifi-map-preview.html)
+and [Join Wi-Fi](../flows/control-wifi.md) for timing. Networks are machine
+state, so they appear on Home only.
+
+- **Color:** Wi-Fi signals are green; Bluetooth map signals are purple
+  (owner decision the same day, implemented in `map-devices.c`). Selection
+  marks stay cyan and warnings amber.
+- **Sonar scan:** the Bluetooth sonar in green at Wi-Fi speed (a ring every
+  6.9 s at 126 logical px/s), only while the Panel's own Wi-Fi scan runs, with
+  transponder ticks a little wider than Bluetooth's so both can run together.
+- **Beacons:** each named network is a small diamond at a random free spot
+  (the same placement rules as Bluetooth bubbles, also clear of the channel
+  ruler), with a lock, SSID, signal bars and ×N access points; its light blinks
+  at its band's rate. A saved network appears dim as soon as the scan lists
+  it and brightens when a ring reaches it. Disconnected saved networks
+  leave when the sonar ends and their cards close. Unsaved networks appear
+  when a ring reaches them and can remain for 30 s after the scan. Hidden
+  networks are small dim diamonds without a hit target.
+- **Channel ruler:** only when the frame is at least 480 logical px tall,
+  along the bottom edge during a scan and while beacons show.
+- **Relay beacon:** the connected network grows in place into a larger
+  diamond with a core light. Nothing links it to Mothership and nothing
+  circles; traffic bursts send burst rings. A relay satellite carries the
+  connection out and docks into it.
+- All of it paints under ships, labels, routes and badges, follows the Fleet
+  motion setting and freezes with the fleet.
 
 ## Connect and Disconnect
 

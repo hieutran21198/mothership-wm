@@ -155,6 +155,7 @@ static GtkWidget *map_motion_input, *map_fps_input, *map_border_swatch;
 static char *saved_map_border,*default_map_border;
 static int default_map_outer,default_map_inner;
 static gboolean settings_comma_held,settings_escape_held;
+static guint planet_key_held;
 static int saved_map_outer, saved_map_inner;
 static gboolean saved_map_frosted,saved_map_fps;
 static int saved_map_animation=MAP_ANIMATION_ON, map_animation=MAP_ANIMATION_ON;
@@ -271,7 +272,7 @@ static gboolean set_input_region(gpointer data) {
 		cairo_region_union_rectangle(region,&outside);
 	}
 	GtkWidget *hangar=home_dock_hangar();
-	GtkWidget *part[]={dock,node_dock,node_settings,slash_box,entry_button,form,notice_log_visible()?notice_log_widget():NULL,
+	GtkWidget *part[]={dock,node_dock,node_settings,entry_button,form,notice_log_visible()?notice_log_widget():NULL,
 		mission_log_visible()?mission_log_widget():NULL,systems_board_visible()?systems_board_widget():NULL,
 		notice_close_target(),node_volume_widget(),
 		hangar && gtk_widget_get_can_target(hangar)?hangar:NULL};
@@ -409,7 +410,7 @@ static void cancel_connect_relay(void) {
 
 static void cancel_fleet_press(void) {
 	fleet_press.pressed=FALSE;
-	map_hud_press_connect(FALSE,0,0);
+	map_hud_press(FALSE,0,0);
 }
 
 static void set_expanded(gboolean value) {
@@ -695,7 +696,7 @@ void panel_map_contact(uint32_t phase,double x,double y) {
 		fleet_press.pressed=TRUE;
 		fleet_press.x=x;
 		fleet_press.y=y;
-		map_hud_press_connect(TRUE,x,y);
+		map_hud_press(TRUE,x,y);
 	} else if (fleet_press.pressed) {
 		if (hypot(x-fleet_press.x,y-fleet_press.y)>=6) {
 			cancel_fleet_press();
@@ -720,6 +721,7 @@ static void lose_window_focus(GObject *window, GParamSpec *prop, gpointer data) 
 		arcade_entry_held=arcade_escape_held=FALSE;
 		arcade_keys_held=shortcut_held=number_held=0;
 		settings_comma_held=settings_escape_held=FALSE;
+		planet_key_held=0;
 	}
 }
 
@@ -750,7 +752,12 @@ static gboolean home_fleet_input(void) {
 static gboolean shell_key_repeat(GtkEventControllerKey *keys,guint key,guint code,GdkModifierType mods,gpointer data) {
 	(void)keys;(void)code;(void)data;
 	if(screenshot_visible()) return screenshot_key(key,mods);
-	return (settings_comma_held && key==GDK_KEY_comma);
+	if((settings_comma_held && key==GDK_KEY_comma) || (planet_key_held && key==planet_key_held)) return TRUE;
+	// Resolve the Home target before a dock widget handles Tab or Enter.
+	if(!home_fleet_input() || !map_hud_device_key(key,mods)) return FALSE;
+	if(key==GDK_KEY_Escape || key==GDK_KEY_Return || key==GDK_KEY_KP_Enter || key==GDK_KEY_space)
+		planet_key_held=key;
+	return TRUE;
 }
 
 static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
@@ -923,6 +930,7 @@ static void key_released(GtkEventControllerKey *keys,guint key,guint code,
 		GdkModifierType mods,gpointer data) {
 	(void)keys; (void)code; (void)mods; (void)data;
 	if(key==GDK_KEY_Escape) arcade_escape_held=settings_escape_held=FALSE;
+	if(key==planet_key_held) planet_key_held=0;
 	if(key==GDK_KEY_comma) settings_comma_held=FALSE;
 	if(gdk_keyval_to_lower(key)==GDK_KEY_g) arcade_entry_held=FALSE;
 	arcade_keys_held&=~map_arcade_key_bit(key);
@@ -1557,10 +1565,12 @@ static void update_dock(void) {
 			!mission_log_visible() && home_visible;
 		// Reserve the guide's footprint even while a popup temporarily hides it.
 		int guide_space=saved_home_guide && columns>=2 ? height+2*MAP_PANEL_GAP : 0;
-		map_hud_viewport(output_width,output_height,guide_space);
+		int start=MAX((output_width-dock_width)/2,map_hud_outer_margin()+MAP_PANEL_GAP);
+		int left=gtk_widget_get_direction(home_guide)==GTK_TEXT_DIR_RTL ? output_width-start-width : start;
+		map_hud_viewport(output_width,output_height,guide_space,left,guide_space?width:0);
 		gtk_widget_set_visible(home_guide,show && !map_hud_arcade_active());
 		if(show) {
-			gtk_widget_set_margin_start(home_guide,MAX((output_width-dock_width)/2,map_hud_outer_margin()+MAP_PANEL_GAP));
+			gtk_widget_set_margin_start(home_guide,start);
 			gtk_widget_set_size_request(home_guide,width,height);
 			gtk_widget_queue_draw(home_guide);
 		}
@@ -1675,9 +1685,12 @@ static void slash_open_view(enum slash_view view) {
 	if(view==SLASH_SCREENSHOT) {screenshot_open_from_menu();return;}
 	if(view>=SLASH_SYSTEMS && node_dock && gtk_widget_get_visible(node_dock)) return;
 	if(view==SLASH_SYSTEMS_MUTE) {systems_board_toggle_mute();return;}
-	if(view==SLASH_SYSTEMS || view==SLASH_SYSTEMS_SOUND || view==SLASH_SYSTEMS_BLUETOOTH || view==SLASH_SYSTEMS_SCAN) {
-		open_systems(view==SLASH_SYSTEMS_SOUND?SYSTEMS_SOUND:view==SLASH_SYSTEMS?SYSTEMS_LAST:SYSTEMS_BLUETOOTH);
+	if(view==SLASH_SYSTEMS || view==SLASH_SYSTEMS_SOUND || view==SLASH_SYSTEMS_BLUETOOTH || view==SLASH_SYSTEMS_SCAN ||
+			view==SLASH_SYSTEMS_NETWORK || view==SLASH_SYSTEMS_WIFI_SCAN) {
+		open_systems(view==SLASH_SYSTEMS_SOUND?SYSTEMS_SOUND:view==SLASH_SYSTEMS?SYSTEMS_LAST:
+			view==SLASH_SYSTEMS_NETWORK || view==SLASH_SYSTEMS_WIFI_SCAN?SYSTEMS_NETWORK:SYSTEMS_BLUETOOTH);
 		if(view==SLASH_SYSTEMS_SCAN && systems_board_visible()) systems_board_scan();
+		if(view==SLASH_SYSTEMS_WIFI_SCAN && systems_board_visible()) systems_board_wifi_scan();
 		return;
 	}
 	if(node_dock && gtk_widget_get_visible(node_dock)) {
@@ -1806,6 +1819,8 @@ static void prepare_screenshot(gboolean invoking_menu) {
 	// closes after the snapshot so it cannot cover the selection overlay.
 	if(group_popover) gtk_popover_popdown(GTK_POPOVER(group_popover));
 	if(!invoking_menu) return;
+	// A menu capture samples the first frame after dismissal.
+	slash_ui_finish_close();
 	if(expanded) set_expanded(FALSE);
 }
 
@@ -2189,6 +2204,7 @@ static void tray_region_changed(void) {
 	schedule_region();
 }
 static void systems_region_changed(void) {
+	map_hud_device_board_changed();
 	home_dock_systems_open(systems_board_visible());
 	if(systems_keys && !systems_board_visible()) {
 		systems_keys=FALSE;
@@ -2855,6 +2871,7 @@ static void init_home_controls(GtkOverlay *overlay) {
 	mission_log_init(overlay,schedule_region);
 	node_volume_init(overlay,volume_region_changed);
 	systems_board_init(overlay,systems_region_changed);
+	systems_board_set_opener(open_systems);
 	system_tray_init(overlay,tray_region_changed);
 	home_settings=gtk_overlay_new();
 	gtk_widget_add_css_class(home_settings,"home-settings-motion");

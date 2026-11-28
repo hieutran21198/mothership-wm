@@ -11,19 +11,21 @@
 enum { SCAN_SECONDS=30, PROMPT_SECONDS=30, CONNECT_TIMEOUT=30000, PAIR_TIMEOUT=60000 };
 
 static GDBusObjectManager *manager;
-// cancel covers the board's device actions; watch_cancel the object watch.
+// Pairing belongs to the board. Discovery and paired-device actions can
+// continue on the shared watch after the board closes.
 static GCancellable *cancel,*watch_cancel;
 static void (*on_changed)(void),(*on_watch)(void);
-static gboolean active,watching,powering,discovering,scan_ours;
-static char *adapter_path,*adapter_label;
+static gboolean active,watching,powering,discovering;
+static char *adapter_path,*adapter_label,*scan_adapter;
 static enum bt_state state=BT_LOADING;
 static GPtrArray *paired_list,*nearby_list,*unnamed_list;
 static int unnamed_count;
-static GHashTable *busy,*errors,*seen;
+static GHashTable *busy,*errors,*seen,*settling;
 static guint scan_timer,changed_timer,prompt_timer,agent_id;
 static gint64 scan_end;
 static struct bt_pairing pairing;
 static GDBusMethodInvocation *prompt_call;
+static void settle_device_actions(void);
 
 static void device_free(gpointer p) {
 	struct bt_device *d=p;
@@ -131,7 +133,7 @@ static void rebuild(void) {
 		d->status=work?g_strdup(work):d->connected?(d->battery>=0?g_strdup_printf("Connected · %d%%",d->battery):
 			g_strdup("Connected")):g_strdup(d->paired?"Not connected":"");
 		if(d->paired) {g_ptr_array_add(paired_list,d);continue;}
-		if(d->has_rssi && scan_ours) g_hash_table_add(seen,g_strdup(d->path));
+		if(d->has_rssi && scan_adapter) g_hash_table_add(seen,g_strdup(d->path));
 		if(!d->has_rssi && !g_hash_table_contains(seen,d->path)) {device_free(d);continue;}
 		if(d->named) g_ptr_array_add(nearby_list,d);
 		else {unnamed_count++;g_ptr_array_add(unnamed_list,d);}
@@ -145,7 +147,9 @@ static void rebuild(void) {
 static gboolean emit_changed(gpointer unused) {
 	(void)unused;
 	changed_timer=0;
+	settle_device_actions();
 	rebuild();
+	if(scan_adapter && (state!=BT_ON || g_strcmp0(scan_adapter,adapter_path)!=0)) bt_scan(FALSE);
 	if(active && on_changed) on_changed();
 	if(watching && on_watch) on_watch();
 	return G_SOURCE_REMOVE;
@@ -190,35 +194,88 @@ static void set_property(const char *path,const char *iface,const char *name,GVa
 		g_variant_new("(ssv)",iface,name,value),NULL,G_DBUS_CALL_FLAGS_NO_AUTO_START,5000,cancel,done,data);
 }
 
-// Finishing a request: data is the device path; verb names the error.
-struct request { char *path; const char *verb; int next; };
-enum { NEXT_NONE, NEXT_CONNECT };
+enum device_action { CONNECT, DISCONNECT, FORGET };
+struct request { char *path; enum device_action action; guint timeout; };
+static const char *action_verb[]={"connect","disconnect","forget"};
+static const char *action_status[]={"Connecting…","Disconnecting…","Forgetting…"};
+
+static void request_free(gpointer data) {
+	struct request *r=data;
+	g_clear_handle_id(&r->timeout,g_source_remove);
+	g_free(r->path);
+	g_free(r);
+}
+
+static gboolean request_settled(const struct request *r) {
+	if(!manager) return TRUE;
+	g_autoptr(GDBusInterface) device=g_dbus_object_manager_get_interface(manager,r->path,DEVICE);
+	if(!device) return TRUE;
+	if(r->action==FORGET) return !prop_flag(device,"Paired");
+	return prop_flag(device,"Connected")== (r->action==CONNECT);
+}
+
+static void settle_device_actions(void) {
+	if(!settling) return;
+	GHashTableIter iter;
+	gpointer value;
+	g_hash_table_iter_init(&iter,settling);
+	while(g_hash_table_iter_next(&iter,NULL,&value)) {
+		struct request *r=value;
+		if(!request_settled(r)) continue;
+		g_hash_table_remove(busy,r->path);
+		g_hash_table_iter_remove(&iter);
+	}
+}
+
+static gboolean request_unconfirmed(gpointer data) {
+	struct request *r=data;
+	r->timeout=0;
+	if(!request_settled(r)) {
+		g_hash_table_replace(errors,g_strdup(r->path),
+			g_strdup_printf("Could not %s: Bluetooth did not report the change",action_verb[r->action]));
+	}
+	g_hash_table_remove(busy,r->path);
+	g_hash_table_remove(settling,r->path);
+	changed_soon();
+	return G_SOURCE_REMOVE;
+}
+
 static void request_done(GObject *source,GAsyncResult *result,gpointer data) {
 	struct request *r=data;
 	g_autoptr(GError) e=NULL;
 	g_autoptr(GVariant) reply=g_dbus_connection_call_finish(G_DBUS_CONNECTION(source),result,&e);
-	if(e && cancelled(e)) {g_free(r->path);g_free(r);return;}
-	g_hash_table_remove(busy,r->path);
-	if(e) g_hash_table_replace(errors,g_strdup(r->path),error_text(r->verb,e));
-	else g_hash_table_remove(errors,r->path);
-	if(!e && r->next==NEXT_CONNECT) {
-		g_hash_table_replace(busy,g_strdup(r->path),g_strdup("Connecting…"));
-		struct request *n=g_new0(struct request,1);
-		*n=(struct request){g_strdup(r->path),"connect",NEXT_NONE};
-		call(r->path,DEVICE,"Connect",NULL,CONNECT_TIMEOUT,request_done,n);
+	if(e && cancelled(e)) {request_free(r);return;}
+	if(!e && !request_settled(r)) {
+		r->timeout=g_timeout_add(3000,request_unconfirmed,r);
+		g_hash_table_insert(settling,r->path,r);
+	} else {
+		g_hash_table_remove(busy,r->path);
+		if(e) g_hash_table_replace(errors,g_strdup(r->path),error_text(action_verb[r->action],e));
+		request_free(r);
 	}
-	g_free(r->path);g_free(r);
+	changed_soon();
+}
+
+static void device_request(const char *path,enum device_action action) {
+	GDBusConnection *c=bus();
+	if(!path || !c || state!=BT_ON || g_hash_table_contains(busy,path)) return;
+	if(action==FORGET && !adapter_path) return;
+	g_hash_table_remove(errors,path);
+	g_hash_table_replace(busy,g_strdup(path),g_strdup(action_status[action]));
+	struct request *r=g_new0(struct request,1);
+	*r=(struct request){.path=g_strdup(path),.action=action};
+	if(action==FORGET) {
+		g_dbus_connection_call(c,BLUEZ,adapter_path,ADAPTER,"RemoveDevice",g_variant_new("(o)",path),
+			NULL,G_DBUS_CALL_FLAGS_NO_AUTO_START,5000,watch_cancel,request_done,r);
+	} else {
+		g_dbus_connection_call(c,BLUEZ,path,DEVICE,action==CONNECT?"Connect":"Disconnect",NULL,
+			NULL,G_DBUS_CALL_FLAGS_NO_AUTO_START,CONNECT_TIMEOUT,watch_cancel,request_done,r);
+	}
 	changed_soon();
 }
 
 void bt_connect(const char *path,gboolean on) {
-	if(!path || !bus() || g_hash_table_contains(busy,path)) return;
-	g_hash_table_remove(errors,path);
-	g_hash_table_replace(busy,g_strdup(path),g_strdup(on?"Connecting…":"Disconnecting…"));
-	struct request *r=g_new0(struct request,1);
-	*r=(struct request){g_strdup(path),on?"connect":"disconnect",NEXT_NONE};
-	call(path,DEVICE,on?"Connect":"Disconnect",NULL,CONNECT_TIMEOUT,request_done,r);
-	changed_soon();
+	device_request(path,on?CONNECT:DISCONNECT);
 }
 
 static void power_done(GObject *source,GAsyncResult *result,gpointer data) {
@@ -245,48 +302,42 @@ void bt_set_power(gboolean on) {
 
 static gboolean scan_expired(gpointer unused) {(void)unused;scan_timer=0;bt_scan(FALSE);return G_SOURCE_REMOVE;}
 static void scan_done(GObject *source,GAsyncResult *result,gpointer data) {
-	(void)data;
 	g_autoptr(GError) e=NULL;
 	g_autoptr(GVariant) reply=g_dbus_connection_call_finish(G_DBUS_CONNECTION(source),result,&e);
-	if(e && cancelled(e)) return;
-	if(e && adapter_path) {
-		scan_ours=FALSE;
-		g_clear_handle_id(&scan_timer,g_source_remove);
-		g_hash_table_replace(errors,g_strdup(adapter_path),error_text("scan",e));
-	}
-	changed_soon();
+	// A reply can arrive after Stop or after the next scan starts.
+	if(!e || GPOINTER_TO_UINT(data)!=scan_timer) return;
+	g_hash_table_replace(errors,g_strdup(scan_adapter),error_text("scan",e));
+	bt_scan(FALSE);
 }
 void bt_scan(gboolean on) {
-	if(!adapter_path || !bus()) return;
-	if(on) {
-		if(scan_ours || state!=BT_ON) return;
-		scan_ours=TRUE;
-		g_hash_table_remove_all(seen);
-		g_hash_table_remove(errors,adapter_path);
-		scan_end=g_get_monotonic_time()+SCAN_SECONDS*G_USEC_PER_SEC;
-		scan_timer=g_timeout_add_seconds(SCAN_SECONDS,scan_expired,NULL);
-		call(adapter_path,ADAPTER,"StartDiscovery",NULL,5000,scan_done,NULL);
-	} else if(scan_ours) {
-		scan_ours=FALSE;
+	if(!on) {
+		if(!scan_adapter) return;
+		call(scan_adapter,ADAPTER,"StopDiscovery",NULL,5000,NULL,NULL);
+		g_clear_pointer(&scan_adapter,g_free);
 		g_clear_handle_id(&scan_timer,g_source_remove);
-		call(adapter_path,ADAPTER,"StopDiscovery",NULL,5000,NULL,NULL);
+		changed_soon();
+		return;
 	}
+	GDBusConnection *c=bus();
+	if(!c || !adapter_path || scan_adapter || state!=BT_ON) return;
+	scan_adapter=g_strdup(adapter_path);
+	g_hash_table_remove_all(seen);
+	g_hash_table_remove(errors,adapter_path);
+	scan_end=g_get_monotonic_time()+SCAN_SECONDS*G_USEC_PER_SEC;
+	scan_timer=g_timeout_add(SCAN_SECONDS*1000,scan_expired,NULL);
+	g_dbus_connection_call(c,BLUEZ,scan_adapter,ADAPTER,"StartDiscovery",NULL,NULL,
+		G_DBUS_CALL_FLAGS_NO_AUTO_START,5000,watch_cancel,scan_done,GUINT_TO_POINTER(scan_timer));
 	changed_soon();
 }
-gboolean bt_scanning(void) {return scan_ours;}
+gboolean bt_scanning(void) {return scan_adapter!=NULL;}
 int bt_scan_seconds_left(void) {
-	if(!scan_ours) return 0;
+	if(!bt_scanning()) return 0;
 	gint64 left=scan_end-g_get_monotonic_time();
 	return left>0?(int)((left+G_USEC_PER_SEC-1)/G_USEC_PER_SEC):0;
 }
 
 void bt_forget(const char *path) {
-	if(!adapter_path || !path) return;
-	g_hash_table_replace(busy,g_strdup(path),g_strdup("Forgetting…"));
-	struct request *r=g_new0(struct request,1);
-	*r=(struct request){g_strdup(path),"forget",NEXT_NONE};
-	call(adapter_path,ADAPTER,"RemoveDevice",g_variant_new("(o)",path),5000,request_done,r);
-	changed_soon();
+	device_request(path,FORGET);
 }
 void bt_clear_error(const char *path) {if(path && errors && g_hash_table_remove(errors,path)) changed_soon();}
 
@@ -475,8 +526,7 @@ void bt_cancel(const char *path) {
 }
 
 /* ---- lifetime ---- */
-// One object watch serves the board and the Home map. The board adds
-// discovery, the pairing agent and device actions on top of it.
+// One object watch serves the board and the Home map.
 static void manager_ready(GObject *source,GAsyncResult *result,gpointer data) {
 	(void)source;(void)data;
 	g_autoptr(GError) e=NULL;
@@ -503,6 +553,7 @@ static void client_start(void) {
 		busy=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
 		errors=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
 		seen=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
+		settling=g_hash_table_new_full(g_str_hash,g_str_equal,NULL,request_free);
 	}
 	if(watch_cancel) {
 		// Already watching: hand the newcomer the current state.
@@ -515,11 +566,16 @@ static void client_start(void) {
 		BLUEZ,"/",NULL,NULL,NULL,watch_cancel,manager_ready,NULL);
 }
 static void client_stop(void) {
+	bt_scan(FALSE);
 	if(watch_cancel) g_cancellable_cancel(watch_cancel);
 	g_clear_object(&watch_cancel);
 	g_clear_handle_id(&changed_timer,g_source_remove);
 	if(manager) g_signal_handlers_disconnect_by_func(manager,G_CALLBACK(any_signal),NULL);
 	g_clear_object(&manager);
+	if(settling) g_hash_table_remove_all(settling);
+	if(busy) g_hash_table_remove_all(busy);
+	if(errors) g_hash_table_remove_all(errors);
+	g_hash_table_remove_all(seen);
 	discovering=FALSE;
 	rebuild();
 	state=BT_LOADING;
@@ -538,15 +594,13 @@ void bt_stop(void) {
 	active=FALSE;
 	if(pairing.path) {
 		call(pairing.path,DEVICE,"CancelPairing",NULL,2000,NULL,NULL);
+		g_hash_table_remove(busy,pairing.path);
 		pairing_end();
 	}
-	bt_scan(FALSE);
 	if(cancel) g_cancellable_cancel(cancel);
 	g_clear_object(&cancel);
 	powering=FALSE;
-	g_hash_table_remove_all(busy);
-	g_hash_table_remove_all(errors);
-	g_hash_table_remove_all(seen);
+	if(adapter_path) g_hash_table_remove(errors,adapter_path);
 	if(!watching) client_stop();
 	else changed_soon();
 }
