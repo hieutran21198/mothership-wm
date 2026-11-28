@@ -88,6 +88,7 @@ func runComms(ctx context.Context, c *controller, appBus string) {
 				stop()
 				stop = nil
 				postComms(nil)
+				syncBass(ctx, nil)
 			}
 		case <-events:
 			if stop == nil {
@@ -102,6 +103,7 @@ func runComms(ctx context.Context, c *controller, appBus string) {
 			all, err := captureAudio(ctx)
 			if err != nil {
 				postComms(nil)
+				syncBass(ctx, nil)
 				continue
 			}
 			routed := routeAudio(all, audioSelection(c).Windows, procAudioParent)
@@ -109,7 +111,9 @@ func runComms(ctx context.Context, c *controller, appBus string) {
 			if needsPlayers(routed) {
 				players = mediaPlayers(ctx, appBus)
 			}
-			postComms(shipAudioNodes(routed, func(s audioStream) bool { return musicStream(s, players, procAudioParent) }))
+			isMusic := func(s audioStream) bool { return musicStream(s, players, procAudioParent) }
+			postComms(shipAudioNodes(routed, isMusic))
+			syncBass(ctx, musicCaptureTargets(routed, isMusic))
 		}
 	}
 }

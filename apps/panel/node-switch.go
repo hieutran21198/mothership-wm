@@ -23,7 +23,6 @@ type nodeSwitch struct {
 
 	held           bool
 	origin         domainipc.Selection
-	mapVisible     bool
 	includeDefault bool
 	order          []string
 	current        int
@@ -57,7 +56,7 @@ func (n *nodeSwitch) reconcile(s domainipc.Snapshot, usable, pending bool) bool 
 	if n.order == nil {
 		return false
 	}
-	if !usable || pending || sessionChanged || n.origin != s.Selection || n.mapVisible != s.MapVisible {
+	if !usable || pending || sessionChanged || n.origin != s.Selection {
 		n.order = nil
 		return true
 	}
@@ -76,7 +75,7 @@ func (n *nodeSwitch) step(s domainipc.Snapshot, direction int, allowed, includeD
 		if !allowed {
 			return nil
 		}
-		n.origin, n.mapVisible, n.includeDefault = s.Selection, s.MapVisible, includeDefault
+		n.origin, n.includeDefault = s.Selection, includeDefault
 		n.order = make([]string, 0, len(s.Domains)+1)
 		for _, name := range n.recent {
 			if name != "" || includeDefault {
@@ -172,8 +171,8 @@ func (c *controller) finishNodeSwitch(commit, includeDefault bool) {
 		return
 	}
 	if name == "" {
-		c.startCommand(domainipc.DefaultNodeMethod, domainipc.Empty{}, false, 0, "", nil)
+		c.startCommand(domainipc.DefaultNodeMethod, domainipc.Empty{}, 0, nil)
 	} else {
-		c.startCommand(domainipc.FocusMethod, domainipc.DomainBody{Domain: name}, false, 0, "", nil)
+		c.startCommand(domainipc.FocusMethod, domainipc.DomainBody{Domain: name}, 0, nil)
 	}
 }

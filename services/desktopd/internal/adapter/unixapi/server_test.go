@@ -417,7 +417,7 @@ func TestMoveReconcilesActiveNamedProjectionWithoutSelectingDestination(t *testi
 	}
 }
 
-func TestNodeOverviewAndLayoutRequireWMAcknowledgement(t *testing.T) {
+func TestHomeAliasAndLayoutRequireWMAcknowledgement(t *testing.T) {
 	s := newTestServer(t)
 	wm := s.register()
 	sub := s.request(1, "subscribe", "{}")
@@ -458,8 +458,8 @@ func TestNodeOverviewAndLayoutRequireWMAcknowledgement(t *testing.T) {
 	want(5, domainipc.Selection{State: app.SelectionAcknowledged, Domain: "Dev", Mode: "stack"}, false)
 	apply(6, "stack.next", `{"domain":"Dev"}`, "next", "")
 	assertQuiet(t, sub)
-	apply(7, "overview", `{}`, "overview", "")
-	want(6, domainipc.Selection{State: app.SelectionAcknowledged, View: "overview"}, false)
+	apply(7, "overview", `{}`, "home", "")
+	want(6, domainipc.Selection{State: app.SelectionAcknowledged, View: "home"}, false)
 	if r := reply(t, s.request(8, "layout", `{"domain":"Dev","mode":"float"}`), 8); r.Error == nil {
 		t.Fatal("layout accepted for an inactive Node")
 	}
@@ -492,13 +492,8 @@ func TestPrepareDoesNotSelectAndRevealUsesSingleLiveTicket(t *testing.T) {
 	wm := s.register()
 	send(t, wm, "ready_handoff")
 	success(t, s.request(1, "create", `{"domain":"Dev"}`), 1)
-	success(t, s.request(2, "map.show", "{}"), 2)
-	c := s.request(3, "overview", "{}")
-	packet := strings.Fields(read(t, wm))
-	send(t, wm, "applied "+packet[1])
-	success(t, c, 3)
 	p := s.request(4, "focus.prepare", `{"domain":"Dev"}`)
-	packet = strings.Fields(read(t, wm))
+	packet := strings.Fields(read(t, wm))
 	if packet[0] != "prepare" {
 		t.Fatal(packet)
 	}
@@ -507,7 +502,7 @@ func TestPrepareDoesNotSelectAndRevealUsesSingleLiveTicket(t *testing.T) {
 	snap := func() domainipc.Snapshot {
 		return decode[domainipc.Snapshot](t, success(t, s.request(5, "snapshot", "{}"), 5))
 	}
-	if before := snap(); before.Selection.View != "overview" || before.NodeProfiles[0].LastActive != 0 {
+	if before := snap(); before.Selection.View != "home" || before.NodeProfiles[0].LastActive != 0 {
 		t.Fatalf("prepare changed state: %+v", before)
 	}
 	body := `{"ticket":` + strconv.FormatUint(ticket.Ticket, 10) + `}`
@@ -516,7 +511,7 @@ func TestPrepareDoesNotSelectAndRevealUsesSingleLiveTicket(t *testing.T) {
 	if packet[0] != "reveal" || packet[2] != "flow" {
 		t.Fatal(packet)
 	}
-	if snap().Selection.View != "overview" {
+	if snap().Selection.View != "home" {
 		t.Fatal("selection changed without frame ACK")
 	}
 	send(t, wm, "applied "+packet[1])
@@ -537,8 +532,11 @@ func TestDefaultNodeIsAnAcknowledgedHomeProjectionNotADomain(t *testing.T) {
 		t.Fatal(got)
 	}
 	send(t, wm, "ready_default_node")
-	// The stored preference is normally true, but only Overview draws the map.
-	success(t, s.request(30, domainipc.MapShowMethod, "{}"), 30)
+	for _, method := range []string{domainipc.MapHideMethod, domainipc.MapShowMethod} {
+		if r := reply(t, s.request(30, method, "{}"), 30); r.Error == nil {
+			t.Fatalf("retired control %q accepted", method)
+		}
+	}
 	req := s.request(31, domainipc.DefaultNodeMethod, "{}")
 	cmd := strings.Fields(read(t, wm))
 	if len(cmd) != 2 || cmd[0] != "home_node" {
@@ -551,7 +549,7 @@ func TestDefaultNodeIsAnAcknowledgedHomeProjectionNotADomain(t *testing.T) {
 	send(t, wm, "applied "+cmd[1])
 	success(t, req, 31)
 	after := decode[domainipc.Snapshot](t, success(t, s.request(33, domainipc.SnapshotMethod, "{}"), 33))
-	if after.Selection.View != "home_node" || after.Selection.Domain != "" || len(after.Domains) != 0 || len(after.NodeProfiles) != 0 {
+	if after.MapVisible || after.Selection.View != "home_node" || after.Selection.Domain != "" || len(after.Domains) != 0 || len(after.NodeProfiles) != 0 {
 		t.Fatal(after)
 	}
 	home := s.request(34, domainipc.HomeMethod, "{}")
@@ -728,13 +726,13 @@ func TestShortcutApplyWaitsForWMAndPersistsAcrossConnections(t *testing.T) {
 	if def != domainipc.DefaultShortcuts() {
 		t.Fatalf("unexpected defaults: %+v", def)
 	}
-	bad := reply(t, s.request(2, "shortcuts.set", `{"close_window":"X","app_grid":"X","node_settings":",","node_keys":"numbers"}`), 2)
+	bad := reply(t, s.request(2, "shortcuts.set", `{"close_window":"X","app_grid":"A","node_settings":"X","node_keys":"numbers"}`), 2)
 	if bad.Error == nil || bad.Error.Code != "invalid_shortcuts" {
 		t.Fatalf("duplicate accepted: %+v", bad)
 	}
-	c := s.request(3, "shortcuts.set", `{"close_window":"X","app_grid":"B","node_settings":"S","node_keys":"function"}`)
+	c := s.request(3, "shortcuts.set", `{"close_window":"X","app_grid":"X","node_settings":"S","node_keys":"function"}`)
 	packet := strings.Fields(read(t, wm))
-	if len(packet) != 6 || packet[0] != "shortcuts" || strings.Join(packet[2:], " ") != "45 48 31 59" {
+	if len(packet) != 6 || packet[0] != "shortcuts" || strings.Join(packet[2:], " ") != "45 45 31 59" {
 		t.Fatalf("bad WM packet %v", packet)
 	}
 	if _, err := os.Stat(config); !os.IsNotExist(err) {
@@ -744,7 +742,7 @@ func TestShortcutApplyWaitsForWMAndPersistsAcrossConnections(t *testing.T) {
 	if r := reply(t, c, 3); r.Error != nil {
 		t.Fatal(r.Error)
 	}
-	want := domainipc.Shortcuts{CloseWindow: "X", AppGrid: "B", NodeSettings: "S", NodeKeys: "function"}
+	want := domainipc.Shortcuts{CloseWindow: "X", AppGrid: "X", NodeSettings: "S", NodeKeys: "function"}
 	if persisted, err := readShortcuts(config); err != nil || persisted != want {
 		t.Fatalf("saved %+v %v", persisted, err)
 	}
@@ -757,7 +755,7 @@ func TestShortcutApplyWaitsForWMAndPersistsAcrossConnections(t *testing.T) {
 	}
 	send(t, next, "ready_shortcuts")
 	packet = strings.Fields(read(t, next))
-	if len(packet) != 6 || packet[0] != "shortcuts" || strings.Join(packet[2:], " ") != "45 48 31 59" {
+	if len(packet) != 6 || packet[0] != "shortcuts" || strings.Join(packet[2:], " ") != "45 45 31 59" {
 		t.Fatalf("not restored: %v", packet)
 	}
 	send(t, next, "applied "+packet[1])

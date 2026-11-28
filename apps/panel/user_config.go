@@ -36,7 +36,6 @@ type panelPreferences struct {
 	nodePreviewZoom int
 	nodeHoverZoom   int
 	toastMode       int
-	appPins         []string
 	defaultNode     bool
 	silent          map[string]int // Silent running by Node name or noticeDefault.
 	launchOnEntry   map[string]bool
@@ -109,7 +108,6 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 	p.toastMode = loadToastMode(doc, warn)
 	p.silent = loadSilentRunning(doc, warn)
 	p.launchOnEntry = loadLaunchOnEntry(doc, warn)
-	p.appPins = loadAppPins(doc, warn)
 	if home, err := doc.Child("home"); err != nil {
 		warn("home: %v", err)
 	} else if raw, ok := home["default_node"]; ok {

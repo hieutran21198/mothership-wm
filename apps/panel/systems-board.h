@@ -14,6 +14,11 @@ void systems_board_open(enum systems_module module);
 gboolean systems_board_close(void);
 void systems_board_layout(int width,int height,int anchor_x,int bottom);
 void systems_board_scan(void);
+// The open board's rectangle in output logical px, for the Home map.
+gboolean systems_board_bounds(double *x,double *y,double *w,double *h);
+// The board's 20-unit device glyphs, shared with the Home map.
+void systems_glyph_path(cairo_t *cr,const char *glyph);
+const char *systems_bt_glyph(const char *icon);
 void systems_board_toggle_mute(void);
 // Thread-safe: sound state from the Panel's pactl watcher.
 void systems_board_sound_post(const char *);

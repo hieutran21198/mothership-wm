@@ -60,7 +60,19 @@ static void label(cairo_t *cr,const char *value,double x,double y,double w,doubl
 	pango_layout_set_text(layout,value,-1);
 	pango_layout_set_single_paragraph_mode(layout,TRUE);
 	pango_layout_set_width(layout,w*PANGO_SCALE);
-	pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
+	if (strong) {
+		// Detail must identify ships whose Home labels share a shortened prefix.
+		pango_layout_set_wrap(layout,PANGO_WRAP_CHAR);
+		int height;
+		pango_layout_get_pixel_size(layout,NULL,&height);
+		while (height>34 && size>10) {
+			pango_font_description_set_absolute_size(font,--size*PANGO_SCALE);
+			pango_layout_set_font_description(layout,font);
+			pango_layout_get_pixel_size(layout,NULL,&height);
+		}
+	} else {
+		pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
+	}
 	cairo_move_to(cr,x,y);
 	cairo_set_source_rgb(cr,strong?.91:.61,strong?.96:.71,strong?.99:.79);
 	pango_cairo_show_layout(cr,layout);

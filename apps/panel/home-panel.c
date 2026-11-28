@@ -23,7 +23,6 @@ static gboolean hangar_open;
 static int width,wing,tx,tw,center_width,bw,button_gap;
 static gboolean tray_available,tray_open;
 static int tray_center;
-static gboolean map_on;
 static int cpu=-1, cores[256], ncpu;
 static double ram_used,ram_total,down,up;
 static double rx_history[20],tx_history[20];
@@ -305,23 +304,11 @@ void home_slash_face(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer unused) 
 	box(cr,0,0,w,h,10,0x101e28,0x607f91,0x304a56);
 }
 static gboolean notice_open;
-static gboolean apps_on;
 static int notice_unread,bell_center,systems_center;
 static gboolean systems_open,systems_out_muted,systems_mic_muted;
 
-// Match the approved 24-unit icon references at dock size.
-static void draw_map_mark(cairo_t *cr) {
-	cairo_move_to(cr,5,4.5);cairo_line_to(cr,19,4.5);cairo_line_to(cr,21,6.5);
-	cairo_line_to(cr,21,17.5);cairo_line_to(cr,19,19.5);cairo_line_to(cr,5,19.5);
-	cairo_line_to(cr,3,17.5);cairo_line_to(cr,3,6.5);cairo_close_path(cr);
-	cairo_stroke(cr);
-	cairo_push_group(cr);
-	cairo_set_line_width(cr,.75);
-	path(cr,8.5,5.5,8.5,18.5);path(cr,15.5,5.5,15.5,18.5);
-	path(cr,4,12,20,12);cairo_stroke(cr);
-	cairo_pop_group_to_source(cr);cairo_paint_with_alpha(cr,.32);
-}
 
+// Match the approved 24-unit icon references at dock size.
 void home_apps_glyph(cairo_t *cr) {
 	for(int x=3;x<=17;x+=7) for(double y=6.5;y<=13.5;y+=7) {
 		const double r=.55;
@@ -332,16 +319,6 @@ void home_apps_glyph(cairo_t *cr) {
 		cairo_arc(cr,x+r,y+r,r,G_PI,3*G_PI_2);
 		cairo_close_path(cr);
 	}
-}
-
-void home_map_glyph(cairo_t *cr) {
-	cairo_save(cr);
-	draw_map_mark(cr);
-	cairo_restore(cr);
-	cairo_move_to(cr,7,15.5);cairo_line_to(cr,12,15.5);
-	cairo_line_to(cr,12,8.5);cairo_line_to(cr,17,8.5);cairo_stroke(cr);
-	cairo_arc(cr,7,15.5,1.32,0,2*G_PI);
-	cairo_new_sub_path(cr);cairo_arc(cr,17,8.5,1.32,0,2*G_PI);cairo_fill(cr);
 }
 
 struct button_travel {
@@ -467,7 +444,7 @@ static void draw_icon(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
 	int act=GPOINTER_TO_INT(data);
 	GtkWidget *widget=gtk_widget_get_parent(GTK_WIDGET(a));
 	GtkStateFlags state=gtk_widget_get_state_flags(widget);
-	gboolean selected=(act==HOME_MAP&&map_on)||(act==HOME_APPS&&apps_on)||(act==HOME_HANGAR&&hangar_open)||(act==HOME_NOTIFICATIONS&&notice_open)||(act==HOME_TRAY&&tray_open)||(act==HOME_AUDIO&&systems_open);
+	gboolean selected=(act==HOME_HANGAR&&hangar_open)||(act==HOME_NOTIFICATIONS&&notice_open)||(act==HOME_TRAY&&tray_open)||(act==HOME_AUDIO&&systems_open);
 	gboolean safe=gtk_widget_is_sensitive(widget);
 	gboolean active=selected || (state & (GTK_STATE_FLAG_PRELIGHT|GTK_STATE_FLAG_ACTIVE));
 	mechanical_face(cr,w,h,widget,selected,FALSE);
@@ -477,16 +454,6 @@ static void draw_icon(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
 	ink(cr,!safe?0x62818f:active?0xb0f0f3:0xb2cad5);
 	cairo_set_line_width(cr,1.25);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
 	switch(act) {
-	case HOME_MAP:
-		cairo_scale(cr,.875,.875);cairo_translate(cr,-12,-12);
-		cairo_set_line_width(cr,1.45);
-		home_map_glyph(cr);
-		break;
-	case HOME_APPS:
-		cairo_scale(cr,.875,.875);cairo_translate(cr,-12,-12);
-		cairo_set_line_width(cr,1.45);
-		home_apps_glyph(cr);
-		break;
 	case HOME_CENTER:
 		cairo_move_to(cr,0,-8);cairo_line_to(cr,4,-4);cairo_line_to(cr,8,6);cairo_line_to(cr,3,4);
 		cairo_line_to(cr,0,8);cairo_line_to(cr,-3,4);cairo_line_to(cr,-8,6);cairo_line_to(cr,-4,-4);cairo_close_path(cr);
@@ -793,7 +760,7 @@ GtkWidget *home_dock_new(void (*action)(enum home_action),void (*connect)(const 
 	g_signal_connect(health_lamp,"unmap",G_CALLBACK(update_health_tick),NULL);
 	gtk_fixed_put(GTK_FIXED(dock),health_lamp,0,0);
 	gtk_widget_set_visible(health_lamp,FALSE);
-	const char *labels[]={"Map View","App Grid","Command Center","Reload configuration (Home only)",
+	const char *labels[]={"Command Center","Reload configuration (Home only)",
 		"Node Hangar","Systems","Lock host session","System Tray","Notification Log"};
 	for(int i=0;i<HOME_ACTIONS;i++){
 		if(i==HOME_CENTER)continue;
@@ -815,7 +782,7 @@ GtkWidget *home_dock_new(void (*action)(enum home_action),void (*connect)(const 
 	return dock;
 }
 
-void home_dock_layout(int output_width,int output_height,int wanted,gboolean map,gboolean apps,gboolean apps_open,gboolean reload,gboolean tray) {
+void home_dock_layout(int output_width,int output_height,int wanted,gboolean reload,gboolean tray) {
 	int w=MAX(1,MIN(wanted,output_width-24));
 	gboolean hangar_available=reload && output_height>=380 && output_width>=330;
 	gtk_widget_set_sensitive(buttons[HOME_HANGAR],hangar_available);
@@ -823,9 +790,6 @@ void home_dock_layout(int output_width,int output_height,int wanted,gboolean map
 	gtk_widget_set_sensitive(buttons[HOME_RELOAD],reload);
 	// No compositor lock surface exists in the native developer session yet.
 	gtk_widget_set_sensitive(buttons[HOME_LOCK],g_strcmp0(g_getenv("MOTHERSHIP_NATIVE_SESSION"),"1")!=0);
-	gtk_widget_set_sensitive(buttons[HOME_APPS],apps);
-	if (map_on!=map) {map_on=map;gtk_widget_queue_draw(gtk_button_get_child(GTK_BUTTON(buttons[HOME_MAP])));}
-	if (apps_on!=apps_open) {apps_on=apps_open;gtk_widget_queue_draw(gtk_button_get_child(GTK_BUTTON(buttons[HOME_APPS])));}
 	gtk_widget_set_sensitive(buttons[HOME_TRAY],reload);
 	if(w==width && tray_available==tray) {fit_hangar(output_width);return;}
 	tray_available=tray;

@@ -29,22 +29,13 @@ func (d *desktop) request(ctx context.Context, c *net.UnixConn, packet string) {
 		case domainipc.SubscribeMethod:
 			d.subscribe(ctx, c, req.ID)
 		case domainipc.MapShowMethod, domainipc.MapHideMethod:
-			d.mu.Lock()
-			if req.Method == domainipc.MapHideMethod {
-				d.prepared = nil
-			}
-			d.service.SetMapVisible(req.Method == domainipc.MapShowMethod)
-			d.mu.Unlock()
-			sendSuccess(c, req.ID)
+			sendFailure(c, req.ID, "unsupported", "Ships are always visible on Home.")
 		case domainipc.SnapshotMethod:
 			sendSnapshot(c, req.ID, d.service.Snapshot())
 		case domainipc.HomeMethod, domainipc.DefaultNodeMethod, domainipc.OverviewMethod:
 			apply := func() error { return d.focus("") }
 			if req.Method == domainipc.DefaultNodeMethod {
 				apply = d.defaultNode
-			}
-			if req.Method == domainipc.OverviewMethod {
-				apply = func() error { return d.viewAction(req.Method, "", "", false) }
 			}
 			if err := apply(); err != nil {
 				sendCommandError(c, req.ID, err)
@@ -271,8 +262,6 @@ func selectionWire(s app.Selection) domainipc.Selection {
 		v.View = "home_node"
 	} else if s.Home {
 		v.View = "home"
-	} else if s.Overview {
-		v.View = "overview"
 	}
 	return v
 }
@@ -287,7 +276,7 @@ func nodeWire(n domain.Node) domainipc.NodeProfile {
 
 func sendSnapshot(c *net.UnixConn, id uint64, s app.Snapshot) bool {
 	wire := domainipc.Snapshot{
-		Revision: s.Revision, WMReady: s.WMReady, Session: s.Session, Domains: s.Domains, MapVisible: s.MapVisible,
+		Revision: s.Revision, WMReady: s.WMReady, Session: s.Session, Domains: s.Domains, MapVisible: s.WMReady && s.Selection.Kind == app.SelectionAcknowledged && s.Selection.Home && !s.Selection.DefaultNode,
 		Windows: make([]domainipc.Window, 0, len(s.Windows)), Selection: selectionWire(s.Selection),
 	}
 	for _, n := range s.Nodes {
@@ -322,8 +311,6 @@ func eventWire(u app.Update) domainipc.Event {
 		sel := selectionWire(u.Selection)
 		sel.LastActive = u.Node.LastActive
 		body = sel
-	case app.MapVisibilityChanged:
-		body = domainipc.MapVisibility{Visible: u.MapVisible}
 	case app.NodeLoadoutChanged:
 		body = domainipc.LoadoutBody{Domain: u.Domain, Entries: append([]string{}, u.Node.Loadout...)}
 	}

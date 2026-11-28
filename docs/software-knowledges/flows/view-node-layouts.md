@@ -1,6 +1,6 @@
-# Navigate Overview and lay out a Node
+# Navigate Home and lay out a Node
 
-Supports [Enter Nodes from Overview and choose a layout](../goals/view-node-layouts.md).
+Supports [Enter Nodes from Home and choose a layout](../goals/view-node-layouts.md).
 
 Shell displays Nodes and requests explicit actions. desktopd resolves named
 Nodes and membership, remembers the acknowledged mode for each Node in the
@@ -9,10 +9,9 @@ visibility, geometry, pointer hit testing and keyboard focus.
 
 ### F-VIEW-1
 
-Leave Dev for Overview. All app surfaces become ineligible for input.
-Overview places Nodes in stable positions as they are first seen in this
-Shell session. Enter Dev or Review explicitly; Home remains the distinct,
-unchanged view for unassigned windows.
+Leave Dev for Home. The [framed fleet](show-center-map.md) shows Dev and
+Review. Click either ship to inspect and enter its Node. Unassigned
+windows belong to Inbox and appear when Default Node is foregrounded.
 
 ### F-VIEW-2
 
@@ -202,7 +201,7 @@ hardware frame pacing separately using the
 
 ### F-VIEW-7
 
-Press **Meta + Tab** in a Node or from Home, Overview or the active Map.
+Press **Meta + Tab** in a Node or from Home.
 The WM handles the chord unless an exclusive shell interaction owns input.
 The Shell shows the [Vector Strip](../system/shell-design.md#node-switcher)
 without taking keyboard focus from the current view.
@@ -210,8 +209,7 @@ without taking keyboard focus from the current view.
 Shell freezes the session's recent Node order at the start of the gesture.
 An acknowledged entry moves that Node to the front for the next gesture.
 Unvisited Nodes appear afterward in name order. Empty and unnumbered named
-Nodes are included, as is Default Node when enabled. Home, Overview and Map
-are entry points to the switcher.
+Nodes are included, as is Default Node when enabled. Home also opens the switcher.
 
 The first press highlights the next Node after the current one, or the
 first available Node when starting outside a Node. Further Tab presses
@@ -229,8 +227,7 @@ connection prevents activation.
 With real native Wayland apps in two Nodes, switch back and forth with
 quick taps, cycle to an unnumbered or empty Node, and verify that input
 reaches the destination only after commit. Cancel with Esc and by leaving
-the nested window. Verify the original view and focus, and repeat from
-Map, Home and Overview. Check the bare Meta tap and window Alt+Tab
+the nested window. Verify the original view and focus, and repeat from Home. Check the bare Meta tap and window Alt+Tab
 separately. If the parent reserves Meta+Tab, use a parent that delivers the
 chord. Record a full viewport and matching strip crop at 100% and 150%.
 Check physical input separately in the

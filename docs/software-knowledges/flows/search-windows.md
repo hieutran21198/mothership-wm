@@ -14,7 +14,7 @@ Design: [Fleet Ops preview, scene 5](../system/fleet-ops-preview.html).
 
 ## Connect to a window
 
-This is a shared step, also used by the [comms pin](pin-comms-window.md).
+The [Home fleet's pinned previews](pin-comms-window.md) also use this step.
 The caller sends [`focus.window`](../../architecture/desktopd-client-ipc.md)
 with the session and window ID. desktopd resolves the window's current
 Domain at execution, under the same lock as the selection, so a moved

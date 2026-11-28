@@ -29,7 +29,7 @@ static void cancel(GtkButton *unused,gpointer data) {
 static void reset(GtkButton *unused,gpointer data) {
 	(void)unused;(void)data;
 	choose(choices[0],(guint)('Q'-'A'));
-	choose(choices[1],0);
+
 	choose(choices[2],26);
 	choose(choices[3],0);
 	status("");
@@ -37,10 +37,10 @@ static void reset(GtkButton *unused,gpointer data) {
 static void save(GtkButton *unused,gpointer data) {
 	(void)unused;(void)data;
 	if(pending)return;
-	guint a=get(choices[0]),b=get(choices[1]),c=get(choices[2]),d=get(choices[3]);
-	if(a>=sizeof(keys)-1 || b>=sizeof(keys)-1 || c>=sizeof(keys)-1 || d>1)return;
+	guint a=get(choices[0]),c=get(choices[2]),d=get(choices[3]);
+	if(a>=sizeof(keys)-1 || c>=sizeof(keys)-1 || d>1)return;
 	pending=TRUE;status("");enable(FALSE);
-	panelShortcutRequest(1,keys[a],keys[b],keys[c],d!=0);
+	panelShortcutRequest(1,keys[a],app_grid,keys[c],d!=0);
 }
 static GtkWidget *button(const char *s,gboolean primary,GCallback callback) {
 	GtkWidget *w=gtk_button_new_with_label(s);
@@ -66,8 +66,9 @@ GtkWidget *shortcut_settings_new(void (*close)(void)) {
 	GtkGrid *grid=GTK_GRID(gtk_grid_new());controls=GTK_WIDGET(grid);
 	gtk_grid_set_column_spacing(grid,12);gtk_grid_set_row_spacing(grid,8);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll),controls);
-	const char *labels[]={"Close focused window","Open Node App Grid","Open Node Settings","Switch Nodes"};
+	const char *labels[]={"Close focused window",NULL,"Open Node Settings","Switch Nodes"};
 	for(guint i=0;i<4;i++) {
+		if(!labels[i])continue;
 		GtkStringList *options=gtk_string_list_new(NULL);
 		if(i==3) {
 			gtk_string_list_append(options,"Win + 1–9");
@@ -78,16 +79,16 @@ GtkWidget *shortcut_settings_new(void (*close)(void)) {
 		}
 		GtkWidget *label=gtk_label_new(labels[i]);
 		gtk_label_set_xalign(GTK_LABEL(label),0);gtk_widget_set_hexpand(label,TRUE);
-		gtk_grid_attach(grid,label,0,i,1,1);
+		gtk_grid_attach(grid,label,0,i-(i>1),1,1);
 		choices[i]=gtk_drop_down_new(G_LIST_MODEL(options),NULL);
 		gtk_widget_add_css_class(choices[i],"display-choice");
 		gtk_accessible_update_property(GTK_ACCESSIBLE(choices[i]),GTK_ACCESSIBLE_PROPERTY_LABEL,labels[i],-1);
-		gtk_grid_attach(grid,choices[i],1,i,1,1);
+		gtk_grid_attach(grid,choices[i],1,i-(i>1),1,1);
 	}
 	notice=gtk_label_new("");
 	gtk_widget_add_css_class(notice,"shell-settings-hint");
 	gtk_label_set_xalign(GTK_LABEL(notice),0);gtk_label_set_wrap(GTK_LABEL(notice),TRUE);
-	gtk_grid_attach(grid,notice,0,4,2,1);
+	gtk_grid_attach(grid,notice,0,3,2,1);
 	gtk_widget_set_visible(notice,FALSE);
 	gtk_box_append(GTK_BOX(board),gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
 	GtkWidget *footer=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6),*space=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
@@ -105,8 +106,8 @@ void shortcut_settings_open(void) {
 	pending=TRUE;status("");enable(FALSE);
 	panelShortcutRequest(0,0,0,0,0);
 }
-void shortcut_guide(char *grid,char *settings) {
-	*grid=app_grid;*settings=node_settings;
+void shortcut_guide(char *settings) {
+	*settings=node_settings;
 }
 struct reply {int save,close,grid,settings,function_row;char *error;};
 static gboolean apply_reply(gpointer ptr) {
@@ -119,7 +120,6 @@ static gboolean apply_reply(gpointer ptr) {
 		app_grid=r->grid;node_settings=r->settings;
 		if(!startup) {
 			choose(choices[0],r->close==','?26:r->close-'A');
-			choose(choices[1],r->grid==','?26:r->grid-'A');
 			choose(choices[2],r->settings==','?26:r->settings-'A');
 			choose(choices[3],r->function_row?1:0);
 			enable(TRUE);status("");

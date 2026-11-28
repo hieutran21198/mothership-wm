@@ -50,11 +50,10 @@ toasts **Off**, no digest appears; the five entries remain unread.
 ## Proposed contract changes
 
 - Shared user config gains a sparse `nodes` object keyed by Node name and
-  a `default_node` object. An unknown or deleted Node key is ignored. R on blank Home reloads it.
-- Center Map marker paint gains the cloaked state
+  a `default_node` object. An unknown or deleted Node key is ignored. R on Home reloads it.
+- Home ship paint gains the cloaked state
   ([Show ship status](show-ship-status.md)).
 
 ## Decisions
 
-- Held notices keep their Map arrival pulse and badge for the next Map
-  open, as with any other unseen notice.
+- Held notices keep their arrival pulse and badge for the next return Home, as with any other unseen notice.

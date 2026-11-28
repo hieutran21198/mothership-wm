@@ -4,7 +4,7 @@
 #include <gtk/gtk.h>
 #include <stdint.h>
 
-void screenshot_init(GtkWindow *, GtkOverlay *, GtkWidget *, GtkWidget *,
+void screenshot_init(GtkWindow *, GtkOverlay *, GtkWidget *,
     void (*prepare)(gboolean invoking_menu), void (*region_changed)(void), void (*notice)(const char *));
 gboolean screenshot_visible(void);
 gboolean panel_screenshot_enabled(void);

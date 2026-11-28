@@ -7,9 +7,9 @@ and keyboard input; the UI itself is not assignable to a Node.
 | Step | Part | Action |
 | --- | --- | --- |
 | Read | Command Center | Subscribe to the private snapshot and updates. The current view is confirmed only by desktopd state. |
-| Create | Command Center → desktopd | Create an empty Node. The Command Center form leaves the current selection unchanged. Slash `/ nodes new` enters the new Node after successful creation and WM acknowledgement. |
+| Create | Command Center → desktopd | Create an empty Node. The Command Center form and Slash `nodes new <name>` leave the current selection unchanged. |
 | Attach or move | Command Center → desktopd → WM | Submit one live session and Window ID and a target Node. Reconcile the current view if affected, without selecting the destination. Confirm after the WM applies the change. |
-| Fly or Home | Command Center → desktopd → WM | Explicitly select the named Node or Home. Return input to the eligible destination window or clear focus. |
+| Fly or Home | Command Center → desktopd → WM | Explicitly select the named Node or Home. Slash `nodes <number>` selects the Node assigned to that shortcut number. Return input to the eligible destination window or clear focus. |
 
 ### F-COMMAND-1
 
@@ -71,8 +71,9 @@ the manager, check the remaining deletion conditions again.
 
 Press **Win + /** in any Node, including Default Node. The palette uses
 the same entry and completion as Home. It offers **Apps**, **Notifications**
-for the current Node, and **Settings** for that Node. Node management, Map,
-Display, and global Shortcuts stay on Home. Typing a Home-only command in
+for the current Node, and **Settings** for that Node. Node management,
+Display, and global Shortcuts stay on Home. Use `nodes <number>` to
+switch directly to an assigned Node. Typing a Home-only command in
 a Node does not make it available.
 
 Launch an app in the current Node without changing Nodes. Press Esc or

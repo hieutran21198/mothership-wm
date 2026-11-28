@@ -26,7 +26,6 @@ typedef void (*nested_selected)(void *data, struct wlr_surface *target);
 #define NESTED_MAP_LEGACY_CLICK UINT32_MAX
 typedef bool (*nested_map_contact)(void *data,struct wlr_surface *panel,double x,double y,uint32_t phase);
 typedef bool (*nested_map_weapon)(void *data,uint32_t weapon,bool pressed);
-typedef bool (*nested_map_scroll)(void *data,struct wlr_surface *panel,double x,double y,double delta);
 typedef void (*nested_move_start)(void *data, struct nested_hit hit, double x, double y);
 enum nested_move_phase { MOVE_CANCEL, MOVE_UPDATE, MOVE_DROP };
 typedef void (*nested_move_update)(void *data, enum nested_move_phase phase, double x, double y);
@@ -42,7 +41,7 @@ typedef bool (*nested_node_switch)(void *data, enum node_switch_action action);
 struct nested_seat *nested_seat_create(struct wl_display *server,
 	struct wl_display *parent, struct wl_surface *output,
 	nested_hit_test hit_test, nested_selected selected, nested_cursor_move move_cursor,
-	nested_move_start start_move, nested_move_update update_move, nested_map_scroll scroll,nested_map_contact contact,
+	nested_move_start start_move, nested_move_update update_move, nested_map_contact contact,
 	nested_map_weapon weapon,
 	nested_chrome_action chrome,nested_flow_scroll flow_scroll,nested_strip_scroll strip_scroll,nested_flow_cycle cycle,void (*home_tap)(void *),
 	struct wlr_surface *(*node_panel_key)(void *,uint32_t),bool (*node_number)(void *,uint32_t),
@@ -62,20 +61,18 @@ const char *nested_seat_close_key_name(const struct nested_seat *);
 void nested_seat_move_bind(struct nested_seat *,bool (*move)(void *,struct wlr_surface *,uint32_t));
 // Called on every key, pointer motion, button or scroll; carries no data.
 void nested_seat_activity_bind(struct nested_seat *,void (*activity)(void *));
-// Meta+P toggles the focused window's pin. Escape and outside clicks dismiss overflow.
-void nested_seat_pin_bind(struct nested_seat *,bool (*pin)(void *,struct wlr_surface *),
-	bool (*dismiss)(void *));
+// Meta+P toggles the focused window's pin.
+void nested_seat_pin_bind(struct nested_seat *,bool (*pin)(void *,struct wlr_surface *));
 void nested_seat_shortcut_panel(struct nested_seat *,struct wlr_surface *);
 void nested_seat_screenshot_bind(struct nested_seat *,bool (*open)(void *),void (*abort)(void *),void *);
 void nested_seat_screenshot_modal(struct nested_seat *,struct wlr_surface *);
 void nested_seat_forget(struct nested_seat *seat, struct wlr_surface *gone,
 	struct wlr_surface *fallback);
-void nested_seat_switch(struct nested_seat *seat, struct wlr_surface *target, bool keep_panel);
+void nested_seat_switch(struct nested_seat *seat, struct wlr_surface *target);
 void nested_seat_panel(struct nested_seat *seat, struct wlr_surface *panel, bool acquire);
 void nested_seat_blank_shell(struct nested_seat *seat,struct wlr_surface *panel);
 void nested_seat_cancel_map_pointer(struct nested_seat *seat);
 void nested_seat_cancel_node_switch(struct nested_seat *seat);
-void nested_seat_map_home(struct nested_seat *seat,bool enabled);
 struct wlr_surface *nested_seat_map_position(struct nested_seat *,double *x,double *y);
 void nested_seat_refresh(struct nested_seat *seat);
 void nested_seat_dialog_bind(struct nested_seat *,struct wlr_surface *(*target)(void *,struct wlr_surface *));

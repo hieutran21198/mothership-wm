@@ -7,10 +7,11 @@
 #include "home-panel.h"
 #include "map-fleet.h"
 #include "map-guide.h"
+#include "map_hud.h"
 #include "screenshot.h"
 
 enum slash_kind {
-	MODULE_APPS,MODULE_NODES,MODULE_WINDOWS,MODULE_MAPS,MODULE_MISSIONS,MODULE_SYSTEMS,MODULE_NOTIFICATIONS,MODULE_SETTINGS,MODULE_SCREENSHOT,
+	MODULE_APPS,MODULE_NODES,MODULE_WINDOWS,MODULE_MISSIONS,MODULE_SYSTEMS,MODULE_NOTIFICATIONS,MODULE_SETTINGS,MODULE_SCREENSHOT,
 	COMMAND_CONNECT,COMMAND_NEW,COMMAND_DELETE,COMMAND_FORCE,COMMAND_LAUNCH,
 	COMMAND_DISPLAY,COMMAND_SHORTCUTS,
 	COMMAND_SYS_SOUND,COMMAND_SYS_BLUETOOTH,COMMAND_SYS_SCAN,COMMAND_SYS_MUTE,
@@ -39,7 +40,6 @@ static const struct {
 	{MODULE_APPS,"apps","apps "},
 	{MODULE_NODES,"nodes","nodes "},
 	{MODULE_WINDOWS,"windows","windows "},
-	{MODULE_MAPS,"maps","maps "},
 	{MODULE_MISSIONS,"missions","missions "},
 	{MODULE_SYSTEMS,"systems","systems "},
 	{MODULE_NOTIFICATIONS,"notifications","notifications "},
@@ -138,7 +138,7 @@ static gboolean take_token(char **text,const char *token) {
 static gboolean module_available(enum slash_kind module) {
 	if(module==MODULE_SCREENSHOT) return panel_screenshot_enabled();
 	// Window search covers the whole session, also from inside a Node.
-	return !node_scope || module==MODULE_APPS || module==MODULE_WINDOWS ||
+	return !node_scope || module==MODULE_APPS || module==MODULE_NODES || module==MODULE_WINDOWS ||
 		module==MODULE_NOTIFICATIONS || module==MODULE_SETTINGS;
 }
 
@@ -168,9 +168,6 @@ static void glyph(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
 	if(kind==MODULE_APPS) {
 		cairo_translate(cr,-12,-12);
 		home_apps_glyph(cr);
-	} else if(kind==MODULE_MAPS) {
-		cairo_translate(cr,-12,-12);
-		home_map_glyph(cr);
 	} else if(kind==MODULE_NODES || kind==RESULT_NODE || kind==RESULT_DELETE || kind==RESULT_FORCE || kind==RESULT_LAUNCH) {
 		cairo_scale(cr,.79,.79);
 		cairo_move_to(cr,fleet_node[0].x,fleet_node[0].y);
@@ -247,6 +244,7 @@ static void complete(void) {
 		filled_app=g_strdup(g_app_info_get_id(G_APP_INFO(s->app)));
 		break;
 	case RESULT_NODE:
+		if(s->id) {value=g_strdup_printf("nodes %u",(unsigned)s->id);break;}
 		// Keep names that start with "new" or "connect" unambiguous.
 		value=g_strdup_printf("nodes connect %s",s->name);
 		break;
@@ -287,10 +285,9 @@ static void activation(GtkEntry *input,gpointer data) {
 	struct suggestion *s=g_ptr_array_index(results,chosen);
 	switch(s->kind) {
 	// A module with one action runs it; no "open" sub-command.
-	case MODULE_MAPS: case MODULE_NOTIFICATIONS: case MODULE_SETTINGS:
+	case MODULE_NOTIFICATIONS: case MODULE_SETTINGS:
 	case COMMAND_DISPLAY: case COMMAND_SHORTCUTS: {
-		enum slash_view view=s->kind==MODULE_MAPS?SLASH_MAP:
-			s->kind==MODULE_NOTIFICATIONS?SLASH_NOTIFICATIONS:
+		enum slash_view view=s->kind==MODULE_NOTIFICATIONS?SLASH_NOTIFICATIONS:
 			s->kind==COMMAND_DISPLAY?SLASH_DISPLAY:s->kind==COMMAND_SHORTCUTS?SLASH_SHORTCUTS:SLASH_SETTINGS;
 		close_slash();show_view(view);break;
 	}
@@ -307,7 +304,7 @@ static void activation(GtkEntry *input,gpointer data) {
 		if(app_catalog_launch(s->app)) close_slash();
 		break;
 	case RESULT_NODE:
-		submit_node(s->name,FALSE);break;
+		submit_node(s->id==1?"":s->name,FALSE);break;
 	case RESULT_LAUNCH: {
 		// Launches into that Node without changing the current view.
 		char *err=panelLaunchLoadout(s->name);
@@ -423,13 +420,14 @@ static void refresh(void) {
 	if(*query=='/') query=g_strchug(query+1);
 	g_ptr_array_set_size(results,0);
 	g_clear_pointer(&new_name,g_free);
-	new_node=FALSE;
+	gboolean creating=node_request && new_node;
+	new_node=creating;
 	new_name_ready=FALSE;
 	chosen=0;first=0;
 	const char *hint="No matching command.";
 	g_autofree char *prompt=NULL;
 	if(node_request) {
-		hint="Opening Node…";
+		hint=creating?"Creating Node…":"Opening…";
 	} else if(node_error) {
 		hint=node_error;
 	} else if(delete_pending) {
@@ -452,30 +450,45 @@ static void refresh(void) {
 			add(RESULT_APP,name,a);
 		}
 	} else if(module_available(MODULE_NODES) && take_token(&query,"nodes")) {
-		hint="No matching Nodes.";
-		gboolean explicit_connect=take_token(&query,"connect");
-		gboolean ordinary_delete=!explicit_connect && take_token(&query,"delete");
-		gboolean force_delete=!explicit_connect && !ordinary_delete && take_token(&query,"force-delete");
-		gboolean launch=!explicit_connect && !ordinary_delete && !force_delete && take_token(&query,"launch");
-		if(!explicit_connect && !ordinary_delete && !force_delete && !launch && take_token(&query,"new")) {
-			new_node=TRUE;
-			new_name=g_strdup(g_strchomp(query));
-			new_name_ready=valid_new_name(new_name);
-			hint=!*new_name?"Type a name for the new Node.":new_name_ready
-				?"Press Enter to create and enter this Node.":"Use 1–32 letters, digits, hyphens or underscores.";
-			for(int i=0;new_name_ready && node_names && node_names[i];i++)
-				if(g_str_equal(new_name,node_names[i])) {
-					new_name_ready=FALSE;
-					hint="That Node already exists.";
-				}
+		g_strchomp(query);
+		gboolean numbered=*query && strspn(query,"0123456789")==strlen(query);
+		if(numbered) {
+			int slot=query[1] || query[0]=='0'?0:query[0]-'0';
+			const char *name=slot==1?"Default Node":map_hud_shortcut(slot);
+			hint=slot?"No Node assigned to that number.":"Use a Node number from 1 to 9.";
+			if(name) {
+				add(RESULT_NODE,name,NULL);
+				struct suggestion *row=g_ptr_array_index(results,0);
+				row->id=slot;
+			}
+		} else if(node_scope) {
+			hint="Type a Node number from 1 to 9.";
 		} else {
-			g_autofree char *term=g_utf8_casefold(g_strchomp(query),-1);
-			gboolean explicit_node=explicit_connect || ordinary_delete || force_delete || launch;
-			if(!explicit_node) add_commands(MODULE_NODES,term);
-			for(int i=0;(explicit_node || *term) && node_names && node_names[i];i++) {
-				if(!*node_names[i] || !match(node_names[i],term,FALSE)) continue;
-				if(g_str_equal(node_names[i],query) && *term) chosen=(int)results->len;
-				add(launch?RESULT_LAUNCH:force_delete?RESULT_FORCE:ordinary_delete?RESULT_DELETE:RESULT_NODE,node_names[i],NULL);
+			hint="No matching Nodes.";
+			gboolean explicit_connect=take_token(&query,"connect");
+			gboolean ordinary_delete=!explicit_connect && take_token(&query,"delete");
+			gboolean force_delete=!explicit_connect && !ordinary_delete && take_token(&query,"force-delete");
+			gboolean launch=!explicit_connect && !ordinary_delete && !force_delete && take_token(&query,"launch");
+			if(!explicit_connect && !ordinary_delete && !force_delete && !launch && take_token(&query,"new")) {
+				new_node=TRUE;
+				new_name=g_strdup(g_strchomp(query));
+				new_name_ready=valid_new_name(new_name);
+				hint=!*new_name?"Type a name for the new Node.":new_name_ready
+					?"Press Enter to create this Node.":"Use 1–32 letters, digits, hyphens or underscores.";
+				for(int i=0;new_name_ready && node_names && node_names[i];i++)
+					if(g_str_equal(new_name,node_names[i])) {
+						new_name_ready=FALSE;
+						hint="That Node already exists.";
+					}
+			} else {
+				g_autofree char *term=g_utf8_casefold(g_strchomp(query),-1);
+				gboolean explicit_node=explicit_connect || ordinary_delete || force_delete || launch;
+				if(!explicit_node) add_commands(MODULE_NODES,term);
+				for(int i=0;(explicit_node || *term) && node_names && node_names[i];i++) {
+					if(!*node_names[i] || !match(node_names[i],term,FALSE)) continue;
+					if(g_str_equal(node_names[i],query) && *term) chosen=(int)results->len;
+					add(launch?RESULT_LAUNCH:force_delete?RESULT_FORCE:ordinary_delete?RESULT_DELETE:RESULT_NODE,node_names[i],NULL);
+				}
 			}
 		}
 	} else if(module_available(MODULE_WINDOWS) && take_token(&query,"windows")) {
@@ -504,9 +517,6 @@ static void refresh(void) {
 		g_autofree char *term=g_utf8_casefold(g_strchomp(query),-1);
 		if(!*term) add(MODULE_SYSTEMS,"systems",NULL);
 		add_commands(MODULE_SYSTEMS,term);
-	} else if(module_available(MODULE_MAPS) && take_token(&query,"maps")) {
-		g_autofree char *term=g_utf8_casefold(g_strchomp(query),-1);
-		if(!*term) add(MODULE_MAPS,"maps",NULL);
 	} else if(take_token(&query,"notifications")) {
 		g_autofree char *term=g_utf8_casefold(g_strchomp(query),-1);
 		if(!*term) add(MODULE_NOTIFICATIONS,"notifications",NULL);
@@ -670,7 +680,7 @@ void slash_ui_node_error(guint64 request,const char *message) {
 	*result=(struct node_result){request,g_strdup(message)};
 	g_idle_add_full(G_PRIORITY_DEFAULT,show_node_error,result,free_node_result);
 }
-static gboolean finish_window(gpointer data) {
+static gboolean finish_command(gpointer data) {
 	guint64 request=GPOINTER_TO_SIZE(data);
 	// The acknowledged selection may already have closed Slash.
 	if(request!=node_request || !gtk_widget_get_visible(root)) return G_SOURCE_REMOVE;
@@ -679,8 +689,8 @@ static gboolean finish_window(gpointer data) {
 	close_slash();
 	return G_SOURCE_REMOVE;
 }
-void slash_ui_window_done(guint64 request) {
-	g_idle_add(finish_window,GSIZE_TO_POINTER(request));
+void slash_ui_command_done(guint64 request) {
+	g_idle_add(finish_command,GSIZE_TO_POINTER(request));
 }
 static char *row_field(const char *text) {
 	// Tabs and line breaks separate rows on the way to the Shell service.

@@ -39,6 +39,14 @@ static inline gboolean profile_contains(struct profile_rect r,double cut,double 
 // all edges so the card cannot tip into the Map's chamfer while clamping.
 enum profile_side { PROFILE_RIGHT, PROFILE_LEFT, PROFILE_BELOW, PROFILE_ABOVE, PROFILE_SIDE_COUNT };
 
+static inline void profile_layout_box(struct profile_layout *out,double left,double top,double width,double height) {
+	out->card=(struct profile_rect){left,top,width,height};
+	out->fly=(struct profile_rect){left+width-PROFILE_PADDING-PROFILE_ACTION,
+		top+height-PROFILE_PADDING-PROFILE_ACTION,PROFILE_ACTION,PROFILE_ACTION};
+	out->stealth=out->fly;
+	out->stealth.x-=PROFILE_ACTION+8;
+}
+
 static inline gboolean profile_place_on(struct profile_layout *out,struct profile_rect safe,
 		double x,double y,double marker_radius,double height,double preferred_width,enum profile_side side) {
 	const double space=marker_radius+13;
@@ -54,11 +62,7 @@ static inline gboolean profile_place_on(struct profile_layout *out,struct profil
 		top=side==PROFILE_BELOW ? y+space : y-space-height;
 		if (top<safe.y || top+height>safe.y+safe.h) return FALSE;
 	}
-	out->card=(struct profile_rect){left,top,width,height};
-	out->fly=(struct profile_rect){left+width-PROFILE_PADDING-PROFILE_ACTION,
-		top+height-PROFILE_PADDING-PROFILE_ACTION,PROFILE_ACTION,PROFILE_ACTION};
-	out->stealth=out->fly;
-	out->stealth.x-=PROFILE_ACTION+8;
+	profile_layout_box(out,left,top,width,height);
 	return TRUE;
 }
 

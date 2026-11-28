@@ -42,7 +42,9 @@ static gboolean strip_geometry(int w, int h, struct strip_geometry *g) {
 	g->height = g->stacked ? 262 : 238;
 	const size_t capacity = MAX(1,(g->inside + TILE_GAP) / (TILE_MIN_WIDTH + TILE_GAP));
 	g->visible = MIN(node_count,MIN(STRIP_MAX_TILES,capacity));
-	size_t anchor = selected_node < node_count ? selected_node : current_node < node_count ? current_node : 0;
+	// Hover changes the highlight. Keep the cells under the pointer fixed.
+	size_t anchor = !beam && selected_node < node_count ? selected_node :
+		current_node < node_count ? current_node : 0;
 	const size_t centered = anchor > g->visible / 2 ? anchor - g->visible / 2 : 0;
 	g->first = MIN(centered,node_count - g->visible);
 	g->tile = (g->inside - (g->visible - 1) * TILE_GAP) / (double)g->visible;
@@ -365,6 +367,10 @@ void node_switcher_show(const char *const *names, const char *const *description
 	}
 	gtk_widget_queue_draw(canvas);
 	gtk_widget_set_visible(GTK_WIDGET(layer),TRUE);
+}
+
+bool node_switcher_visible(void) {
+	return layer && gtk_widget_get_visible(GTK_WIDGET(layer));
 }
 
 void node_switcher_hide(void) {

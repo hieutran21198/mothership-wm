@@ -11,12 +11,13 @@
 enum { SCAN_SECONDS=30, PROMPT_SECONDS=30, CONNECT_TIMEOUT=30000, PAIR_TIMEOUT=60000 };
 
 static GDBusObjectManager *manager;
-static GCancellable *cancel;
-static void (*on_changed)(void);
-static gboolean active,powering,discovering,scan_ours;
+// cancel covers the board's device actions; watch_cancel the object watch.
+static GCancellable *cancel,*watch_cancel;
+static void (*on_changed)(void),(*on_watch)(void);
+static gboolean active,watching,powering,discovering,scan_ours;
 static char *adapter_path,*adapter_label;
 static enum bt_state state=BT_LOADING;
-static GPtrArray *paired_list,*nearby_list;
+static GPtrArray *paired_list,*nearby_list,*unnamed_list;
 static int unnamed_count;
 static GHashTable *busy,*errors,*seen;
 static guint scan_timer,changed_timer,prompt_timer,agent_id;
@@ -75,9 +76,11 @@ static void rebuild(void) {
 	if(!paired_list) {
 		paired_list=g_ptr_array_new_with_free_func(device_free);
 		nearby_list=g_ptr_array_new_with_free_func(device_free);
+		unnamed_list=g_ptr_array_new_with_free_func(device_free);
 	}
 	g_ptr_array_set_size(paired_list,0);
 	g_ptr_array_set_size(nearby_list,0);
+	g_ptr_array_set_size(unnamed_list,0);
 	unnamed_count=0;
 	g_clear_pointer(&adapter_path,g_free);
 	g_clear_pointer(&adapter_label,g_free);
@@ -131,10 +134,11 @@ static void rebuild(void) {
 		if(d->has_rssi && scan_ours) g_hash_table_add(seen,g_strdup(d->path));
 		if(!d->has_rssi && !g_hash_table_contains(seen,d->path)) {device_free(d);continue;}
 		if(d->named) g_ptr_array_add(nearby_list,d);
-		else {unnamed_count++;device_free(d);}
+		else {unnamed_count++;g_ptr_array_add(unnamed_list,d);}
 	}
 	g_ptr_array_sort(paired_list,by_paired);
 	g_ptr_array_sort(nearby_list,by_signal);
+	g_ptr_array_sort(unnamed_list,by_signal);
 	g_list_free_full(objects,g_object_unref);
 }
 
@@ -142,7 +146,8 @@ static gboolean emit_changed(gpointer unused) {
 	(void)unused;
 	changed_timer=0;
 	rebuild();
-	if(on_changed) on_changed();
+	if(active && on_changed) on_changed();
+	if(watching && on_watch) on_watch();
 	return G_SOURCE_REMOVE;
 }
 // Discovery sends bursts of property changes; coalesce them.
@@ -470,14 +475,20 @@ void bt_cancel(const char *path) {
 }
 
 /* ---- lifetime ---- */
+// One object watch serves the board and the Home map. The board adds
+// discovery, the pairing agent and device actions on top of it.
 static void manager_ready(GObject *source,GAsyncResult *result,gpointer data) {
 	(void)source;(void)data;
 	g_autoptr(GError) e=NULL;
 	GDBusObjectManager *m=g_dbus_object_manager_client_new_for_bus_finish(result,&e);
 	if(e && cancelled(e)) return;
-	if(!active) {g_clear_object(&m);return;}
+	if(!active && !watching) {g_clear_object(&m);return;}
 	manager=m;
-	if(!manager) {state=BT_NO_ADAPTER;changed_soon();return;}
+	if(!manager) {
+		// No system bus: let the next start try again.
+		g_clear_object(&watch_cancel);
+		state=BT_NO_ADAPTER;changed_soon();return;
+	}
 	g_signal_connect_swapped(manager,"object-added",G_CALLBACK(any_signal),NULL);
 	g_signal_connect_swapped(manager,"object-removed",G_CALLBACK(any_signal),NULL);
 	g_signal_connect_swapped(manager,"interface-added",G_CALLBACK(any_signal),NULL);
@@ -487,19 +498,39 @@ static void manager_ready(GObject *source,GAsyncResult *result,gpointer data) {
 	changed_soon();
 }
 
-void bt_start(void (*changed)(void)) {
-	on_changed=changed;
-	if(active) return;
-	active=TRUE;
+static void client_start(void) {
 	if(!busy) {
 		busy=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
 		errors=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
 		seen=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
 	}
+	if(watch_cancel) {
+		// Already watching: hand the newcomer the current state.
+		if(manager) changed_soon();
+		return;
+	}
 	state=BT_LOADING;
-	cancel=g_cancellable_new();
+	watch_cancel=g_cancellable_new();
 	g_dbus_object_manager_client_new_for_bus(G_BUS_TYPE_SYSTEM,G_DBUS_OBJECT_MANAGER_CLIENT_FLAGS_DO_NOT_AUTO_START,
-		BLUEZ,"/",NULL,NULL,NULL,cancel,manager_ready,NULL);
+		BLUEZ,"/",NULL,NULL,NULL,watch_cancel,manager_ready,NULL);
+}
+static void client_stop(void) {
+	if(watch_cancel) g_cancellable_cancel(watch_cancel);
+	g_clear_object(&watch_cancel);
+	g_clear_handle_id(&changed_timer,g_source_remove);
+	if(manager) g_signal_handlers_disconnect_by_func(manager,G_CALLBACK(any_signal),NULL);
+	g_clear_object(&manager);
+	discovering=FALSE;
+	rebuild();
+	state=BT_LOADING;
+}
+
+void bt_start(void (*changed)(void)) {
+	on_changed=changed;
+	if(active) return;
+	active=TRUE;
+	if(!cancel) cancel=g_cancellable_new();
+	client_start();
 }
 
 void bt_stop(void) {
@@ -510,18 +541,21 @@ void bt_stop(void) {
 		pairing_end();
 	}
 	bt_scan(FALSE);
-	g_cancellable_cancel(cancel);
+	if(cancel) g_cancellable_cancel(cancel);
 	g_clear_object(&cancel);
-	g_clear_handle_id(&changed_timer,g_source_remove);
-	if(manager) g_signal_handlers_disconnect_by_func(manager,G_CALLBACK(any_signal),NULL);
-	g_clear_object(&manager);
 	powering=FALSE;
-	discovering=FALSE;
 	g_hash_table_remove_all(busy);
 	g_hash_table_remove_all(errors);
 	g_hash_table_remove_all(seen);
-	rebuild();
-	state=BT_LOADING;
+	if(!watching) client_stop();
+	else changed_soon();
+}
+
+void bt_watch(void (*changed)(void)) {
+	on_watch=changed;
+	watching=changed!=NULL;
+	if(watching) client_start();
+	else if(!active) client_stop();
 }
 
 enum bt_state bt_state(const char **adapter) {
@@ -531,6 +565,7 @@ enum bt_state bt_state(const char **adapter) {
 gboolean bt_powering(void) {return powering;}
 const char *bt_adapter_error(void) {return adapter_path && errors?g_hash_table_lookup(errors,adapter_path):NULL;}
 GPtrArray *bt_paired(void) {if(!paired_list) rebuild();return paired_list;}
+GPtrArray *bt_unnamed(void) {if(!unnamed_list) rebuild();return unnamed_list;}
 GPtrArray *bt_nearby(int *unnamed) {
 	if(!nearby_list) rebuild();
 	if(unnamed) *unnamed=unnamed_count;

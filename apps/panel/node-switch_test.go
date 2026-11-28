@@ -62,7 +62,6 @@ func TestNodeSwitchCancelsAndDoesNotResumeHeldGesture(t *testing.T) {
 		{"deleted candidate", func(s *domainipc.Snapshot) { s.Domains = []string{"Dev", "Ops"} }},
 		{"new session", func(s *domainipc.Snapshot) { s.Session = "new" }},
 		{"external selection", func(s *domainipc.Snapshot) { s.Selection.Domain = "Ops" }},
-		{"map transition", func(s *domainipc.Snapshot) { s.MapVisible = true }},
 	} {
 		t.Run(change.name, func(t *testing.T) {
 			s := switchSnapshot("Dev")

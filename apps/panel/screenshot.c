@@ -15,6 +15,7 @@
 #include "analog-button.h"
 #include "home-panel.h"
 #include "map-pointer.h"
+#include "map_hud.h"
 #include "shell-type.h"
 
 enum capture_mode { CAPTURE_AREA, CAPTURE_WINDOW, CAPTURE_DISPLAY };
@@ -27,7 +28,7 @@ struct target { uint32_t hi, lo; struct rectangle bounds; char *title; };
 
 static GtkWindow *owner;
 static GtkWidget *surface, *picture, *canvas, *message, *controls;
-static GtkWidget *modes[3], *copy_button, *save_button, *cancel_button, *entries[2];
+static GtkWidget *modes[3], *copy_button, *save_button, *cancel_button, *entry;
 static void (*prepare_session)(gboolean), (*update_region)(void), (*show_notice)(const char *);
 static GWeakRef previous_focus;
 static GPtrArray *targets;
@@ -140,6 +141,7 @@ static void guidance(void) {
 static void finish(gboolean notify_wm) {
     gboolean was_visible = active;
     active = pending = dragging = anchor_set = FALSE;
+    map_hud_pin_covered(FALSE);
     waiting = EXPORT_NONE;
     hovered = selected = NULL;
     g_ptr_array_set_size(targets, 0);
@@ -608,14 +610,14 @@ static gboolean wait_for_paint(GtkWidget *widget, GdkFrameClock *clock, gpointer
 
 void panel_screenshot_available(gboolean supported) {
     available = supported;
-    for (unsigned i = 0; i < G_N_ELEMENTS(entries); ++i)
-        if (entries[i]) gtk_widget_set_visible(entries[i], supported);
+    if (entry) gtk_widget_set_visible(entry, supported);
     if (!supported && (active || pending)) finish(FALSE);
 }
 
 static void open_capture(gboolean invoking_menu) {
     if (!available || !surface || active || pending) return;
     pending = TRUE;
+    map_hud_pin_covered(TRUE);
     if (invoking_menu) prepare_session(TRUE);
     g_weak_ref_set(&previous_focus, gtk_window_get_focus(owner));
     gtk_widget_add_tick_callback(GTK_WIDGET(owner), wait_for_paint, NULL, NULL);
@@ -734,15 +736,12 @@ static void toolbar_reflow(GtkDrawingArea *area_, int width, int height, gpointe
         width < 350 ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
 }
 
-void screenshot_init(GtkWindow *window, GtkOverlay *root, GtkWidget *normal_entry, GtkWidget *overview_entry,
+void screenshot_init(GtkWindow *window, GtkOverlay *root, GtkWidget *normal_entry,
         void (*prepare)(gboolean), void (*region_changed)(void), void (*notice)(const char *)) {
     owner = window;
-    entries[0] = normal_entry;
-    entries[1] = overview_entry;
-    for (unsigned i = 0; i < G_N_ELEMENTS(entries); ++i) {
-        g_signal_connect(entries[i], "clicked", G_CALLBACK(entry_clicked), NULL);
-        gtk_widget_set_visible(entries[i], available);
-    }
+    entry = normal_entry;
+    g_signal_connect(entry, "clicked", G_CALLBACK(entry_clicked), NULL);
+    gtk_widget_set_visible(entry, available);
     prepare_session = prepare;
     update_region = region_changed;
     show_notice = notice;

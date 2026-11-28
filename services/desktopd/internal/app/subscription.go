@@ -10,47 +10,44 @@ const (
 	SelectionAcknowledged = "acknowledged"
 	SelectionUnknown      = "unknown"
 
-	WMChanged            = "wm.changed"
-	DomainCreated        = "domain.created"
-	DomainDeleted        = domainipc.DomainDeletedEvent
-	WindowUpdated        = "window.updated"
-	WindowClosed         = "window.closed"
-	SelectionChanged     = "selection.changed"
-	MapVisibilityChanged = "map.visibility.changed"
-	NodeLoadoutChanged   = domainipc.NodeLoadoutEvent
+	WMChanged          = "wm.changed"
+	DomainCreated      = "domain.created"
+	DomainDeleted      = domainipc.DomainDeletedEvent
+	WindowUpdated      = "window.updated"
+	WindowClosed       = "window.closed"
+	SelectionChanged   = "selection.changed"
+	NodeLoadoutChanged = domainipc.NodeLoadoutEvent
 
 	queueSize      = 16
 	maxSubscribers = 16
 )
 
 type Selection struct {
-	Home, Overview, DefaultNode bool
-	Kind                        string
-	Domain                      string
-	Mode                        string
+	Home, DefaultNode bool
+	Kind              string
+	Domain            string
+	Mode              string
 }
 
 type Snapshot struct {
-	MapVisible bool
-	Revision   uint64
-	WMReady    bool
-	Session    string
-	Domains    []string
-	Nodes      []domain.Node
-	Windows    []domain.Window
-	Selection  Selection
+	Revision  uint64
+	WMReady   bool
+	Session   string
+	Domains   []string
+	Nodes     []domain.Node
+	Windows   []domain.Window
+	Selection Selection
 }
 
 type Update struct {
-	MapVisible bool
-	Revision   uint64
-	Kind       string
-	WMReady    bool
-	Session    string
-	Domain     string
-	Node       domain.Node
-	Window     domain.Window
-	Selection  Selection
+	Revision  uint64
+	Kind      string
+	WMReady   bool
+	Session   string
+	Domain    string
+	Node      domain.Node
+	Window    domain.Window
+	Selection Selection
 }
 
 // Snapshot returns a copy of the current view, including when WM is absent.
@@ -62,7 +59,7 @@ func (s *Service) Snapshot() Snapshot {
 
 func (s *Service) snapshot() Snapshot {
 	v := Snapshot{
-		Revision: s.revision, WMReady: s.ready, Domains: s.names.Names(), Nodes: s.names.Nodes(), MapVisible: s.mapVisible,
+		Revision: s.revision, WMReady: s.ready, Domains: s.names.Names(), Nodes: s.names.Nodes(),
 		Windows: make([]domain.Window, 0), Selection: s.currentSelection(),
 	}
 	if s.ready {
@@ -71,14 +68,8 @@ func (s *Service) snapshot() Snapshot {
 	return v
 }
 
-// SetMapVisible changes only the panel presentation preference.
-func (s *Service) SetMapVisible(visible bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.mapVisible != visible {
-		s.mapVisible = visible
-		s.publish(Update{Kind: MapVisibilityChanged, MapVisible: visible})
-	}
+func (s Selection) onHome() bool {
+	return s.Kind == SelectionAcknowledged && s.Home && !s.DefaultNode
 }
 
 func (s *Service) currentSelection() Selection {

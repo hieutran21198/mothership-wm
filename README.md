@@ -1,7 +1,7 @@
 # Mothership WM
 
-A Go window manager and desktop shell for Linux/Wayland. One 2D canvas, with
-windows organized into intentional flows rather than separate workspaces.
+A Go window manager and desktop shell for Linux/Wayland. Home shows a fleet of
+Nodes. Each Node groups related application windows.
 
 **Status:** GTK Shell, a Wayland WM, and a local Domain service. The nested
 session remains the known-good path. A one-output native developer session
@@ -15,8 +15,7 @@ From the repository root in the existing session:
 devenv shell --offline -- task mothership:run
 ```
 
-This builds and starts the three local parts, opens Home and shows the
-**Command Center** entry. Close the outer Mothership window or press Ctrl+C in
+This builds and starts the three local parts, opens Home with the framed fleet above the dock. Close the outer Mothership window or press Ctrl+C in
 the launch terminal to end this private nested session.
 The [local Shell guide](apps/panel/COMMAND_CENTER.md) covers the controls
 and disposable application testing. User preferences live in

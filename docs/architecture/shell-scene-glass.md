@@ -7,8 +7,8 @@ pixels through desktopd.
 
 ## Supported surfaces
 
-Live scene glass covers the App Grid in a Node and Notification Log in
-Home or a Node. Home App Grid keeps its wallpaper glass. The compositor
+Live scene glass covers the Notification Log in
+Home or a Node. The compositor
 advertises the supported popup slots to the watched panel. When it does
 not advertise a slot, that popup uses a translucent tint over the live
 scene and does not request GPU work. Use `MOTHERSHIP_EXPERIMENT_GRID_FROST=0`

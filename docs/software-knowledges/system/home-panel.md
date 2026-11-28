@@ -1,6 +1,6 @@
 # Home Panel
 
-One bottom-centered GTK panel on Home and Center Map. It shares Mothership's
+One bottom-centered GTK panel on Home. It shares Mothership's
 existing shell window and is not a separate window manager, Node panel or
 application. The shell retains only the visible dock and open-control input
 regions; the rest of the desktop remains available to its current view.
@@ -19,16 +19,14 @@ control to preserve a preferred width.
 | Part | Normal-width recipe |
 | --- | --- |
 | Rail | One opaque graphite silhouette with paired, parallel thin strokes. Each cut has equal horizontal and vertical runs. Keep the positive end and seam gaps from the [shell design system](shell-design.md). |
-| Actions | Two equal wings: Map, App Grid and Reload on the left; Hangar, Systems, Lock and Notification Log on the right. Do not add a global Settings button. Every Home and Node dock button face is a fixed 44 × 36 logical px. Mirror the 13 px outer inset and use 8 px between buttons. Size both wings to hold the fuller side at that face size; panel width changes the tray, not the faces. Only when the output is too narrow for those wings, compact faces and gaps equally so every action stays reachable. Extra space stays toward the tray; the telemetry center never shifts. |
+| Actions | Two equal wings: Reload on the left; Hangar, Systems, Lock and Notification Log on the right. Do not add a global Settings button. Every Home and Node dock button face is a fixed 44 × 36 logical px. Mirror the 13 px outer inset and use 8 px between buttons. Size both wings to hold the fuller side at that face size; panel width changes the tray, not the faces. Only when the output is too narrow for those wings, compact faces and gaps equally so every action stays reachable. Extra space stays toward the tray; the telemetry center never shifts. |
 | Readout | 51 px high, with a matched upper/lower edge and quiet ink. Use the same near-black blue base as the Node recess. Separate Health, CPU, RAM, NET, and time/date; the display does not acquire focus. |
-| Map gap | The Home Panel anchor does not move. The Center Map ends 16 logical px above the painted top of the panel, at every supported width. |
+| Frame gap | The Home Panel anchor does not move. The Home fleet frame ends 16 logical px above the painted top of the panel, at every supported width. |
 
-Use the approved [Map](home-panel-references/Map.svg) and [App Grid](home-panel-references/App-Grid.svg) glyphs. Keep button labels accessible but not printed on the dock. Do not show hover tooltips. The rightmost action opens the [Notification Log](../flows/show-notifications.md).
-The [System Tray](../flows/use-system-tray.md) appears immediately before
-the bell on Home and in Nodes, only while apps register tray items. Focus, hover and
-the active Map state are distinct outlined states; the wallpaper, settled Map bounds and workspace positions do not change
-with dock width. The dock stays outside the Map. Slash search is a separate
-Home mode and is never shown over an open Map.
+Use accessible button labels. The [System Tray](../flows/use-system-tray.md) appears before
+the [Notification Log](../flows/show-notifications.md) bell when apps have
+registered tray items. The fleet frame stays aligned with the output when
+the dock width changes. Dock controls and open overlays take input above it.
 
 ### Node Hangar
 
@@ -40,7 +38,7 @@ diagonal strip in place of the occupied bay's blue landing line; no
 labels or actions, including when all nine bays are empty. Click a ship to
 play a short takeoff and Connect directly. Escape or the same button
 closes the Hangar. Do not open it
-outside blank Home or if its panel cannot fit.
+outside Home or if its panel cannot fit.
 
 ## Home Panel Settings
 
@@ -55,8 +53,8 @@ under Layout, and video playback under Wallpaper. Cursor size ranges
 from 16 to 64 logical px (default 24). Save updates the Mothership
 pointer immediately and keeps the value for the next session; Cancel
 leaves it unchanged. The cursor theme may use its closest image size.
-This does not change the host desktop or mouse sensitivity. Keep the Map closed while Settings owns input:
-`M` and the dock Map button do not navigate away or discard edits.
+This does not change the host desktop or mouse sensitivity. Settings owns shell input while open. **Fleet Settings** opens the frame and
+ship appearance controls.
 Slide up on every open and down on every close, with a 250 ms ease-in-out.
 Skip motion when GTK animations are disabled. The tray and dock stay put.
 Save applies the draft; Cancel or Escape rolls back unsaved changes. The
@@ -68,16 +66,15 @@ rate, Scale, Cancel and Apply. See the [native Display flow](../flows/use-native
 ### Keyboard Shortcuts
 
 Open **Keyboard Shortcuts** next to **Display**. The editor changes the
-Win key bindings for Close focused window, Node App Grid, and Node
-Settings, and switches the Node group between 1–9 and F1–F9. These use
-physical key positions. Single-key Home and Map controls, Alt+Tab, and
+Win key bindings for Close focused window and Node Settings, and switches the Node group between 1–9 and F1–F9. These use
+physical key positions. Single-key Home controls, Alt+Tab, and
 session recovery keys do not change. Defaults only edits the draft.
 
 **Save** sends the new table to desktopd. It rejects conflicts, waits for
 WM to apply the entire table, and then writes `shortcuts` in the shared
 configuration. It restores the prior table if saving fails. No logout
 is needed between edits. Cancel discards the unsaved draft. The Node key
-guide reads the saved App Grid and Node Settings bindings.
+guide reads the saved Node Settings binding.
 
 ### Node Volume
 
@@ -99,11 +96,10 @@ The controls require a local PulseAudio-compatible playback server
 
 ## Home keyboard guide
 
-Show a small, noninteractive Map-style key strip above the dock on blank
-Home. Align its left edge with the dock, not the viewport, and keep a 16
-logical px vertical gap. Render only the **A**, **M**, **W**, **/**, **,**,
+Show a small, noninteractive key strip inside the fleet frame above the
+left side of the dock. Render only the **A**, **W**, **/**, **,**,
 **R**, **N**, **L** and **D** keycaps, without text captions. Omit **W** if Default Node is disabled. Wrap at
-narrow widths, and hide it when Map, Settings, Slash, App Grid, the Mission
+narrow widths, and hide it when arcade, Settings, Slash, the Mission
 Log or Command Center is open. The guide is on by default. Save **Keyboard guide** under
 `home_panel.show_keyboard_guide`; Cancel leaves the old value. This setting
 never changes the actual shortcuts or the guides in other views.
@@ -112,17 +108,15 @@ never changes the actual shortcuts or the guides in other views.
 
 | Action | Expected behavior |
 | --- | --- |
-| Map / Command Center | The existing acknowledged Map actions and Command Center. Opening the latter in Map suspends map-specific input until it closes; outside the dock or open controls the previous view keeps its input behavior. |
-| Reload | Same explicit validation as Home **R**. No filesystem watcher. It is unavailable outside blank Home. |
+| Reload | Same explicit validation as Home **R**. No filesystem watcher. It is unavailable outside Home. |
 | Systems / `D` | Open the [Systems board](../flows/control-devices.md) for sound and Bluetooth devices. The button shows small struck marks while the default output or microphone is muted. |
-| Panel Settings | Use the contextual comma shortcut rather than a dock button. Preview width in logical px and set **Video wallpaper**. Cancel restores width and leaves video unchanged. Turning video off uses the bundled image and keeps the selected MP4 path. Map Settings remain separate. |
+| Panel Settings | Use the contextual comma shortcut rather than a dock button. Preview width in logical px and set **Video wallpaper**. Cancel restores width and leaves video unchanged. Turning video off uses the bundled image and keeps the selected MP4 path. Fleet Settings opens from here. |
 | Lock | Request lock for the shell's active local Wayland login, only when the same login can be validated. Report success only if logind acknowledges `LockedHint`. If it is not available or confirmed, say so; no in-app imitation. |
-| `,` | Toggles Panel Settings on focused blank Home. In Center Map the same key addresses Map Settings. Editable fields keep the literal comma. |
-| App Grid / `A` | Open the [App Grid](app-grid.md) on focused blank Home. The dock button also closes it; the button is unavailable in Map and Settings. |
-| `W` | Enter the internal [Default Node](../flows/use-home-inbox.md) from blank Home when enabled. |
-| `N` | Toggle the Notification Log on focused blank Home. Retain normal typing in Slash and App Grid. |
-| `L` | Toggle the [Mission Log](../flows/review-mission-log.md) on focused blank Home. It and the Notification Log replace each other. |
-| `/` | Open the Slash palette on focused blank Home. It is not a global shortcut or a terminal. |
+| `,` | Toggles Panel Settings on focused Home. Editable fields keep the literal comma. |
+| `W` | Enter the internal [Default Node](../flows/use-home-inbox.md) from Home when enabled. |
+| `N` | Toggle the Notification Log on focused Home. Retain normal typing in Slash. |
+| `L` | Toggle the [Mission Log](../flows/review-mission-log.md) on focused Home. It and the Notification Log replace each other. |
+| `/` | Open the Slash palette on focused Home. It is not a global shortcut or a terminal. |
 
 ## Slash palette
 
@@ -136,22 +130,22 @@ heading or redundant caption. Keep **↑**, **↓**, **Tab**, **Enter** and
 **Esc** as bare keycaps in a separate footer. Scroll the bounded list with
 the wheel or move the selection with the arrow keys.
 
-- An empty prompt lists `apps`, `nodes`, `windows`, `maps`, `missions`,
+- An empty prompt lists `apps`, `nodes`, `windows`, `missions`,
   `notifications` and `settings`. Complete a module to show its available
   commands. `windows <query>` searches live windows in every Node, also
   from a Node; see [Search windows](../flows/search-windows.md).
-- `apps <query>` searches the installed catalog and launches with the App
-  Grid's launch rules; `apps` alone lists the catalog. It never runs
+- `apps <query>` searches the installed catalog and uses the [installed app launch rules](app-launch.md); `apps` alone lists the catalog. It never runs
   arbitrary shell text.
 - `nodes launch <name>` starts the missing apps of that Node's
   [loadout](../flows/launch-node-loadout.md) without changing the view.
-- `nodes connect <name>` focuses an existing named Node. `nodes new
-  <name>` creates and enters a Node. `nodes delete <name>` and `nodes
+- `nodes <number>` uses the same assignment as the Node shortcut keys on
+  Home and inside a Node. Slot 1 opens Default Node when enabled.
+- On Home, `nodes connect <name>` focuses an existing named Node. `nodes new
+  <name>` creates a Node and leaves Home selected. `nodes delete <name>` and `nodes
   force-delete <name>` show confirmation before submission and report the
   service result. Force delete moves open windows to Default Node.
-- A module with one action has no `open` sub-command: `maps` opens
-  Center Map, `notifications` the Notification Log and `screenshot` the
-  capture tool. `settings`, `settings display` and
+- Use `notifications` to open the Notification Log and `screenshot` to open
+  the capture tool. `settings`, `settings display` and
   `settings shortcuts` open the same panes as their Home controls without
   changing or saving a setting. Display controls require a native session;
   nested Display shows this restriction and keeps controls disabled.
@@ -160,7 +154,7 @@ the wheel or move the selection with the arrow keys.
   incomplete command fills the next stage. Enter on an app or Node result launches or connects;
   Enter on a selected view command opens it. While Connect or New is in
   progress, keep the command visible and ignore repeated submissions.
-  Close after the acknowledged Node selection. On failure, show the
+  Close after desktopd confirms creation or acknowledges the Node selection. On failure, show the
   desktop service error and keep the typed command editable. Esc dismisses
   the palette without cancelling a submitted request. Clicking outside both
   the entry and dropdown also dismisses it without activating the dock or
@@ -202,18 +196,12 @@ are disabled.
 
 Open the original [840 px Home](home-panel-references/home-840.png),
 [960 px Map off/on](home-panel-references/home-960-map.png) and
-[slash concept](home-panel-references/home-slash.png). Latest Map off/on
-reference owns the six actions including Lock; Home/Slash imagery predates
-that button. The former dock-mounted WASD is superseded by the instruction
-inside [Center Map](center-map-ui.md). Reference telemetry is illustrative only.
+[slash concept](home-panel-references/home-slash.png). These original designs provide the dock geometry. For the current
+frame and controls use the [Home fleet contract](center-map-ui.md).
 
-Use the same native build state at 100% and 150% scale. Compare each wing at
-both widths, on-screen action bounds, end clearance, six equal faces, visible
-diagonals and the distinct twin strokes. Measure the shortest gap from painted
-edges. At 840 and 960 px, measure the Map-to-panel spacing at 100% and
-150%; confirm the dock occupies its normal anchor and the telemetry does
-not shift when the Map opens. Shrink the viewport and show all six
-controls remaining accessible without a clipped right wing. Capture slash
+Compare the dock at 840 and 960 logical px and at 100% and 150% output
+scale. Measure the 16 logical px frame clearance and check each wing,
+button and telemetry center at compact widths. Capture slash
 under focus and test Escape, actual name selection and app typing. Verify width
 Cancel/Save, restart and Home R preserve unrelated config. Test lock handling
 with a fixture or explicitly approved login; do not lock a working desktop
@@ -236,7 +224,7 @@ uses a soft, low-contrast shadow inside all four edges and around their
 chamfers. Use a near-black blue base for the recessed display. The upper
 shadow is only slightly stronger. Keep the bottom
 reflection faint and do not trace the cavity with an extra outline or
-move the existing outer seam. Home and Center Map do not
+move the existing outer seam. Home does not
 host this preview strip.
 
 The compositor owns preview pixels. It uses only the active Node's mapped
@@ -327,13 +315,13 @@ session; changing Default Node does not change any named Node.
 
 Node Panel Settings saves the independent preference
 `node_panel.show_keyboard_guide` (default true). The guide displays `Meta`,
-`Alt + Tab`, `Meta + Tab`, `Meta + A`, `Meta + N`, and `Meta + ,`, one
+`Alt + Tab`, `Meta + Tab`, `Meta + /`, `Meta + N`, and `Meta + ,`, one
 keycap per action. [Meta + Tab](../flows/view-node-layouts.md#f-view-7)
-opens the Node switcher. Meta+A opens App Grid in the active Node without
+opens the Node switcher. **Meta + /** opens Slash in the active Node without
 requiring pointer focus on the panel. **Meta + N** opens the
 [Notification Log](../flows/show-notifications.md#reading) for that Node.
 A bare Meta tap returns to Home. Hide it when Node Settings or
-App Grid is open. The guide does not create bindings or receive input. Use **Meta + ,** to
+Slash is open. The guide does not create bindings or receive input. Use **Meta + ,** to
 open Node Panel Settings from the focused app. Plain comma remains app
 input in a Node. Use the same paired mechanical **Off / On** controls
 as Home for Keyboard guide and Telemetry.

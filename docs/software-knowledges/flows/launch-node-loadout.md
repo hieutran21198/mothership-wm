@@ -7,28 +7,28 @@ Design: [Fleet Ops preview, scene 2](../system/fleet-ops-preview.html).
 A loadout is an ordered list of up to eight desktop entry IDs. It saves no
 layout: layout stays session-only, because Nodes are often created on demand. It describes what to launch, not which
 windows belong to the Node. Membership still comes from the
-[launch marker](../system/app-grid.md) and explicit assignment
+[launch marker](../system/app-launch.md) and explicit assignment
 ([DOM-1](../artifacts/domain.md)).
 
 | Step | Executor | Operation and outcome |
 | --- | --- | --- |
 | Save | Panel → desktopd | **Node Panel Settings → Loadout → Save current apps** (named Nodes only) resolves each live mapped member, in the order the windows opened, and sends `loadout.set`. desktopd validates the Node and entry IDs, commits the file and publishes `node.loadout`. The row shows the saved count and a one-line result. **Clear** sends an empty list. |
 | Shortcut | WM → Panel | **Win + S** in a named Node runs the same save with a Node System notice showing the result. Keyboard focus stays where it is. An existing editable binding for Win + S takes precedence. |
-| Resolve | Panel | Use the entry recorded when a Mothership launch attached the window (App Grid, Slash or a loadout, this session). Otherwise accept the one installed entry whose ID or `StartupWMClass` equals the app ID. Anything else is named in the result as **Not relaunchable**. |
+| Resolve | Panel | Use the entry recorded when a Mothership launch attached the window (Slash or a loadout, this session). Otherwise accept the one installed entry whose ID or `StartupWMClass` equals the app ID. Anything else is named in the result as **Not relaunchable**. |
 | Offer | Panel | In a named Node whose loadout has missing entries, an analog button sits in free preview-lane space: **Launch sequence · N apps** at the lane start in an empty Node, **Launch missing · N** after the previews otherwise. It hides when the lane has no room; Slash still works. Map Node Detail shows **Loadout · N apps**. |
-| Launch | Panel → launcher | A click on the offer or Slash `nodes launch <name>` launches the missing entries in loadout order with the App Grid launch policy and a launch marker for that Node. Each launch waits up to 3 s for its window before the next starts. A second activation while a sequence runs is ignored; the offer reads **Launching…**. |
-| Join | Panel → desktopd → WM | A marked window is assigned to the requesting Node exactly as an App Grid launch. Windows usually join in loadout order because of the pacing. The Node keeps its current session layout (Flow on first entry). |
+| Launch | Panel → launcher | A click on the offer or Slash `nodes launch <name>` launches the missing entries in loadout order with the installed app launch policy and a launch marker for that Node. Each launch waits up to 3 s for its window before the next starts. A second activation while a sequence runs is ignored; the offer reads **Launching…**. |
+| Join | Panel → desktopd → WM | A marked window is assigned to the requesting Node exactly as a Slash launch. Windows usually join in loadout order because of the pacing. The Node keeps its current session layout (Flow on first entry). |
 | Report | Panel | When every launch has attached or timed out (12 s each), log one Node · System **Loadout incomplete** notice naming entries that were not installed, failed to start, did not join, or did not fit. Successful launches are silent. |
 
 Failure and recovery: an uninstalled entry is skipped and reported. A Node
 already at eight members stops the sequence and reports the remainder.
 Launching never moves an existing window and never closes one. Leaving the
 Node mid-sequence keeps launching; late windows join the hidden Node
-without taking focus ([app-grid rule](../system/app-grid.md)).
+without taking focus ([launch policy](../system/app-launch.md)).
 
 ### F-LOAD-1
 
-In a named Node with Ghostty and COSMIC Files launched from App Grid and
+In a named Node with Ghostty and COSMIC Files launched from Slash and
 one window started outside Mothership, choose **Save current apps**. The
 confirmation names the outside window as Not relaunchable. The saved record
 lists the two entry IDs in the order the windows opened and nothing else.

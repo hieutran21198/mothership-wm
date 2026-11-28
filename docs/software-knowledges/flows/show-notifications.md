@@ -32,14 +32,14 @@ entries. Replacements for the same live sender/ID update the existing entry.
   at most two. End-ellipsize long text. The log wraps descriptions and
   collapses them to three lines until expanded.
 - Toggle the analog Notification Log from the rightmost physical dock bell
-  or **N** on focused blank Home. **Q**, **N**, or **Esc** closes it;
+  or **N** on focused Home. **Q**, **N**, or **Esc** closes it;
   show these three keycaps in that order in the log footer without captions.
   Clicking outside the log dismisses it without activating a control
   behind it. The separate toast dismiss button keeps its own action.
   Align the panel's horizontal center to the bell where the viewport allows,
   clamping to keep it readable. Leave a 16 logical px gap above the dock.
-  Fade the log in over 180 ms and out over 140 ms like the
-  [App Grid](../system/app-grid.md), without sliding or scaling it. Release
+  Fade the log in over 180 ms and out over 140 ms with
+  a gentle ease-in-out curve, without sliding or scaling it. Release
   its input at the start of the exit; a fast reopen starts from the current
   opacity. Skip the fade when animations are off or another shell view or
   Node change takes over.
@@ -83,11 +83,10 @@ entries. Replacements for the same live sender/ID update the existing entry.
   desktopd. If the state file cannot be written, the current in-memory log
   remains usable and the shell logs the write error.
 
-## Map feedback
+## Home fleet feedback
 
-On opening Center Map, after the opening radar, one short lavender pulse
+On entering Home, after any opening radar, one short lavender pulse
 per newly notifying visible Node travels toward Mothership. The head is
 brighter than its fading, gently bent tail. A tiny ring at Mothership fades
 on arrival; the Node badge remains until read. Send only one packet at a
-time. Do not move the camera, recolor the cyan route, replay old entries,
-or draw over the minimap. With motion off, show only the badge.
+time. Keep the ship positions and route color fixed. Deliver each new arrival once. With motion off, show only the badge.

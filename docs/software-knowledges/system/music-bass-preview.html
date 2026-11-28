@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music Bass Preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Chakra+Petch:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --panel: #0d1d25; --line: #2b4a57; --ink: #cfe6ec; --dim: #7f9ca6; --accent: #8fd9e3;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--background, #081218); }
+  body { margin: 0; color: var(--ink); font: 14px/1.45 "Chakra Petch", system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 4px 0 8px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; letter-spacing: .02em; }
+  p.lede { margin: 0 0 14px; color: var(--dim); max-width: 820px; }
+  .stage { position: relative; border: 1px solid var(--line); background: #050b0f; }
+  canvas { display: block; width: 100%; height: auto; }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 18px; margin-top: 12px;
+    padding: 12px 14px; background: var(--panel); border: 1px solid var(--line);
+    clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+  fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; align-content: start; min-width: 0; }
+  legend { color: var(--accent); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 4px; }
+  label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  select, input[type=file] { background: #0a171e; color: var(--ink); border: 1px solid var(--line); padding: 4px 6px; font: inherit; width: 100%; min-width: 0; }
+  input[type=file] { font-size: 12px; }
+  label select { width: auto; }
+  input[type=range] { width: 100%; }
+  .meter { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 12px; }
+  .notes { margin-top: 14px; color: var(--dim); font-size: 13px; }
+  .notes b { color: var(--ink); font-weight: 600; }
+  .notes li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Music bass preview: động cơ, sóng kick, vòng phổ</h1>
+  <p class="lede">Bản nháp để duyệt trước khi sửa native. Tàu trôi như map Home thật. <b>Studio</b> và <b>Lounge</b> đang phát nhạc;
+    nhịp ở đây là giả lập theo thể loại, hoặc chọn <b>File nhạc</b> để phân tích bass thật của một bài trên máy anh.
+    Vùng nhạc giờ là hình tròn, không còn bát giác.</p>
+  <div class="stage"><canvas id="map" width="1160" height="620"></canvas></div>
+  <div class="controls">
+    <fieldset>
+      <legend>Studio</legend>
+      <select id="studio">
+        <option value="edm">EDM 128 BPM (kick đều)</option>
+        <option value="hiphop">Hip-hop 92 BPM</option>
+        <option value="lofi">Lo-fi 76 BPM</option>
+        <option value="ambient">Ambient (không kick)</option>
+        <option value="file">File nhạc (bass thật)</option>
+      </select>
+      <input id="file" type="file" accept="audio/*">
+      <label><input id="studioMuted" type="checkbox"> Muted</label>
+      <div class="meter" id="studioMeter">sub 0.00 · bass 0.00</div>
+      <div class="meter" id="studioSpeed">tốc độ ×1.00</div>
+    </fieldset>
+    <fieldset>
+      <legend>Lounge</legend>
+      <select id="lounge">
+        <option value="lofi">Lo-fi 76 BPM</option>
+        <option value="hiphop">Hip-hop 92 BPM</option>
+        <option value="edm">EDM 128 BPM</option>
+        <option value="ambient">Ambient (không kick)</option>
+        <option value="off">Tắt nhạc</option>
+      </select>
+      <label><input id="loungeMuted" type="checkbox"> Muted</label>
+      <div class="meter" id="loungeSpeed">tốc độ ×1.00</div>
+    </fieldset>
+    <fieldset>
+      <legend>Hiệu ứng</legend>
+      <label><input id="fxEngine" type="checkbox" checked> 1 · Động cơ đập theo sub-bass</label>
+      <label><input id="fxWave" type="checkbox" checked> 2 · Sóng tròn theo từng kick</label>
+      <label><input id="fxHalo" type="checkbox" checked> 4 · Vòng phổ VU</label>
+      <label><input id="fxSpeed" type="checkbox" checked> 5 · Tàu bay nhanh theo cường độ sóng</label>
+    </fieldset>
+    <fieldset>
+      <legend>Xem</legend>
+      <label><input id="motion" type="checkbox" checked> Motion</label>
+      <label><input id="light" type="checkbox"> Nền sáng (kiểm tra tương phản)</label>
+      <label>Zoom theo Studio
+        <select id="zoom"><option value="1" selected>1×</option><option value="2">2×</option><option value="3">3×</option></select></label>
+      <label>Cường độ <input id="gain" type="range" min="0.4" max="1.6" step="0.05" value="1"></label>
+    </fieldset>
+  </div>
+  <ul class="notes">
+    <li><b>1 · Động cơ:</b> luồng phụt sau đuôi dài theo sub-bass (40–90 Hz), mỗi kick chớp sáng lõi. Đi theo hướng mũi tàu khi tàu xoay.</li>
+    <li><b>2 · Sóng kick:</b> mỗi kick bắn một vòng tròn từ thân tàu; kick mạnh nở xa tới mép vùng 52 px, kick nhẹ tắt sớm. Không kick (ambient) thì không có sóng.</li>
+    <li><b>4 · Vòng phổ:</b> 32 vạch, bass ở đuôi và treble ở mũi, xoay theo hướng tàu. Lên nhanh, rơi chậm như kim VU, có chấm giữ đỉnh.</li>
+    <li><b>5 · Tốc độ:</b> tàu đang phát nhạc bay nhanh theo cường độ sóng. Mức bass (lên nhanh, xuống trong ~0.6 s) đẩy tốc độ hành trình,
+      mỗi kick thêm một cú tăng tốc tắt dần trong ~0.35 s, tối đa 3× tốc độ thường. Tàu vẫn né nhau như cũ; chọn tàu thì vẫn phanh lại.
+      Ambient không có kick nên chỉ nhanh nhẹ theo nền bass. Muted hoặc Motion Off thì về tốc độ thường.</li>
+    <li>Muted: tất cả đứng yên, mờ, có gạch chéo. Motion Off: vòng phổ tĩnh, không sóng, động cơ ngắn cố định.
+      Vùng nhạc vẫn vẽ dưới tàu và tên, chừa 3 px quanh tên của chính Node.</li>
+  </ul>
+</main>
+<script>
+(() => {
+"use strict";
+const canvas = document.getElementById("map");
+const ctx = canvas.getContext("2d");
+const $ = id => document.getElementById(id);
+const W = 1160, H = 620, DPR = Math.min(2, window.devicePixelRatio || 1);
+canvas.width = W * DPR; canvas.height = H * DPR;
+
+// Hull contours copied from apps/panel/map-fleet.h (same units).
+const NODE = [[0,-12.6],[4.3,-7.8],[5,-2.6],[10.6,3.4],[10.6,7.2],[6,6.3],[3.5,3.8],[2.6,8.9],[1.8,9.8],[-1.8,9.8],[-2.6,8.9],[-3.5,3.8],[-6,6.3],[-10.6,7.2],[-10.6,3.4],[-5,-2.6],[-4.3,-7.8]];
+const NODE_RIGHT = [[0,-12.6],[4.2,-8],[5,-2],[10.6,3.4],[10.6,7.2],[3.5,3.8],[0,6.5]];
+const NODE_GLASS = [[0,-7.5],[2.2,-4.9],[1.7,-2.5],[-1.7,-2.5],[-2.2,-4.9]];
+const NODE_ENGINE = [[-1.8,8.1],[1.8,8.1],[1.8,9.8],[-1.8,9.8]];
+const MOTHER = [[0,-13],[4,-9],[5.6,-3.8],[11.3,-1.3],[16.5,3.6],[16.5,8.1],[10.6,7.3],[8,9.5],[5.6,7.8],[4.1,11.6],[2.6,13],[1.8,11.6],[-1.8,11.6],[-2.6,13],[-4.1,11.6],[-5.6,7.8],[-8,9.5],[-10.6,7.3],[-16.5,8.1],[-16.5,3.6],[-11.3,-1.3],[-5.6,-3.8],[-4,-9]];
+const M_RIGHT = [[0,-13],[4,-9],[6,-3],[12,-1],[16,4],[16,8],[10,6],[6,9],[0,10]];
+const M_WING = [[-4,-3],[-10,-1],[-14,3],[-15,6],[-11,4],[-7,3]];
+const M_GLASS = [[0,-8],[2.5,-5.6],[2.5,-3],[0,-1.6],[-2.5,-3],[-2.5,-5.6]];
+const M_ENGINE = [[-4.8,9.6],[-3.6,10.3],[-2.7,12.4],[-4.5,12.4]];
+const rgb = (r,g,b,a=1) => `rgba(${Math.round(r*255)},${Math.round(g*255)},${Math.round(b*255)},${a})`;
+const CYAN = [.56,.85,.89], BRIGHT = [.80,.97,.98], ZONE = [.34,.83,.87], PALE = [.66,.95,.96];
+const ZONE_R = 52, HALO_IN = 17, BANDS = 16;
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+
+// ---- Audio sources -------------------------------------------------------
+const PRESETS = {
+  edm:     {bpm:128, kicks:[0,1,2,3],   snare:[1,3], hats:8, bass:"off"},
+  hiphop:  {bpm:92,  kicks:[0,.75,2.5], snare:[1,3], hats:8, bass:"long"},
+  lofi:    {bpm:76,  kicks:[0,2.25],    snare:[1,3], hats:4, bass:"soft"},
+  ambient: {bpm:70,  kicks:[],          snare:[],    hats:0, bass:"pad"},
+};
+function envAt(beatPos, hits, bar, decayPerBeat) {
+  let best = 0;
+  for (const h of hits) {
+    const age = ((beatPos - h) % bar + bar) % bar;
+    best = Math.max(best, Math.exp(-age * decayPerBeat));
+  }
+  return best;
+}
+class SimSource {
+  constructor(name) { this.set(name); this.t = Math.random() * 8; this.lastBeat = 0; }
+  set(name) { this.p = PRESETS[name] || PRESETS.lofi; }
+  sample(dt) {
+    const p = this.p; this.t += dt;
+    const beat = this.t * p.bpm / 60, spb = 60 / p.bpm;
+    let kick = 0;
+    const prev = this.lastBeat; this.lastBeat = beat;
+    for (let b = Math.floor(prev / 4) * 4; b <= beat; b += 4)
+      for (const k of p.kicks) { const at = b + k; if (at > prev && at <= beat) kick = Math.max(kick, k === 0 ? 1 : .72 + Math.random() * .18); }
+    const kEnv = envAt(beat, p.kicks, 4, 9 * spb);
+    const sn = envAt(beat, p.snare, 4, 7);
+    const hat = p.hats ? Math.exp(-((beat * p.hats / 4) % 1) * 6) * .8 : 0;
+    let line = .2;
+    if (p.bass === "off") line = .55 * Math.exp(-(((beat + .5) % 1)) * 5);
+    if (p.bass === "long") line = .42 + .12 * Math.sin(this.t * 1.7);
+    if (p.bass === "soft") line = .28 + .08 * Math.sin(this.t * 1.1);
+    if (p.bass === "pad") line = .3 + .2 * Math.sin(this.t * .45);
+    const sub = clamp(.08 + .9 * kEnv + line * .7, 0, 1);
+    const bass = clamp(.1 + .6 * kEnv + line, 0, 1);
+    const mel = 6 + 4 * Math.sin(this.t * .9), bands = [];
+    for (let i = 0; i < BANDS; i++) {
+      let v = sub * Math.exp(-i / 1.6) + bass * .6 * Math.exp(-Math.pow((i - 2) / 1.8, 2)) +
+        .55 * sn * Math.exp(-Math.pow((i - 7) / 2.4, 2)) + .5 * hat * Math.exp(-Math.pow((i - 13) / 2, 2)) +
+        .38 * Math.exp(-Math.pow((i - mel) / 1.6, 2)) * (.7 + .3 * Math.sin(this.t * 6.1)) + .05 * Math.random();
+      bands.push(clamp(v, 0, 1));
+    }
+    return {sub, bass, bands, kick};
+  }
+}
+class FileSource {
+  constructor() { this.ready = false; this.avg = .2; this.since = 1; }
+  async load(file) {
+    if (!this.ac) this.ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (this.el) { this.el.pause(); URL.revokeObjectURL(this.el.src); }
+    this.el = new Audio(URL.createObjectURL(file)); this.el.loop = true;
+    const src = this.ac.createMediaElementSource(this.el);
+    this.an = this.ac.createAnalyser(); this.an.fftSize = 2048; this.an.smoothingTimeConstant = .45;
+    src.connect(this.an); this.an.connect(this.ac.destination);
+    this.buf = new Float32Array(this.an.frequencyBinCount);
+    await this.ac.resume(); await this.el.play(); this.ready = true;
+  }
+  stop() { if (this.el) this.el.pause(); }
+  resume() { if (this.el && this.ready) this.el.play(); }
+  range(lo, hi) {
+    const hz = this.ac.sampleRate / this.an.fftSize; let s = 0, n = 0;
+    for (let i = Math.max(1, Math.floor(lo / hz)); i <= Math.ceil(hi / hz) && i < this.buf.length; i++) { s += clamp((this.buf[i] + 95) / 60, 0, 1); n++; }
+    return n ? s / n : 0;
+  }
+  sample(dt) {
+    if (!this.ready) return {sub: 0, bass: 0, bands: new Array(BANDS).fill(0), kick: 0};
+    this.an.getFloatFrequencyData(this.buf);
+    const sub = this.range(40, 90), bass = this.range(90, 180), bands = [];
+    for (let i = 0; i < BANDS; i++) bands.push(this.range(40 * Math.pow(200, i / BANDS), 40 * Math.pow(200, (i + 1) / BANDS)));
+    // Kick: low-end energy jumps above its recent average.
+    const e = sub * .7 + bass * .3; this.since += dt; let kick = 0;
+    if (e > this.avg * 1.22 && e > .3 && this.since > .17) { kick = clamp((e - this.avg) * 4 + .45, .4, 1); this.since = 0; }
+    this.avg += (e - this.avg) * Math.min(1, dt * 3);
+    return {sub, bass, bands, kick};
+  }
+}
+
+// ---- Fleet ----------------------------------------------------------------
+const frame = {x: 24, y: 24, w: W - 48, h: H - 48, cut: 14};
+const area = {x: frame.x + 34, y: frame.y + 34, w: frame.w - 68, h: frame.h - 68};
+function ship(name, label, x, y, mother = false) {
+  return {name, label, x, y, vx: 0, vy: 0, h: Math.random() * 6.28 - 3.14, tx: NaN, ty: NaN, speed: 20, leg: 0, mother,
+    music: null, src: null, muted: false, disp: new Array(BANDS).fill(0), peak: new Array(BANDS).fill(0),
+    subEnv: 0, flash: 0, waves: [], drive: 0, surge: 0, boost: 1};
+}
+const fleet = [
+  ship("", "Mothership", W * .48, H * .55, true),
+  ship("Studio", "2  Studio", W * .3, H * .35),
+  ship("Ops", "3  Ops", W * .7, H * .3),
+  ship("Lounge", "4  Lounge", W * .7, H * .7),
+  ship("Mail", "5  Mail", W * .22, H * .72),
+];
+const studio = fleet[1], lounge = fleet[3];
+studio.src = new SimSource("edm"); lounge.src = new SimSource("lofi");
+const fileSrc = new FileSource();
+ctx.font = "13px 'Black Ops One', 'Chakra Petch', sans-serif";
+function labelWidth(s) { ctx.font = "13px 'Black Ops One', 'Chakra Petch', sans-serif"; return ctx.measureText(s.label).width; }
+function box(s, x = s.x, y = s.y) {
+  const r = s.mother ? 18.4 : 13.6, lw = labelWidth(s);
+  const ring = s.src ? ZONE_R : 0;
+  return {l: x - Math.max(r, ring), t: y - Math.max(r + 2, ring), r: x + Math.max(r + 23 + lw, ring), b: y + Math.max(r, ring)};
+}
+function gap(a, b) { return Math.max(b.l - a.r, a.l - b.r, b.t - a.b, a.t - b.b); }
+function pickTarget(s) {
+  let best = -1e9;
+  for (let c = 0; c < 16; c++) {
+    const b0 = box(s, 0, 0);
+    const cx = area.x - b0.l + Math.random() * (area.w - (b0.r - b0.l));
+    const cy = area.y - b0.t + Math.random() * (area.h - (b0.b - b0.t));
+    let room = 140;
+    for (const o of fleet) if (o !== s) { room = Math.min(room, gap(box(s, cx, cy), box(o))); if (!isNaN(o.tx)) room = Math.min(room, gap(box(s, cx, cy), box(o, o.tx, o.ty))); }
+    const score = room + .25 * Math.min(Math.hypot(cx - s.x, cy - s.y), 400) + Math.random() * 8;
+    if (score > best) { best = score; s.tx = cx; s.ty = cy; }
+  }
+  s.speed = (s.mother ? 13 : 22) * (.7 + Math.random() * .6);
+  s.leg = Math.hypot(s.tx - s.x, s.ty - s.y) / s.speed * 1.8 + 3;
+}
+function steer(s, dt) {
+  s.leg -= dt;
+  if (isNaN(s.tx) || s.leg <= 0 || Math.hypot(s.tx - s.x, s.ty - s.y) < 40) pickTarget(s);
+  const dx = s.tx - s.x, dy = s.ty - s.y, len = Math.max(1, Math.hypot(dx, dy));
+  const want = s.speed * s.boost;
+  let ax = (dx / len * want - s.vx) * .9, ay = (dy / len * want - s.vy) * .9;
+  const me = box(s);
+  for (const o of fleet) if (o !== s) {
+    const ob = box(o), ox = Math.min(me.r, ob.r) - Math.max(me.l, ob.l) + 18, oy = Math.min(me.b, ob.b) - Math.max(me.t, ob.t) + 18;
+    if (ox > 0 && oy > 0) {
+      let px = (me.l + me.r - ob.l - ob.r) / 2, py = (me.t + me.b - ob.t - ob.b) / 2; const pl = Math.hypot(px, py) || 1;
+      const push = Math.min(46, 2.4 * Math.min(ox, oy)); ax += px / pl * push; ay += py / pl * push;
+    }
+  }
+  const lim = 33 * s.boost, m = Math.hypot(ax, ay); if (m > lim) { ax *= lim / m; ay *= lim / m; }
+  s.vx += ax * dt; s.vy += ay * dt;
+  const top = want * 1.4, sp = Math.hypot(s.vx, s.vy); if (sp > top) { s.vx *= top / sp; s.vy *= top / sp; }
+  s.x += s.vx * dt; s.y += s.vy * dt;
+  const b0 = box(s, 0, 0);
+  s.x = clamp(s.x, area.x - b0.l, area.x + area.w - b0.r); s.y = clamp(s.y, area.y - b0.t, area.y + area.h - b0.b);
+  if (Math.hypot(s.vx, s.vy) > 2) {
+    const want = Math.atan2(s.vx, -s.vy); let d = want - s.h; d = Math.atan2(Math.sin(d), Math.cos(d));
+    s.h += d * Math.min(1, dt * 2.6);
+  }
+}
+
+// ---- Audio-reactive state ---------------------------------------------------
+function react(s, dt, motion, gain) {
+  if (!s.src) { s.boost = 1; speedMeter(s); return; }
+  const a = s.src.sample(dt);
+  if (s === studio) $("studioMeter").textContent = `sub ${a.sub.toFixed(2)} · bass ${a.bass.toFixed(2)}${a.kick ? " · KICK" : ""}`;
+  if (s.muted || !motion || !$("fxSpeed").checked) { s.drive = s.surge = 0; s.boost = 1; }
+  if (s.muted || !motion) { s.waves.length = 0; s.flash = 0; speedMeter(s); return; }
+  // Engine: fast attack, ~120 ms release.
+  const sub = clamp(a.sub * gain, 0, 1);
+  s.subEnv = sub > s.subEnv ? s.subEnv + (sub - s.subEnv) * .7 : Math.max(sub, s.subEnv - dt / .12 * .5);
+  if (a.kick) { s.flash = Math.max(s.flash, clamp(a.kick * gain, 0, 1)); s.waves.push({age: 0, k: clamp(a.kick * gain, .3, 1)}); }
+  s.flash *= Math.exp(-dt * 10);
+  // 5 · Speed: the bass level (fast up, ~0.6 s down) sets the cruise, and each
+  // kick adds a surge that fades in ~0.35 s. Up to 3× the normal cruise.
+  if ($("fxSpeed").checked) {
+    s.drive = sub > s.drive ? s.drive + (sub - s.drive) * .5 : Math.max(sub, s.drive - dt / .6);
+    if (a.kick) s.surge = Math.max(s.surge, clamp(a.kick * gain, 0, 1));
+    s.surge *= Math.exp(-dt / .35);
+    s.boost = Math.min(3, 1 + 1.3 * s.drive + .9 * s.surge);
+  }
+  speedMeter(s);
+  for (const w of s.waves) w.age += dt / .85;
+  s.waves = s.waves.filter(w => w.age < 1).slice(-6);
+  // VU halo: fast up, slow fall, peak hold.
+  for (let i = 0; i < BANDS; i++) {
+    const v = clamp(a.bands[i] * gain, 0, 1);
+    s.disp[i] = v > s.disp[i] ? s.disp[i] + (v - s.disp[i]) * .6 : Math.max(v, s.disp[i] - dt * 1.6);
+    s.peak[i] = Math.max(s.disp[i], s.peak[i] - dt * .35);
+  }
+}
+
+function speedMeter(s) {
+  const el = s === studio ? $("studioSpeed") : s === lounge ? $("loungeSpeed") : null;
+  if (el) el.textContent = `tốc độ ×${s.boost.toFixed(2)}`;
+}
+
+// ---- Paint ------------------------------------------------------------------
+function poly(points) { ctx.beginPath(); points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); }
+function part(points, c) { poly(points); ctx.fillStyle = rgb(...c); ctx.fill(); }
+function mirror(points) { return points.map(([x, y]) => [-x, y]); }
+function drawHull(s) {
+  ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.h); ctx.lineJoin = "round";
+  const outline = s.mother ? MOTHER : NODE;
+  poly(outline); ctx.fillStyle = rgb(.080, .168, .216); ctx.fill();
+  ctx.save(); poly(outline); ctx.clip();
+  if (s.mother) {
+    part(M_RIGHT, [.14, .27, .33]); part(M_WING, [.17, .34, .41]); part(mirror(M_WING), [.18, .35, .42]);
+    part(M_GLASS, [.67, .92, .94]); part(M_ENGINE, [.43, .78, .83]); part(mirror(M_ENGINE), [.43, .78, .83]);
+  } else {
+    part(NODE_RIGHT, [.19, .33, .39]); part(NODE_GLASS, [.65, .84, .87]);
+    part(NODE_ENGINE, s.src && !s.muted ? [.36 + .4 * s.flash, .64 + .3 * s.flash, .71 + .25 * s.flash] : [.36, .64, .71]);
+  }
+  ctx.restore();
+  poly(outline); ctx.strokeStyle = s.mother ? rgb(...CYAN) : rgb(.61, .77, .81); ctx.lineWidth = 1.3; ctx.stroke();
+  ctx.restore();
+}
+// 1 · Engine flare: angular, tapered, behind the stern; core flashes on a kick.
+function drawEngine(s, motion) {
+  if (!s.src || !$("fxEngine").checked) return;
+  const L = s.muted ? 0 : motion ? 3 + 15 * s.subEnv + 4 * s.flash : 7;
+  if (L <= 0) return;
+  ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.h);
+  const g = ctx.createLinearGradient(0, 9.8, 0, 9.8 + L);
+  g.addColorStop(0, rgb(...CYAN, .85)); g.addColorStop(1, rgb(...CYAN, 0));
+  ctx.beginPath(); ctx.moveTo(-1.8, 9.8); ctx.lineTo(1.8, 9.8); ctx.lineTo(1, 9.8 + L * .55); ctx.lineTo(0, 9.8 + L);
+  ctx.lineTo(-1, 9.8 + L * .55); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+  if (s.flash > .05) {
+    ctx.beginPath(); ctx.moveTo(-.9, 9.8); ctx.lineTo(.9, 9.8); ctx.lineTo(0, 9.8 + L * .6 * s.flash); ctx.closePath();
+    ctx.fillStyle = rgb(...BRIGHT, .95 * s.flash); ctx.fill();
+  }
+  // Two chevrons step out along the plume with the bass.
+  ctx.lineWidth = 1; ctx.lineCap = "round";
+  for (let i = 0; i < 2; i++) {
+    const d = 9.8 + L * (.45 + .3 * i), a = (.55 - .25 * i) * (motion ? .4 + .6 * s.subEnv : .5);
+    ctx.beginPath(); ctx.moveTo(-2.2 + i * .5, d - 1.6); ctx.lineTo(0, d); ctx.lineTo(2.2 - i * .5, d - 1.6);
+    ctx.strokeStyle = rgb(...PALE, a); ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawZone(s, t, motion) {
+  if (!s.src) return;
+  const bass = s.muted ? 0 : motion ? s.subEnv : .5;
+  ctx.save();
+  // Keep 3 px clear around the Node's own name.
+  const lw = labelWidth(s);
+  ctx.beginPath(); ctx.rect(s.x - 80, s.y - 80, 160, 160);
+  ctx.rect(s.x + 23 - 3, s.y - 6 - 10 - 3, lw + 6, 20 + 6);
+  ctx.clip("evenodd");
+  ctx.beginPath(); ctx.arc(s.x, s.y, ZONE_R, 0, 6.2832);
+  ctx.fillStyle = rgb(...ZONE, s.muted ? .025 : .03 + .07 * bass); ctx.fill();
+  ctx.setLineDash([6, 5]); ctx.lineDashOffset = motion && !s.muted ? -t * 6 : 0;
+  ctx.strokeStyle = rgb(...ZONE, s.muted ? .3 : .42); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+  // 2 · Kick waves: reach and weight follow the kick.
+  if ($("fxWave").checked) {
+    const waves = s.muted || !motion ? (s.muted ? [] : [{age: .4, k: .7}, {age: .75, k: .55}]) : s.waves;
+    for (const w of waves) {
+      const e = 1 - Math.pow(1 - w.age, 3), r = 19 + (ZONE_R - 19) * e * (.55 + .45 * w.k);
+      const alpha = w.k * Math.min(1, w.age / .08) * Math.pow(1 - w.age, 1.4) * .9;
+      ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, 6.2832);
+      ctx.strokeStyle = w.age < .25 ? rgb(...PALE, alpha) : rgb(...ZONE, alpha);
+      ctx.lineWidth = Math.max(.7, (.8 + 1.8 * w.k) * (1 - w.age)); ctx.stroke();
+      if (r - 3.5 > 19) { ctx.beginPath(); ctx.arc(s.x, s.y, r - 3.5, 0, 6.2832); ctx.strokeStyle = rgb(...ZONE, alpha * .4); ctx.lineWidth = .7; ctx.stroke(); }
+    }
+  }
+  // 4 · VU halo: lows at the stern, highs at the bow, turning with the hull.
+  if ($("fxHalo").checked) {
+    ctx.lineCap = "butt"; ctx.lineWidth = 1.2;
+    for (let k = 0; k < 32; k++) {
+      const a = k / 32 * 6.2832 + Math.PI / 2 + s.h, fromStern = Math.min(k, 32 - k) / 16;
+      const band = Math.round(fromStern * (BANDS - 1));
+      const v = s.muted ? .05 : motion ? s.disp[band] : [.86,.92,.8,.7,.6,.55,.62,.66,.56,.5,.46,.42,.46,.4,.32,.25][band];
+      const r0 = HALO_IN, r1 = r0 + .8 + 9 * v;
+      ctx.beginPath(); ctx.moveTo(s.x + Math.cos(a) * r0, s.y + Math.sin(a) * r0); ctx.lineTo(s.x + Math.cos(a) * r1, s.y + Math.sin(a) * r1);
+      ctx.strokeStyle = v > .75 ? rgb(...PALE, s.muted ? .35 : .92) : rgb(...ZONE, s.muted ? .35 : .85); ctx.stroke();
+      if (motion && !s.muted) {
+        const rp = r0 + .8 + 9 * s.peak[band] + 1.2;
+        ctx.fillStyle = rgb(...PALE, .7);
+        ctx.fillRect(s.x + Math.cos(a) * rp - .6, s.y + Math.sin(a) * rp - .6, 1.2, 1.2);
+      }
+    }
+  }
+  if (s.muted) {
+    ctx.strokeStyle = rgb(.80, .90, .93, .85); ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(s.x + ZONE_R * .55, s.y + ZONE_R * .85); ctx.lineTo(s.x + ZONE_R * .85, s.y + ZONE_R * .55); ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawLabel(s, light) {
+  ctx.font = "13px 'Black Ops One', 'Chakra Petch', sans-serif"; ctx.textBaseline = "middle";
+  const reach = s.mother ? 18.4 : 17;
+  ctx.fillStyle = s.mother ? rgb(.56, .80, .87, .95) : light ? "#0f2a33" : "#cfe3e8";
+  ctx.fillText(s.label, s.x + reach + 6, s.y - 6);
+}
+function drawFrame(light) {
+  const {x, y, w, h, cut} = frame;
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  if (light) { g.addColorStop(0, "#b9cfd6"); g.addColorStop(1, "#e7eef0"); }
+  else { g.addColorStop(0, "#0a1820"); g.addColorStop(.55, "#0d2530"); g.addColorStop(1, "#06101a"); }
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const outline = inset => { ctx.beginPath(); ctx.moveTo(x + cut + inset, y + inset); ctx.lineTo(x + w - cut - inset, y + inset); ctx.lineTo(x + w - inset, y + cut + inset);
+    ctx.lineTo(x + w - inset, y + h - cut - inset); ctx.lineTo(x + w - cut - inset, y + h - inset); ctx.lineTo(x + cut + inset, y + h - inset);
+    ctx.lineTo(x + inset, y + h - cut - inset); ctx.lineTo(x + inset, y + cut + inset); ctx.closePath(); };
+  outline(0); ctx.strokeStyle = "rgba(120,149,165,.9)"; ctx.lineWidth = 1; ctx.stroke();
+  outline(5); ctx.strokeStyle = "rgba(120,149,165,.45)"; ctx.stroke();
+}
+
+let last = performance.now(), t = 0;
+function tick(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; t += dt;
+  const motion = $("motion").checked, light = $("light").checked, gain = +$("gain").value, zoom = +$("zoom").value;
+  studio.muted = $("studioMuted").checked; lounge.muted = $("loungeMuted").checked;
+  if (motion) for (const s of fleet) steer(s, dt);
+  for (const s of fleet) react(s, dt, motion, gain);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  drawFrame(light);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(frame.x + 6, frame.y + 6, frame.w - 12, frame.h - 12); ctx.clip();
+  if (zoom > 1) { ctx.translate(W / 2, H / 2); ctx.scale(zoom, zoom); ctx.translate(-studio.x - 30, -studio.y); }
+  for (const s of fleet) drawZone(s, t, motion);
+  for (const s of fleet) drawEngine(s, motion);
+  for (const s of fleet) drawHull(s);
+  for (const s of fleet) drawLabel(s, light);
+  ctx.restore();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+$("studio").addEventListener("change", e => {
+  if (e.target.value === "file") { studio.src = fileSrc; fileSrc.resume(); if (!fileSrc.ready) $("file").click(); }
+  else { fileSrc.stop(); studio.src = new SimSource(e.target.value); }
+});
+$("file").addEventListener("change", async e => {
+  const f = e.target.files && e.target.files[0]; if (!f) return;
+  $("studio").value = "file"; studio.src = fileSrc;
+  try { await fileSrc.load(f); } catch (err) { $("studioMeter").textContent = "Không phát được file: " + err.message; }
+});
+$("lounge").addEventListener("change", e => { lounge.src = e.target.value === "off" ? null : new SimSource(e.target.value); });
+})();
+</script>
+</body>
+</html>

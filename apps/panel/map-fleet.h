@@ -21,11 +21,12 @@ static const struct fleet_point fleet_node[] = {
 #define FLEET_HULL_HALF_WIDTH 16.5
 #define FLEET_HULL_HALF_HEIGHT 13.0
 #define FLEET_NODE_HALF_HEIGHT 12.6
+// Farthest Mothership contour vertex from its centre: the hull's reach at any
+// heading, so its label and hit target hold still while the ship turns.
+#define FLEET_MOTHERSHIP_REACH 18.4
 #define FLEET_FOCUS_SCALE 1.25
 #define FLEET_SHIP_EDGE 1.30
 #define FLEET_FOCUS_EDGE 1.15
-#define FLEET_ORIGIN_X 94.0
-#define FLEET_ORIGIN_Y 252.0
 
 // Far exit along a unit ray from the anchor, including the exact normal
 // clearance around the painted contour. A padded segment is a strip and

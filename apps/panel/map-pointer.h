@@ -2,13 +2,12 @@
 #define MOTHERSHIP_PANEL_MAP_POINTER_H
 #include <gtk/gtk.h>
 void map_pointer_init(GtkWindow *window);
-void map_pointer_zoom_enabled(gboolean enabled,int margin);
+void map_pointer_fleet_enabled(gboolean enabled,int margin);
 void map_pointer_aim_enabled(gboolean);
 void map_pointer_video_frost(gboolean,int margin);
 enum { SCENE_GLASS_GRID, SCENE_GLASS_LOG, SCENE_GLASS_COUNT };
 void map_pointer_scene_glass(unsigned slot,int x,int y,int w,int h,unsigned alpha);
 void panel_home_tap(void);
-void panel_node_apps(void);
 void panel_node_slash(void);
 void panel_node_notifications(void);
 void panel_node_save_loadout(void);
@@ -17,7 +16,6 @@ void panel_map_weapon(gboolean plasma,gboolean pressed);
 void panel_map_aim(gboolean,double,double);
 void panel_map_click(double x,double y);
 void panel_map_contact(uint32_t phase,double x,double y);
-void panel_map_scroll(double x,double y,double delta);
 void panel_node_strip(int x,int y,int w,int h,gboolean motion);
 void panel_node_strip_pointer(double x,gboolean focus);
 void panel_node_group_query(double x,double y);
@@ -33,12 +31,11 @@ void map_pointer_set_cursor_size(int);
 void panel_place_window_preview(uint32_t serial,uint64_t id,int x,int y,int width,int height);
 void panel_node_number(uint32_t slot);
 void panel_node_move(uint32_t slot,uint64_t id);
-void panel_pin_state(uint64_t id,int x,int y,int w,int h,const char *title,const char *app_id);
 void panel_pin_activate(uint64_t id);
-void panel_pin_stack_label(uint64_t id,int x,int y,int w,int h,const char *title,const char *app_id);
-void panel_pin_stack_control(int x,int y,int w,int h,uint32_t count,gboolean expanded);
 void panel_pin_stack_added(uint64_t id,const char *title,const char *app_id);
-void panel_pin_reset(void);
+enum { MAP_PIN_TILE_LIMIT=96 };
+struct map_pin_tile { uint64_t id; int x,y,w,h; };
+void map_pointer_set_pin_layout(const struct map_pin_tile *tiles,size_t count,int width,int height);
 void panel_beam(uint32_t phase,uint64_t id,int x,int y);
 gboolean panel_request_window_list(uint32_t serial);
 void panel_node_switch_step(int32_t direction);

@@ -129,7 +129,7 @@ func panelSaveLoadout(name *C.char, shortcut C.int) {
 		report(loadoutSaveMessage(entries, skipped))
 		return
 	}
-	active.submitCommand(domainipc.LoadoutSetMethod, domainipc.LoadoutBody{Domain: node, Entries: entries}, false, 0, "", func(err error) {
+	active.submitCommand(domainipc.LoadoutSetMethod, domainipc.LoadoutBody{Domain: node, Entries: entries}, 0, func(err error) {
 		if err != nil {
 			report("Could not save the loadout: " + err.Error())
 			return
@@ -141,7 +141,7 @@ func panelSaveLoadout(name *C.char, shortcut C.int) {
 //export panelClearLoadout
 func panelClearLoadout(name *C.char) {
 	node := C.GoString(name)
-	active.submitCommand(domainipc.LoadoutSetMethod, domainipc.LoadoutBody{Domain: node, Entries: []string{}}, false, 0, "", func(err error) {
+	active.submitCommand(domainipc.LoadoutSetMethod, domainipc.LoadoutBody{Domain: node, Entries: []string{}}, 0, func(err error) {
 		if err != nil {
 			loadoutStatus("Could not clear the loadout: " + err.Error())
 			return

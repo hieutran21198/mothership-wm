@@ -1,0 +1,758 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bluetooth Map Preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Chakra+Petch:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --background: #081218; --panel: #0d1d25; --line: #2b4a57; --ink: #cfe6ec; --dim: #7f9ca6; --accent: #8fd9e3; --amber: #f2c14e;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--background); }
+  body { margin: 0; background: var(--background); color: var(--ink); font: 14px/1.45 "Chakra Petch", system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 4px 16px 8px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; letter-spacing: .02em; }
+  p.lede { margin: 0 0 14px; color: var(--dim); max-width: 860px; }
+  .stage { position: relative; border: 1px solid var(--line); background: #050b0f; }
+  canvas { display: block; width: 100%; height: auto; }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px 18px; margin-top: 12px;
+    padding: 12px 14px; background: var(--panel); border: 1px solid var(--line);
+    clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+  fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; align-content: start; min-width: 0; }
+  legend { color: var(--accent); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 4px; }
+  label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  select { background: #0a171e; color: var(--ink); border: 1px solid var(--line); padding: 3px 6px; font: inherit; min-width: 0; }
+  input[type=range] { width: 100%; }
+  button { background: #0a171e; color: var(--ink); border: 1px solid var(--line); padding: 3px 10px; font: inherit; cursor: pointer;
+    clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px); }
+  button:hover:not(:disabled) { border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .4; cursor: default; }
+  .dev { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; min-height: 28px; }
+  .dev small { color: var(--dim); display: block; font-size: 11px; line-height: 1.2; }
+  .dev small.low { color: var(--amber); }
+  .meter { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 12px; }
+  .notes { margin-top: 14px; color: var(--dim); font-size: 13px; }
+  .notes b { color: var(--ink); font-weight: 600; }
+  .notes li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bluetooth trên map Home: bong bóng và hành tinh</h1>
+  <p class="lede">Bản nháp để duyệt trước khi sửa native. Tàu trôi như map Home thật. Bấm <b>Scan 30 s</b>:
+    tàu mẹ phát sóng scan (redesign: chọn A, B hoặc C ở <b>Kiểu scan</b>), thiết bị tìm thấy hiện thành bong bóng đứng yên ở chỗ ngẫu nhiên trên map.
+    Thiết bị đã connect là hành tinh đứng yên (hoặc bong bóng sáng hơn, chọn ở mục Xem), thỉnh thoảng có xung chạy qua lại với tàu mẹ.
+    Dữ liệu ở đây là giả lập.</p>
+  <div class="stage"><canvas id="map" width="1160" height="640"></canvas></div>
+  <div class="controls">
+    <fieldset>
+      <legend>Scan</legend>
+      <label><input id="board" type="checkbox" checked> Systems board đang mở</label>
+      <div><button id="scan">Scan 30 s</button></div>
+      <div class="meter" id="scanMeter">Không scan</div>
+      <label>Kiểu scan
+        <select id="scanStyle">
+          <option value="sonar" selected>A · Sóng sonar lan khắp map (đã chọn)</option>
+          <option value="beam">B · Tia radar quay 360°</option>
+          <option value="antenna">C · Ăng-ten phát sóng ở mũi tàu</option>
+          <option value="fan">Bản cũ · Quạt 150°</option>
+        </select></label>
+      <label>Xuất hiện (C và bản cũ)
+        <select id="appear"><option value="pop">Nổi lên tại chỗ</option><option value="probe" selected>Xung dò từ tàu mẹ rồi nổi lên (đã chọn)</option></select></label>
+      <label><input id="music" type="checkbox"> Default Node đang phát nhạc</label>
+    </fieldset>
+    <fieldset id="pairedList"><legend>Đã pair</legend></fieldset>
+    <fieldset id="nearList"><legend>Lân cận (sau khi scan)</legend></fieldset>
+    <fieldset>
+      <legend>Xem</legend>
+      <label>Đã connect
+        <select id="style"><option value="planet">Hành tinh (đã chọn)</option><option value="bubble">Bong bóng</option></select></label>
+      <label><input id="motion" type="checkbox" checked> Motion</label>
+      <label><input id="light" type="checkbox"> Nền sáng (kiểm tra tương phản)</label>
+      <label>Dây nối
+        <select id="tether"><option value="always">Luôn hiện, mờ</option><option value="pulse">Chỉ khi có xung</option></select></label>
+      <label><input id="names" type="checkbox" checked> Tên dưới bong bóng đã connect</label>
+      <label>Xung mỗi ~<span id="everyOut">3</span> s <input id="every" type="range" min="3" max="15" step="1" value="3"></label>
+    </fieldset>
+  </div>
+  <ul class="notes">
+    <li><b>Redesign, chọn ở “Kiểu scan”:</b>
+      <b>A · Sonar:</b> cứ 2.4 s tàu mẹ phát một vòng sóng lan khắp map (360 px/s), mờ dần theo khoảng cách; thiết bị nào bị sóng chạm tới thì bong bóng nổi lên đúng lúc đó.
+      Trên thân tàu có 4 vạch transponder quay chậm và một vòng chớp mỗi lần phát.
+      <b>B · Tia radar:</b> một tia dài tới góc xa nhất của map quay quanh tàu mẹ mỗi 3.2 s, kéo theo vệt mờ 32°; tia quét qua đâu thì bong bóng ở đó nổi lên.
+      <b>C · Ăng-ten:</b> tàu dựng một cột ăng-ten có đĩa ở mũi, phát các cung sóng ra phía trước theo hướng tàu; bong bóng tới bằng xung dò như trước.
+      A và B làm cho việc tìm thấy thiết bị gắn trực tiếp với sóng của tàu mẹ, nên không cần xung dò.</li>
+    <li><b>Quạt scan (bản cũ):</b> 150° quanh mũi tàu mẹ, vòng Near/Far giống radar trong board, vạch quét chạy hết quạt trong 2 s.
+      Mở trong 120 ms, gập trong 140 ms khi hết 30 s, khi Stop hoặc khi đóng board. Tàu mẹ vẫn chạy, quạt xoay theo hướng tàu.
+      Trong lúc scan, quạt thay chỗ Music zone của Default Node.</li>
+    <li><b>Bong bóng lân cận:</b> mỗi thiết bị BlueZ báo về nổi lên ở một chỗ trống ngẫu nhiên trong khung, rồi đứng yên.
+      Chỗ trống nghĩa là tránh tàu, tên tàu, bong bóng khác và board. Tín hiệu mạnh thì bong bóng to và đậm hơn.
+      Thiết bị có tên có icon theo class và tên bên dưới; thiết bị không tên chỉ là bong bóng nhỏ, mờ, rỗng. Không có hit target.
+      Hết scan thì các bong bóng chưa pair vỡ lần lượt; danh sách vẫn nằm trong board.</li>
+    <li><b>Pair:</b> viền bong bóng thành nét đứt và xoay trong lúc pair. Pair xong thì bong bóng hóa thành hành tinh ngay tại chỗ trong 0.45 s,
+      và tàu mẹ gửi ngay một xung tới nó.</li>
+    <li><b>Hành tinh:</b> đĩa thép tối, sáng từ trên trái, có mặt tối ở dưới phải, ba vệt bề mặt mờ, viền cyan mảnh, không glow.
+      Icon thiết bị ở giữa. Vành quỹ đạo nghiêng là mức pin: phần sáng chạy từ đầu trái qua phía sau rồi ra phía trước (≤20% thì màu hổ phách).
+      Thiết bị không báo pin thì vành sáng đều, mờ. Disconnect: hành tinh thu nhỏ rồi biến mất, không vỡ.</li>
+    <li><b>Đã connect, kiểu bong bóng:</b> bong bóng sáng hơn, có viền kép, icon, cung pin quanh viền (≤20% thì màu hổ phách) và tên tùy chọn.
+      Connect từ danh sách thì bong bóng nổi lên ở chỗ trống ngẫu nhiên. Disconnect thì bong bóng vỡ.
+      Các tàu đang chạy, kể cả tàu mẹ, đi vòng qua bong bóng.</li>
+    <li><b>Xung:</b> với mỗi bong bóng đã connect, sau một khoảng ngẫu nhiên quanh mức đã chọn, có một đầu sáng chạy dọc dây nối chấm mảnh,
+      lần lượt từ tàu mẹ ra rồi từ thiết bị về. Tốc độ xung cố định nên dây dài thì xung chạy lâu hơn. Chỉ vẽ frame trong lúc xung chạy.
+      Dây nối là chấm mảnh để không lẫn với route nét đứt của Node đang chọn.</li>
+    <li>Motion Off: bong bóng hiện và mất ngay, không nổi, không vỡ, không xung, quạt đứng yên với vạch quét ở giữa.</li>
+  </ul>
+</main>
+<script>
+(() => {
+"use strict";
+const canvas = document.getElementById("map");
+const ctx = canvas.getContext("2d");
+const $ = id => document.getElementById(id);
+const W = 1160, H = 640, DPR = Math.min(2, window.devicePixelRatio || 1);
+canvas.width = W * DPR; canvas.height = H * DPR;
+
+// Hull contours copied from apps/panel/map-fleet.h (same units).
+const NODE = [[0,-12.6],[4.3,-7.8],[5,-2.6],[10.6,3.4],[10.6,7.2],[6,6.3],[3.5,3.8],[2.6,8.9],[1.8,9.8],[-1.8,9.8],[-2.6,8.9],[-3.5,3.8],[-6,6.3],[-10.6,7.2],[-10.6,3.4],[-5,-2.6],[-4.3,-7.8]];
+const NODE_RIGHT = [[0,-12.6],[4.2,-8],[5,-2],[10.6,3.4],[10.6,7.2],[3.5,3.8],[0,6.5]];
+const NODE_GLASS = [[0,-7.5],[2.2,-4.9],[1.7,-2.5],[-1.7,-2.5],[-2.2,-4.9]];
+const NODE_ENGINE = [[-1.8,8.1],[1.8,8.1],[1.8,9.8],[-1.8,9.8]];
+const MOTHER = [[0,-13],[4,-9],[5.6,-3.8],[11.3,-1.3],[16.5,3.6],[16.5,8.1],[10.6,7.3],[8,9.5],[5.6,7.8],[4.1,11.6],[2.6,13],[1.8,11.6],[-1.8,11.6],[-2.6,13],[-4.1,11.6],[-5.6,7.8],[-8,9.5],[-10.6,7.3],[-16.5,8.1],[-16.5,3.6],[-11.3,-1.3],[-5.6,-3.8],[-4,-9]];
+const M_RIGHT = [[0,-13],[4,-9],[6,-3],[12,-1],[16,4],[16,8],[10,6],[6,9],[0,10]];
+const M_WING = [[-4,-3],[-10,-1],[-14,3],[-15,6],[-11,4],[-7,3]];
+const M_GLASS = [[0,-8],[2.5,-5.6],[2.5,-3],[0,-1.6],[-2.5,-3],[-2.5,-5.6]];
+const M_ENGINE = [[-4.8,9.6],[-3.6,10.3],[-2.7,12.4],[-4.5,12.4]];
+const rgb = (r,g,b,a=1) => `rgba(${Math.round(r*255)},${Math.round(g*255)},${Math.round(b*255)},${a})`;
+const hex = (h,a=1) => `rgba(${h>>16&255},${h>>8&255},${h&255},${a})`;
+const CYAN = [.56,.85,.89], BRIGHT = [.80,.97,.98], ZONE = [.34,.83,.87];
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const easeOut = t => 1 - Math.pow(1 - clamp(t,0,1), 3);
+const easeInOut = t => { t = clamp(t,0,1); return t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2; };
+const easeBack = t => { t = clamp(t,0,1); const c = 1.7; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+const D2R = Math.PI / 180;
+
+// Radar geometry shared with the Systems board: 150° fan, Near .36, mid .68.
+const FAN_R = 120, FAN_HALF = 75, SWEEP_S = 2, OPEN_S = .12, CLOSE_S = .14, SCAN_S = 30;
+// Redesign candidates. A: a sonar ping every 2.4 s whose ring runs across the
+// whole map at 360 px/s; a device's bubble pops when the ring reaches it.
+// B: a beam turning once every 3.2 s, as long as the map; a bubble pops when
+// the beam passes over it. C: a short mast on the hull sends arcs ahead of
+// the bow; bubbles arrive by probe pulse.
+const PING_EVERY = 2.4, PING_SPEED = 360, BEAM_TURN = 3.2, BEAM_TRAIL = 32, ARC_EVERY = .6, ARC_LIFE = 1.4;
+const LINK_R = 15, PLANET_R = 18, POP_S = .3, BURST_S = .28, PULSE_SPEED = 420, PROBE_SPEED = 700;
+
+// ---- Fleet ----------------------------------------------------------------
+const frame = {x: 24, y: 24, w: W - 48, h: H - 48, cut: 14};
+const area = {x: frame.x + 34, y: frame.y + 34, w: frame.w - 68, h: frame.h - 68};
+const boardRect = {x: frame.x + 30, y: H - 250, w: 300, h: 196};
+function ship(label, x, y, mother = false) {
+  return {label, x, y, vx: 0, vy: 0, h: Math.random() * 6.28 - 3.14, tx: NaN, ty: NaN, speed: 20, leg: 0, mother};
+}
+const fleet = [
+  ship("Mothership", W * .5, H * .42, true),
+  ship("2  Studio", W * .26, H * .28),
+  ship("3  Ops", W * .74, H * .26),
+  ship("4  Lounge", W * .76, H * .72),
+  ship("5  Mail", W * .52, H * .8),
+];
+const mother = fleet[0];
+const bubbles = [];  // {dev, link, x, y, r, phase: probe|in|here|out, t, delay, next, pulse, dir, flash}
+const LABEL_FONT = "13px 'Black Ops One', 'Chakra Petch', sans-serif";
+function labelWidth(s) { ctx.font = LABEL_FONT; return ctx.measureText(s.label).width; }
+function box(s, x = s.x, y = s.y) {
+  const r = s.mother ? 18.4 : 13.6, lw = labelWidth(s);
+  return {l: x - r, t: y - r - 2, r: x + r + 23 + lw, b: y + r};
+}
+function nameWidth(b) { ctx.font = "10px 'Chakra Petch', sans-serif"; return b.dev.name ? ctx.measureText(b.dev.name).width : 0; }
+// A connected device is drawn larger as a planet; its orbit ring reaches r + 8.
+const isPlanet = b => b.link && $("style").value === "planet";
+const effR = b => isPlanet(b) ? PLANET_R : b.r;
+function bubbleBox(b, x = b.x, y = b.y, r = effR(b)) {
+  const w = Math.max(r + (isPlanet(b) ? 9 : 0), nameWidth(b) / 2 + 2);
+  return {l: x - w, t: y - r - 4, r: x + w, b: y + r + (b.dev.name ? 18 : 4)};
+}
+const boardBox = () => ({l: boardRect.x - 8, t: boardRect.y - 8, r: boardRect.x + boardRect.w + 8, b: boardRect.y + boardRect.h + 8});
+function obstacles(s) {
+  const out = [];
+  for (const o of fleet) if (o !== s) { out.push(box(o)); if (!isNaN(o.tx)) out.push(box(o, o.tx, o.ty)); }
+  for (const b of bubbles) if (b.phase !== "out") out.push(bubbleBox(b));
+  if ($("board").checked) out.push(boardBox());
+  return out;
+}
+function gap(a, b) { return Math.max(b.l - a.r, a.l - b.r, b.t - a.b, a.t - b.b); }
+function pickTarget(s) {
+  let best = -1e9;
+  const obs = obstacles(s);
+  for (let c = 0; c < 16; c++) {
+    const b0 = box(s, 0, 0);
+    const cx = area.x - b0.l + Math.random() * (area.w - (b0.r - b0.l));
+    const cy = area.y - b0.t + Math.random() * (area.h - (b0.b - b0.t));
+    let room = 140;
+    for (const o of obs) room = Math.min(room, gap(box(s, cx, cy), o));
+    const score = room + .25 * Math.min(Math.hypot(cx - s.x, cy - s.y), 400) + Math.random() * 8;
+    if (score > best) { best = score; s.tx = cx; s.ty = cy; }
+  }
+  s.speed = (s.mother ? 13 : 22) * (.7 + Math.random() * .6);
+  s.leg = Math.hypot(s.tx - s.x, s.ty - s.y) / s.speed * 1.8 + 3;
+}
+function steer(s, dt) {
+  s.leg -= dt;
+  if (isNaN(s.tx) || s.leg <= 0 || Math.hypot(s.tx - s.x, s.ty - s.y) < 40) pickTarget(s);
+  const dx = s.tx - s.x, dy = s.ty - s.y, len = Math.max(1, Math.hypot(dx, dy));
+  let ax = (dx / len * s.speed - s.vx) * .9, ay = (dy / len * s.speed - s.vy) * .9;
+  const me = box(s);
+  for (const ob of obstacles(s)) {
+    const ox = Math.min(me.r, ob.r) - Math.max(me.l, ob.l) + 18, oy = Math.min(me.b, ob.b) - Math.max(me.t, ob.t) + 18;
+    if (ox > 0 && oy > 0) {
+      const px = (me.l + me.r - ob.l - ob.r) / 2, py = (me.t + me.b - ob.t - ob.b) / 2, pl = Math.hypot(px, py) || 1;
+      const push = Math.min(46, 2.4 * Math.min(ox, oy)); ax += px / pl * push; ay += py / pl * push;
+    }
+  }
+  const lim = 33, m = Math.hypot(ax, ay); if (m > lim) { ax *= lim / m; ay *= lim / m; }
+  s.vx += ax * dt; s.vy += ay * dt;
+  const top = s.speed * 1.4, sp = Math.hypot(s.vx, s.vy); if (sp > top) { s.vx *= top / sp; s.vy *= top / sp; }
+  s.x += s.vx * dt; s.y += s.vy * dt;
+  const b0 = box(s, 0, 0);
+  s.x = clamp(s.x, area.x - b0.l, area.x + area.w - b0.r); s.y = clamp(s.y, area.y - b0.t, area.y + area.h - b0.b);
+  if (Math.hypot(s.vx, s.vy) > 2) {
+    const want = Math.atan2(s.vx, -s.vy); let d = want - s.h; d = Math.atan2(Math.sin(d), Math.cos(d));
+    s.h += d * Math.min(1, dt * 2.6);
+  }
+}
+// A random free spot: best of many random candidates, clear of ships,
+// their labels, other bubbles and the open board.
+function freeSpot(b) {
+  let best = null, bestRoom = -1e9;
+  const obs = [];
+  for (const s of fleet) obs.push(box(s));
+  for (const o of bubbles) if (o !== b && o.phase !== "out") obs.push(bubbleBox(o));
+  if ($("board").checked) obs.push(boardBox());
+  for (let c = 0; c < 60; c++) {
+    const x = area.x + 20 + Math.random() * (area.w - 40), y = area.y + 20 + Math.random() * (area.h - 50);
+    let room = 120;
+    for (const o of obs) room = Math.min(room, gap(bubbleBox(b, x, y), o));
+    if (room > bestRoom) { bestRoom = room; best = [x, y]; }
+    if (room >= 60) break;
+  }
+  return best;
+}
+
+// ---- Bluetooth model (simulated BlueZ) ----------------------------------------
+const paired = [
+  {id: "xm5", name: "WH-1000XM5", kind: "headphones", battery: 80, connected: true},
+  {id: "mx", name: "MX Master 3S", kind: "mouse", battery: 15, connected: true},
+  {id: "jbl", name: "JBL Flip 6", kind: "speaker-box", battery: 60, connected: false},
+  {id: "k3", name: "Keychron K3", kind: "keyboard", battery: -1, connected: false},
+];
+const nearby = [
+  {id: "pixel", name: "Pixel 9", kind: "phone", rssi: -52, at: 1.2},
+  {id: "go4", name: "JBL Go 4", kind: "speaker-box", rssi: -66, at: 3.4, battery: 90},
+  {id: "buds", name: "Galaxy Buds3", kind: "headphones", rssi: -80, at: 6.5, battery: 45},
+  {id: "tv", name: "Bravia TV", kind: "monitor", rssi: -91, at: 10},
+  ...[-61, -74, -84, -89, -95].map((rssi, i) => ({id: "anon" + i, name: "", kind: "", rssi, at: 2 + i * 2.7})),
+];
+for (const d of nearby) { d.found = false; d.busy = false; }
+const strength = d => clamp((d.rssi + 95) / 45, 0, 1);
+const scan = {on: false, start: 0, open: 0, sweep: 0, pings: [], nextPing: 0, beam: 0, arcs: [], nextArc: 0};
+const scanStyle = () => $("scanStyle").value;
+// Farthest frame corner from Mothership: how far a ping or the beam reaches.
+function reach() {
+  let m = 0;
+  for (const [x, y] of [[frame.x, frame.y], [frame.x + frame.w, frame.y], [frame.x, frame.y + frame.h], [frame.x + frame.w, frame.y + frame.h]])
+    m = Math.max(m, Math.hypot(x - mother.x, y - mother.y));
+  return m;
+}
+let t = 0;
+
+const motionOn = () => $("motion").checked;
+function bubbleOf(dev) { return bubbles.find(b => b.dev === dev && b.phase !== "out"); }
+function addBubble(dev, link, probe, wait) {
+  const b = {dev, link, r: link ? LINK_R : dev.name ? 10 + 4 * strength(dev) : 5.5, phase: "in", t: 0, delay: 0,
+    next: t + 2 + Math.random() * 4, pulse: -1, dir: 1, flash: 0, x: 0, y: 0, morph: link ? 1 : 0};
+  [b.x, b.y] = freeSpot(b);
+  if (!motionOn()) b.phase = "here";
+  else if (wait) b.phase = "wait";   // hidden until the ping or the beam reaches it
+  else if (probe) { b.phase = "probe"; b.probeS = clamp(Math.hypot(b.x - mother.x, b.y - mother.y) / PROBE_SPEED, .3, 1.2); }
+  bubbles.push(b);
+  return b;
+}
+function burst(b, delay = 0) {
+  if (!motionOn()) { bubbles.splice(bubbles.indexOf(b), 1); return; }
+  b.phase = "out"; b.t = 0; b.delay = delay; b.pulse = -1;
+}
+function firePulse(b) { if (motionOn()) { b.pulse = 0; b.dir = 1; } }
+for (const d of paired) if (d.connected) addBubble(d, true).phase = "here";
+
+function connect(d) {
+  d.busy = true; render();
+  setTimeout(() => {
+    d.busy = false; d.connected = true;
+    const b = addBubble(d, true, false); b.next = t + POP_S; // first pulse once it has popped
+    render();
+  }, 900);
+}
+function disconnect(d) { d.connected = false; const b = bubbleOf(d); if (b) burst(b); render(); }
+function pairAndConnect(d) {
+  d.busy = true; render();
+  setTimeout(() => {
+    d.busy = false;
+    nearby.splice(nearby.indexOf(d), 1);
+    const p = {id: d.id, name: d.name, kind: d.kind, battery: d.battery ?? -1, connected: true};
+    paired.push(p);
+    const b = bubbleOf(d);
+    if (b) { b.dev = p; b.link = true; b.r = LINK_R; b.flash = 1; b.morph = motionOn() ? 0 : 1; firePulse(b); render(); }
+    else addBubble(p, true, false).next = t + POP_S;
+    render();
+  }, 1600);
+}
+function startScan() {
+  scan.on = true; scan.start = t; scan.sweep = 0; scan.pings = []; scan.nextPing = t; scan.beam = mother.h - Math.PI / 2; scan.arcs = []; scan.nextArc = t;
+  for (const d of nearby) d.found = false;
+  render();
+}
+function stopScan() {
+  scan.on = false;
+  let i = 0;
+  for (const b of bubbles.slice()) {
+    if (b.phase === "wait") { bubbles.splice(bubbles.indexOf(b), 1); continue; }
+    if (!b.link && !b.dev.busy && b.phase !== "out") burst(b, (i++) * .07);
+  }
+  render();
+}
+
+// ---- Controls ---------------------------------------------------------------
+function row(parent, title, sub, low, btn, onClick, disabled) {
+  const el = document.createElement("div"); el.className = "dev";
+  el.innerHTML = `<div>${title}<small${low ? ' class="low"' : ""}>${sub}</small></div>`;
+  if (btn) { const b = document.createElement("button"); b.textContent = btn; b.disabled = !!disabled; b.onclick = onClick; el.append(b); }
+  parent.append(el);
+}
+function render() {
+  const pl = $("pairedList"), nl = $("nearList");
+  pl.querySelectorAll(".dev").forEach(e => e.remove()); nl.querySelectorAll(".dev").forEach(e => e.remove());
+  for (const d of paired) {
+    const bat = d.battery >= 0 ? ` · ${d.battery}%` : "";
+    const sub = d.busy ? "Connecting…" : d.connected ? "Connected" + bat : "Not connected";
+    row(pl, d.name, sub, d.connected && d.battery >= 0 && d.battery <= 20, d.connected ? "Disconnect" : "Connect",
+      () => d.connected ? disconnect(d) : connect(d), d.busy);
+  }
+  const named = nearby.filter(d => d.name && d.found).sort((a, b) => b.rssi - a.rssi);
+  if (!named.length) row(nl, "—", scan.on ? "Đang tìm…" : "Bấm Scan để tìm thiết bị");
+  for (const d of named) row(nl, d.name, d.busy ? "Pairing…" : `RSSI ${d.rssi} dBm`, false, "Pair", () => pairAndConnect(d), d.busy);
+  const anon = nearby.filter(d => !d.name && d.found).length;
+  if (anon) row(nl, `${anon} thiết bị không tên`, "Bong bóng rỗng, không chọn được");
+  $("scan").textContent = scan.on ? "Stop" : "Scan 30 s";
+  $("scan").disabled = !$("board").checked;
+}
+$("scan").onclick = () => scan.on ? stopScan() : startScan();
+$("board").onchange = () => { if (!$("board").checked && scan.on) stopScan(); render(); };
+$("every").oninput = () => { $("everyOut").textContent = $("every").value; };
+render();
+
+// ---- Paint ------------------------------------------------------------------
+function poly(points) { ctx.beginPath(); points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); }
+function part(points, c) { poly(points); ctx.fillStyle = rgb(...c); ctx.fill(); }
+function mirror(points) { return points.map(([x, y]) => [-x, y]); }
+function drawHull(s) {
+  ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.h); ctx.lineJoin = "round";
+  const outline = s.mother ? MOTHER : NODE;
+  poly(outline); ctx.fillStyle = rgb(.080, .168, .216); ctx.fill();
+  ctx.save(); poly(outline); ctx.clip();
+  if (s.mother) {
+    part(M_RIGHT, [.14, .27, .33]); part(M_WING, [.17, .34, .41]); part(mirror(M_WING), [.18, .35, .42]);
+    part(M_GLASS, [.67, .92, .94]); part(M_ENGINE, [.43, .78, .83]); part(mirror(M_ENGINE), [.43, .78, .83]);
+  } else {
+    part(NODE_RIGHT, [.19, .33, .39]); part(NODE_GLASS, [.65, .84, .87]); part(NODE_ENGINE, [.36, .64, .71]);
+  }
+  ctx.restore();
+  poly(outline); ctx.strokeStyle = s.mother ? rgb(...CYAN) : rgb(.61, .77, .81); ctx.lineWidth = 1.3; ctx.stroke();
+  ctx.restore();
+}
+function drawLabel(s, light) {
+  ctx.font = LABEL_FONT; ctx.textBaseline = "middle";
+  const reach = s.mother ? 18.4 : 17;
+  ctx.fillStyle = s.mother ? rgb(.56, .80, .87, .95) : light ? "#0f2a33" : "#cfe3e8";
+  ctx.fillText(s.label, s.x + reach + 6, s.y - 6);
+}
+function drawFrame(light) {
+  const {x, y, w, h, cut} = frame;
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  if (light) { g.addColorStop(0, "#b9cfd6"); g.addColorStop(1, "#e7eef0"); }
+  else { g.addColorStop(0, "#0a1820"); g.addColorStop(.55, "#0d2530"); g.addColorStop(1, "#06101a"); }
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const outline = inset => { ctx.beginPath(); ctx.moveTo(x + cut + inset, y + inset); ctx.lineTo(x + w - cut - inset, y + inset); ctx.lineTo(x + w - inset, y + cut + inset);
+    ctx.lineTo(x + w - inset, y + h - cut - inset); ctx.lineTo(x + w - cut - inset, y + h - inset); ctx.lineTo(x + cut + inset, y + h - inset);
+    ctx.lineTo(x + inset, y + h - cut - inset); ctx.lineTo(x + inset, y + cut + inset); ctx.closePath(); };
+  outline(0); ctx.strokeStyle = "rgba(120,149,165,.9)"; ctx.lineWidth = 1; ctx.stroke();
+  outline(5); ctx.strokeStyle = "rgba(120,149,165,.45)"; ctx.stroke();
+}
+const bow = () => mother.h - Math.PI / 2;
+function drawMusicZone(motion) {
+  const a = $("music").checked ? 1 - scan.open : 0;
+  if (a <= .01) return;
+  ctx.beginPath(); ctx.arc(mother.x, mother.y, 52, 0, 6.2832);
+  ctx.fillStyle = rgb(...ZONE, .06 * a); ctx.fill();
+  ctx.setLineDash([6, 5]); ctx.lineDashOffset = motion ? -t * 6 : 0;
+  ctx.strokeStyle = rgb(...ZONE, .42 * a); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+}
+function drawFan(motion) {
+  const o = scan.open; if (o <= 0) return;
+  const R = FAN_R * easeOut(o), c = bow(), a0 = c - FAN_HALF * D2R, a1 = c + FAN_HALF * D2R;
+  const {x, y} = mother;
+  ctx.save(); ctx.globalAlpha = clamp(o * 1.4, 0, 1);
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, R, a0, a1); ctx.closePath();
+  ctx.fillStyle = hex(0x285a6e, .14); ctx.fill(); ctx.strokeStyle = hex(0x3b6170, .9); ctx.lineWidth = 1; ctx.stroke();
+  ctx.beginPath();
+  for (const k of [.36, .68]) { ctx.moveTo(x + Math.cos(a0) * R * k, y + Math.sin(a0) * R * k); ctx.arc(x, y, R * k, a0, a1); }
+  ctx.strokeStyle = hex(0x2f4f5e, .9); ctx.stroke();
+  ctx.beginPath();
+  for (const d of [-35, 0, 35]) { ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(c + d * D2R) * R, y + Math.sin(c + d * D2R) * R); }
+  ctx.strokeStyle = hex(0x22394a, .9); ctx.stroke();
+  if (scan.on || !motion) {
+    const s = motion ? scan.sweep : .55, a = a0 + (a1 - a0) * s;
+    for (let k = 0; k < 3; k++) {
+      const from = a - (k + 1) * 8 * D2R, to = a - k * 8 * D2R;
+      if (to < a0) continue;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, R, Math.max(a0, from), to); ctx.closePath();
+      ctx.fillStyle = hex(0x56d4dd, [.15, .08, .04][k]); ctx.fill();
+    }
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * R, y + Math.sin(a) * R);
+    ctx.strokeStyle = hex(0xa8f1f6, .85); ctx.lineWidth = 1.3; ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawScan(motion) {
+  const style = scanStyle();
+  if (style === "fan") return drawFan(motion);
+  const o = scan.open; if (o <= 0) return;
+  ctx.save(); ctx.globalAlpha = clamp(o * 1.4, 0, 1);
+  if (style === "sonar") drawSonar(motion);
+  else if (style === "beam") drawBeam(motion);
+  else drawAntenna(motion);
+  ctx.restore();
+}
+// A · Each ping: a bright leading ring, a faint echo 6 px behind, fading as it
+// travels; a short flash ring on the hull when it leaves.
+function drawSonar(motion) {
+  const {x, y} = mother, R = reach();
+  const pings = motion ? scan.pings : [{r: R * .22}, {r: R * .5}, {r: R * .78}];
+  for (const p of pings) {
+    const k = p.r / R, a = .55 * Math.pow(1 - k, 1.3);
+    if (a <= .01) continue;
+    ctx.beginPath(); ctx.arc(x, y, p.r, 0, 6.2832); ctx.strokeStyle = rgb(...BRIGHT, a); ctx.lineWidth = 1.3; ctx.stroke();
+    if (p.r > 8) { ctx.beginPath(); ctx.arc(x, y, p.r - 6, 0, 6.2832); ctx.strokeStyle = rgb(...ZONE, a * .4); ctx.lineWidth = 1; ctx.stroke(); }
+    // Faint tint between the echo and the hull, densest near the front.
+    const g = ctx.createRadialGradient(x, y, Math.max(0, p.r - 40), x, y, p.r);
+    g.addColorStop(0, rgb(...ZONE, 0)); g.addColorStop(1, rgb(...ZONE, a * .12));
+    ctx.beginPath(); ctx.arc(x, y, p.r, 0, 6.2832); ctx.fillStyle = g; ctx.fill();
+  }
+  if (motion) for (const p of scan.pings) if (p.r < 34) {
+    ctx.beginPath(); ctx.arc(x, y, 20 + p.r * .3, 0, 6.2832); ctx.strokeStyle = rgb(...BRIGHT, .8 * (1 - p.r / 34)); ctx.lineWidth = 1.4; ctx.stroke();
+  }
+  // Transponder ticks on the hull: four short marks that turn slowly.
+  hullTicks(motion);
+}
+// B · A long beam with a fading trail, sweeping clockwise round the hull.
+function drawBeam(motion) {
+  const {x, y} = mother, R = reach(), a = motion ? scan.beam : bow() + .6;
+  for (let i = 0; i < 12; i++) {
+    const from = a - (i + 1) * BEAM_TRAIL / 12 * D2R, to = a - i * BEAM_TRAIL / 12 * D2R;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, R, from, to); ctx.closePath();
+    ctx.fillStyle = rgb(...ZONE, .1 * Math.pow(1 - i / 12, 1.6)); ctx.fill();
+  }
+  const g = ctx.createLinearGradient(x, y, x + Math.cos(a) * R, y + Math.sin(a) * R);
+  g.addColorStop(0, rgb(...BRIGHT, .9)); g.addColorStop(1, rgb(...BRIGHT, .15));
+  ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * 22, y + Math.sin(a) * 22); ctx.lineTo(x + Math.cos(a) * R, y + Math.sin(a) * R);
+  ctx.strokeStyle = g; ctx.lineWidth = 1.3; ctx.stroke();
+  // Range rings for scale, very faint, only near the hull.
+  for (const r of [60, 120]) { ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.strokeStyle = rgb(...ZONE, .12); ctx.lineWidth = 1; ctx.stroke(); }
+  hullTicks(motion);
+}
+// C · A short mast ahead of the glass with a dish; arcs leave the dish and
+// widen ahead of the bow, turning with the hull.
+function drawAntenna(motion) {
+  const {x, y} = mother, c = bow();
+  const arcs = motion ? scan.arcs : [{age: .2}, {age: .5}, {age: .8}];
+  const dx = x + Math.cos(c) * 16, dy = y + Math.sin(c) * 16;
+  for (const a of arcs) {
+    const k = a.age, r = 6 + 90 * easeOut(k), half = (22 + 18 * k) * D2R, al = .75 * Math.pow(1 - k, 1.2);
+    ctx.beginPath(); ctx.arc(dx, dy, r, c - half, c + half);
+    ctx.strokeStyle = rgb(...BRIGHT, al); ctx.lineWidth = 1.4 - .6 * k; ctx.lineCap = "round"; ctx.stroke();
+  }
+}
+// The mast rises out of the glass as the scan opens and folds away after;
+// painted above the hull, in hull space (bow up).
+function drawMast() {
+  if (scanStyle() !== "antenna" || scan.open <= 0) return;
+  const k = easeOut(scan.open), top = -4 - 13 * k;
+  ctx.save(); ctx.translate(mother.x, mother.y); ctx.rotate(mother.h); ctx.globalAlpha = clamp(scan.open * 1.4, 0, 1);
+  ctx.strokeStyle = rgb(...BRIGHT, .95); ctx.lineWidth = 1.3; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(0, top); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, top + 5, 5 * k, -Math.PI * .85, -Math.PI * .15); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, top - 1, 1.5, 0, 6.2832); ctx.fillStyle = rgb(...BRIGHT, 1); ctx.fill();
+  ctx.restore();
+}
+function hullTicks(motion) {
+  const {x, y} = mother, spin = motion ? t * 1.2 : 0;
+  ctx.strokeStyle = rgb(...BRIGHT, .85); ctx.lineWidth = 1.3; ctx.lineCap = "round";
+  for (let i = 0; i < 4; i++) {
+    const a = spin + i * Math.PI / 2;
+    ctx.beginPath(); ctx.arc(x, y, 24, a - .22, a + .22); ctx.stroke();
+  }
+}
+// Device glyphs ported from systems-board.c (20-unit box).
+function glyphPath(kind) {
+  ctx.beginPath();
+  const sub = (cx, cy, r) => { ctx.moveTo(cx + r, cy); ctx.arc(cx, cy, r, 0, 6.2832); };
+  if (kind === "headphones") {
+    ctx.moveTo(3.5, 13); ctx.lineTo(3.5, 10.5); ctx.arc(10, 10.5, 6.5, Math.PI, 2 * Math.PI); ctx.lineTo(16.5, 13);
+    ctx.rect(3, 12, 3.5, 5); ctx.rect(13.5, 12, 3.5, 5);
+  } else if (kind === "speaker-box") { ctx.rect(5, 2.5, 10, 15); sub(10, 12, 3); sub(10, 6, 1); }
+  else if (kind === "mouse") {
+    ctx.moveTo(6, 7); ctx.arc(10, 7, 4, Math.PI, 0); ctx.lineTo(14, 13); ctx.arc(10, 13, 4, 0, Math.PI); ctx.closePath();
+    ctx.moveTo(10, 3); ctx.lineTo(10, 8);
+  } else if (kind === "keyboard") {
+    ctx.rect(2.5, 6, 15, 9); for (let i = 0; i < 4; i++) { ctx.moveTo(5 + 3 * i, 9); ctx.lineTo(6 + 3 * i, 9); }
+    ctx.moveTo(6, 12); ctx.lineTo(14, 12);
+  } else if (kind === "phone") { ctx.rect(6, 2.5, 8, 15); ctx.moveTo(9, 15); ctx.lineTo(11, 15); }
+  else if (kind === "monitor") { ctx.rect(2.5, 4, 15, 10); ctx.moveTo(7, 17); ctx.lineTo(13, 17); ctx.moveTo(10, 14); ctx.lineTo(10, 17); }
+  else { ctx.moveTo(6, 6.5); ctx.lineTo(14, 13.5); ctx.lineTo(10, 17); ctx.lineTo(10, 3); ctx.lineTo(14, 6.5); ctx.lineTo(6, 13.5); }
+}
+// Link endpoints keep a gap to the Mothership hull and the bubble.
+function link(b) {
+  const dx = b.x - mother.x, dy = b.y - mother.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+  const r = effR(b);
+  return {ax: mother.x + ux * 21, ay: mother.y + uy * 21, bx: b.x - ux * (r + 5), by: b.y - uy * (r + 5), len: len - 26 - r};
+}
+function drawHead(L, k, dir) {
+  const hx = L.ax + (L.bx - L.ax) * k, hy = L.ay + (L.by - L.ay) * k;
+  const ux = (L.bx - L.ax) / L.len * dir, uy = (L.by - L.ay) / L.len * dir, tail = Math.min(14, L.len * .5);
+  const g = ctx.createLinearGradient(hx - ux * tail, hy - uy * tail, hx, hy);
+  g.addColorStop(0, rgb(...BRIGHT, 0)); g.addColorStop(1, rgb(...BRIGHT, .95));
+  ctx.beginPath(); ctx.moveTo(hx - ux * tail, hy - uy * tail); ctx.lineTo(hx, hy);
+  ctx.strokeStyle = g; ctx.lineWidth = 1.6; ctx.lineCap = "round"; ctx.stroke();
+  ctx.beginPath(); ctx.arc(hx, hy, 1.8, 0, 6.2832); ctx.fillStyle = rgb(...BRIGHT, 1); ctx.fill();
+}
+function drawLinks(motion) {
+  const always = $("tether").value === "always";
+  for (const b of bubbles) {
+    if (b.phase === "wait") continue;
+    if (b.phase === "probe") {
+      const L = link(b); if (L.len > 4) drawHead(L, easeInOut(b.t), 1);
+      continue;
+    }
+    if (!b.link || b.phase === "out") continue;
+    const L = link(b); if (L.len < 4) continue;
+    const pulsing = b.pulse >= 0 && motion, show = b.phase === "here" ? 1 : easeOut(b.t);
+    if (always || pulsing) {
+      ctx.beginPath(); ctx.moveTo(L.ax, L.ay); ctx.lineTo(L.bx, L.by);
+      ctx.setLineDash([1.5, 4]); ctx.strokeStyle = rgb(...ZONE, (pulsing ? .45 : .24) * show); ctx.lineWidth = 1; ctx.lineCap = "butt"; ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (pulsing) { const p = easeInOut(b.pulse); drawHead(L, b.dir > 0 ? p : 1 - p, b.dir); }
+  }
+}
+const planetMode = () => $("style").value === "planet";
+function glyphAt(kind, x, y, k, alpha) {
+  if (!kind) return;
+  ctx.save(); ctx.translate(x - 10 * k, y - 10 * k); ctx.scale(k, k);
+  glyphPath(kind); ctx.strokeStyle = rgb(.85, .96, .98, alpha); ctx.lineWidth = 1.35 / k; ctx.lineJoin = "round"; ctx.lineCap = "butt"; ctx.stroke();
+  ctx.restore();
+}
+// Glass bubble: faint body, rim brighter by signal, small glint, glyph.
+function bubbleBody(b, x, y, r, s, motion) {
+  const g = ctx.createRadialGradient(x - r * .35, y - r * .4, r * .1, x, y, r);
+  g.addColorStop(0, rgb(...ZONE, b.link ? .2 : .12 * s)); g.addColorStop(1, b.link ? "rgba(8,22,30,.88)" : `rgba(8,22,30,${.55 * s})`);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fillStyle = g; ctx.fill();
+  if (b.dev.busy) { ctx.setLineDash([3, 3]); ctx.lineDashOffset = motion ? -t * 14 : 0; }
+  ctx.strokeStyle = b.flash > .02 ? rgb(...BRIGHT, .6 + .4 * b.flash) : rgb(...CYAN, b.link ? .95 : .4 + .5 * s);
+  ctx.lineWidth = b.link ? 1.2 : 1; ctx.stroke(); ctx.setLineDash([]);
+  if (b.link) { ctx.beginPath(); ctx.arc(x, y, r - 2.5, 0, 6.2832); ctx.strokeStyle = rgb(...CYAN, .22); ctx.lineWidth = .7; ctx.stroke(); }
+  ctx.beginPath(); ctx.arc(x, y, r - 1.6, -2.5, -1.75); ctx.strokeStyle = `rgba(220,248,250,${.5 * s})`; ctx.lineWidth = 1; ctx.lineCap = "round"; ctx.stroke();
+  glyphAt(b.dev.kind, x, y, r / 22, b.link ? .95 : .55 + .4 * s);
+  const bat = b.dev.battery;
+  if (b.link && bat >= 0) {
+    const R = r + 3.5, a0 = -Math.PI / 2;
+    ctx.beginPath(); ctx.arc(x, y, R, 0, 6.2832); ctx.strokeStyle = "rgba(47,69,82,.7)"; ctx.lineWidth = 1.5; ctx.lineCap = "butt"; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, R, a0, a0 + 6.2832 * bat / 100);
+    ctx.strokeStyle = bat <= 20 ? hex(0xf2c14e, .95) : rgb(...ZONE, .9); ctx.stroke();
+  }
+}
+// Orbit ring, tilted; the battery is the lit length of the ring. Drawn in
+// two halves so the front half crosses over the planet.
+const RING_TILT = -.32;
+function ringHalf(b, x, y, r, front) {
+  const rx = r + 8, ry = (r + 8) * .3, bat = b.dev.battery;
+  const [h0, h1] = front ? [0, Math.PI] : [Math.PI, 2 * Math.PI];
+  ctx.lineCap = "butt";
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, RING_TILT, h0, h1);
+  ctx.strokeStyle = bat >= 0 ? "rgba(96,128,142,.75)" : rgb(...CYAN, .5); ctx.lineWidth = 1.4; ctx.stroke();
+  if (bat < 0) return;
+  // Lit length runs from the left end, over the back, then along the front.
+  const end = Math.PI + 2 * Math.PI * bat / 100;
+  const segs = front ? (end > 2 * Math.PI ? [[0, end - 2 * Math.PI]] : []) : [[Math.PI, Math.min(end, 2 * Math.PI)]];
+  for (const [a, c] of segs) {
+    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, RING_TILT, a, c);
+    ctx.strokeStyle = bat <= 20 ? hex(0xf2c14e, .95) : rgb(...ZONE, .95); ctx.lineWidth = 1.4; ctx.stroke();
+  }
+}
+function planetBody(b, x, y, r) {
+  ringHalf(b, x, y, r, false);
+  // Disc: dark steel, lit from the upper left, terminator to the lower right.
+  const g = ctx.createRadialGradient(x - r * .45, y - r * .45, r * .15, x, y, r * 1.05);
+  g.addColorStop(0, "#1f4553"); g.addColorStop(.7, "#0f2631"); g.addColorStop(1, "#08141b");
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fillStyle = g; ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.clip();
+  // Surface bands follow the ring tilt.
+  ctx.translate(x, y); ctx.rotate(RING_TILT);
+  ctx.strokeStyle = rgb(...CYAN, .3); ctx.lineWidth = 1;
+  for (const [dy, w] of [[-r * .55, .8], [-r * .15, 1], [r * .3, .85]]) {
+    ctx.beginPath(); ctx.ellipse(0, dy, r * w, r * .1, 0, 0, Math.PI); ctx.stroke();
+  }
+  ctx.rotate(-RING_TILT);
+  // Night side crescent.
+  ctx.beginPath(); ctx.arc(r * .35, r * .35, r * 1.05, 0, 6.2832); ctx.arc(-r * .2, -r * .2, r * 1.05, 0, 6.2832, true);
+  ctx.fillStyle = "rgba(3,9,13,.62)"; ctx.fill("evenodd");
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832);
+  ctx.strokeStyle = b.flash > .02 ? rgb(...BRIGHT, .6 + .4 * b.flash) : rgb(...CYAN, .9); ctx.lineWidth = 1.1; ctx.stroke();
+  glyphAt(b.dev.kind, x, y, r / 24, .95);
+  ringHalf(b, x, y, r, true);
+}
+function drawBubble(b, light, motion) {
+  if (b.phase === "probe" || b.phase === "wait") return;
+  let scale = 1, alpha = 1, k = 0;
+  const planet = b.link && planetMode(), m = planet ? b.morph : 0;
+  if (b.phase === "in") { scale = planet ? .6 + .4 * easeOut(b.t) : easeBack(b.t); alpha = clamp(b.t * 3, 0, 1); }
+  if (b.phase === "out") {
+    k = clamp((b.t - b.delay) / BURST_S, 0, 1);
+    scale = planet ? 1 - .5 * easeInOut(k) : 1 + .35 * easeOut(k); alpha = 1 - k;
+  }
+  if (alpha <= 0) return;
+  const {x, y} = b, r = effR(b) * scale, s = b.link ? 1 : .45 + .55 * strength(b.dev);
+  ctx.save();
+  if (m < 1) { ctx.globalAlpha = alpha * (1 - m); bubbleBody(b, x, y, planet ? b.r * scale + (r - b.r * scale) * m : r, s, motion); }
+  if (planet && m > 0) { ctx.globalAlpha = alpha * m; planetBody(b, x, y, r * (.85 + .15 * m)); }
+  ctx.globalAlpha = alpha;
+  if (b.dev.name && (!b.link || $("names").checked)) {
+    ctx.font = "10px 'Chakra Petch', sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+    const a = b.link ? .85 : .5 + .45 * s;
+    ctx.fillStyle = light ? `rgba(15,42,51,${a})` : `rgba(207,230,236,${a})`;
+    ctx.fillText(b.dev.busy && !b.link ? b.dev.name + " · pairing" : b.dev.name, x, y + effR(b) + (b.link ? 7 : 4));
+    ctx.textAlign = "left";
+  }
+  // A bubble bursts into shards; a planet only shrinks away.
+  if (b.phase === "out" && !planet) {
+    ctx.globalAlpha = 1 - k; ctx.strokeStyle = rgb(...BRIGHT, .8); ctx.lineWidth = 1;
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * 6.2832 + .3, r0 = b.r * (1.1 + .6 * k), r1 = r0 + 3;
+      ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0); ctx.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+function drawBoard() {
+  if (!$("board").checked) return;
+  const {x, y, w, h} = boardRect, c = 10;
+  ctx.beginPath(); ctx.moveTo(x + c, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h - c); ctx.lineTo(x + w - c, y + h);
+  ctx.lineTo(x, y + h); ctx.lineTo(x, y + c); ctx.closePath();
+  ctx.fillStyle = "rgba(10,20,28,.92)"; ctx.fill(); ctx.strokeStyle = "rgba(120,149,165,.8)"; ctx.lineWidth = 1; ctx.stroke();
+  ctx.font = "600 12px 'Chakra Petch', sans-serif"; ctx.textBaseline = "alphabetic"; ctx.fillStyle = "#e6f1f6";
+  ctx.fillText("SYSTEMS · BLUETOOTH", x + 16, y + 26);
+  ctx.font = "11px 'Chakra Petch', sans-serif"; ctx.fillStyle = "#9fb3c0";
+  ctx.fillText(scan.on ? `Scanning · ${Math.ceil(SCAN_S - (t - scan.start))} s` : "Scan để tìm thiết bị", x + 16, y + 46);
+  ctx.fillText("(mock board: radar thật nằm ở đây;", x + 16, y + h - 34);
+  ctx.fillText(" tàu và bong bóng tránh board khi nó mở)", x + 16, y + h - 18);
+}
+
+// ---- Update -----------------------------------------------------------------
+function update(dt, motion) {
+  if (motion) for (const s of fleet) steer(s, dt);
+
+  if (scan.on && t - scan.start >= SCAN_S) stopScan();
+  if (scan.on) scan.open = motion ? Math.min(1, scan.open + dt / OPEN_S) : 1;
+  else scan.open = motion ? Math.max(0, scan.open - dt / CLOSE_S) : 0;
+  if (scan.on && motion) scan.sweep = (scan.sweep + dt / SWEEP_S) % 1;
+  const style = scanStyle(), R = reach(), beamWas = scan.beam;
+  if (motion) {
+    if (scan.on && style === "sonar" && t >= scan.nextPing) { scan.pings.push({r: 0, prev: 0}); scan.nextPing = t + PING_EVERY; }
+    for (const p of scan.pings) { p.prev = p.r; p.r += PING_SPEED * dt; }
+    scan.pings = scan.pings.filter(p => p.r < R);
+    if (scan.on) scan.beam += dt * 2 * Math.PI / BEAM_TURN;
+    if (scan.on && style === "antenna" && t >= scan.nextArc) { scan.arcs.push({age: 0}); scan.nextArc = t + ARC_EVERY; }
+    for (const a of scan.arcs) a.age += dt / ARC_LIFE;
+    scan.arcs = scan.arcs.filter(a => a.age < 1);
+  }
+  let listChanged = false;
+  for (const d of nearby) {
+    if (scan.on && !d.found && t - scan.start >= d.at) {
+      d.found = true; listChanged = true;
+      addBubble(d, false, $("appear").value === "probe", style === "sonar" || style === "beam");
+    }
+  }
+  if (listChanged) render();
+  for (const b of bubbles) {
+    if (b.phase === "wait") {
+      // Revealed by the scan itself: the ring front or the beam passes it.
+      const dist = Math.hypot(b.x - mother.x, b.y - mother.y);
+      let hit = !motion || (style !== "sonar" && style !== "beam");
+      if (style === "sonar") hit = hit || scan.pings.some(p => p.prev < dist && p.r >= dist);
+      if (style === "beam") {
+        const ang = Math.atan2(b.y - mother.y, b.x - mother.x);
+        const d0 = ((ang - beamWas) % 6.2832 + 6.2832) % 6.2832, step = scan.beam - beamWas;  // passed this frame
+        hit = hit || d0 <= step;
+      }
+      if (hit) { b.phase = motion ? "in" : "here"; b.t = 0; b.flash = 1; }
+    }
+    else if (b.phase === "probe") { b.t += dt / b.probeS; if (b.t >= 1) { b.phase = "in"; b.t = 0; } }
+    else if (b.phase === "in") { b.t += dt / POP_S; if (b.t >= 1) b.phase = "here"; }
+    else if (b.phase === "out") b.t += dt;
+    else if (b.phase === "here" && b.link) {
+      if (!motion) { b.pulse = -1; continue; }
+      if (b.pulse < 0 && t >= b.next) b.pulse = 0;
+      if (b.pulse >= 0) {
+        const dur = Math.max(.45, link(b).len / PULSE_SPEED);
+        b.pulse += dt / dur;
+        if (b.pulse >= 1) {
+          b.pulse = -1; if (b.dir > 0) b.flash = 1; b.dir = -b.dir;
+          b.next = t + (+$("every").value) * (.7 + Math.random() * .6);
+        }
+      }
+    }
+    if (b.link && b.morph < 1) b.morph = motion ? Math.min(1, b.morph + dt / .45) : 1;
+    b.flash *= Math.exp(-dt * 5);
+  }
+  for (let i = bubbles.length - 1; i >= 0; i--) {
+    const b = bubbles[i];
+    if (b.phase === "out" && b.t >= b.delay + BURST_S) bubbles.splice(i, 1);
+  }
+  $("scanMeter").textContent = scan.on ? `Scanning · còn ${Math.ceil(SCAN_S - (t - scan.start))} s` : "Không scan";
+}
+
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; t += dt;
+  const motion = motionOn(), light = $("light").checked;
+  update(dt, motion);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  drawFrame(light);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(frame.x + 6, frame.y + 6, frame.w - 12, frame.h - 12); ctx.clip();
+  drawScan(motion);
+  drawMusicZone(motion);
+  drawLinks(motion);
+  for (const b of bubbles) drawBubble(b, light, motion);
+  for (const s of fleet) drawHull(s);
+  drawMast();
+  for (const s of fleet) drawLabel(s, light);
+  ctx.restore();
+  drawBoard();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

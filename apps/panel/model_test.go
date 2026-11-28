@@ -139,16 +139,16 @@ func TestDefaultNodeDetailTracksMappedInbox(t *testing.T) {
 	}
 }
 
-func TestRelayRejectionKeepsConfirmedMapAndIdentifiesRequest(t *testing.T) {
+func TestRelayRejectionKeepsConfirmedHomeAndIdentifiesRequest(t *testing.T) {
 	var v view
 	c := controller{
 		online: true, pending: true,
-		state: domainipc.Snapshot{WMReady: true, MapVisible: true, Selection: domainipc.Selection{State: "acknowledged", View: "overview"}},
+		state: domainipc.Snapshot{WMReady: true, Selection: domainipc.Selection{State: "acknowledged", View: "home"}},
 		show:  func(got view) { v = got },
 	}
 	c.connect("Dev", 18)
-	if v.connectFailed != 18 || !v.ready || !v.mapVisible || !v.overview || v.node != "" {
-		t.Fatalf("a stale action changed confirmed Map state or lacked its error token: %+v", v)
+	if v.connectFailed != 18 || !v.ready || !v.home || v.node != "" {
+		t.Fatalf("a stale action changed confirmed Home state or lacked its error token: %+v", v)
 	}
 }
 

@@ -50,7 +50,7 @@ with its release point. The cache is bounded to 640 × 400 pixels per image
 and refreshed when the source contents or viewport changes. If a safe copy
 cannot be made, the preview falls back instead of sampling the client buffer.
 Stage scale transitions and Map video frost still use their fallback for
-explicit-sync sources. The Node App Grid and Notification Log can sample
+explicit-sync sources. The Notification Log can sample
 explicit-sync windows through the bounded [scene-glass capture](../../docs/architecture/shell-scene-glass.md).
 
 ## Manual acceptance

@@ -102,42 +102,21 @@ func TestSlowSubscriberDoesNotBlockOrLoseFastClient(t *testing.T) {
 	}
 }
 
-func TestMapVisibilityDoesNotAlterNodeView(t *testing.T) {
+func TestOnlyAcknowledgedHomeAllowsFleetRelay(t *testing.T) {
 	var s Service
 	wm := s.Connect("test")
-	if !s.Ready(wm, true) {
-		t.Fatal("WM not ready")
+	s.Ready(wm, true)
+	if !s.HomeSelected() {
+		t.Fatal("fleet unavailable on Home")
 	}
-	s.Create("Dev")
-	s.AcknowledgeView(wm, Selection{Kind: SelectionAcknowledged, Domain: "Dev", Mode: "tiling"})
-	if !s.WindowAdded(wm, 4) || !s.WindowMapping(wm, 4, true) {
-		t.Fatal("window setup")
-	}
-	original, events, closeStream, err := s.Subscribe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeStream()
-	if original.MapVisible {
-		t.Fatal("map should start hidden")
-	}
-	for _, visible := range []bool{true, false, true} {
-		prior := s.Snapshot()
-		s.SetMapVisible(visible)
-		s.SetMapVisible(visible)
-		next := s.Snapshot()
-		if next.Revision != prior.Revision+1 || next.Selection != original.Selection || next.Session != original.Session ||
-			next.MapVisible != visible || len(next.Domains) != 1 || next.Domains[0] != "Dev" ||
-			len(next.Windows) != 1 || next.Windows[0] != original.Windows[0] {
-			t.Fatalf("visibility changed view or duplicated revision: %+v", next)
-		}
-		select {
-		case event := <-events:
-			if event.Kind != MapVisibilityChanged || event.MapVisible != visible || event.Revision != next.Revision {
-				t.Fatalf("wrong event: %+v", event)
-			}
-		default:
-			t.Fatal("missing event")
+	for _, selection := range []Selection{
+		{Kind: SelectionAcknowledged, Home: true, DefaultNode: true},
+		{Kind: SelectionAcknowledged, Domain: "Dev"},
+		{Kind: SelectionUnknown},
+	} {
+		s.AcknowledgeView(wm, selection)
+		if s.HomeSelected() {
+			t.Fatalf("fleet available in %+v", selection)
 		}
 	}
 }
@@ -162,7 +141,6 @@ func TestNodeAgeAndActualWorkspaceEntry(t *testing.T) {
 	if _, err := s.Assign(wm.ID, 42, "Dev"); err != nil {
 		t.Fatal(err)
 	}
-	s.SetMapVisible(true)
 	if len(written) != 1 || s.Snapshot().Nodes[0].LastActive != 0 {
 		t.Fatal("non-entry set activity")
 	}
@@ -176,7 +154,7 @@ func TestNodeAgeAndActualWorkspaceEntry(t *testing.T) {
 	if len(written) != 2 || written[1].LastActive != 150 {
 		t.Fatal("layout or redundant focus changed activity")
 	}
-	s.AcknowledgeView(wm, Selection{Kind: SelectionAcknowledged, Overview: true})
+	s.AcknowledgeView(wm, Selection{Kind: SelectionAcknowledged, Home: true})
 	s.AcknowledgeEntry(wm, Selection{Kind: SelectionAcknowledged, Domain: "Dev", Mode: "float"})
 	if !s.WindowAppID(wm, 42, "org.example.Other") || s.Snapshot().Windows[0].AppID != "org.example.Other" {
 		t.Fatal("app metadata update lost")

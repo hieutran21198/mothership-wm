@@ -6,7 +6,6 @@
 
 #include "shell-paint.h"
 #include "retained-paint.h"
-#include "map-camera.h"
 #include "map_hud.h"
 #include "wallpaper-video.h"
 #include "map-pointer.h"
@@ -191,7 +190,6 @@ static void draw_wallpaper(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpoi
 
 static void viewport_resized(GtkDrawingArea *unused,int width,int height,gpointer data) {
 	(void)unused; (void)data;
-	map_hud_camera_viewport(width,height);
 }
 
 void wallpaper_add_guide(GtkWidget *guide) {

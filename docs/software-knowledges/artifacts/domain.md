@@ -42,8 +42,8 @@ it from Inbox. Unmap or destruction also makes a window ineligible.
 The Default Node is the reserved foreground projection of Inbox, not stored
 in the named Domain catalog. Its detail is available from the existing
 [Mothership marker](../system/center-map-ui.md#default-node-detail), which
-keeps its fixed position on the Map and minimap.
-Blank Home and the active Default Node are distinct views; the latter has
+occupies the first slot in the Home frame.
+Home and the active Default Node are distinct views; the latter has
 the normal stack capacity (eight projected members). Overflow remains live
 and assignable. WM owns its private position and focus history; it never
 falls back to Inbox while a named Domain is active.
@@ -81,5 +81,5 @@ holds one window; neither infers membership from app ID. Validate the same
 live session and Window ID for all clients. Publish a new selection as
 acknowledged only after WM applies it.
 
-[Node layouts and Overview](../flows/view-node-layouts.md) do not change
-membership. Overview has no app projection and is not Home or a Domain.
+[Returning Home or changing a Node layout](../flows/view-node-layouts.md)
+preserves membership. Home shows ships for the live Node catalog.

@@ -31,12 +31,13 @@ type controller struct {
 }
 
 type view struct {
-	title, message, node, mode                                   string
-	domains, emptyDomains                                        []string
-	windows                                                      []windowRow
-	profiles                                                     []profileRow
-	enabled, overview, mapVisible, blankHome, ready, defaultNode bool
-	connectFailed, preparedRelay                                 uint64
+	title, message, node, mode        string
+	domains, emptyDomains             []string
+	windows                           []windowRow
+	profiles                          []profileRow
+	mappedWindows                     []mappedWindow
+	enabled, home, ready, defaultNode bool
+	connectFailed, preparedRelay      uint64
 	// Loadout offer for the current named Node; zero when it has none.
 	loadoutMissing, loadoutTotal int
 	loadoutRunning               bool
@@ -57,6 +58,10 @@ func (c *controller) rerender() {
 }
 
 type windowRow struct{ key, label string }
+type mappedWindow struct {
+	id   uint64
+	node string
+}
 
 type profileRow struct {
 	domainipc.NodeProfile
@@ -128,8 +133,6 @@ func (c *controller) render() {
 			title = "Home"
 		case s.Selection.State == "acknowledged" && s.Selection.View == "home_node":
 			title = "Default Node"
-		case s.Selection.State == "acknowledged" && s.Selection.View == "overview":
-			title = "Overview"
 		case s.Selection.State == "acknowledged" && s.Selection.Domain != "":
 			title = "Node: " + s.Selection.Domain
 		case s.Selection.State == "not_selected":
@@ -138,12 +141,11 @@ func (c *controller) render() {
 			title = "View outcome unknown"
 		}
 	}
-	v := view{title: title, message: c.message, ready: c.online && s.WMReady, connectFailed: c.connectFailed, preparedRelay: c.preparedRelay, enabled: c.online && s.WMReady && !c.pending, mapVisible: c.online && s.WMReady && s.MapVisible}
+	v := view{title: title, message: c.message, ready: c.online && s.WMReady, connectFailed: c.connectFailed, preparedRelay: c.preparedRelay, enabled: c.online && s.WMReady && !c.pending}
 	if c.online && s.Selection.State == "acknowledged" {
 		v.node, v.mode = s.Selection.Domain, s.Selection.Mode
-		v.overview = s.Selection.View == "overview"
 	}
-	v.blankHome = c.online && s.WMReady && s.Selection.State == "acknowledged" && s.Selection.View == "home"
+	v.home = c.online && s.WMReady && s.Selection.State == "acknowledged" && s.Selection.View == "home"
 	if missionSelectionChanged != nil && c.online && s.WMReady {
 		missionSelectionChanged(s.Selection)
 	}
@@ -160,6 +162,9 @@ func (c *controller) render() {
 			}
 		}
 		for _, w := range s.Windows {
+			if v.ready && w.Mapped {
+				v.mappedWindows = append(v.mappedWindows, mappedWindow{id: w.ID, node: w.Domain})
+			}
 			target := w.Domain
 			if target == "" {
 				target = "Home / Inbox"
@@ -273,20 +278,8 @@ func (c *controller) report(message string) {
 	}
 }
 
-func (c *controller) openMap(enterOverview bool) {
-	c.submitAfter(domainipc.MapShowMethod, domainipc.Empty{}, enterOverview)
-}
-
-func (c *controller) blankHome(enterOverview bool) {
-	c.submitAfter(domainipc.MapHideMethod, domainipc.Empty{}, enterOverview)
-}
-
 func (c *controller) submit(method string, body any) {
-	c.submitAfter(method, body, false)
-}
-
-func (c *controller) submitAfter(method string, body any, enterOverview bool) {
-	c.submitCommand(method, body, enterOverview, 0, "", nil)
+	c.submitCommand(method, body, 0, nil)
 }
 
 func (c *controller) connect(name string, relay uint64) {
@@ -294,7 +287,7 @@ func (c *controller) connect(name string, relay uint64) {
 	if relay != 0 {
 		method = domainipc.PrepareFocusMethod
 	}
-	c.submitCommand(method, domainipc.DomainBody{Domain: name}, false, relay, "", nil)
+	c.submitCommand(method, domainipc.DomainBody{Domain: name}, relay, nil)
 }
 
 func (c *controller) reveal(relay uint64) {
@@ -308,16 +301,12 @@ func (c *controller) reveal(relay uint64) {
 	ticket := c.focusTicket
 	c.focusTicket = 0
 	c.mu.Unlock()
-	c.submitCommand(domainipc.RevealFocusMethod, domainipc.FocusTicket{Ticket: ticket}, false, relay, "", nil)
+	c.submitCommand(domainipc.RevealFocusMethod, domainipc.FocusTicket{Ticket: ticket}, relay, nil)
 }
 
-func (c *controller) createAndEnter(name string, finish func(error)) {
-	c.submitCommand(domainipc.CreateMethod, domainipc.CreateBody{Domain: name}, false, 0, name, finish)
-}
-
-func (c *controller) submitCommand(method string, body any, enterOverview bool, relay uint64, thenFocus string, finish func(error)) {
+func (c *controller) submitCommand(method string, body any, relay uint64, finish func(error)) {
 	c.mu.Lock()
-	started := c.startCommand(method, body, enterOverview, relay, thenFocus, finish)
+	started := c.startCommand(method, body, relay, finish)
 	c.mu.Unlock()
 	if !started && finish != nil {
 		finish(errors.New("Desktop is busy or unavailable. Try again."))
@@ -325,7 +314,7 @@ func (c *controller) submitCommand(method string, body any, enterOverview bool, 
 }
 
 // startCommand runs with c.mu held.
-func (c *controller) startCommand(method string, body any, enterOverview bool, relay uint64, thenFocus string, finish func(error)) bool {
+func (c *controller) startCommand(method string, body any, relay uint64, finish func(error)) bool {
 	if !c.online || !c.state.WMReady || c.pending {
 		if relay != 0 {
 			c.connectFailed = relay
@@ -336,46 +325,19 @@ func (c *controller) startCommand(method string, body any, enterOverview bool, r
 	c.pending = true
 	c.next++
 	id := c.next
-	if enterOverview || thenFocus != "" {
-		c.next++
-	}
 	c.message = "Applying…"
 	c.render()
 
 	go func() {
-		var err error
 		var ticket uint64
-		if enterOverview {
-			first := domainipc.OverviewMethod
-			if method == domainipc.MapHideMethod {
-				// Hide before selecting Overview so Home cannot flash the Map.
-				first, method = method, first
-			}
-			_, _, done, status := connection(c.ctx, c.path, first, id, domainipc.Empty{})
-			done()
-			err = status
-			id++
-		}
-		if err == nil {
-			_, reply, done, status := connection(c.ctx, c.path, method, id, body)
-			done()
-			err = status
-			if err == nil && method == domainipc.PrepareFocusMethod {
-				x, decodeErr := domainipc.Decode[domainipc.FocusTicket](reply.Body)
-				if decodeErr != nil || x.Ticket == 0 {
-					err = errors.New("desktopd sent no prepared workspace")
-				} else {
-					ticket = x.Ticket
-				}
-			}
-		}
-		if err == nil && thenFocus != "" {
-			// Enter only after desktopd persisted the Node. A failed entry
-			// does not undo creation or change the acknowledged view.
-			_, _, done, status := connection(c.ctx, c.path, domainipc.FocusMethod, id+1, domainipc.DomainBody{Domain: thenFocus})
-			done()
-			if status != nil {
-				err = fmt.Errorf("Created %s, but could not enter: %w", thenFocus, status)
+		_, reply, done, err := connection(c.ctx, c.path, method, id, body)
+		done()
+		if err == nil && method == domainipc.PrepareFocusMethod {
+			x, decodeErr := domainipc.Decode[domainipc.FocusTicket](reply.Body)
+			if decodeErr != nil || x.Ticket == 0 {
+				err = errors.New("desktopd sent no prepared workspace")
+			} else {
+				ticket = x.Ticket
 			}
 		}
 		c.mu.Lock()

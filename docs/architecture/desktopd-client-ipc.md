@@ -17,7 +17,7 @@ has either a `body` or an `error` with `code` and `message`.
 | --- | --- | --- |
 | `snapshot` | `{}` | Current snapshot |
 | `shortcuts.get` | `{}` | Saved shortcut table |
-| `shortcuts.set` | `{"close_window":"Q","app_grid":"A","node_settings":",","node_keys":"numbers"}` | `{}` after WM applies and desktopd saves the table; `node_keys` can also be `"function"` |
+| `shortcuts.set` | `{"close_window":"Q","app_grid":"A","node_settings":",","node_keys":"numbers"}` | `{}` after WM applies and desktopd saves the table; `node_keys` can also be `"function"` The legacy `app_grid` field is accepted for compatibility. |
 | `subscribe` | `{}` | Initial snapshot, then updates on this connection |
 | `create` | `{"domain":"Dev","description":"Backend Platform"}` (description optional) | `{}` |
 | `delete` | `{"domain":"Dev","force":true}` (`force` optional; false by default) | `{}` after removal; Force waits for WM to return live members to Inbox |
@@ -30,10 +30,10 @@ has either a `body` or an `error` with `code` and `message`.
 | `focus.window` | `{"session":"0123456789abcdef0123456789abcdef","window_id":7}` | `{}` after the WM applies the window's current Node (or the Default Node for Inbox) with that window as the keyboard target. See [Connect to a window](../software-knowledges/flows/search-windows.md#connect-to-a-window). |
 | `focus.prepare` | `{"domain":"Dev"}` | `{"ticket":42}` after WM preparation; no selection change |
 | `focus.reveal` | `{"ticket":42}` | `{}` after the first clipped WM output state |
-| `home` | `{}` | `{}` after WM acknowledgement of blank Home |
+| `home` | `{}` | `{}` after WM acknowledgement of Home |
 | `home.node` | `{}` | `{}` after WM applies the internal Default Node from Home |
-| `overview` | `{}` | `{}` after clearing the app projection in WM |
-| `map.show` / `map.hide` | `{}` | `{}` after updating the HUD visibility preference only |
+| `overview` | `{}` | `{}` after selecting Home (legacy alias) |
+| `map.show` / `map.hide` | `{}` | `unsupported` error for the retired visibility control |
 | `layout` | `{"domain":"Dev","mode":"float"}` | `{}` after applying the mode in the currently selected Node. Use `"mode":"stage"` for Stage. With `"mode":"flow"`, optional `"restore_flow":true` restores the Node’s last acknowledged Flow orientation when leaving Stage. |
 | `stack.next` | `{"domain":"Dev"}` | `{}` after advancing only the current Node's Flow or Stack |
 
@@ -59,8 +59,7 @@ snapshot or full subscription limit returns `snapshot_too_large` or
 
 The snapshot has `revision`, `wm_ready`, `domains`, `windows`,
 `selection`, and `session` when WM is ready. `map_visible` is omitted when
-false. A native session starts with this preference enabled, but the HUD
-draws only in Overview. It does not affect selection. Each window has `id`,
+false. This compatibility field is true only on acknowledged Home. Each window has `id`,
 `mapped`, `domain` when assigned, and bounded `app_id` if WM has one.
 `node_profiles` carries durable `domain`, optional `description`,
 `created_at`, optional `last_active` and optional stable `shortcut` (1–9).
@@ -68,8 +67,7 @@ Times are Unix seconds. The
 selection has `state`
 (`not_selected`, `acknowledged`, or `unknown`) and includes `domain`
 only for an acknowledged named Domain. Confirmed Home is
-`{"state":"acknowledged","view":"home"}`. The internal Default Node is `{"state":"acknowledged","view":"home_node","mode":"flow"}`; it has no named Domain key or profile. Confirmed Overview has the same shape with `"view":"overview"` and no
-Domain or mode. Named selection from a current WM adds `mode` (`flow`, `flow-horizontal`, `flow-vertical`, `tiling`,
+`{"state":"acknowledged","view":"home"}`. The internal Default Node is `{"state":"acknowledged","view":"home_node","mode":"flow"}`; it has no named Domain key or profile. Named selection from a current WM adds `mode` (`flow`, `flow-horizontal`, `flow-vertical`, `tiling`,
 `float` or `stack`). Mode changes use the existing selection event; Next
 does not create a false selection event. A mode command names the Node it
 intends to change; a stale target is rejected. Unknown and not selected
@@ -87,7 +85,6 @@ The subscription emits one snapshot response and then objects of the form
 | `window.updated` | Complete window entry; replace by window ID, or insert it. |
 | `window.closed` | `window_id`; remove that entry. |
 | `selection.changed` | Complete selection; replace it. If it includes `last_active`, update that Node profile after the acknowledged entry. |
-| `map.visibility.changed` | `visible`; update the paint-only HUD without changing selection. Repeated requests for the same state emit no event. |
 | `wm.changed` | `wm_ready`, optional `session`, and complete `selection`; clear prior window entries. |
 
 Use a different connection for commands. Each update follows the previous
@@ -104,9 +101,9 @@ reports optional app metadata with `app WINDOW_ID APP_ID`, or
 `app WINDOW_ID` to clear it. Metadata never changes membership.
 
 
-Animated Map-only focus uses one private, single-use preparation ticket
-bound to the current WM peer and acknowledged Map Overview. Regular focus,
-Home, Overview or Map hide supersedes a prepared request. Reveal resolves
+Animated Connect from Home uses one private, single-use preparation ticket
+bound to the current WM peer and acknowledged Home. A new view selection
+supersedes a prepared request. Reveal resolves
 live membership again; the ticket does not store stale window IDs.
 Read selection only from the normal snapshot/subscription, never from the
 preparation response. A stale ticket returns `stale_connect`.
@@ -128,6 +125,6 @@ A WM advertising `ready_node_parity` supports all earlier shortcuts and
 uses `home_node ID MODE` to enter Default Node. desktopd remembers Default
 Node's mode in the live session like other Node views. `layout` or `next`
 with an empty Domain targets Default Node only while it is the acknowledged
-selection. It does not target blank Home, Overview or an inactive view.
+selection. It does not target Home or an inactive view.
 Default Node accepts Flow and Stage modes; an older WM continues to receive
 `home_node ID` and does not expose Default Node layout changes.

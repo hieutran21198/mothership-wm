@@ -1,19 +1,14 @@
-# Show a configurable Center Map HUD
+# See and use the fleet on Home
 
-Tracking: [GitHub issue #10](https://github.com/hieutran21198/mothership-wm/issues/10).
-
-**Current default:** A 45° framed Center Map in Overview. The frame, grid,
-wallpaper and app geometry stay fixed. WASD pans Node anchors and labels
-inside the Map; Connect opens the acknowledged workspace normally, without
-moving the map or background.
+A user returning Home can see Mothership and the named Nodes and connect to
+one from the same screen that provides the Home dock.
 
 | Criterion | Observable outcome | Flow |
 | --- | --- | --- |
-| G-MAP-1 | Show and hide the map repeatedly without changing active view, current Node positions, membership, keyboard focus or pointer routing. | [F-MAP-1](../flows/show-center-map.md#f-map-1) |
-| G-MAP-2 | A local theme controls tint, tint opacity, grid, text, label font family and size, border color, and exact-name SVG overrides. Invalid input falls back to usable defaults. | [F-MAP-2](../flows/show-center-map.md#f-map-2) |
-| G-MAP-3 | The idle HUD reads without hover. Paint the sparse, clipped grid and one 45° chamfered outline without coordinate ticks or labels, then symbols, then annotations globally. Reuse the Overview's live Nodes and stable slots. | [F-MAP-2](../flows/show-center-map.md#f-map-2) |
-| G-MAP-4 | Set border color, outer margin, inner padding and Clear/Frosted separately in Command Center and preview without restarting. Save patches the shared user configuration; Cancel restores the last active values. R reloads external edits from blank Home only; invalid edits leave the running configuration intact. | [F-MAP-3](../flows/show-center-map.md#f-map-3) |
-| G-MAP-5 | Open Map View directly from Command Center. WASD and blank-space drag pan Nodes under the fixed grid; wheel zooms icons, not labels, grid or wallpaper. M toggles Map View and H returns to blank Home without reopening or closing apps; Escape clears a selection without closing Map. Normal app shortcuts are not mapped to Map controls. | [F-MAP-4](../flows/show-center-map.md#f-map-4) |
-| G-MAP-6 | Intentional Node selection highlights the marker, label and dashed route without opening a dialog. Enter connects the selected Node; 1–9 keep their direct slots. Any visible Node can be connected regardless of slot. Disconnect retains the previous map pan/zoom and selected Node. | [F-MAP-5](../flows/show-center-map.md#f-map-5) |
-
-Minimap, launcher changes and 3D rendering are out of scope.
+| G-MAP-1 | Starting the session, returning with Meta, or disconnecting shows the fleet on Home. | [F-MAP-1](../flows/show-center-map.md#f-map-1) |
+| G-MAP-2 | Ships, their names, routes and click targets fit the current Home frame after a resize. The wallpaper shows through the grid-free frame. | [F-MAP-2](../flows/show-center-map.md#f-map-2) |
+| G-MAP-3 | Home controls and overlay text input work while the fleet is present. Dragging or scrolling the background never moves a ship. | [F-MAP-4](../flows/show-center-map.md#f-map-4) |
+| G-MAP-4 | The user can adjust the frame, glass, labels and motion and keep their preferences across sessions. | [F-MAP-3](../flows/show-center-map.md#f-map-3) |
+| G-MAP-5 | Selecting a ship shows its real details. Connecting enters its workspace after WM acknowledgement. Unnumbered ships are selectable too. | [F-MAP-5](../flows/show-center-map.md#f-map-5) |
+| G-MAP-6 | A user can see pinned windows by their current ships and open a specific window from its preview. | [F-PIN-1](../flows/pin-comms-window.md#f-pin-1), [F-PIN-2](../flows/pin-comms-window.md#f-pin-2) |
+| G-MAP-7 | With motion on, the fleet roams the frame on its own; a new Node launches from Mothership and a deleted Node flies back into it. Selection, focus loss and Motion Off hold ships still. | [F-MAP-6](../flows/show-center-map.md#f-map-6) |

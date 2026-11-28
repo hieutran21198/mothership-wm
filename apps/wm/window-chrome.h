@@ -15,6 +15,7 @@ enum {
 	WINDOW_CONTENT_TOP=WINDOW_CHROME_TOP+WINDOW_CONTENT_PAD,
 	WINDOW_CONTENT_BOTTOM=WINDOW_CHROME_BOTTOM+WINDOW_CONTENT_PAD,
 	WINDOW_CONTENT_EDGE=WINDOW_CHROME_EDGE+WINDOW_CONTENT_PAD,
+	WINDOW_PIN_TILE_CUT=4,
 };
 
 enum window_chrome_hit {
@@ -45,6 +46,5 @@ void window_resize_preview_destroy(struct window_resize_preview *);
 void window_resize_preview_hide(struct window_resize_preview *);
 void window_resize_preview_place(struct window_resize_preview *,
 	const struct wlr_box *original,const struct wlr_box *proposed,int width,int height);
-bool window_chrome_pin_face(struct wlr_scene_buffer *, int width, int height,
-	double scale, int header, int row, bool highlight);
+bool window_chrome_pin_tile(struct wlr_scene_buffer *,int width,int height,double scale);
 #endif

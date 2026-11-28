@@ -11,25 +11,22 @@ Use the WM and desktopd [local run instructions](../../services/desktopd/README.
 When the managed WM reports its child socket, use the same runtime directory
 and run `bin/mothership-command-center --nested YOUR_CHILD_SOCKET`. Do not
 replace your parent `WAYLAND_DISPLAY` in that terminal. The Center is a
-singleton inside Mothership, not an app in Home. The old Command Center icon is not shown on the [Home Panel](../../docs/software-knowledges/system/home-panel.md). Use **Hide** or Escape to close it.
-On blank Home, **/** opens a focused Node search; Enter uses an exact or
+singleton inside Mothership, not an app in Home. The old Command Center icon is not shown on the [Home Panel](../../docs/software-knowledges/system/home-panel.md). Press Escape to close it.
+On Home, **/** opens a focused Node search; Enter uses an exact or
 unique-prefix match, and Escape closes it without leaving Home.
-Use **A** for the separate [App Grid](../../docs/software-knowledges/system/app-grid.md).
-Use **W** from blank Home to enter the [Default Node](../../docs/software-knowledges/flows/use-home-inbox.md)
+Use **W** from Home to enter the [Default Node](../../docs/software-knowledges/flows/use-home-inbox.md)
 and tap **Meta** without another key to return to Home. W in an app is normal
 typing. Disable entry and launch foregrounding with `"home": {"default_node": false}`
-in the same sparse config and R on blank Home. No apps are closed.
+in the same sparse config and R on Home. No apps are closed.
 
-Open the Home Panel's **Settings** icon to preview and save its width.
+Press **,** on Home to preview and save its width.
 The optional override is `"home_panel": {"width": 960}` inside
 `~/config/.mothership/config.json`. Defaults stay in the app, and **R**
-reloads the configuration on blank Home only. Center Map settings are
-a separate page in the same UI.
+reloads the configuration on Home only. Choose **Fleet Settings** there to adjust the Home frame.
 
 Create a named Node, select a live Window ID and a destination, then
-**Attach / Move**. Use **Connect** or **Home** separately. **Hide**
-or Escape during text entry releases input back to the current view. Use **Overview** to leave the current view and enter a Node from its
-position on the grid. The **Home** action returns to the blank shell. In a Node,
+**Attach / Move**. Use **Connect** to enter the workspace. Escape releases input to the current
+view. **Disconnect** returns to Home, where a click on any ship opens Detail. In a Node,
 choose **Stack**, **Float** or **Flow**. Use **Next window** in Stack; drag
 a Float window's top bar to move it or its bottom-right grip to resize it.
 See [Reorder windows in Flow](../../docs/software-knowledges/flows/view-node-layouts.md#f-view-6)
@@ -59,9 +56,11 @@ does not open apps automatically.
 
 ### Create a Node from Slash
 
-At Home, enter `/ nodes new <name>`. Enter creates the Node and opens it
-after desktopd saves it. The Command Center form still creates without
-changing views.
+At Home, enter `nodes new <name>` in Slash and press Enter. The new Node
+appears in the fleet while Home stays selected.
+
+Use `nodes <number>` to switch from Home or from another Node. The number
+matches the displayed Node shortcut. Use `nodes 1` for Default Node when enabled.
 
 ### Delete a Node from Slash
 
@@ -71,6 +70,6 @@ Enter on the named result displays a confirmation; press Enter again to
 confirm or Esc to cancel. Tab only completes. Both actions require that
 the Node is no longer active. See the [deletion rules](../../docs/software-knowledges/artifacts/domain.md#delete-a-named-node).
 
-App Grid opens a new Brave window in the Node that was selected at launch.
+Slash opens a new Brave window in the Node that was selected at launch.
 Brave reuses its private nested profile, so existing Brave windows stay in
 their own Nodes. Use Home as before to open a Brave window in Default Node.

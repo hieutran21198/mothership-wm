@@ -15,7 +15,7 @@ for the analog material.
 - Mark each pinned window with short amber 45° stripes inset along the
   upper-left header edge. Keep the mark visible across focus changes and
   clear it when that window is unpinned. See the
-  [pin stack flow](../flows/pin-comms-window.md).
+  [window pin flow](../flows/pin-comms-window.md).
 - Left-align the title on the flat header. Ellipsize it before the action
   icons. Do not draw placeholder agent badges.
 - Reuse the existing **Float**, **Maximize/Restore**, **Minimize** and
@@ -70,7 +70,7 @@ for the analog material.
    receive input and report separately if the parent owns Alt+Tab.
 5. In Flow, Stage and Default Node, use **Win + Q** with a disposable app
    focused. Verify that only that window receives the close request. With
-   App Grid focused, the same chord must not close the app underneath.
+   Slash focused, the same chord must not close the app underneath.
 6. Check the footer hints at 100% and 150% on a wide frame, a narrow
    frame and a group member. Verify that they follow keyboard focus,
    that the client keeps its size when focus changes, and that a changed

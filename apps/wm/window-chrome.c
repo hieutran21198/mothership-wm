@@ -369,40 +369,29 @@ static struct chrome_pixels *finish_pixels(cairo_t *cr,cairo_surface_t *img,int 
 	return pixels;
 }
 
-bool window_chrome_pin_face(struct wlr_scene_buffer *scene,int width,int height,
-		double scale,int header,int row,bool highlight) {
+bool window_chrome_pin_tile(struct wlr_scene_buffer *scene,int width,int height,double scale) {
 	int w=(int)ceil(width*scale),h=(int)ceil(height*scale);
 	cairo_surface_t *image=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,w,h);
 	cairo_t *cr=cairo_create(image);
 	cairo_scale(cr,(double)w/width,(double)h/height);
-	// The 1px stroke sits inside the outer 5px cut, including its diagonal.
-	const double inset=.5,cut=5+inset*(sqrt(2.)-1.);
+	// The stroke is inset by half its width on the straight and diagonal edges.
+	const double inset=.5,cut=WINDOW_PIN_TILE_CUT+inset*(sqrt(2.)-1.);
 	const struct point contour[]={
-		{cut,inset},{width-cut,inset},{width-inset,cut},{width-inset,height-cut},
-		{width-cut,height-inset},{cut,height-inset},{inset,height-cut},{inset,cut},
+		{cut,inset},{width-inset,inset},{width-inset,height-cut},
+		{width-cut,height-inset},{inset,height-inset},{inset,cut},
 	};
-	path(cr,contour,8);
-	cairo_save(cr);
-	cairo_clip_preserve(cr);
-	if(!highlight) {
-		cairo_set_source_rgb(cr,.047,.086,.118);
-		cairo_paint(cr);
-	}
-	if(header) {
-		cairo_set_source_rgb(cr,.071,.133,.176);
-		cairo_rectangle(cr,0,0,width,header);
-		cairo_fill(cr);
-	}
-	if(row) {
-		cairo_set_source_rgb(cr,.16,.25,.30);
-		for(int y=row;y<height;y+=row) cairo_rectangle(cr,1,y,width-2,1);
-		cairo_fill(cr);
-	}
-	cairo_restore(cr);
-	path(cr,contour,8);
-	if(highlight) cairo_set_source_rgb(cr,.55,.81,.86);
-	else cairo_set_source_rgb(cr,.35,.51,.56);
+	path(cr,contour,6);
+	cairo_set_source_rgb(cr,.063,.106,.149);
+	cairo_fill_preserve(cr);
+	cairo_set_source_rgb(cr,.396,.545,.604);
 	cairo_set_line_width(cr,1);
+	cairo_stroke(cr);
+	cairo_set_source_rgb(cr,.90,.68,.39);
+	cairo_set_line_width(cr,1.35);
+	for(int x=5;x<13 && x+2<width-1;x+=4) {
+		cairo_move_to(cr,x,5);
+		cairo_line_to(cr,x+2,3);
+	}
 	cairo_stroke(cr);
 	struct chrome_pixels *pixels=finish_pixels(cr,image,w,h);
 	if(!pixels) return false;

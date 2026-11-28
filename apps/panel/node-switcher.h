@@ -1,6 +1,7 @@
 #ifndef MOTHERSHIP_NODE_SWITCHER_H
 #define MOTHERSHIP_NODE_SWITCHER_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -9,6 +10,7 @@
 void node_switcher_show(const char *const *names, const char *const *descriptions,
 	const int *counts, size_t length, size_t current, size_t selected);
 void node_switcher_hide(void);
+bool node_switcher_visible(void);
 
 // Beam mode: the same strip as a drop target while a preview card is
 // dragged. Nothing is selected until the pointer is over an eligible tile.

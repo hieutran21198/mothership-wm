@@ -6,11 +6,11 @@ Home is the shell, not a named Domain. The internal Default Node renders the
 
 | Step | Executor | Operation and outcome |
 | --- | --- | --- |
-| Start | WM → desktopd | Start managed sessions at blank Home. Standalone WM remains unchanged. |
+| Start | WM → desktopd | Start managed sessions at Home. Standalone WM remains unchanged. |
 | Map | WM → desktopd | A live, mapped unassigned window is in Inbox. Keep it off other projections. An explicit Home launcher may foreground the Default Node. |
 | Enter | Panel → desktopd → WM | **W** from focused Home with no other overlay opens the enabled Default Node. Apply its last acknowledged [Node layout](view-node-layouts.md#f-view-2), or Flow on first entry. Restore last valid focus. |
 | Assign | Local client → desktopd → WM | Assign the exact live Window to an existing named Domain. Remove it from Inbox, without changing the active workspace. |
-| Leave | WM → Panel → desktopd → WM | Bare **Meta** release from a focused app or Default Node returns to blank Home. A Meta chord, interrupted tap, or another mode is not this action. Keep windows alive and preserve their layout. |
+| Leave | WM → Panel → desktopd → WM | Bare **Meta** release from a focused app or Default Node returns to Home. A Meta chord, interrupted tap, or another mode is not this action. Keep windows alive and preserve their layout. |
 
 ### F-HOME-1
 
@@ -19,8 +19,7 @@ Home launcher; they remain live and listed but do not appear on Home. Press
 W and check both framed windows use Flow. Click a preview or use Alt+Tab
 to focus the intended window without moving it out of Inbox. In Node
 Panel Settings, select Stage and then return to Flow. The same focus,
-maximize/restore and close rules apply as in a named Node. No Default
-Node entry is added to Center Map or mini-map.
+maximize/restore and close rules apply as in a named Node. On Home the Mothership hull opens Default Node Detail.
 A host compositor may reserve physical Meta or Alt+Tab before Mothership sees it.
 
 ### F-HOME-2
@@ -37,6 +36,5 @@ Re-enter with W and check that the remembered layout, window order and focus are
 Close the last-focused app while hidden and re-enter: use another eligible
 window or leave focus clear. Hold Meta with another key, or change host focus
 mid-tap: do not return Home. W in an app is an ordinary key. Set
-`"home": {"default_node": false}` in the sparse user config, then R on blank
-Home; W no longer enters, and live Inbox windows stay available for explicit
+`"home": {"default_node": false}` in the sparse user config, then R on Home; W no longer enters, and live Inbox windows stay available for explicit
 assignment. Re-enable and repeat. Only a WM acknowledgement changes selection.

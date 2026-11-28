@@ -366,7 +366,7 @@ func (d *desktop) prepareFocus(name string) (uint64, error) {
 	d.prepared = nil
 	session, _, err := d.service.ResolveDomain(name)
 	w := d.wm
-	if err != nil || w == nil || w.session.ID != session || !w.handoff || !d.service.MapOverview() {
+	if err != nil || w == nil || w.session.ID != session || !w.handoff || !d.service.HomeSelected() {
 		d.mu.Unlock()
 		if err != nil {
 			return 0, err
@@ -380,7 +380,7 @@ func (d *desktop) prepareFocus(name string) (uint64, error) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.wm != w || !d.service.MapOverview() {
+	if d.wm != w || !d.service.HomeSelected() {
 		return 0, errStalePrepared
 	}
 	d.prepared = &preparedFocus{peer: w, name: name, ticket: ack.serial}
@@ -422,7 +422,7 @@ func (d *desktop) focusWindow(session string, id uint64) error {
 func (d *desktop) focusViewLocked(name string, ticket, target uint64) error {
 	d.mu.Lock()
 	if ticket != 0 {
-		if d.prepared == nil || d.prepared.ticket != ticket || d.prepared.peer != d.wm || !d.service.MapOverview() {
+		if d.prepared == nil || d.prepared.ticket != ticket || d.prepared.peer != d.wm || !d.service.HomeSelected() {
 			d.mu.Unlock()
 			return errStalePrepared
 		}
@@ -495,7 +495,7 @@ func (d *desktop) defaultNodeLocked(target uint64) error {
 		d.mu.Unlock()
 		return errors.New("Default Node is unavailable")
 	}
-	if state.Selection.DefaultNode && !state.MapVisible && target == 0 {
+	if state.Selection.DefaultNode && target == 0 {
 		d.mu.Unlock()
 		return nil
 	}
@@ -576,40 +576,34 @@ func (d *desktop) viewAction(method, name, mode string, restoreFlow bool) error 
 	}
 	var selection *app.Selection
 	var command string
-	if method == domainipc.OverviewMethod {
-		d.prepared = nil
-		selection = &app.Selection{Kind: app.SelectionAcknowledged, Overview: true}
-		command = "overview"
+	active, err := d.service.ActiveNode(name)
+	if err != nil {
+		d.mu.Unlock()
+		return err
+	}
+	if active.DefaultNode && !w.defaultLayout {
+		d.mu.Unlock()
+		return errors.New("WM does not support Default Node layouts")
+	}
+	if active.DefaultNode && method == domainipc.LayoutMethod &&
+		mode != domainipc.Stage && !domainipc.IsFlow(mode) {
+		d.mu.Unlock()
+		return errors.New("Default Node supports Flow and Stage")
+	}
+	if method == domainipc.NextMethod {
+		if active.Mode != domainipc.Stack && active.Mode != domainipc.Stage && !domainipc.IsFlow(active.Mode) {
+			d.mu.Unlock()
+			return errors.New("Flow, Stage or Stack mode is not active")
+		}
+		command = "next"
 	} else {
-		active, err := d.service.ActiveNode(name)
-		if err != nil {
-			d.mu.Unlock()
-			return err
-		}
-		if active.DefaultNode && !w.defaultLayout {
-			d.mu.Unlock()
-			return errors.New("WM does not support Default Node layouts")
-		}
-		if active.DefaultNode && method == domainipc.LayoutMethod &&
-			mode != domainipc.Stage && !domainipc.IsFlow(mode) {
-			d.mu.Unlock()
-			return errors.New("Default Node supports Flow and Stage")
-		}
-		if method == domainipc.NextMethod {
-			if active.Mode != domainipc.Stack && active.Mode != domainipc.Stage && !domainipc.IsFlow(active.Mode) {
-				d.mu.Unlock()
-				return errors.New("Flow, Stage or Stack mode is not active")
+		if restoreFlow && active.Mode == domainipc.Stage {
+			if previous := d.service.LastFlowMode(name); previous != "" {
+				mode = previous
 			}
-			command = "next"
-		} else {
-			if restoreFlow && active.Mode == domainipc.Stage {
-				if previous := d.service.LastFlowMode(name); previous != "" {
-					mode = previous
-				}
-			}
-			active.Mode = mode
-			selection, command = &active, "layout"
 		}
+		active.Mode = mode
+		selection, command = &active, "layout"
 	}
 	ack := d.beginApply(w, selection)
 	packet := fmt.Sprintf("%s %d", command, ack.serial)

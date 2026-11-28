@@ -30,7 +30,6 @@ type Service struct {
 	active            *domain.Session
 	ready             bool
 	selection         Selection
-	mapVisible        bool
 	deleting          string
 	managers          map[string]string
 	layouts           map[string]string
@@ -267,10 +266,10 @@ func (s *Service) Unassign(sessionID string, id uint64) (Assignment, bool, error
 	return result, true, nil
 }
 
-func (s *Service) MapOverview() bool {
+func (s *Service) HomeSelected() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.ready && s.mapVisible && s.selection.Kind == SelectionAcknowledged && s.selection.Overview
+	return s.ready && s.selection.onHome()
 }
 
 func (s *Service) ResolveHome() (string, error) {

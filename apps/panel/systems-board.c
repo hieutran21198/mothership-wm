@@ -80,6 +80,7 @@ static GtkWidget *pane,*canvas;
 static void (*on_region)(void);
 static gboolean open,motion=TRUE;
 static int module=SYSTEMS_SOUND,width=BOARD_WIDTH,height=BOARD_MIN_HEIGHT,avail_height=900;
+static int output_height,board_left,board_bottom;
 static GArray *sinks,*sources;
 static char *sound_error,*row_error_name,*row_error;
 static gboolean sound_known;
@@ -243,6 +244,8 @@ static const char *bt_glyph(const char *icon) {
 	if(g_str_has_prefix(icon,"computer")||g_str_has_prefix(icon,"video-display")) return "monitor";
 	return "bt";
 }
+void systems_glyph_path(cairo_t *cr,const char *glyph) {glyph_path(cr,glyph);}
+const char *systems_bt_glyph(const char *icon) {return bt_glyph(icon);}
 // Top-down Mothership mark, 140 × 110 units.
 static void ship(cairo_t *cr,double cx,double cy,double k) {
 	static const double hull[][2]={{70,0},{88,26},{92,54},{136,78},{136,96},{104,92},{98,104},{84,104},{80,94},
@@ -1239,11 +1242,18 @@ void systems_board_layout(int w,int h,int anchor,int bottom) {
 	int board=MIN(BOARD_WIDTH,MAX(1,w-24));
 	avail_height=MAX(240,h-bottom-24);
 	int left=CLAMP(anchor-board/2,12,MAX(12,w-board-12));
+	output_height=h;board_left=left;board_bottom=bottom;
 	unfold_anchor_x=anchor-left;
 	width=board;
 	gtk_widget_set_size_request(canvas,board,needed_height());
 	gtk_widget_set_margin_start(pane,left);
 	gtk_widget_set_margin_bottom(pane,bottom);
+}
+gboolean systems_board_bounds(double *x,double *y,double *w,double *h) {
+	if(!pane || !open) return FALSE;
+	int bh=needed_height();
+	*x=board_left;*y=output_height-board_bottom-bh;*w=width;*h=bh;
+	return TRUE;
 }
 void systems_board_scan(void) {
 	systems_board_open(SYSTEMS_BLUETOOTH);

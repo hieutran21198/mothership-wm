@@ -47,7 +47,6 @@ struct nested_seat {
 	nested_cursor_move move_cursor;
 	nested_move_start start_move;
 	nested_move_update update_move;
-	nested_map_scroll map_scroll;
 	nested_strip_scroll strip_scroll;
 	nested_map_contact map_contact;
 	nested_map_weapon map_weapon;
@@ -64,14 +63,12 @@ struct nested_seat {
 	bool (*move_window)(void *,struct wlr_surface *,uint32_t);
 	void (*activity)(void *);
 	bool (*pin_window)(void *,struct wlr_surface *);
-	bool (*pin_dismiss)(void *);
 	bool (*render_capture)(void *);
 	bool (*screenshot_open)(void *);
 	void (*screenshot_abort)(void *);
 	void *screenshot_data;
 	uint32_t home_tap_key;
-	uint32_t close_key,apps_key,settings_key,node_first_key;
-	bool map_home;
+	uint32_t close_key,settings_key,node_first_key;
 	int cycle_steps;
 	bool cycle_tab,cycle_active,cycle_visible,cycle_escape;
 	bool node_switch_active, node_switch_tab, node_switch_escape;
@@ -117,12 +114,6 @@ struct wlr_surface *nested_seat_map_position(struct nested_seat *seat,double *x,
 	if(!seat || !seat->pointer_inside) return NULL;
 	*x=seat->x;*y=seat->y;
 	return map_panel(seat);
-}
-
-void nested_seat_map_home(struct nested_seat *seat,bool enabled) {
-	if (!seat || seat->map_home==enabled) return;
-	seat->map_home=enabled;
-	seat->home_tap_key=0;
 }
 
 void nested_seat_cancel_map_pointer(struct nested_seat *seat) {
@@ -267,7 +258,7 @@ void nested_seat_panel(struct nested_seat *seat, struct wlr_surface *panel, bool
 		return;
 	}
 	if (acquire) {
-		// The already-focused blank shell may enter Map without a pointer.
+		// The focused Home shell can open an overlay from the keyboard.
 		// Elsewhere only intentional pointer focus can select the shell.
 		bool owns_blank=seat->blank_shell==panel && seat->selected==NULL;
 		bool pointer_over=seat->pointer_inside &&
@@ -285,7 +276,7 @@ void nested_seat_panel(struct nested_seat *seat, struct wlr_surface *panel, bool
 	}
 }
 
-void nested_seat_switch(struct nested_seat *seat, struct wlr_surface *target, bool keep_panel) {
+void nested_seat_switch(struct nested_seat *seat, struct wlr_surface *target) {
 	if (seat == NULL) {
 		return;
 	}
@@ -295,10 +286,9 @@ void nested_seat_switch(struct nested_seat *seat, struct wlr_surface *target, bo
 		seat->update_move(seat->data, MOVE_CANCEL, seat->x, seat->y);
 		seat->moving = false;
 	}
-	// The explicit Map View action can carry the already-focused shell
-	// across projection. No app focus is kept and no shell focus is granted.
+	// Home can keep its existing shell keyboard target across an empty projection.
 	bool stays_blank=target==NULL && seat->blank_shell && keyboard_target(seat)==seat->blank_shell;
-	if ((!keep_panel || !seat->panel_focus) && !stays_blank) isolate_keys(seat);
+	if (!stays_blank) isolate_keys(seat);
 	memcpy(seat->buttons_blocked, seat->buttons_held, sizeof(seat->buttons_held));
 	// A button released after switching cannot complete an old grab.
 	wlr_seat_pointer_end_grab(seat->child);
@@ -306,7 +296,7 @@ void nested_seat_switch(struct nested_seat *seat, struct wlr_surface *target, bo
 	seat->child->pointer_state.button_count = 0;
 	seat->child->pointer_state.grab_serial = 0;
 	nested_seat_cancel_map_pointer(seat);
-	if (!keep_panel) seat->panel_focus = NULL;
+	seat->panel_focus = NULL;
 	seat->selected = target;
 	keyboard_focus(seat);
 	pointer_focus(seat);
@@ -319,7 +309,7 @@ void nested_seat_forget(struct nested_seat *seat, struct wlr_surface *gone,
 	}
 	if (seat->selected == gone) {
 		if (seat->domain_mode) {
-			nested_seat_switch(seat, fallback, false);
+			nested_seat_switch(seat, fallback);
 			return;
 		}
 		seat->selected = fallback;
@@ -434,10 +424,6 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
 		return;
 	}
 	struct nested_hit hit = pointer_focus(seat);
-	// Collapsing can put a preview under the pointer. Wait until the
-	// outside click ends so the app underneath receives its release.
-	if(!hit.pin && was_held && !seat->buttons_held[button] && seat->pin_dismiss)
-		seat->pin_dismiss(seat->data);
 	struct wlr_surface *map=map_panel(seat);
 	if(weapon && !was_held && seat->buttons_held[button] && !hit.surface &&
 	   seat->map_weapon(seat->data,weapon,true)) {
@@ -511,9 +497,6 @@ static void flush_axis(struct nested_seat *seat,unsigned orientation) {
 	struct pending_axis e=seat->axes[orientation];
 	seat->axes[orientation]=(struct pending_axis){0};
 	if (!e.pending || !seat->pointer_inside || seat->moving) return;
-	struct wlr_surface *map=map_panel(seat);
-	if (orientation==WL_POINTER_AXIS_VERTICAL_SCROLL && map &&
-			seat->map_scroll(seat->data,map,seat->x,seat->y,e.delta)) return;
 	struct nested_hit hit=pointer_focus(seat);
 	if(hit.surface && !seat->screenshot_panel && seat->strip_scroll(seat->data,hit.surface,seat->x,seat->y,e.delta,
 			seat->axis_source==WL_POINTER_AXIS_SOURCE_WHEEL ||
@@ -671,12 +654,8 @@ void nested_seat_move_bind(struct nested_seat *seat,bool (*move)(void *,struct w
 void nested_seat_activity_bind(struct nested_seat *seat,void (*activity)(void *)) {
 	if(seat) seat->activity=activity;
 }
-void nested_seat_pin_bind(struct nested_seat *seat,bool (*pin)(void *,struct wlr_surface *),
-		bool (*dismiss)(void *)) {
-	if(seat) {
-		seat->pin_window=pin;
-		seat->pin_dismiss=dismiss;
-	}
+void nested_seat_pin_bind(struct nested_seat *seat,bool (*pin)(void *,struct wlr_surface *)) {
+	if(seat) seat->pin_window=pin;
 }
 // Exactly one Meta key and this key, nothing else, no latched modifiers.
 static bool meta_alone_chord(const struct nested_seat *seat,uint32_t key) {
@@ -691,8 +670,8 @@ static void note_activity(struct nested_seat *seat) {
 }
 bool nested_seat_set_shortcuts(struct nested_seat *seat,uint64_t close,uint64_t apps,uint64_t settings,uint64_t node) {
 	if(!seat || !valid_shortcut_key(close) || !valid_shortcut_key(apps) || !valid_shortcut_key(settings) ||
-		close==apps || close==settings || apps==settings || (node!=KEY_1 && node!=KEY_F1))return false;
-	seat->close_key=close;seat->apps_key=apps;seat->settings_key=settings;seat->node_first_key=node;
+		close==settings || (node!=KEY_1 && node!=KEY_F1))return false;
+	seat->close_key=close;seat->settings_key=settings;seat->node_first_key=node;
 	return true;
 }
 
@@ -814,7 +793,7 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 	}
 	bool home_tap=false,meta=key==KEY_LEFTMETA || key==KEY_RIGHTMETA;
 	bool node_scope=!seat->screenshot_panel && seat->node_panel_key && seat->node_panel_key(seat->data,0)!=NULL;
-	bool home_allowed=!seat->screenshot_panel && (!seat->panel_focus || seat->map_home || node_scope);
+	bool home_allowed=!seat->screenshot_panel && (!seat->panel_focus || node_scope);
 	if (seat->keys_held[key]) {
 		if (seat->home_tap_key && key!=seat->home_tap_key) seat->home_tap_key=0;
 		if (meta && !was_held && home_allowed && !seat->blocked_count &&
@@ -849,12 +828,6 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 		forward_key(seat,time,key,state);
 		return;
 	}
-	if(key==KEY_ESC && seat->keys_held[key] && !was_held && !seat->panel_focus &&
-			!seat->cycle_active && seat->pin_dismiss && seat->pin_dismiss(seat->data)) {
-		seat->keys_blocked[key]=true;
-		seat->blocked_count++;
-		return;
-	}
 	bool arrow=key==KEY_LEFT || key==KEY_RIGHT || key==KEY_UP || key==KEY_DOWN;
 	if((arrow || key==KEY_F12) && seat->keys_held[key] && !was_held && meta_shift_chord(seat,key)) {
 		bool handled=false;
@@ -872,7 +845,7 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 		}
 	}
 	// Leave existing editable Win+S bindings in control when configured.
-	if(key==KEY_S && key!=seat->close_key && key!=seat->apps_key && key!=seat->settings_key &&
+	if(key==KEY_S && key!=seat->close_key && key!=seat->settings_key &&
 			node_scope && !seat->panel_focus && !seat->cycle_active && node_switch_available(seat) &&
 			seat->keys_held[key] && !was_held && meta_alone_chord(seat,key) &&
 			seat->node_panel_key(seat->data,KEY_S)) {
@@ -905,7 +878,7 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 	// focus; a panel overlay must not close the remembered app beneath it.
 	bool node_number=key>=seat->node_first_key && key<=seat->node_first_key+8;
 	bool node_notifications=node_scope && key==KEY_N;
-	bool node_panel_key=node_notifications || key==seat->apps_key || key==seat->settings_key || key==KEY_SLASH;
+	bool node_panel_key=node_notifications || key==seat->settings_key || key==KEY_SLASH;
 	if((key==seat->close_key || node_number || node_panel_key) && seat->keys_held[key] && !was_held &&
 			(seat->keys_held[KEY_LEFTMETA]!=seat->keys_held[KEY_RIGHTMETA])) {
 		bool alone=true;
@@ -919,7 +892,7 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 			else if(node_scope && !seat->blocked_count) {
 				// Use the existing action identifiers regardless of the bound key.
 				struct wlr_surface *panel=seat->node_panel_key(seat->data,
-					node_notifications?KEY_N:key==KEY_SLASH?KEY_SLASH:key==seat->apps_key?KEY_A:KEY_COMMA);
+					node_notifications?KEY_N:key==KEY_SLASH?KEY_SLASH:KEY_COMMA);
 				if(panel && panel==keyboard_target(seat)) {
 					// In an empty Default Node the panel already has focus.
 					// Do not send leave/enter on the same surface: a GTK
@@ -1334,7 +1307,7 @@ void nested_seat_set_render_debug(struct nested_seat *seat,struct render_debug *
 struct nested_seat *nested_seat_create(struct wl_display *server,
 		struct wl_display *parent, struct wl_surface *output,
 		nested_hit_test hit_test, nested_selected selected, nested_cursor_move move_cursor,
-		nested_move_start start_move, nested_move_update update_move,nested_map_scroll scroll,nested_map_contact contact,
+		nested_move_start start_move, nested_move_update update_move,nested_map_contact contact,
 		nested_map_weapon weapon,
 		nested_chrome_action chrome,nested_flow_scroll flow_scroll,nested_strip_scroll strip_scroll,nested_flow_cycle cycle,void (*home_tap)(void *),
 		struct wlr_surface *(*node_panel_key)(void *,uint32_t),bool (*node_number)(void *,uint32_t),
@@ -1361,7 +1334,6 @@ struct nested_seat *nested_seat_create(struct wl_display *server,
 	seat->move_cursor = move_cursor;
 	seat->start_move = start_move;
 	seat->update_move = update_move;
-	seat->map_scroll=scroll;
 	seat->strip_scroll=strip_scroll;
 	seat->map_contact=contact;
 	seat->map_weapon=weapon;

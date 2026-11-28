@@ -4,6 +4,7 @@
 #include <string.h>
 #include "generated-map-pointer.h"
 #include "map-pointer.h"
+#include "map_hud.h"
 #include "display-settings.h"
 #include "screenshot.h"
 #include "slash-ui.h"
@@ -11,8 +12,8 @@
 static GtkWindow *command;
 static struct wl_registry *registry;
 static struct mothership_map_pointer_v1 *pointer;
-static gboolean zoom_enabled,aim_enabled;
-static int zoom_margin,frost_margin;
+static gboolean fleet_enabled,aim_enabled;
+static int fleet_margin,frost_margin;
 static gboolean video_frost;
 static uint32_t pointer_name;
 static int node_x,node_y,node_w,node_h;
@@ -23,17 +24,17 @@ static unsigned glass_slots;
 
 static void zoom(void *data,struct mothership_map_pointer_v1 *p,wl_fixed_t x,wl_fixed_t y,wl_fixed_t delta) {
 	(void)data;(void)p;
-	if (zoom_enabled) panel_map_scroll(wl_fixed_to_double(x),wl_fixed_to_double(y),wl_fixed_to_double(delta));
+	(void)x;(void)y;(void)delta; // Older compositors can still send the retired event.
 }
 
 static void click(void *data,struct mothership_map_pointer_v1 *p,wl_fixed_t x,wl_fixed_t y) {
 	(void)data;(void)p;
-	if (zoom_enabled) panel_map_click(wl_fixed_to_double(x),wl_fixed_to_double(y));
+	if (fleet_enabled) panel_map_click(wl_fixed_to_double(x),wl_fixed_to_double(y));
 }
 
 static void contact(void *data,struct mothership_map_pointer_v1 *p,uint32_t phase,wl_fixed_t x,wl_fixed_t y) {
 	(void)data;(void)p;
-	if (zoom_enabled || phase==MOTHERSHIP_MAP_POINTER_V1_CONTACT_PHASE_CANCEL)
+	if (fleet_enabled || phase==MOTHERSHIP_MAP_POINTER_V1_CONTACT_PHASE_CANCEL)
 		panel_map_contact(phase,wl_fixed_to_double(x),wl_fixed_to_double(y));
 }
 
@@ -49,7 +50,7 @@ static void home_tap(void *data,struct mothership_map_pointer_v1 *p) {
 	(void)data;(void)p;panel_home_tap();
 }
 static void node_apps(void *data,struct mothership_map_pointer_v1 *p) {
-	(void)data;(void)p;panel_node_apps();
+	(void)data;(void)p;
 }
 static void node_slash(void *data,struct mothership_map_pointer_v1 *p) {
 	(void)data;(void)p;panel_node_slash();
@@ -76,9 +77,9 @@ static void window_list_row(void *d,struct mothership_map_pointer_v1 *p,uint32_t
 static void window_list_end(void *d,struct mothership_map_pointer_v1 *p,uint32_t serial) {
 	(void)d;(void)p;slash_ui_window_end(serial);
 }
-static void pin_state(void *d,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo,
+static void legacy_pin_label(void *d,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo,
 		int32_t x,int32_t y,int32_t w,int32_t h,const char *title,const char *app) {
-	(void)d;(void)p;panel_pin_state(((uint64_t)hi<<32)|lo,x,y,w,h,title,app);
+	(void)d;(void)p;(void)hi;(void)lo;(void)x;(void)y;(void)w;(void)h;(void)title;(void)app;
 }
 static void beam(void *d,struct mothership_map_pointer_v1 *p,uint32_t phase,uint32_t hi,uint32_t lo,int32_t x,int32_t y) {
 	(void)d;(void)p;panel_beam(phase,((uint64_t)hi<<32)|lo,x,y);
@@ -86,16 +87,41 @@ static void beam(void *d,struct mothership_map_pointer_v1 *p,uint32_t phase,uint
 static void pin_activate(void *d,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo) {
 	(void)d;(void)p;panel_pin_activate(((uint64_t)hi<<32)|lo);
 }
-static void pin_stack_label(void *d,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo,
-		int32_t x,int32_t y,int32_t w,int32_t h,const char *title,const char *app) {
-	(void)d;(void)p;
-	panel_pin_stack_label(((uint64_t)hi<<32)|lo,x,y,w,h,title,app);
-}
-static void pin_stack_control(void *d,struct mothership_map_pointer_v1 *p,
+static void legacy_pin_control(void *d,struct mothership_map_pointer_v1 *p,
 		int32_t x,int32_t y,int32_t w,int32_t h,uint32_t count,uint32_t expanded) {
-	(void)d;(void)p;
-	panel_pin_stack_control(x,y,w,h,count,expanded!=0);
+	(void)d;(void)p;(void)x;(void)y;(void)w;(void)h;(void)count;(void)expanded;
 }
+static void pin_map_window(void *d,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo,uint32_t pinned) {
+	(void)d;(void)p;map_hud_pin_window(((uint64_t)hi<<32)|lo,pinned!=0);
+}
+
+static uint32_t sent_tiles[MAP_PIN_TILE_LIMIT][6];
+static size_t sent_tile_count;
+static int sent_tile_width,sent_tile_height;
+
+void map_pointer_set_pin_layout(const struct map_pin_tile *tiles,size_t count,int width,int height) {
+	if(!pointer || mothership_map_pointer_v1_get_version(pointer)<MOTHERSHIP_MAP_POINTER_V1_SET_PIN_MAP_LAYOUT_SINCE_VERSION ||
+			count>MAP_PIN_TILE_LIMIT) return;
+	uint32_t packed[MAP_PIN_TILE_LIMIT][6];
+	for(size_t i=0;i<count;i++) {
+		const struct map_pin_tile *tile=&tiles[i];
+		packed[i][0]=tile->id>>32; packed[i][1]=(uint32_t)tile->id;
+		packed[i][2]=(uint32_t)tile->x; packed[i][3]=(uint32_t)tile->y;
+		packed[i][4]=(uint32_t)tile->w; packed[i][5]=(uint32_t)tile->h;
+	}
+	size_t bytes=count*sizeof packed[0];
+	// WM discards geometry from a different viewport, even when a
+	// small resize rounds all the new tile rectangles to the same pixels.
+	if(sent_tile_count==count && (!count || (sent_tile_width==width && sent_tile_height==height)) &&
+			memcmp(sent_tiles,packed,bytes)==0) return;
+	sent_tile_width=width;
+	sent_tile_height=height;
+	memcpy(sent_tiles,packed,bytes);
+	sent_tile_count=count;
+	struct wl_array layout={.size=bytes,.alloc=bytes,.data=packed};
+	mothership_map_pointer_v1_set_pin_map_layout(pointer,&layout);
+}
+
 static void pin_stack_added(void *d,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo,
 		const char *title,const char *app) {
 	(void)d;(void)p;
@@ -253,8 +279,9 @@ static const struct mothership_map_pointer_v1_listener events={
 	.screenshot_target=screenshot_target,.screenshot_image=screenshot_image,.screenshot_problem=screenshot_problem,
 	.node_switch_step=node_switch_step,.node_switch_finish=node_switch_finish,
 	.window_list_row=window_list_row,.window_list_end=window_list_end,.node_move=node_move,
-	.pin_state=pin_state,.pin_activate=pin_activate,.beam=beam,
-	.pin_stack_label=pin_stack_label,.pin_stack_control=pin_stack_control,.pin_stack_added=pin_stack_added,
+	.pin_state=legacy_pin_label,.pin_activate=pin_activate,.beam=beam,
+	.pin_stack_label=legacy_pin_label,.pin_stack_control=legacy_pin_control,.pin_stack_added=pin_stack_added,
+	.pin_map_window=pin_map_window,
 };
 
 static void apply_aim(void) {
@@ -328,7 +355,7 @@ static void watch(void) {
 	if(!wl) return;
 	mothership_map_pointer_v1_watch(pointer,wl);
 	if(screenshot_supported()) mothership_map_pointer_v1_screenshot_auth(pointer);
-	mothership_map_pointer_v1_set_zoom(pointer,zoom_enabled,zoom_margin);
+	mothership_map_pointer_v1_set_zoom(pointer,fleet_enabled,fleet_margin);
 	apply_aim();
 	apply_video_frost();
 	apply_node_strip();
@@ -366,7 +393,8 @@ static void removed(void *data,struct wl_registry *r,uint32_t name) {
 		panel_picker_end(0);
 		panel_node_switch_finish(0);
 		panel_window_count(0);
-		panel_pin_reset();
+		sent_tile_count=0;
+		map_hud_pin_reset();
 	}
 }
 
@@ -381,10 +409,10 @@ void map_pointer_init(GtkWindow *window) {
 	g_signal_connect(window,"map",G_CALLBACK(command_mapped),NULL);
 }
 
-void map_pointer_zoom_enabled(gboolean enabled,int margin) {
-	if (zoom_enabled==enabled && zoom_margin==margin) return;
-	zoom_enabled=enabled; zoom_margin=margin;
-	watch();
+void map_pointer_fleet_enabled(gboolean enabled,int margin) {
+	if (fleet_enabled==enabled && fleet_margin==margin) return;
+	fleet_enabled=enabled; fleet_margin=margin;
+	if (pointer) mothership_map_pointer_v1_set_zoom(pointer,fleet_enabled,fleet_margin);
 }
 
 void map_pointer_aim_enabled(gboolean enabled) {

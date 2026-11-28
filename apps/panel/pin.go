@@ -8,5 +8,5 @@ func pinNoticeBody(app, title string) string {
 	if t := strings.TrimSpace(title); t != "" {
 		subject += " — " + t
 	}
-	return subject + " stays in sight in other Nodes. Meta + P or × unpins."
+	return subject + " appears beside its ship on Home. Meta + P unpins."
 }

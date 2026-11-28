@@ -1,28 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="30">
-    <description summary="nested Map View pointer routing">
-      The accepted Command Center surface can enable vertical wheel events
-      inside the frame and left-button sequences in the mapped, focused Map View.
-      Coordinates are logical and local
-      to the nested viewport. Arcade can separately opt in to passive aim
-      coordinates while that same Map View owns keyboard focus. There is no
-      global pointer observer or grab.
+  <interface name="mothership_map_pointer_v1" version="31">
+    <description summary="nested Home fleet and shell input">
+      Route primary-button sequences inside the focused Home frame to the
+      shell. Coordinates are logical and local to the viewport. Arcade can
+      separately enable passive aim within its playfield.
     </description>
     <request name="destroy" type="destructor"/>
     <request name="watch">
       <arg name="command_center" type="object" interface="wl_surface"/>
     </request>
     <request name="set_zoom">
-      <description summary="route vertical wheel to the visible map during navigation"/>
+      <description summary="enable Home fleet contacts and set its frame margin (legacy opcode name)"/>
       <arg name="enabled" type="uint"/><arg name="margin" type="uint"/>
     </request>
     <event name="zoom">
+      <description summary="reserved legacy wheel event"/>
       <arg name="x" type="fixed"/><arg name="y" type="fixed"/>
       <arg name="delta" type="fixed"/>
     </event>
     <event name="click" since="2">
-      <description summary="completed left click on empty canvas of the active Map View"/>
+      <description summary="completed left click in uncovered Home fleet space"/>
       <arg name="x" type="fixed"/><arg name="y" type="fixed"/>
     </event>
     <enum name="contact_phase" since="3">
@@ -33,7 +31,7 @@
     </enum>
     <event name="contact" since="3">
       <description summary="scoped primary button sequence">
-        Motion is sent only while a sequence began in empty nested space during Map View.
+        Motion follows a sequence begun on uncovered Home fleet space.
         Cancel ends the sequence without a click. Without begin, motion and
         end have no effect. Version 3 uses this event instead of click.
       </description>
@@ -304,13 +302,7 @@
       <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
     </event>
     <event name="pin_state" since="28">
-      <description summary="the comms pin's painted box, or width 0 when hidden">
-        The compositor draws the pinned window's live thumbnail; the shell
-        paints the label strip (the top PIN_HEADER logical px of the box)
-        and the unpin mark at its right end. Title and app ID stay on this
-        shell connection. A new non-zero window ID is sent at once when a
-        window is pinned, even while hidden; ID 0 means nothing is pinned.
-      </description>
+      <description summary="reserved legacy single-pin geometry event"/>
       <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
       <arg name="x" type="int"/><arg name="y" type="int"/>
       <arg name="width" type="int"/><arg name="height" type="int"/>
@@ -328,39 +320,51 @@
       <arg name="x" type="int"/><arg name="y" type="int"/>
     </event>
     <event name="pin_activate" since="28">
-      <description summary="a click on the comms pin asks to connect to its window"/>
+      <description summary="a click on a pinned preview asks to connect to its window"/>
       <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
     </event>
     <event name="node_save_loadout" since="29">
       <description summary="save the active named Node's app list without transferring focus"/>
     </event>
     <event name="pin_stack_label" since="30">
-      <description summary="update or remove one pinned window's caption">
-        The logical rectangle covers only the header of a live card or the
-        corresponding compact row. Width zero removes the caption for this
-        window ID. This event never announces a newly pinned window.
-      </description>
+      <description summary="reserved legacy pin stack caption event"/>
       <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
       <arg name="x" type="int"/><arg name="y" type="int"/>
       <arg name="width" type="int"/><arg name="height" type="int"/>
       <arg name="title" type="string"/><arg name="app_id" type="string"/>
     </event>
     <event name="pin_stack_control" since="30">
-      <description summary="position the pin stack overflow control">
-        Count gives the number of additional pins. The expanded state changes
-        the caption to Show previews. Width zero removes the control.
-      </description>
+      <description summary="reserved legacy pin stack overflow event"/>
       <arg name="x" type="int"/><arg name="y" type="int"/>
       <arg name="width" type="int"/><arg name="height" type="int"/>
       <arg name="count" type="uint"/><arg name="expanded" type="uint"/>
     </event>
     <event name="pin_stack_added" since="30">
       <description summary="announce a newly pinned window">
-        Sent once per addition, even if the window is in the current Node.
-        Replaying visible captions never sends this event.
+        Sent once per addition. Replaying pin membership never sends this
+        event.
       </description>
       <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
       <arg name="title" type="string"/><arg name="app_id" type="string"/>
     </event>
+    <event name="pin_map_window" since="31">
+      <description summary="add or remove a pinned Home window">
+        Pin membership is scoped to the current compositor session. On
+        watch, the compositor replays existing pins oldest first. The
+        watched shell combines these IDs with its live Node membership.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="pinned" type="uint"/>
+    </event>
+    <request name="set_pin_map_layout" since="31">
+      <description summary="replace the Home fleet's pinned preview positions">
+        The watched shell submits up to 96 records in an array of native
+        32-bit words. Each record contains the high and low halves of the
+        window ID followed by signed logical x, y, width and height. An
+        empty array clears the layout. Only current pins are eligible.
+        The compositor owns preview buffers and hit tests the tiles.
+      </description>
+      <arg name="tiles" type="array"/>
+    </request>
   </interface>
 </protocol>

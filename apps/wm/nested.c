@@ -120,26 +120,21 @@ struct domain_member {
 	uint64_t epoch;
 };
 
-enum {
-	PIN_LIVE = 3, PIN_ROWS = 5, PIN_WIDTH = 320, PIN_MAX_HEIGHT = 240,
-	PIN_HEADER = 24, PIN_ROW = 32, PIN_EDGE = 18, PIN_RAIL_GAP = 16,
-	PIN_GAP = 8, PIN_DRAG = 8, PIN_CLOSE = 24, PIN_TOAST_CLEAR = 138,
-	PIN_IMAGE_PAD = 3,
-};
+enum { PIN_MAP_MAX = 96, PIN_CLICK_SLOP = 6 };
 
-struct pin_face {
-	struct wlr_scene_buffer *scene;
+struct pin_tile {
+	struct wlr_scene_tree *tree;
+	struct wlr_scene_buffer *face, *image;
+	struct wlr_box box;
+	uint64_t id, generation;
 	int width, height;
 	float scale;
-	bool highlight;
 };
 
 struct pin_item {
-	uint64_t id;
+	struct xdg_view *view;
 	struct wlr_box box;
 };
-
-enum pin_action { PIN_NONE, PIN_OPEN, PIN_HEADER_PRESS, PIN_REMOVE, PIN_MORE };
 
 struct nested {
 	struct wl_display *server;
@@ -204,7 +199,7 @@ struct nested {
 	bool picker_keyboard;
 	bool strip_motion;
 	struct shell_panel *wallpaper, *panel, *map_hud, *node_telemetry;
-	struct shell_panel *node_switcher, *pin_label;
+	struct shell_panel *node_switcher;
 	struct wl_resource *map_pointer;
 	struct {
 		struct wl_event_source *pid_source;
@@ -217,7 +212,7 @@ struct nested {
 	} screenshot;
 	bool map_aim_enabled,map_aim_valid;
 	double map_aim_x,map_aim_y;
-	bool map_zoom_enabled, video_frost_requested;
+	bool fleet_input_enabled, video_frost_requested;
 	int video_frost_margin;
 	struct video_frost *video_frost;
 	struct {
@@ -225,7 +220,7 @@ struct nested {
 		struct wlr_box box;
 		unsigned alpha;
 	} scene_glass[SCENE_GLASS_COUNT];
-	int map_zoom_margin;
+	int fleet_margin;
 	struct wl_listener new_panel;
 	struct nested_seat *seat;
 	struct xdg_view *slots[NODE_WINDOWS], *drag, *focused;
@@ -279,7 +274,8 @@ struct nested {
 	uint64_t next_window_id,next_group_id,next_group_order;
 	struct {
 		uint64_t source,target;
-		int64_t since;
+		int64_t since,pickup_started;
+		struct rect pickup;
 		double x,y,from_x,from_y;
 		bool tray,moved,beam;
 	} group_grab;
@@ -299,31 +295,19 @@ struct nested {
 	struct wl_list views;
 	struct domain_member members[NODE_WINDOWS];
 	uint64_t focus_order;
-	bool domain_active, home_active, overview_active, default_node_active;
+	bool domain_active, home_active, default_node_active;
 	int domain_fd;
 	struct wl_event_source *domain_source;
 	// Keep membership independent of the bounded scene projection.
 	struct {
 		struct wl_list windows; // newest first
-		int corner; // 0 bottom-right, 1 bottom-left, 2 top-left, 3 top-right
-		bool expanded,moved;
-		enum pin_action grab;
+		bool moved;
 		uint64_t grabbed_id;
-		int count,live,scroll_row,scroll_max;
-		double scroll_delta,grab_x,grab_y;
-		int drag_x,drag_y;
-		struct wlr_box box,grab_box,control_box,sent_control;
-		int sent_remaining;
-		bool sent_expanded;
-		struct pin_item items[PIN_ROWS];
+		double grab_x, grab_y;
+		int count, painted_count, layout_width, layout_height;
+		struct pin_item items[PIN_MAP_MAX];
+		struct pin_tile tiles[PIN_MAP_MAX];
 		struct wlr_scene_tree *tree;
-		struct pin_face faces[PIN_LIVE],menu,control;
-		struct wlr_scene_buffer *images[PIN_LIVE];
-		struct pin_face highlight;
-		bool pointer_inside,hovered;
-		double pointer_x,pointer_y,hover_opacity,hover_from;
-		uint64_t hover_id;
-		int64_t hover_started;
 	} pin;
 	// Coarse idle for the Mission Log: no input for IDLE_SECONDS.
 	struct wl_event_source *idle_timer;
@@ -367,8 +351,6 @@ struct xdg_view {
 	struct wl_list dialog_link;
 	int slot;
 	struct wl_list link, pin_link;
-	struct wlr_box pin_label_sent;
-	bool pin_label_dirty;
 	struct wl_listener map, unmap, commit, configure, destroy, tree_destroy, app_id, title;
 	struct wl_listener request_maximize, request_minimize;
 	struct wl_listener set_parent;
@@ -543,8 +525,15 @@ static void position_panel(struct shell_panel *panel) {
 	wlr_layer_surface_v1_configure(panel->layer, width, height);
 }
 
+static bool home_fleet(const struct nested *wm) {
+	return wm->home_active && !wm->default_node_active;
+}
+
+static void pin_reset_layout(struct nested *);
+static void pin_hide_tiles(struct nested *);
+
 static void refresh_blank_shell(struct nested *wm) {
-	bool blank=wm->overview_active || (wm->home_active && wm->visible_count==0);
+	bool blank=wm->home_active && wm->visible_count==0;
 	nested_seat_blank_shell(wm->seat,blank && wm->panel && wm->panel->layer->surface->mapped
 		? wm->panel->layer->surface : NULL);
 }
@@ -586,6 +575,7 @@ static void panel_unmap(struct wl_listener *listener, void *data) {
 		wlr_output_schedule_frame(panel->wm->output);
 	if (panel->compact) panel->compact_width=panel->compact_height=0;
 	if (!panel->paint_only) {
+		pin_reset_layout(panel->wm);
 		if (panel == panel->wm->panel)
 			screenshot_problem(panel->wm, "The Panel closed.", true);
 		nested_seat_cancel_node_switch(panel->wm->seat);
@@ -605,9 +595,9 @@ static void panel_destroy(struct wl_listener *listener, void *data) {
 		nested_seat_cancel_map_pointer(panel->wm->seat);
 		nested_seat_blank_shell(panel->wm->seat,NULL);
 		nested_seat_panel(panel->wm->seat, panel->layer->surface, false);
-		panel->wm->map_zoom_enabled=false;
-		nested_seat_map_home(panel->wm->seat,false);
+		panel->wm->fleet_input_enabled=false;
 		panel->wm->map_pointer=NULL;
+		pin_reset_layout(panel->wm);
 		for(unsigned i=0;i<SCENE_GLASS_COUNT;i++) panel->wm->scene_glass[i].alpha=0;
 		panel->wm->display_request.pending=false;
 		panel->wm->video_frost_requested=false;
@@ -641,11 +631,6 @@ static void on_new_panel(struct wl_listener *listener, void *data) {
 			wl_resource_get_client(layer->resource)==wl_resource_get_client(wm->panel->layer->resource)) {
 		slot=&wm->node_telemetry;
 		tree=wm->shell_tree;
-	} else if (strcmp(layer->namespace,"mothership-pin-label")==0 && wm->panel &&
-			wl_resource_get_client(layer->resource)==wl_resource_get_client(wm->panel->layer->resource)) {
-		// Labels stay above card pixels and below the interactive shell.
-		slot=&wm->pin_label;
-		tree=wm->pin.tree;
 	} else if (strcmp(layer->namespace, "mothership-node-switcher") == 0 && wm->panel &&
 			wl_resource_get_client(layer->resource) == wl_resource_get_client(wm->panel->layer->resource)) {
 		slot = &wm->node_switcher;
@@ -673,7 +658,7 @@ static void on_new_panel(struct wl_listener *listener, void *data) {
 		return;
 	}
 	panel->paint_only = slot!=&wm->panel;
-	panel->compact = slot==&wm->node_telemetry || slot==&wm->pin_label;
+	panel->compact = slot==&wm->node_telemetry;
 	panel->slot = slot;
 	*slot = panel;
 	panel->wm = wm;
@@ -740,12 +725,9 @@ static void pin_draw(struct nested *,struct timespec);
 static void pin_forget(struct nested *,struct xdg_view *);
 static bool pin_ready(const struct nested *);
 static void pin_replay(struct nested *);
-static void pin_metadata_changed(struct xdg_view *);
-static bool pin_hit(struct nested *,double,double);
-static enum pin_action pin_action_at(struct nested *,double,double,uint64_t *);
-static uint64_t pin_hover_target(struct nested *);
+static uint64_t pin_at(struct nested *,double,double);
 static void pin_grab(struct nested *,enum nested_move_phase,double,double);
-static void select_projection(struct nested *,bool);
+static void select_projection(struct nested *);
 static void apply_view_clip(struct xdg_view *);
 static bool is_flow(struct nested *);
 static bool is_stage(struct nested *);
@@ -824,7 +806,7 @@ static void reveal_frame(struct nested *wm,struct timespec now) {
 	if(t>=1) {
 		wm->revealing=false;
 		for(int i=0;i<wm->visible_count;i++) apply_view_clip(wm->slots[i]);
-		select_projection(wm,false);
+		select_projection(wm);
 		return;
 	}
 	// Grow one centered viewport clip in logical coords. With fractional
@@ -840,7 +822,7 @@ static bool picker_protocol(struct nested *wm) {
 	return wm->map_pointer && wl_resource_get_version(wm->map_pointer)>=11;
 }
 static bool picker_scope(struct nested *wm) {
-	return wm->domain_active && !wm->revealing && !wm->overview_active &&
+	return wm->domain_active && !wm->revealing &&
 		(!wm->home_active || wm->default_node_active);
 }
 static void notify_window_count(struct nested *wm) {
@@ -853,7 +835,7 @@ static void notify_window_count(struct nested *wm) {
 
 static bool node_strip_active(struct nested *wm) {
 	return wm->node_strip.width>0 && wm->panel && wm->panel->layer->surface->mapped &&
-		wm->domain_active && !wm->revealing && !wm->overview_active &&
+		wm->domain_active && !wm->revealing &&
 		(!wm->home_active || wm->default_node_active);
 }
 
@@ -1428,7 +1410,7 @@ static void on_frame(struct wl_listener *listener, void *data) {
 	if(timed) flow_reorder_frame(wm,now);
 	if (timed) {reveal_frame(wm,now);flow_slide_frame(wm,now);mode_slide_frame(wm,now);maximize_frame(wm,now);stage_scale_frame(wm,now);strip_draw(wm,now);pin_draw(wm,now);picker_draw(wm);picker_focus_draw(wm,now);group_frame(wm,now);tray_flights_frame(wm,now);}
 	enum video_frost_result frost=FROST_OFF;
-	if (wm->video_frost_requested && wm->overview_active && wm->map_hud &&
+	if (wm->video_frost_requested && home_fleet(wm) && wm->map_hud &&
 			wm->map_hud->layer->surface->mapped && wm->wallpaper)
 		frost=video_frost_update(wm->video_frost,wm->wallpaper->layer->surface,
 			wm->parent_window.width,wm->parent_window.height,wm->video_frost_margin);
@@ -1441,8 +1423,7 @@ static void on_frame(struct wl_listener *listener, void *data) {
 	};
 	for(unsigned i=0;i<SCENE_GLASS_COUNT;i++) {
 		unsigned alpha=shell_drawn?wm->scene_glass[i].alpha:0;
-		if(i==SCENE_GLASS_GRID && (wm->overview_active ||
-				(!wm->default_node_active && (!wm->domain_active || wm->home_active)))) alpha=0;
+		if(i==SCENE_GLASS_GRID && (!wm->default_node_active && (!wm->domain_active || wm->home_active))) alpha=0;
 		scene_glass_trace|=scene_glass_update(wm->scene_glass[i].glass,wm->scene_glass[i].box,alpha,
 			wm->drag!=NULL,wl_display_get_event_loop(wm->server),
 			below_shell,sizeof below_shell/sizeof below_shell[0]);
@@ -1475,7 +1456,7 @@ static void on_frame(struct wl_listener *listener, void *data) {
 }
 
 static bool named_view(struct nested *wm) {
-	return wm->domain_active && !wm->home_active && !wm->overview_active;
+	return wm->domain_active && !wm->home_active;
 }
 
 static bool node_view(struct nested *wm) {
@@ -1864,7 +1845,7 @@ static struct nested_hit hit_view(void *data, double x, double y) {
 		x, y, &hit.x, &hit.y);
 	if (node == NULL) {
 		if (wm->revealing) return hit;
-		if (pin_hit(wm,x,y)) {
+		if (pin_at(wm,x,y)) {
 			// The pin never forwards input to its app and never takes focus.
 			hit.handle=&wm->pin;
 			hit.pin=hit.defer_move_focus=true;
@@ -2055,9 +2036,8 @@ static void resize_update(struct nested *wm,enum nested_move_phase phase,double 
 static void start_view_move(void *data, struct nested_hit hit, double x, double y) {
 	struct nested *wm = data;
 	if(hit.pin) {
-		wm->pin.grab=pin_action_at(wm,x,y,&wm->pin.grabbed_id);
+		wm->pin.grabbed_id=pin_at(wm,x,y);
 		wm->pin.moved=false;
-		wm->pin.grab_box=wm->pin.box;
 		wm->pin.grab_x=x;wm->pin.grab_y=y;
 		return;
 	}
@@ -2092,7 +2072,7 @@ static void start_view_move(void *data, struct nested_hit hit, double x, double 
 static void update_view_move(void *data, enum nested_move_phase phase, double x, double y) {
 	struct nested *wm = data;
 	if (wm->resize.view) {resize_update(wm,phase,x,y);return;}
-	if(wm->pin.grab!=PIN_NONE) {pin_grab(wm,phase,x,y);return;}
+	if(wm->pin.grabbed_id) {pin_grab(wm,phase,x,y);return;}
 	if(wm->group_grab.source) {group_drag_update(wm,phase,x,y);return;}
 	if (phase!=MOVE_UPDATE) {
 		if(wm->drag && wm->output) wlr_output_schedule_frame(wm->output);
@@ -2398,31 +2378,25 @@ static void map_pointer_set_zoom(struct wl_client *client,struct wl_resource *re
 	(void)client;
 	struct nested *wm=wl_resource_get_user_data(resource);
 	if (wm->map_pointer!=resource || margin>96) return;
-	if (!enabled) nested_seat_cancel_map_pointer(wm->seat);
-	wm->map_zoom_enabled=enabled!=0;
-	nested_seat_map_home(wm->seat,wm->map_zoom_enabled);
-	wm->map_zoom_margin=(int)margin;
+	if (!enabled) {
+		nested_seat_cancel_map_pointer(wm->seat);
+		pin_reset_layout(wm);
+	}
+	wm->fleet_input_enabled=enabled!=0;
+	wm->fleet_margin=(int)margin;
 }
 
 static bool map_target(struct nested *wm,struct wlr_surface *panel) {
-	return wm->map_zoom_enabled && wm->overview_active && wm->map_pointer &&
-		wm->panel && panel==wm->panel->layer->surface && wm->map_hud &&
+	return wm->fleet_input_enabled && home_fleet(wm) && wm->map_pointer &&
+		wm->panel && !wm->panel->wants_keyboard && panel==wm->panel->layer->surface && wm->map_hud &&
 		wm->map_hud->layer->surface->mapped;
-}
-
-static bool map_scroll(void *data,struct wlr_surface *panel,double x,double y,double delta) {
-	struct nested *wm=data;
-	if (!map_target(wm,panel) ||
-			!map_frame_contains(wm->parent_window.width,wm->parent_window.height,wm->map_zoom_margin,x,y) ||
-			hit_view(wm,x,y).panel_keyboard==panel) return false;
-	if (delta) mothership_map_pointer_v1_send_zoom(wm->map_pointer,
-		wl_fixed_from_double(x),wl_fixed_from_double(y),wl_fixed_from_double(delta));
-	return true;
 }
 
 static bool map_contact(void *data,struct wlr_surface *panel,double x,double y,uint32_t phase) {
 	struct nested *wm=data;
-	if (phase!=MOTHERSHIP_MAP_POINTER_V1_CONTACT_PHASE_CANCEL && !map_target(wm,panel)) return false;
+	if (phase!=MOTHERSHIP_MAP_POINTER_V1_CONTACT_PHASE_CANCEL &&
+		(!map_target(wm,panel) || !map_frame_contains(wm->parent_window.width,
+			wm->parent_window.height,wm->fleet_margin,x,y) || hit_view(wm,x,y).pin)) return false;
 	if (!wm->map_pointer) return false;
 	uint32_t version=wl_resource_get_version(wm->map_pointer);
 	if (version>=MOTHERSHIP_MAP_POINTER_V1_CONTACT_SINCE_VERSION) {
@@ -2439,7 +2413,7 @@ static void map_aim(struct nested *wm,bool inside,double x,double y) {
 	if(!wm->map_pointer || !wm->map_aim_enabled) return;
 	struct wlr_surface *panel=inside?nested_seat_map_position(wm->seat,&x,&y):NULL;
 	bool valid=inside && map_target(wm,panel) &&
-		map_arcade_contains(wm->parent_window.width,wm->parent_window.height,wm->map_zoom_margin,x,y) &&
+		map_arcade_contains(wm->parent_window.width,wm->parent_window.height,wm->fleet_margin,x,y) &&
 		!hit_view(wm,x,y).surface;
 	if(valid==wm->map_aim_valid && (!valid || (wm->map_aim_x==x && wm->map_aim_y==y))) return;
 	wm->map_aim_valid=valid;wm->map_aim_x=x;wm->map_aim_y=y;
@@ -2467,6 +2441,7 @@ static void map_pointer_set_aim(struct wl_client *client,struct wl_resource *res
 	if(wm->map_pointer!=resource) return;
 	wm->map_aim_enabled=enabled!=0;
 	wm->map_aim_valid=false;
+	if(enabled) pin_hide_tiles(wm);
 	if(enabled) map_aim(wm,true,0,0);
 }
 
@@ -2594,6 +2569,7 @@ static void map_pointer_scene_glass(struct wl_client *client,struct wl_resource 
 
 static void map_pointer_group_query(struct wl_client *,struct wl_resource *,wl_fixed_t,wl_fixed_t);
 static void map_pointer_window_list(struct wl_client *,struct wl_resource *,uint32_t);
+static void map_pointer_set_pin_layout(struct wl_client *,struct wl_resource *,struct wl_array *);
 static void map_pointer_group_action(struct wl_client *,struct wl_resource *,
 	uint32_t,uint32_t,uint32_t,int32_t,int32_t,int32_t);
 static const struct mothership_map_pointer_v1_interface map_pointer_requests={
@@ -2617,6 +2593,7 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.screenshot_cancel=screenshot_cancel,.screenshot_window=screenshot_window,
 	.set_strip_hover_scale=map_pointer_set_strip_hover_scale,
 	.window_list=map_pointer_window_list,
+	.set_pin_map_layout=map_pointer_set_pin_layout,
 };
 
 static void map_pointer_gone(struct wl_resource *resource) {
@@ -2627,7 +2604,7 @@ static void map_pointer_gone(struct wl_resource *resource) {
 	}
 	if(wm->map_pointer==resource) {
 		wm->map_pointer=NULL;
-		if(wm->output && !wl_list_empty(&wm->pin.windows)) wlr_output_schedule_frame(wm->output);
+		pin_reset_layout(wm);
 		nested_seat_cancel_node_switch(wm->seat);
 		bool glass_was_active=false;
 		for(unsigned i=0;i<SCENE_GLASS_COUNT;i++) {
@@ -2645,8 +2622,7 @@ static void map_pointer_gone(struct wl_resource *resource) {
 		strip_clear(wm);
 		video_frost_hide(wm->video_frost);
 		wm->map_aim_enabled=wm->map_aim_valid=false;
-		wm->map_zoom_enabled=false;
-		nested_seat_map_home(wm->seat,false);
+		wm->fleet_input_enabled=false;
 		nested_seat_cancel_map_pointer(wm->seat);
 	}
 }
@@ -2660,12 +2636,6 @@ static void map_pointer_bind(struct wl_client *client,void *data,uint32_t versio
 static void move_cursor(void *data, bool inside, double x, double y) {
 	struct nested *wm = data;
 	wm->strip_cursor_y=inside?y:-1;
-	wm->pin.pointer_inside=inside;
-	wm->pin.pointer_x=x;
-	wm->pin.pointer_y=y;
-	if(!wm->cleaning && wm->output &&
-			pin_hover_target(wm)!=(wm->pin.hovered?wm->pin.hover_id:0))
-		wlr_output_schedule_frame(wm->output);
 	if(!wm->cleaning) map_aim(wm,inside,x,y);
 	if (wm->cursor == NULL || wm->cursor_image == NULL || wm->cleaning) {
 		return;
@@ -2824,7 +2794,6 @@ static void on_view_app_id(struct wl_listener *listener, void *data) {
 	struct xdg_view *view = wl_container_of(listener, view, app_id);
 	if (!view->wm->cleaning) {
 		if (view->catalogued) publish_app_id(view);
-		pin_metadata_changed(view);
 	}
 }
 
@@ -2851,305 +2820,174 @@ static void stage_prime(struct xdg_view *view) {
 		wlr_surface_for_each_surface(view->toplevel->base->surface,stage_send_frame,&now);
 }
 
-// --- Pinned windows ---------------------------------------------------
-// Membership is session-local. Only the visible projection has buffers,
-// hit targets or labels, and the WM keeps all client pixels and input here.
+// --- Pinned windows on Home -------------------------------------------
+// The panel places current pins using its live Node membership. Thumbnail
+// buffers and pointer handling stay on this compositor scene branch.
 static bool pin_ready(const struct nested *wm) {
 	return wm->map_pointer && wl_resource_get_version(wm->map_pointer)>=
-		MOTHERSHIP_MAP_POINTER_V1_PIN_STACK_LABEL_SINCE_VERSION;
+		MOTHERSHIP_MAP_POINTER_V1_PIN_MAP_WINDOW_SINCE_VERSION;
 }
 
-static bool pin_scene_available(const struct nested *wm) {
-	// Blank Home can keep the Overview projection after its HUD unmaps.
-	bool map_visible=wm->map_hud && wm->map_hud->layer->surface->mapped;
-	return pin_ready(wm) && !map_visible && !wm->revealing &&
-		!wm->screenshot.active && !wm->screenshot.opening;
-}
-
-static bool same_box(struct wlr_box a,struct wlr_box b) {
-	return a.x==b.x && a.y==b.y && a.width==b.width && a.height==b.height;
-}
-
-static void pin_send_label(struct xdg_view *view,struct wlr_box box) {
-	struct nested *wm=view->wm;
-	if(!pin_ready(wm) || (same_box(view->pin_label_sent,box) &&
-			(!box.width || !view->pin_label_dirty))) return;
-	view->pin_label_sent=box;
-	view->pin_label_dirty=false;
-	mothership_map_pointer_v1_send_pin_stack_label(wm->map_pointer,view->id>>32,(uint32_t)view->id,
-		box.x,box.y,box.width,box.height,
-		box.width && view->toplevel->title?view->toplevel->title:"",
-		box.width && view->toplevel->app_id?view->toplevel->app_id:"");
-}
-
-static void pin_send_control(struct nested *wm,int remaining) {
-	struct wlr_box box=wm->pin.control_box;
-	bool expanded=box.width && wm->pin.expanded;
-	if(!pin_ready(wm) || (same_box(wm->pin.sent_control,box) &&
-			wm->pin.sent_remaining==remaining && wm->pin.sent_expanded==expanded)) return;
-	wm->pin.sent_control=box;
-	wm->pin.sent_remaining=remaining;
-	wm->pin.sent_expanded=expanded;
-	mothership_map_pointer_v1_send_pin_stack_control(wm->map_pointer,box.x,box.y,box.width,box.height,
-		remaining,expanded);
+static void pin_send_membership(struct xdg_view *view,bool pinned) {
+	if(!pin_ready(view->wm)) return;
+	mothership_map_pointer_v1_send_pin_map_window(view->wm->map_pointer,
+		view->id>>32,(uint32_t)view->id,pinned);
 }
 
 static void pin_replay(struct nested *wm) {
 	struct xdg_view *view;
-	wl_list_for_each(view,&wm->pin.windows,pin_link)
-		view->pin_label_sent=(struct wlr_box){0};
-	wm->pin.sent_control=(struct wlr_box){0};
-	wm->pin.sent_remaining=0;
-	wm->pin.sent_expanded=false;
-	if(wm->output) wlr_output_schedule_frame(wm->output);
+	wl_list_for_each_reverse(view,&wm->pin.windows,pin_link) pin_send_membership(view,true);
 }
 
-static void pin_face_place(struct pin_face *face,struct wlr_box box,float scale,int header,int row) {
-	wlr_scene_node_set_enabled(&face->scene->node,box.width>0);
-	if(!box.width) return;
-	wlr_scene_node_set_position(&face->scene->node,box.x,box.y);
-	if(face->width==box.width && face->height==box.height && face->scale==scale) return;
-	if(!window_chrome_pin_face(face->scene,box.width,box.height,scale,header,row,face->highlight)) return;
-	face->width=box.width;
-	face->height=box.height;
-	face->scale=scale;
+static bool pin_scene_available(const struct nested *wm) {
+	return pin_ready(wm) && wm->output && home_fleet(wm) && wm->fleet_input_enabled &&
+		wm->panel && wm->panel->layer->surface->mapped &&
+		wm->map_hud && wm->map_hud->layer->surface->mapped &&
+		wm->pin.layout_width==wm->parent_window.width &&
+		wm->pin.layout_height==wm->parent_window.height &&
+		!wm->map_aim_enabled && !wm->revealing && !wm->screenshot.active &&
+		!wm->screenshot.opening && !wm->screenshot.pending;
 }
 
-static bool pin_view_eligible(const struct xdg_view *view) {
-	// The Default Node may have more Inbox windows than projection slots.
-	return view && view->mapped && view->tree && view->slot<0 &&
-		!(view->wm->default_node_active && !view->assigned) && !wl_list_empty(&view->pin_link);
+static bool pin_box_valid(const struct nested *wm,const struct wlr_box *box) {
+	int w=wm->parent_window.width,h=wm->parent_window.height,margin=wm->fleet_margin;
+	return box->x>=0 && box->y>=0 && box->width>=12 && box->height>=12 &&
+		box->width<=128 && box->height<=128 && (int64_t)box->x+box->width<=w &&
+		(int64_t)box->y+box->height<=h &&
+		map_frame_contains(w,h,margin,box->x,box->y) &&
+		map_frame_contains(w,h,margin,box->x+box->width,box->y) &&
+		map_frame_contains(w,h,margin,box->x,box->y+box->height) &&
+		map_frame_contains(w,h,margin,box->x+box->width,box->y+box->height);
 }
 
-static double pin_aspect(const struct xdg_view *view) {
-	const struct wlr_surface_state *surface=&view->toplevel->base->surface->current;
-	return surface->width>0 && surface->height>0?(double)surface->width/surface->height:16./9.;
+static bool pin_view_available(const struct xdg_view *view) {
+	return view && view->mapped && !view->dialog && view->tree && !wl_list_empty(&view->pin_link);
 }
 
-static void pin_clear_images(struct nested *wm,int first) {
-	for(int i=first;i<PIN_LIVE;i++) {
-		wlr_scene_node_set_enabled(&wm->pin.images[i]->node,false);
-		if(wm->pin.images[i]->buffer) wlr_scene_buffer_set_buffer(wm->pin.images[i],NULL);
-		pin_face_place(&wm->pin.faces[i],(struct wlr_box){0},0,0,0);
-	}
+static void pin_clear_tile(struct pin_tile *tile) {
+	if(!tile->id) return;
+	wlr_scene_node_set_enabled(&tile->tree->node,false);
+	wlr_scene_buffer_set_buffer(tile->image,NULL);
+	tile->id=0;
 }
 
-static void pin_clear_labels(struct nested *wm,const struct pin_item next[],int count) {
-	for(int i=0;i<wm->pin.count;i++) {
-		uint64_t id=wm->pin.items[i].id;
-		bool retained=false;
-		for(int j=0;j<count;j++) retained|=next[j].id==id;
-		if(!retained) {
-			struct xdg_view *view=find_view(wm,id);
-			if(view) pin_send_label(view,(struct wlr_box){0});
+static void pin_hide_tiles(struct nested *wm) {
+	for(int i=0;i<wm->pin.painted_count;i++) pin_clear_tile(&wm->pin.tiles[i]);
+	wm->pin.painted_count=0;
+	wm->pin.grabbed_id=0;
+}
+
+static void pin_reset_layout(struct nested *wm) {
+	wm->pin.count=0;
+	pin_hide_tiles(wm);
+}
+
+static void map_pointer_set_pin_layout(struct wl_client *client,struct wl_resource *resource,struct wl_array *tiles) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	const size_t record_size=6*sizeof(uint32_t);
+	if(resource!=wm->map_pointer || !wm->output ||
+			tiles->size%record_size || tiles->size/record_size>PIN_MAP_MAX) return;
+
+	const uint32_t *words=tiles->data;
+	int count=0;
+	for(size_t i=0;i<tiles->size/record_size;i++,words+=6) {
+		uint64_t id=((uint64_t)words[0]<<32)|words[1];
+		const struct wlr_box box={(int32_t)words[2],(int32_t)words[3],(int32_t)words[4],(int32_t)words[5]};
+		struct xdg_view *view=id?find_view(wm,id):NULL;
+		if(!view || wl_list_empty(&view->pin_link) || !pin_box_valid(wm,&box)) continue;
+		bool duplicate=false;
+		for(int j=0;j<count;j++) {
+			struct wlr_box overlap;
+			if(wm->pin.items[j].view==view ||
+					wlr_box_intersection(&overlap,&wm->pin.items[j].box,&box)) {
+				duplicate=true;
+				break;
+			}
 		}
+		if(!duplicate) wm->pin.items[count++]=(struct pin_item){view,box};
 	}
+	wm->pin.count=count;
+	wm->pin.layout_width=wm->parent_window.width;
+	wm->pin.layout_height=wm->parent_window.height;
+	wm->pin.grabbed_id=0;
+	wlr_output_schedule_frame(wm->output);
 }
 
-static void pin_collapse(struct nested *wm) {
-	wm->pin.expanded=false;
-	wm->pin.scroll_row=0;
-	wm->pin.scroll_delta=0;
+static bool pin_tile_init(struct pin_tile *tile,struct wlr_scene_tree *parent) {
+	tile->tree=wlr_scene_tree_create(parent);
+	if(!tile->tree) return false;
+	tile->face=wlr_scene_buffer_create(tile->tree,NULL);
+	tile->image=wlr_scene_buffer_create(tile->tree,NULL);
+	if(!tile->face || !tile->image) {
+		wlr_scene_node_destroy(&tile->tree->node);
+		*tile=(struct pin_tile){0};
+		return false;
+	}
+	wlr_scene_node_set_enabled(&tile->tree->node,false);
+	return true;
 }
 
-static void pin_hide(struct nested *wm) {
-	if(wm->pin.count || wm->pin.control_box.width) {
-		pin_clear_labels(wm,NULL,0);
-		pin_clear_images(wm,0);
+static void pin_draw_tile(struct nested *wm,struct pin_tile *tile,const struct pin_item *item,struct timespec *now) {
+	struct xdg_view *view=item->view;
+	struct wlr_box box=item->box;
+	if(!pin_view_available(view) || !pin_box_valid(wm,&box)) {
+		pin_clear_tile(tile);
+		return;
 	}
-	wm->pin.count=wm->pin.live=0;
-	wm->pin.box=wm->pin.control_box=(struct wlr_box){0};
-	pin_send_control(wm,0);
-	pin_collapse(wm);
-	wm->pin.hover_id=0;
-	wm->pin.hovered=false;
-	wm->pin.hover_opacity=0;
-	pin_face_place(&wm->pin.highlight,(struct wlr_box){0},0,0,0);
-	wlr_scene_node_set_enabled(&wm->pin.tree->node,false);
-}
-
-static uint64_t pin_hover_target(struct nested *wm) {
-	if(!wm->pin.pointer_inside || !wm->pin.count || wm->pin.moved) return 0;
-	double x=wm->pin.pointer_x,y=wm->pin.pointer_y,sx,sy;
-	if(!wlr_box_contains_point(&wm->pin.box,x,y)) return 0;
-	if(wlr_scene_node_at(&wm->shell_tree->node,x,y,&sx,&sy)) return 0;
-	uint64_t id;
-	pin_action_at(wm,x,y,&id);
-	return id;
-}
-
-static void pin_draw_hover(struct nested *wm,struct timespec now) {
-	uint64_t target=pin_hover_target(wm);
-	int64_t ms=now.tv_sec*1000LL+now.tv_nsec/1000000;
-	if(target && target!=wm->pin.hover_id) {
-		wm->pin.hover_id=target;
-		wm->pin.hovered=false;
-		wm->pin.hover_opacity=0;
-	}
-	if(wm->pin.hovered!=(target!=0)) {
-		wm->pin.hovered=target!=0;
-		wm->pin.hover_from=wm->pin.hover_opacity;
-		wm->pin.hover_started=ms;
-	}
-
-	struct wlr_box box={0};
-	for(int i=0;i<wm->pin.count && wm->pin.hover_id;i++) {
-		if(wm->pin.items[i].id!=wm->pin.hover_id) continue;
-		box=wm->pin.items[i].box;
-		if(wm->pin.expanded) {
-			box.x+=2;
-			box.y+=2;
-			box.width-=4;
-			box.height-=4;
+	if(!tile->tree && !pin_tile_init(tile,wm->pin.tree)) return;
+	float scale=wm->output->scale;
+	bool resized=tile->width!=box.width || tile->height!=box.height || tile->scale!=scale;
+	if(resized) {
+		if(!window_chrome_pin_tile(tile->face,box.width,box.height,scale)) {
+			pin_clear_tile(tile);
+			return;
 		}
-		break;
+		tile->width=box.width;
+		tile->height=box.height;
+		tile->scale=scale;
 	}
-	double t=wm->strip_motion?fmin(1,(ms-wm->pin.hover_started)/165.):1.;
-	double eased=t*t*(3-2*t);
-	wm->pin.hover_opacity=wm->pin.hover_from+(wm->pin.hovered-wm->pin.hover_from)*eased;
-	if(!box.width || (!target && t>=1)) {
-		wm->pin.hover_id=0;
-		box=(struct wlr_box){0};
+	if(tile->id!=view->id || tile->generation!=view->preview_generation || resized) {
+		struct wlr_surface *surface=view->toplevel->base->surface;
+		double aspect=surface->current.width>0 && surface->current.height>0?
+			(double)surface->current.width/surface->current.height:16./9.;
+		const struct wlr_box lane={2,7,box.width-5,box.height-10};
+		int width=clamp_int((int)round(lane.height*aspect),1,lane.width);
+		int height=clamp_int((int)round(lane.width/aspect),1,lane.height);
+		strip_image(tile->image,view,&lane,lane.x+(lane.width-width)/2,lane.y+(lane.height-height)/2,width,height);
+		tile->generation=view->preview_generation;
 	}
-	pin_face_place(&wm->pin.highlight,box,wm->output->scale,0,0);
-	if(box.width) {
-		wlr_scene_buffer_set_opacity(wm->pin.highlight.scene,wm->pin.hover_opacity);
-		if(t<1 && wm->pin.hover_from!=wm->pin.hovered)
-			wlr_output_schedule_frame(wm->output);
-	}
+	tile->id=view->id;
+	tile->box=box;
+	wlr_scene_node_set_position(&tile->tree->node,box.x,box.y);
+	wlr_scene_node_set_enabled(&tile->tree->node,true);
+	// Hidden clients only need frame callbacks while their tiles are visible.
+	if(view->slot<0)
+		wlr_surface_for_each_surface(view->toplevel->base->surface,stage_send_frame,now);
 }
 
 static void pin_draw(struct nested *wm,struct timespec now) {
-	if(!wm->pin.tree) return;
-	if(!pin_scene_available(wm) || wl_list_empty(&wm->pin.windows)) {
-		pin_hide(wm);
+	if(!pin_scene_available(wm)) {
+		pin_hide_tiles(wm);
 		return;
 	}
-
-	int width=clamp_int(wm->parent_window.width-2*PIN_EDGE,0,PIN_WIDTH);
-	int bottom=shell_node_dock_top(wm->parent_window.height)-PIN_RAIL_GAP;
-	bool left=wm->pin.corner==1 || wm->pin.corner==2, from_top=wm->pin.corner>=2;
-	int top=left?PIN_EDGE:PIN_TOAST_CLEAR, room=bottom-top;
-	if(width<2*PIN_CLOSE || room<PIN_HEADER+2*PIN_IMAGE_PAD+1) {
-		pin_hide(wm);
-		return;
-	}
-
-	struct xdg_view *view, *newest[PIN_LIVE];
-	int heights[PIN_LIVE], eligible=0;
-	wl_list_for_each(view,&wm->pin.windows,pin_link) {
-		if(!pin_view_eligible(view)) continue;
-		if(eligible<PIN_LIVE) {
-			newest[eligible]=view;
-			int h=(int)fmin(PIN_MAX_HEIGHT,round((width-2*PIN_IMAGE_PAD)/pin_aspect(view)));
-			heights[eligible]=PIN_HEADER+PIN_IMAGE_PAD+clamp_int(h,1,PIN_MAX_HEIGHT);
-		}
-		eligible++;
-	}
-	if(!eligible) {
-		pin_hide(wm);
-		return;
-	}
-
-	bool can_expand=room>=2*PIN_ROW+PIN_GAP;
-	int live=0, height=0;
-	while(live<eligible && live<PIN_LIVE) {
-		int next=height+(live?PIN_GAP:0)+heights[live];
-		int reserve=can_expand && live+1<eligible?PIN_GAP+PIN_ROW:0;
-		if(next+reserve>room) break;
-		height=next;
-		live++;
-	}
-	if(!live) {
-		int reserve=can_expand && eligible>1?PIN_GAP+PIN_ROW:0;
-		heights[0]=clamp_int(heights[0],1,room-reserve);
-		height=heights[0];
-		live=1;
-	}
-	int remaining=can_expand?eligible-live:0;
-	if(!remaining) pin_collapse(wm);
-
-	struct xdg_view *shown[PIN_ROWS]={0};
-	struct pin_item items[PIN_ROWS]={0};
-	int rows=0, count=live;
-	if(wm->pin.expanded) {
-		rows=clamp_int((room-PIN_ROW-PIN_GAP)/PIN_ROW,1,PIN_ROWS);
-		count=eligible<rows?eligible:rows;
-		wm->pin.scroll_max=eligible-count;
-		wm->pin.scroll_row=clamp_int(wm->pin.scroll_row,0,wm->pin.scroll_max);
-		int skip=wm->pin.scroll_row, at=0;
-		wl_list_for_each(view,&wm->pin.windows,pin_link) {
-			if(!pin_view_eligible(view)) continue;
-			if(skip>0) {skip--;continue;}
-			shown[at++]=view;
-			if(at==count) break;
-		}
-		height=count*PIN_ROW;
-	} else {
-		wm->pin.scroll_max=0;
-		for(int i=0;i<count;i++) shown[i]=newest[i];
-	}
-
-	int total=height+(remaining?PIN_ROW+PIN_GAP:0);
-	int x=left?PIN_EDGE:wm->parent_window.width-PIN_EDGE-width;
-	int y=from_top?top:bottom-total;
-	if(wm->pin.moved && wm->pin.grab==PIN_HEADER_PRESS) {
-		x=clamp_int(wm->pin.grab_box.x+wm->pin.drag_x,0,wm->parent_window.width-width);
-		y=clamp_int(wm->pin.grab_box.y+wm->pin.drag_y,PIN_EDGE,bottom-total);
-	}
-	wm->pin.box=(struct wlr_box){x,y,width,total};
-	wm->pin.control_box=(struct wlr_box){0};
-	if(remaining) wm->pin.control_box=(struct wlr_box){x,from_top?y+height+PIN_GAP:y,width,PIN_ROW};
-	int content_y=y+(remaining && !from_top?PIN_ROW+PIN_GAP:0);
-	struct wlr_box menu=wm->pin.expanded?(struct wlr_box){x,content_y,width,height}:(struct wlr_box){0};
-	pin_face_place(&wm->pin.menu,menu,wm->output->scale,0,PIN_ROW);
-	pin_face_place(&wm->pin.control,wm->pin.control_box,wm->output->scale,0,0);
-	wm->pin.live=wm->pin.expanded?0:live;
-	for(int i=0,offset=0;i<count;i++) {
-		int index=from_top && !wm->pin.expanded?count-i-1:i;
-		int h=wm->pin.expanded?PIN_ROW:heights[index];
-		struct wlr_box box={x,content_y+offset,width,h};
-		items[i]=(struct pin_item){shown[index]->id,box};
-		if(!wm->pin.expanded) {
-			struct wlr_scene_buffer *image=wm->pin.images[i];
-			pin_face_place(&wm->pin.faces[i],box,wm->output->scale,PIN_HEADER,0);
-			struct wlr_box lane={x+PIN_IMAGE_PAD,box.y+PIN_HEADER,width-2*PIN_IMAGE_PAD,
-				h-PIN_HEADER-PIN_IMAGE_PAD};
-			int image_w=clamp_int((int)round(lane.height*pin_aspect(shown[index])),1,lane.width);
-			strip_image(image,shown[index],&lane,lane.x+(lane.width-image_w)/2,lane.y,image_w,lane.height);
-			wlr_surface_for_each_surface(shown[index]->toplevel->base->surface,stage_send_frame,&now);
-		}
-		offset+=h+(wm->pin.expanded?0:PIN_GAP);
-	}
-	pin_clear_images(wm,wm->pin.live);
-	pin_clear_labels(wm,items,count);
-	memcpy(wm->pin.items,items,sizeof(items));
-	wm->pin.count=count;
-	for(int i=0;i<count;i++) {
-		int index=from_top && !wm->pin.expanded?count-i-1:i;
-		struct wlr_box label=items[i].box;
-		if(!wm->pin.expanded) label.height=PIN_HEADER;
-		pin_send_label(shown[index],label);
-	}
-	pin_send_control(wm,remaining);
-	pin_draw_hover(wm,now);
-	wlr_scene_node_set_enabled(&wm->pin.tree->node,true);
+	for(int i=0;i<wm->pin.count;i++) pin_draw_tile(wm,&wm->pin.tiles[i],&wm->pin.items[i],&now);
+	for(int i=wm->pin.count;i<wm->pin.painted_count;i++) pin_clear_tile(&wm->pin.tiles[i]);
+	wm->pin.painted_count=wm->pin.count;
 }
 
 static void pin_forget(struct nested *wm,struct xdg_view *view) {
 	if(wl_list_empty(&view->pin_link)) return;
 	wl_list_remove(&view->pin_link);
 	wl_list_init(&view->pin_link);
+	for(int i=0;i<wm->pin.count;i++)
+		if(wm->pin.items[i].view==view) wm->pin.items[i].view=NULL;
+	for(int i=0;i<wm->pin.painted_count;i++)
+		if(wm->pin.tiles[i].id==view->id) pin_clear_tile(&wm->pin.tiles[i]);
+	if(wm->pin.grabbed_id==view->id) wm->pin.grabbed_id=0;
 	if(wm->cleaning) return;
-	pin_send_label(view,(struct wlr_box){0});
+	pin_send_membership(view,false);
 	if(wm->output) wlr_output_schedule_frame(wm->output);
-}
-
-static void pin_metadata_changed(struct xdg_view *view) {
-	if(wl_list_empty(&view->pin_link)) return;
-	view->pin_label_dirty=true;
-	if(view->pin_label_sent.width && view->wm->output)
-		wlr_output_schedule_frame(view->wm->output);
 }
 
 static bool pin_toggle(void *data,struct wlr_surface *surface) {
@@ -3160,6 +2998,7 @@ static bool pin_toggle(void *data,struct wlr_surface *surface) {
 		pin_forget(wm,view);
 	} else {
 		wl_list_insert(&wm->pin.windows,&view->pin_link);
+		pin_send_membership(view,true);
 		mothership_map_pointer_v1_send_pin_stack_added(wm->map_pointer,view->id>>32,(uint32_t)view->id,
 			view->toplevel->title?view->toplevel->title:"",
 			view->toplevel->app_id?view->toplevel->app_id:"");
@@ -3169,108 +3008,28 @@ static bool pin_toggle(void *data,struct wlr_surface *surface) {
 	return true;
 }
 
-static enum pin_action pin_action_at(struct nested *wm,double x,double y,uint64_t *id) {
-	*id=0;
-	if(!pin_scene_available(wm)) return PIN_NONE;
-	if(wlr_box_contains_point(&wm->pin.control_box,x,y)) return PIN_MORE;
-	for(int i=0;i<wm->pin.count;i++) {
-		struct pin_item item=wm->pin.items[i];
-		if(!wlr_box_contains_point(&item.box,x,y)) continue;
-		if(!pin_view_eligible(find_view(wm,item.id))) return PIN_NONE;
-		*id=item.id;
-		if(!wm->pin.live || y<item.box.y+PIN_HEADER) {
-			if(x>=item.box.x+item.box.width-PIN_CLOSE) return PIN_REMOVE;
-			if(wm->pin.live) return PIN_HEADER_PRESS;
-		}
-		return PIN_OPEN;
+static uint64_t pin_at(struct nested *wm,double x,double y) {
+	double seat_x,seat_y;
+	if(!wm->pin.painted_count || !pin_scene_available(wm) || wm->panel->wants_keyboard ||
+			nested_seat_map_position(wm->seat,&seat_x,&seat_y)!=wm->panel->layer->surface) return 0;
+	for(int i=0;i<wm->pin.painted_count;i++) {
+		struct pin_tile *tile=&wm->pin.tiles[i];
+		struct wlr_box box=tile->box;
+		if(!tile->id || !wlr_box_contains_point(&box,x,y)) continue;
+		double diag=x-box.x+y-box.y;
+		if(diag<WINDOW_PIN_TILE_CUT || diag>box.width+box.height-WINDOW_PIN_TILE_CUT) continue;
+		return pin_view_available(find_view(wm,tile->id))?tile->id:0;
 	}
-	return PIN_NONE;
-}
-
-static bool pin_hit(struct nested *wm,double x,double y) {
-	uint64_t id;
-	return pin_action_at(wm,x,y,&id)!=PIN_NONE;
-}
-
-static bool pin_dismiss(void *data) {
-	struct nested *wm=data;
-	if(!wm->pin.expanded) return false;
-	pin_collapse(wm);
-	if(wm->output) wlr_output_schedule_frame(wm->output);
-	return true;
+	return 0;
 }
 
 static void pin_grab(struct nested *wm,enum nested_move_phase phase,double x,double y) {
-	if(phase==MOVE_UPDATE) {
-		double dx=x-wm->pin.grab_x,dy=y-wm->pin.grab_y;
-		if(!wm->pin.moved && hypot(dx,dy)<PIN_DRAG) return;
-		wm->pin.moved=true;
-		if(wm->pin.grab==PIN_HEADER_PRESS) {
-			wm->pin.drag_x=(int)round(dx);
-			wm->pin.drag_y=(int)round(dy);
-			wlr_output_schedule_frame(wm->output);
-		}
-		return;
-	}
-
-	enum pin_action grab=wm->pin.grab;
-	bool moved=wm->pin.moved;
-	wm->pin.grab=PIN_NONE;
-	wm->pin.moved=false;
-	wlr_output_schedule_frame(wm->output);
-	if(phase==MOVE_CANCEL) return;
-	if(moved) {
-		if(grab==PIN_HEADER_PRESS) {
-			bool left=x<wm->parent_window.width/2.,top=y<wm->parent_window.height/2.;
-			wm->pin.corner=top?(left?2:3):(left?1:0);
-		}
-		return;
-	}
-	uint64_t id;
-	enum pin_action release=pin_action_at(wm,x,y,&id);
-	if(id!=wm->pin.grabbed_id || release==PIN_NONE) return;
-	if(grab==PIN_MORE && release==PIN_MORE) {
-		if(!pin_dismiss(wm)) wm->pin.expanded=true;
-	} else if(grab==PIN_REMOVE && release==PIN_REMOVE) {
-		struct xdg_view *view=find_view(wm,id);
-		pin_forget(wm,view);
-		place_view(view);
-	} else if((grab==PIN_OPEN || grab==PIN_HEADER_PRESS) &&
-			(release==PIN_OPEN || release==PIN_HEADER_PRESS)) {
-		pin_dismiss(wm);
+	if(hypot(x-wm->pin.grab_x,y-wm->pin.grab_y)>=PIN_CLICK_SLOP) wm->pin.moved=true;
+	if(phase==MOVE_UPDATE) return;
+	uint64_t id=wm->pin.grabbed_id;
+	wm->pin.grabbed_id=0;
+	if(phase==MOVE_DROP && !wm->pin.moved && hit_view(wm,x,y).pin && pin_at(wm,x,y)==id)
 		mothership_map_pointer_v1_send_pin_activate(wm->map_pointer,id>>32,(uint32_t)id);
-	}
-}
-
-static bool pin_scroll(struct nested *wm,double x,double y,unsigned axis,double delta) {
-	if(!pin_hit(wm,x,y)) return false;
-	if(wm->pin.expanded && !wlr_box_contains_point(&wm->pin.control_box,x,y) &&
-			axis==WL_POINTER_AXIS_VERTICAL_SCROLL && delta) {
-		const double step=12;
-		wm->pin.scroll_delta+=delta;
-		int rows=(int)(wm->pin.scroll_delta/step);
-		wm->pin.scroll_delta-=rows*step;
-		int next=clamp_int(wm->pin.scroll_row+rows,0,wm->pin.scroll_max);
-		if(next!=wm->pin.scroll_row) {
-			wm->pin.scroll_row=next;
-			wlr_output_schedule_frame(wm->output);
-		}
-	}
-	return true;
-}
-
-static bool pin_scene_init(struct nested *wm) {
-	for(int i=0;i<PIN_LIVE;i++) {
-		wm->pin.faces[i].scene=wlr_scene_buffer_create(wm->pin.tree,NULL);
-		wm->pin.images[i]=wlr_scene_buffer_create(wm->pin.tree,NULL);
-		if(!wm->pin.faces[i].scene || !wm->pin.images[i]) return false;
-	}
-	wm->pin.menu.scene=wlr_scene_buffer_create(wm->pin.tree,NULL);
-	wm->pin.control.scene=wlr_scene_buffer_create(wm->pin.tree,NULL);
-	wm->pin.highlight.scene=wlr_scene_buffer_create(wm->pin.tree,NULL);
-	wm->pin.highlight.highlight=true;
-	wlr_scene_node_set_enabled(&wm->pin.tree->node,false);
-	return wm->pin.menu.scene && wm->pin.control.scene && wm->pin.highlight.scene;
 }
 
 static bool tray_closing(struct nested *wm) {
@@ -3846,7 +3605,7 @@ static void refresh_home(struct nested *wm) {
 	for(int i=0;i<NODE_WINDOWS;++i)
 		if(old[i] && old[i]->slot<0)
 			nested_seat_forget(wm->seat,old[i]->toplevel->base->surface,target);
-	if(!previous && target)nested_seat_switch(wm->seat,target,false);
+	if(!previous && target)nested_seat_switch(wm->seat,target);
 	if(wm->drag && wm->drag->slot<0)wm->drag=NULL;
 	refresh_blank_shell(wm);
 	nested_seat_refresh(wm->seat);
@@ -4048,7 +3807,7 @@ static void strip_focus_view(struct nested *wm,struct xdg_view *v) {
 	if(named_view(wm) && wm->layout==STACK) project_named(wm,wm->members,false);
 	else wm->focused=v;
 	if(expand_stage) present_stage(wm);
-	nested_seat_switch(wm->seat,surface,false);
+	nested_seat_switch(wm->seat,surface);
 	if((is_flow(wm) || is_stage(wm)) && !wm->stage_flight_count)
 		for(int j=0;j<n;j++) if(anchors[j].width>0)
 			tray_flight_start(wm,restoring[j],j,true,anchors[j]);
@@ -4191,11 +3950,30 @@ static void group_frame(struct nested *wm,struct timespec now) {
 	struct xdg_view *joining=find_view(wm,wm->group_join.id);
 	if((group_large(wm) || wm->group_grab.beam) && !wm->revealing && drag && drag->slot>=0 && wm->group_grab.moved) {
 		if(wm->group_grab.tray) {
-			const int w=66,h=38;
-			int x=clamp_int(wm->group_grab.x+12,0,lane.width-w);
-			int y=clamp_int(wm->group_grab.y-h-12,0,lane.height-h);
-			ghost=strip_image(wm->group_ghost,drag,&lane,x,y,w,h);
-			if(ghost)wlr_scene_buffer_set_opacity(wm->group_ghost,.82);
+			struct rect *from=&wm->group_grab.pickup;
+			if(!from->width) {
+				struct wlr_scene_buffer *image=wm->preview[drag->slot].image;
+				int ix,iy;
+				if(wlr_scene_node_coords(&image->node,&ix,&iy) &&
+						image->dst_width>0 && image->dst_height>0) {
+					*from=(struct rect){ix,iy,image->dst_width,image->dst_height};
+				} else {
+					*from=(struct rect){wm->group_grab.x,wm->group_grab.y,66,38};
+				}
+				wm->group_grab.pickup_started=ms;
+			}
+			double scale=fmin(66./from->width,38./from->height);
+			int width=fmax(1,round(from->width*scale));
+			int height=fmax(1,round(from->height*scale));
+			int x=clamp_int(wm->group_grab.x+12,0,lane.width-width);
+			int y=clamp_int(wm->group_grab.y-height-12,0,lane.height-height);
+			double t=wm->strip_motion?fmin(1.,(ms-wm->group_grab.pickup_started)/120.):1.;
+			double eased=stage_ease(t);
+			ghost=strip_image(wm->group_ghost,drag,&lane,
+				preview_mix(from->x,x,eased),preview_mix(from->y,y,eased),
+				preview_mix(from->width,width,eased),preview_mix(from->height,height,eased));
+			if(ghost)wlr_scene_buffer_set_opacity(wm->group_ghost,1-.18*eased);
+			advance=t<1;
 		}
 		struct xdg_view *target=find_view(wm,wm->group_grab.target);
 		if(group_can_join(wm,drag,target)) {
@@ -4208,7 +3986,7 @@ static void group_frame(struct nested *wm,struct timespec now) {
 			}
 			outline=r.width>0 && r.height>0;
 			if(outline) strip_focus_marks(wm->group_marks,&lane,r.x,r.y,r.width,r.height,ready?1.:.3);
-			advance=!ready;
+			advance|=!ready;
 		}
 	} else if(group_large(wm) && !wm->revealing && joining && joining->slot>=0 && group_visible(joining)) {
 		if(wm->group_join.started<0)wm->group_join.started=ms;
@@ -4382,7 +4160,6 @@ static void map_pointer_window_pick(struct wl_client *client,struct wl_resource 
 
 static bool scroll_flow(void *data,double x,double y,unsigned axis,double delta) {
 	struct nested *wm=data;
-	if(pin_scroll(wm,x,y,axis,delta)) return true;
 	if (!is_flow(wm) || wm->revealing || !delta || (wm->focused && wm->focused->maximized)) return false;
 	if(wm->maximize.view) return true;
 	if (axis==WL_POINTER_AXIS_HORIZONTAL_SCROLL &&
@@ -4665,7 +4442,7 @@ static void set_view_maximized(struct xdg_view *v,bool maximized) {
 		stage_scale_draw_box(&wm->maximize.sprite,wm->maximize.painted);
 	}
 	wlr_output_schedule_frame(wm->output);
-	nested_seat_switch(wm->seat,surface,false);
+	nested_seat_switch(wm->seat,surface);
 }
 
 static void activate_chrome(void *data,struct nested_hit hit) {
@@ -4692,7 +4469,7 @@ static void activate_chrome(void *data,struct nested_hit hit) {
 		wm->flow_sliding=false;
 		mode_slide_begin(wm,v,previous);
 	}
-	nested_seat_switch(wm->seat,hit.toplevel,false);
+	nested_seat_switch(wm->seat,hit.toplevel);
 }
 
 static struct wlr_surface *node_panel_key(void *data,uint32_t key) {
@@ -4702,10 +4479,9 @@ static struct wlr_surface *node_panel_key(void *data,uint32_t key) {
 		wl_resource_get_version(wm->map_pointer)<MOTHERSHIP_MAP_POINTER_V1_NODE_APPS_SINCE_VERSION) return NULL;
 	if(key) {
 		if(wm->panel->wants_keyboard)return NULL;
-		if(key==KEY_S && !wm->default_node_active && !wm->overview_active &&
+		if(key==KEY_S && !wm->default_node_active &&
 			wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_NODE_SAVE_LOADOUT_SINCE_VERSION)
 			mothership_map_pointer_v1_send_node_save_loadout(wm->map_pointer);
-		else if(key==KEY_A) mothership_map_pointer_v1_send_node_apps(wm->map_pointer);
 		else if(key==KEY_N &&
 			wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_NODE_NOTIFICATIONS_SINCE_VERSION)
 			mothership_map_pointer_v1_send_node_notifications(wm->map_pointer);
@@ -4741,7 +4517,7 @@ static bool node_switch(void *data, enum node_switch_action action) {
 		!wm->screenshot.opening && !wm->screenshot.pending && !wm->screenshot.active &&
 		!wm->picker_count && !wm->picker_keyboard && !wm->map_aim_enabled &&
 		wm->panel && wm->panel->layer->surface->mapped &&
-		(!wm->panel->wants_keyboard || wm->overview_active);
+		!wm->panel->wants_keyboard;
 	if (action == NODE_SWITCH_COMMIT)
 		mothership_map_pointer_v1_send_node_switch_finish(wm->map_pointer, ready);
 	else if (ready)
@@ -4751,20 +4527,18 @@ static bool node_switch(void *data, enum node_switch_action action) {
 
 static void home_key_tap(void *data) {
 	struct nested *wm=data;
-	bool map=wm->overview_active && wm->map_zoom_enabled && wm->map_hud &&
-		wm->map_hud->layer->surface->mapped;
 	if(!wm->map_pointer || wm->revealing ||
-		(!map && !wm->default_node_active && (!wm->domain_active || wm->home_active))) return;
+		(!wm->default_node_active && (!wm->domain_active || wm->home_active))) return;
 	if (wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_HOME_TAP_SINCE_VERSION)
 		mothership_map_pointer_v1_send_home_tap(wm->map_pointer);
 }
 
-static void select_projection(struct nested *wm, bool keep_panel) {
+static void select_projection(struct nested *wm) {
 	wm->drag = NULL;
 	struct xdg_view *v;
 	wl_list_for_each(v,&wm->views,link) v->focus_on_show=false;
 	position_panel(wm->panel);
-	nested_seat_switch(wm->seat, view_target(wm), keep_panel);
+	nested_seat_switch(wm->seat, view_target(wm));
 	refresh_blank_shell(wm);
 }
 
@@ -4808,8 +4582,8 @@ static int on_domain_fd(int fd, uint32_t mask, void *data) {
 		domain_send(wm,"applied",serial);
 		return 0;
 	}
-	if (strcmp(op,"prepare") == 0 && wm->overview_active && strtok_r(NULL," ",&tail)==NULL) {
-		// Prepare confirms a live Overview without changing projection, app
+	if (strcmp(op,"prepare") == 0 && home_fleet(wm) && strtok_r(NULL," ",&tail)==NULL) {
+		// Prepare confirms a live Home without changing projection, app
 		// layout or input. Desktopd resolves live members again at reveal.
 		domain_send(wm,"applied",serial);
 		return 0;
@@ -4817,14 +4591,15 @@ static int on_domain_fd(int fd, uint32_t mask, void *data) {
 	if (strcmp(op,"reveal")==0) {
 		struct domain_member members[NODE_WINDOWS]={0};
 		enum node_layout mode;
-		if(!wm->overview_active || !read_layout(strtok_r(NULL," ",&tail),&mode) ||
+		if(!home_fleet(wm) || !read_layout(strtok_r(NULL," ",&tail),&mode) ||
 				!read_members(&tail,members)) {
 			domain_disconnect(wm);
 			return 0;
 		}
 		wm->strip_offset=0;
 		wm->cycle_count=0;picker_hide(wm);
-		wm->default_node_active=wm->home_active=wm->overview_active=false;
+		wm->default_node_active=wm->home_active=false;
+		pin_reset_layout(wm);
 		wm->domain_active=true;
 		wm->layout=mode;
 		wm->revealing=true;
@@ -4833,7 +4608,7 @@ static int on_domain_fd(int fd, uint32_t mask, void *data) {
 		wm->aperture=(struct wlr_box){wm->parent_window.width/2,wm->parent_window.height/2,1,1};
 		project_named(wm,members,true);
 		wm->drag=NULL;
-		nested_seat_switch(wm->seat,NULL,false);
+		nested_seat_switch(wm->seat,NULL);
 		refresh_blank_shell(wm);
 		position_panel(wm->panel);
 		wlr_output_schedule_frame(wm->output);
@@ -4845,7 +4620,7 @@ static int on_domain_fd(int fd, uint32_t mask, void *data) {
 		wm->revealing=false;
 		for(int i=0;i<wm->visible_count;i++) apply_view_clip(wm->slots[i]);
 	}
-	if (strcmp(op, "home") == 0 || strcmp(op, "home_node") == 0 || strcmp(op, "home_node_window") == 0) {
+	if (strcmp(op, "home") == 0 || strcmp(op, "overview") == 0 || strcmp(op, "home_node") == 0 || strcmp(op, "home_node_window") == 0) {
 		wm->strip_offset=0;
 		wm->cycle_count=0;picker_hide(wm);
 		bool with_target=strcmp(op,"home_node_window")==0;
@@ -4864,10 +4639,10 @@ static int on_domain_fd(int fd, uint32_t mask, void *data) {
 		clear_slots(wm);
 		wm->default_node_active=default_node;
 		wm->home_active = true;
-		wm->overview_active = false;
+		if(default_node) pin_reset_layout(wm);
 		wm->layout=mode;
 		project_home(wm,true);
-		select_projection(wm, false);
+		select_projection(wm);
 		focus_preferred(wm,preferred);
 		domain_send(wm, "applied", serial);
 		return 0;
@@ -4893,7 +4668,6 @@ static int on_domain_fd(int fd, uint32_t mask, void *data) {
 		for(int i=0;i<count;i++) if(views[i] && views[i]->assigned) {
 			views[i]->assigned=false;
 			reset_node_geometry(views[i]);
-			pin_metadata_changed(views[i]);
 		}
 		if(project) refresh_named(wm,members);
 		if(wm->home_active) refresh_home(wm);
@@ -4914,7 +4688,6 @@ static int on_domain_fd(int fd, uint32_t mask, void *data) {
 		if (view != NULL) {
 			view->assigned = true;
 			view->home_order = 0;
-			pin_metadata_changed(view);
 			if (wm->home_active) {
 				refresh_home(wm);
 			}
@@ -4925,13 +4698,7 @@ static int on_domain_fd(int fd, uint32_t mask, void *data) {
 		domain_send(wm, "applied", serial);
 		return 0;
 	}
-	if (strcmp(op, "overview") == 0 && strtok_r(NULL, " ", &tail) == NULL) {
-		clear_slots(wm);
-		wm->strip_offset=0;
-		wm->cycle_count=0;picker_hide(wm);
-		wm->default_node_active=wm->home_active = false;
-		wm->overview_active = true;
-	} else if (strcmp(op, "layout") == 0 && node_view(wm)) {
+	if (strcmp(op, "layout") == 0 && node_view(wm)) {
 		if (!read_layout(strtok_r(NULL, " ", &tail), &wm->layout) ||
 				strtok_r(NULL, " ", &tail) != NULL) {
 			domain_disconnect(wm);
@@ -4972,7 +4739,7 @@ static int on_domain_fd(int fd, uint32_t mask, void *data) {
 		wm->strip_offset=0;
 		wm->cycle_count=0;picker_hide(wm);
 		wm->default_node_active=wm->home_active = false;
-		wm->overview_active = false;
+		pin_reset_layout(wm);
 		wm->domain_active = true;
 		wm->layout = mode;
 		project_named(wm, members,true);
@@ -4980,7 +4747,7 @@ static int on_domain_fd(int fd, uint32_t mask, void *data) {
 		domain_disconnect(wm);
 		return 0;
 	}
-	select_projection(wm, wm->map_zoom_enabled && strcmp(op, "overview") == 0);
+	select_projection(wm);
 	focus_preferred(wm,preferred);
 	domain_send(wm, "applied", serial);
 	return 0;
@@ -5313,7 +5080,6 @@ static void on_view_title(struct wl_listener *listener,void *data) {
 	struct xdg_view *view=wl_container_of(listener,view,title);
 	if (!view->wm->cleaning) {
 		if(view->slot>=0) place_view(view);
-		pin_metadata_changed(view);
 	}
 }
 
@@ -5342,8 +5108,8 @@ static void on_view_commit(struct wl_listener *listener, void *data) {
 		if (place_dialogs(view->wm)) nested_seat_refresh_dialog(view->wm->seat);
 	} else place_view(view);
 	if (view->slot>=0 && node_strip_active(view->wm)) wlr_output_schedule_frame(view->wm->output);
-	if(!wl_list_empty(&view->pin_link) && view->wm->output)
-		for(int i=0;i<view->wm->pin.live;i++) if(view->wm->pin.items[i].id==view->id) {
+	if(!wl_list_empty(&view->pin_link) && pin_scene_available(view->wm))
+		for(int i=0;i<view->wm->pin.painted_count;i++) if(view->wm->pin.tiles[i].id==view->id) {
 			wlr_output_schedule_frame(view->wm->output);
 			break;
 		}
@@ -5517,7 +5283,7 @@ static int idle_check(void *data) {
 
 static bool create_input_seat(struct nested *wm,struct wl_display *parent) {
 	wm->seat=nested_seat_create(wm->server,parent,parent?wlr_wl_output_get_surface(wm->output):NULL,
-		hit_view,remember_focus,move_cursor,start_view_move,update_view_move,map_scroll,map_contact,
+		hit_view,remember_focus,move_cursor,start_view_move,update_view_move,map_contact,
 		map_weapon,activate_chrome,scroll_flow,scroll_node_strip,cycle_window,home_key_tap,node_panel_key,node_number,
 		node_switch,close_focused_window,reorder_focused_window,render_capture_key,wm);
 	if (!wm->seat) return false;
@@ -5525,7 +5291,7 @@ static bool create_input_seat(struct nested *wm,struct wl_display *parent) {
 	nested_seat_screenshot_bind(wm->seat, screenshot_key, screenshot_abort, wm);
 	nested_seat_move_bind(wm->seat, move_focused_window);
 	nested_seat_activity_bind(wm->seat, seat_activity);
-	nested_seat_pin_bind(wm->seat,pin_toggle,pin_dismiss);
+	nested_seat_pin_bind(wm->seat,pin_toggle);
 	wm->last_input_ms=monotonic_ms();
 	wm->idle_timer=wl_event_loop_add_timer(wl_display_get_event_loop(wm->server),idle_check,wm);
 	if(wm->idle_timer) wl_event_source_timer_update(wm->idle_timer,IDLE_CHECK_MS);
@@ -5828,7 +5594,6 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 			wm.pin.tree == NULL) {
 		goto done;
 	}
-	if(!pin_scene_init(&wm)) goto done;
 	wm.node_strip_tree=wlr_scene_tree_create(&wm.scene->tree);
 	if(!wm.node_strip_tree)goto done;
 	wm.node_switcher_tree = wlr_scene_tree_create(&wm.scene->tree);
@@ -5952,7 +5717,7 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 		wm.domain_source = wl_event_loop_add_fd(loop, wm.domain_fd,
 			WL_EVENT_READABLE, on_domain_fd, &wm);
 		wm.domain_active = wm.home_active = true;
-		nested_seat_switch(wm.seat, NULL, false);
+		nested_seat_switch(wm.seat, NULL);
 		if (wm.domain_source == NULL || !domain_send(&wm, "ready_window_focus", 0)) {
 			goto done;
 		}

@@ -2,12 +2,13 @@
 #define MOTHERSHIP_SHELL_PAINT_H
 
 #include <gtk/gtk.h>
+#include <math.h>
 #include "../../internal/wayland/map-frame.h"
 
 GtkWindow *paint_only_layer(const char *name, const char *title,
 	GtkDrawingAreaDrawFunc draw, GtkWidget **canvas);
 
-// Grow toward the outside so the old interior painted edge and grid gap
+// Grow toward the outside so the interior painted edge and content clearance
 // remain unchanged on straight segments and on the 45-degree corners.
 #define MAP_PERIMETER_WIDTH 1.5
 #define MAP_PERIMETER_INSET ((1.0-MAP_PERIMETER_WIDTH)*.5)
@@ -31,12 +32,12 @@ static inline GdkRGBA map_frame_inner_color(const GdkRGBA *outer) {
 		outer->blue*(76./165.),outer->alpha};
 }
 
-// Match the retained repeating tile and Cairo fallback.
-#define MAP_GRID_LINE_ALPHA .32
-#define MAP_GRID_JUNCTION_RADIUS 1.25
-static inline GdkRGBA map_grid_junction(GdkRGBA grid) {
-	return (GdkRGBA){grid.red*.42+.50*.58,grid.green*.42+.83*.58,
-		grid.blue*.42+.88*.58,.58};
+struct map_wallpaper_fit {double x, y, width, height;};
+static inline struct map_wallpaper_fit map_screen_wallpaper(double w,double h,
+		double iw,double ih,bool contain) {
+	double scale=contain?fmin(w/iw,h/ih):fmax(w/iw,h/ih);
+	double ww=iw*scale,hh=ih*scale;
+	return (struct map_wallpaper_fit){(w-ww)*.5,(h-hh)*.5,ww,hh};
 }
 
 static inline void map_frame_outline(cairo_t *cr, double x, double y, double w, double h, double inset) {

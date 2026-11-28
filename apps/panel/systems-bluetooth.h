@@ -2,9 +2,10 @@
 #define MOTHERSHIP_SYSTEMS_BLUETOOTH_H
 #include <gio/gio.h>
 
-// BlueZ for the Systems board. The client exists only while the board is
-// open or a pairing is in progress; bt_stop() drops discovery, the agent and
-// the bus watch.
+// BlueZ for the Systems board and the Home map. bt_start() serves the board:
+// discovery, the pairing agent and device actions exist only between it and
+// bt_stop(). bt_watch() keeps a passive object watch for the Home map; the
+// bus watch ends when neither holds it.
 enum bt_state { BT_LOADING, BT_NO_ADAPTER, BT_BLOCKED, BT_OFF, BT_ON };
 enum bt_prompt { BT_PROMPT_NONE, BT_PROMPT_WORKING, BT_PROMPT_CONFIRM, BT_PROMPT_DISPLAY, BT_PROMPT_PIN, BT_PROMPT_PASSKEY };
 
@@ -23,6 +24,8 @@ struct bt_pairing {
 
 void bt_start(void (*changed)(void));
 void bt_stop(void);
+// NULL ends the map's watch.
+void bt_watch(void (*changed)(void));
 enum bt_state bt_state(const char **adapter);
 gboolean bt_powering(void);
 const char *bt_adapter_error(void);
@@ -30,6 +33,8 @@ const char *bt_adapter_error(void);
 // signal reading, strongest first. Valid until the next change callback.
 GPtrArray *bt_paired(void);
 GPtrArray *bt_nearby(int *unnamed);
+// Unnamed nearby devices with a signal, strongest first (map bubbles only).
+GPtrArray *bt_unnamed(void);
 gboolean bt_scanning(void);
 int bt_scan_seconds_left(void);
 void bt_set_power(gboolean on);

@@ -12,7 +12,7 @@ const (
 
 type Shortcuts struct {
 	CloseWindow  string `json:"close_window"`
-	AppGrid      string `json:"app_grid"`
+	AppGrid      string `json:"app_grid"` // Kept for compatibility with saved shortcut tables.
 	NodeSettings string `json:"node_settings"`
 	NodeKeys     string `json:"node_keys"`
 }
@@ -44,10 +44,8 @@ func (s Shortcuts) Keycodes() ([4]int, error) {
 		if !ok {
 			return keys, fmt.Errorf("Choose a letter or comma for each shortcut.")
 		}
-		for j := 0; j < i; j++ {
-			if keys[j] == key {
-				return keys, fmt.Errorf("Win + %s is already in use.", label)
-			}
+		if i == 2 && keys[0] == key {
+			return keys, fmt.Errorf("Win + %s is already in use.", label)
 		}
 		keys[i] = key
 	}

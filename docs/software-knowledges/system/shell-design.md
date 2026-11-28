@@ -5,8 +5,8 @@ hardware and display layers give the shell its identity without taking space
 or focus from the apps or restyling them. The design direction and references
 are approved. This is not approval of the final mockup or native implementation.
 
-The current native [Home Panel](home-panel.md) lists its approved dock recipes,
-reference images and native review cases.
+The [Home Panel](home-panel.md) owns the native dock and its controls.
+The [Home fleet](center-map-ui.md) owns the frame, ships and their interactions.
 
 ## Foundations
 
@@ -22,9 +22,9 @@ shape or palette for each piece.
 | **Space / clearance** | Cut a recess only for a named receiving component. Size and position the pocket and occupant together, with a common orientation and axis as appropriate. Make the occupant visibly use its pocket. Keep positive, visually even clearance between independent contours so they never touch, join, or overlap. Preserve usable viewport space and readable controls. |
 
 Use Black Ops One for shell screen and module titles and the displayed Node
-identity (Map marker and detail heading). Use Chakra Petch for
+identity (ship label and Detail heading). Use Chakra Petch for
 body text, controls, shortcuts, telemetry, notification content and window
-titles. Keep custom Map label fonts configurable.
+titles. Keep custom ship label fonts configurable.
 
 Show essential text in the interface itself. Do not add hover tooltips to
 Mothership controls. Keep accessible names on icon-only controls.
@@ -35,7 +35,7 @@ Keep two distinct surface families:
   bezel of Center Map. Use physical controls and continuous machined
   contours. Do not replace the hardware skin with projected glass.
 - **Analog displays:** the display inside the Center Map bezel, Map
-  Settings, Slash, App Grid, Node Switcher and notifications. Use cool glass
+  Settings, Slash, Node Switcher and notifications. Use cool glass
   and thin projected outlines or separated 45° corner marks as prescribed by each overlay. Keep foreground controls
   and type sharp. Do not add physical depth or a raised metal frame.
 
@@ -152,8 +152,8 @@ when adapting them.
   study has **Command Center** left and **Toggle View** right; placement is
   for review. Use a distinct label and recognizable icon for each. For any
   interactive design, show discernible keyboard focus and toggle state.
-- **Toggle View** shows or hides only the Map. It is not Command Center and
-  must not share its visual state or action.
+- The Toggle View button belongs to the original study. The current Home
+  dock provides Reload in its left wing.
 
 ### Telemetry
 
@@ -172,24 +172,12 @@ when adapting them.
   bezel; omit miniature plots if they crowd the readouts. The eight bars,
   `7.8 / 16 GiB`, and NET rates are illustrative, not live values.
 
-### Overview Map
+### Home fleet
 
-- Use a predominantly rectangular glass backplate with small chamfers
-  on the exposed corners. Reflect the rail’s shoulder-to-recess profile
-  across a horizontal axis
-  in the opening. Keep the same break x coordinates; for each rail vertex
-  use `yMap = 2 * yAxis - yRail`. The rail drops toward the center while
-  the Map lower edge rises into a notch. Stop the profile at the existing
-  Map sides and keep the glass, telemetry and rail clear of each other.
-- Keep the planet behind and outside the Map. The Map owns its glass,
-  crisp horizontal and vertical guides, and Node groups as separate layers.
-  A Map restyle must not reposition Nodes or change guide and app content.
-
-### Center Map
-
-The [Center Map UI contract](center-map-ui.md) owns the Map, Node Detail,
-and the design-only minimap. Use the shell-wide rules above for the shared
-material and chamfer treatment.
+Retain the outer bezel above the dock, with the wallpaper visible between
+ships. The [Home fleet UI contract](center-map-ui.md) defines the native
+contours, clearance, bounded placement and Node Detail. The Penpot study
+above supplies material references.
 
 ### Native window frame
 
@@ -240,8 +228,8 @@ or separate raised keys. The Ops marker crop is not approved.
 
 1. **Full viewport:** Check that the main scene still dominates. Confirm the
    planet, independent layers, Node positions and rows stay intact outside
-   the requested change. On open and closed states, verify that only the
-   open Map reserves a fitted minimap pocket and the rail doesn't move.
+   the requested change. On Home, verify the fleet stays inside the frame and the dock
+   keeps its clearance when the output resizes.
 2. **Detail crops:** Compare affected corners at the same zoom. Measure
    equal absolute x and y runs for the reference cut and 45° corners,
    small cut sizes for their roles, and constant perpendicular spacing
