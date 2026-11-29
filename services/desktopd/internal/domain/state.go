@@ -6,9 +6,11 @@ import (
 	"sort"
 	"unicode"
 	"unicode/utf8"
+
+	"mothership-wm/internal/domainipc"
 )
 
-const MaxNodeWindows = 8
+const MaxNodeWindows = domainipc.NodeWindowCapacity
 const ShortcutSlots = 9
 
 var (
@@ -81,10 +83,10 @@ type Session struct {
 }
 
 type Window struct {
-	ID, Epoch     uint64
-	Domain, AppID string
-	Mapped        bool
-	PID           int
+	ID, Epoch          uint64
+	Domain, AppID      string
+	Mapped, HomeMarker bool
+	PID                int
 }
 
 func ValidName(s string) bool {
@@ -230,6 +232,14 @@ func (s *State) Assign(session *Session, sessionID string, id uint64, name strin
 	w.Domain, w.Epoch = name, session.epoch
 	session.windows[id] = w
 	return nil
+}
+
+// MarkHomeWindow keeps the map marker for a window assigned from Home.
+func (s *Session) MarkHomeWindow(id uint64) Window {
+	w := s.windows[id]
+	w.HomeMarker = true
+	s.windows[id] = w
+	return w
 }
 
 // ReturnToInbox clears one live assignment without changing Window identity.

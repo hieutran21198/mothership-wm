@@ -32,11 +32,13 @@ const (
 )
 
 type appLauncher struct {
-	ctx     context.Context
-	display string
-	bus     string
-	owned   sync.WaitGroup
-	report  func(string)
+	ctx           context.Context
+	display       string
+	bus           string
+	gtkTheme      string
+	savedGTKTheme func() string
+	owned         sync.WaitGroup
+	report        func(string)
 }
 
 func appCommand(ctx context.Context, action appAction, display string, env []string) (*exec.Cmd, string, error) {
@@ -134,6 +136,15 @@ func (l *appLauncher) startTracked(action appAction, node bool, token string) (i
 	}
 	if token != "" {
 		cmd.Env = append(cmd.Env, launchTokenKey+"="+token)
+	}
+	theme := l.gtkTheme
+	if theme == "" && (action == openTerminal || action == openBtop) && l.savedGTKTheme != nil {
+		// Ghostty's libadwaita replaces the saved theme unless it is passed
+		// as an explicit override. Read it again for each new process.
+		theme = l.savedGTKTheme()
+	}
+	if theme != "" {
+		cmd.Env = append(cmd.Env, "GTK_THEME="+theme)
 	}
 	if l.bus != "" {
 		for i, item := range cmd.Env {

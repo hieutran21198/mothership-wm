@@ -29,11 +29,14 @@ func TestMapSettingsOverlayKeepsSelectedTheme(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	want := mapSettings{BorderColor: "#123456BB", OuterMargin: 32, InnerPadding: 18}
-	if err := saveMapSettings(settingsPath, want); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := loadMapSettings(settingsPath, baseline); err != nil || got != want {
-		t.Fatalf("%+v %v", got, err)
+	for _, corner := range mapTrayCorners {
+		want.TrayCorner = corner
+		if err := saveMapSettings(settingsPath, want); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := loadMapSettings(settingsPath, baseline); err != nil || got != want {
+			t.Fatalf("%+v %v", got, err)
+		}
 	}
 	b, err := os.ReadFile(target)
 	if err != nil || !bytes.Equal(b, themeText) {
@@ -44,7 +47,7 @@ func TestMapSettingsOverlayKeepsSelectedTheme(t *testing.T) {
 		t.Fatalf("theme link replaced: %v", err)
 	}
 	again := loadMapTheme(themePath, warn)
-	if again.Opacity != 0 || again.FontFamily != "Monospace" || again.FontSize != 19 || again.Icons["Dev"] != "dev.svg" {
+	if again.FontFamily != "Monospace" || again.FontSize != 19 || again.Icons["Dev"] != "dev.svg" {
 		t.Fatalf("%+v", again)
 	}
 }
@@ -53,11 +56,11 @@ func TestMapSettingsBadDataAndWriteFailure(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "center-map.json")
 	base := defaultMapSettings("#6F91AC9F")
-	if err := os.WriteFile(path, []byte(`{"border_color":"bad","outer_margin":200,"inner_padding":0}`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"border_color":"bad","outer_margin":200,"inner_padding":0,"tray_corner":"center"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := loadMapSettings(path, base)
-	if err != nil || got.BorderColor != base.BorderColor || got.OuterMargin != 24 || got.InnerPadding != 0 {
+	if err != nil || got.BorderColor != base.BorderColor || got.OuterMargin != 24 || got.InnerPadding != 0 || got.TrayCorner != "top-right" {
 		t.Fatalf("%+v %v", got, err)
 	}
 	link := filepath.Join(dir, "symlink.json")
@@ -73,19 +76,23 @@ func TestMapSettingsBadDataAndWriteFailure(t *testing.T) {
 	if err := saveMapSettings(path, mapSettings{BorderColor: base.BorderColor, OuterMargin: -1}); err == nil {
 		t.Fatal("accepted invalid margin")
 	}
+	base.TrayCorner = "center"
+	if err := saveMapSettings(path, base); err == nil {
+		t.Fatal("accepted invalid tray corner")
+	}
 }
 
-func TestFrostedIsExplicitAndPersists(t *testing.T) {
+func TestBlurDefaultsAndPersists(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "center-map.json")
 	base := defaultMapSettings("#6F91AC9F")
-	if base.Frosted {
-		t.Fatal("Clear must be the default")
+	if !base.Frosted {
+		t.Fatal("Blurred must be the default")
 	}
 	if err := os.WriteFile(path, []byte(`{"outer_margin":40,"inner_padding":8}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	old, err := loadMapSettings(path, base)
-	if err != nil || old.Frosted || old.OuterMargin != 40 || old.InnerPadding != 8 {
+	if err != nil || !old.Frosted || old.OuterMargin != 40 || old.InnerPadding != 8 {
 		t.Fatalf("existing three-field settings: %+v / %v", old, err)
 	}
 	old.Frosted = true

@@ -26,6 +26,10 @@ struct rectangle { double x, y, width, height; };
 struct image { GBytes *pixels; int width, height, stride; };
 struct target { uint32_t hi, lo; struct rectangle bounds; char *title; };
 
+typedef struct { GtkDrawingArea parent; } ScreenshotCanvas;
+typedef struct { GtkDrawingAreaClass parent_class; } ScreenshotCanvasClass;
+G_DEFINE_TYPE(ScreenshotCanvas, screenshot_canvas, GTK_TYPE_DRAWING_AREA)
+
 static GtkWindow *owner;
 static GtkWidget *surface, *picture, *canvas, *message, *controls;
 static GtkWidget *modes[3], *copy_button, *save_button, *cancel_button, *entry;
@@ -38,6 +42,7 @@ static int logical_width, logical_height;
 static gboolean available, pending, active;
 static enum capture_mode mode;
 static enum export_action waiting;
+static GCancellable *export_cancel;
 static struct rectangle area, initial_area;
 static enum area_drag drag;
 static gboolean dragging, moved, anchor_set;
@@ -120,6 +125,7 @@ static GdkRectangle pixel_box(struct rectangle box) {
 static void update_controls(void) {
     gboolean ready = active && waiting == EXPORT_NONE && !dragging &&
         (mode == CAPTURE_WINDOW ? selected != NULL : valid(visible_box()));
+    gtk_widget_set_visible(modes[CAPTURE_WINDOW], targets->len > 0);
     for (unsigned i = 0; i < G_N_ELEMENTS(modes); ++i) {
         analog_button_on(modes[i], i == (unsigned)mode);
         gtk_widget_set_sensitive(modes[i], waiting == EXPORT_NONE);
@@ -134,7 +140,7 @@ static void guidance(void) {
     if (mode == CAPTURE_AREA && !valid(area))
         text = anchor_set ? "Choose the opposite corner" : "Drag to select an area";
     if (mode == CAPTURE_WINDOW && !selected)
-        text = targets->len ? "Choose a window" : "No visible windows";
+        text = "Choose a window";
     set_message(text, FALSE);
 }
 
@@ -142,6 +148,8 @@ static void finish(gboolean notify_wm) {
     gboolean was_visible = active;
     active = pending = dragging = anchor_set = FALSE;
     map_hud_pin_covered(FALSE);
+    if (export_cancel) g_cancellable_cancel(export_cancel);
+    g_clear_object(&export_cancel);
     waiting = EXPORT_NONE;
     hovered = selected = NULL;
     g_ptr_array_set_size(targets, 0);
@@ -184,19 +192,19 @@ static void draw_toolbar(GtkDrawingArea *unused, cairo_t *cr, int width, int hei
     cairo_stroke(cr);
 }
 
-static void draw_dimensions(cairo_t *cr, struct rectangle box, struct rectangle painted, int width, int height) {
+static void snapshot_dimensions(GtkWidget *widget, GtkSnapshot *snapshot,
+        struct rectangle box, struct rectangle painted, int width, int height) {
     const char *title = mode == CAPTURE_WINDOW && (selected || hovered) ?
         (selected ? selected->title : hovered->title) : NULL;
     GdkRectangle crop = pixel_box(box);
     // A window may extend past an output edge. The title still identifies it.
     g_autofree char *label = title && *title ? g_strdup(title) :
         g_strdup_printf("%d × %d px", crop.width, crop.height);
-    g_autoptr(PangoLayout) layout = pango_cairo_create_layout(cr);
+    g_autoptr(PangoLayout) layout = gtk_widget_create_pango_layout(widget, label);
     g_autoptr(PangoFontDescription) font = pango_font_description_new();
     pango_font_description_set_family(font, shell_font_family());
     pango_font_description_set_absolute_size(font, 13 * PANGO_SCALE);
     pango_layout_set_font_description(layout, font);
-    pango_layout_set_text(layout, label, -1);
     pango_layout_set_single_paragraph_mode(layout, TRUE);
     int text_width, text_height;
     pango_layout_get_pixel_size(layout, &text_width, &text_height);
@@ -211,6 +219,8 @@ static void draw_dimensions(cairo_t *cr, struct rectangle box, struct rectangle 
     double x = CLAMP(painted.x + 4, 2, MAX(2, width - w - 2));
     double y = painted.y >= h + 6 ? painted.y - h - 5 : painted.y + 5;
     y = CLAMP(y, 2, MAX(2, height - h - 2));
+    cairo_t *cr = gtk_snapshot_append_cairo(snapshot, &GRAPHENE_RECT_INIT(x, y, w, h));
+    cairo_set_line_width(cr, 1);
     corners(cr, x + .5, y + .5, w - 1, h - 1, 3);
     set_color(cr, 0x0e1d27, .98);
     cairo_fill_preserve(cr);
@@ -219,55 +229,92 @@ static void draw_dimensions(cairo_t *cr, struct rectangle box, struct rectangle 
     cairo_move_to(cr, x + 7, y + 3);
     set_color(cr, 0xe6f5f8, 1);
     pango_cairo_show_layout(cr, layout);
+    cairo_destroy(cr);
 }
 
-static void draw_selection(GtkDrawingArea *unused, cairo_t *cr, int width, int height, gpointer data) {
-    (void)unused; (void)data;
-    if (!active || !frame.pixels) return;
+static void snapshot_hatch(GtkSnapshot *snapshot, const graphene_rect_t *viewport) {
+    const float period = 9 / M_SQRT2;
+    const GdkRGBA shade = {.012, .035, .063, .47}, stripe = {.25, .32, .35, .59};
+    const GskColorStop stops[] = {{0, shade}, {6.f / 9, shade}, {6.f / 9, stripe},
+        {7.f / 9, stripe}, {7.f / 9, shade}, {1, shade}};
+    const graphene_point_t start = GRAPHENE_POINT_INIT(0, 0), end = GRAPHENE_POINT_INIT(period, period);
+    gtk_snapshot_append_repeating_linear_gradient(snapshot, viewport, &start, &end,
+        stops, G_N_ELEMENTS(stops));
+}
+
+static void screenshot_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot) {
+    int width = gtk_widget_get_width(widget), height = gtk_widget_get_height(widget);
+    if (!active || !frame.pixels || width <= 0 || height <= 0) return;
     double sx = (double)width / logical_width, sy = (double)height / logical_height;
     struct rectangle box = visible_box();
     struct rectangle painted = {box.x * sx, box.y * sy, box.width * sx, box.height * sy};
-    cairo_rectangle(cr, 0, 0, width, height);
-    if (valid(box)) cairo_rectangle(cr, painted.x, painted.y, painted.width, painted.height);
-    cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
-    set_color(cr, 0x030910, .59);
-    cairo_fill(cr);
-    cairo_set_fill_rule(cr, CAIRO_FILL_RULE_WINDING);
-    cairo_set_line_width(cr, 1);
+    graphene_rect_t bounds = GRAPHENE_RECT_INIT(painted.x, painted.y, painted.width, painted.height);
+    if (mode != CAPTURE_DISPLAY) {
+        snapshot_hatch(snapshot, &GRAPHENE_RECT_INIT(0, 0, width, height));
+        if (valid(box)) {
+            // Reveal the opaque frame through the selection while keeping the hatch fixed.
+            gtk_snapshot_push_clip(snapshot, &bounds);
+            gdk_paintable_snapshot(gtk_picture_get_paintable(GTK_PICTURE(picture)),
+                GDK_SNAPSHOT(snapshot), width, height);
+            gtk_snapshot_pop(snapshot);
+        }
+    }
     if (anchor_set && !dragging) {
         double x = anchor_x * sx, y = anchor_y * sy;
+        cairo_t *cr = gtk_snapshot_append_cairo(snapshot, &GRAPHENE_RECT_INIT(x - 7, y - 7, 14, 14));
+        cairo_set_line_width(cr, 1);
         cairo_move_to(cr, x - 6, y);
         cairo_line_to(cr, x + 6, y);
         cairo_move_to(cr, x, y - 6);
         cairo_line_to(cr, x, y + 6);
         set_color(cr, 0xb5e6ee, 1);
         cairo_stroke(cr);
+        cairo_destroy(cr);
     }
     if (!valid(box)) return;
 
-    double inset = mode == CAPTURE_DISPLAY ? 1 : .5;
-    cairo_rectangle(cr, painted.x + inset, painted.y + inset,
-        MAX(0, painted.width - 2 * inset), MAX(0, painted.height - 2 * inset));
     if (mode == CAPTURE_WINDOW && !selected) {
+        cairo_t *cr = gtk_snapshot_append_cairo(snapshot, &bounds);
         double dash[] = {4, 3};
         cairo_set_dash(cr, dash, 2, 0);
+        cairo_set_line_width(cr, 1);
+        cairo_rectangle(cr, painted.x + .5, painted.y + .5,
+            MAX(0, painted.width - 1), MAX(0, painted.height - 1));
+        set_color(cr, 0xb5e6ee, 1);
+        cairo_stroke(cr);
+        cairo_destroy(cr);
+    } else {
+        if (mode == CAPTURE_DISPLAY) graphene_rect_inset(&bounds, .5, .5);
+        GskRoundedRect outline;
+        gsk_rounded_rect_init_from_rect(&outline, &bounds, 0);
+        const GdkRGBA ink = {181 / 255.f, 230 / 255.f, 238 / 255.f, 1};
+        const GdkRGBA colors[] = {ink, ink, ink, ink};
+        gtk_snapshot_append_border(snapshot, &outline, (float[]){1, 1, 1, 1}, colors);
     }
-    set_color(cr, 0xb5e6ee, 1);
-    cairo_stroke(cr);
-    cairo_set_dash(cr, NULL, 0, 0);
 
     if (mode == CAPTURE_AREA && (!dragging || drag != DRAW_AREA)) {
         for (unsigned i = 0; i < 4; ++i) {
             double x = painted.x + (i & 1 ? painted.width : 0);
             double y = painted.y + (i & 2 ? painted.height : 0);
+            cairo_t *cr = gtk_snapshot_append_cairo(snapshot, &GRAPHENE_RECT_INIT(x - 5, y - 5, 10, 10));
+            cairo_set_line_width(cr, 1);
             cairo_rectangle(cr, x - 4, y - 4, 8, 8);
             set_color(cr, 0x193642, 1);
             cairo_fill_preserve(cr);
             set_color(cr, 0xbde5ee, 1);
             cairo_stroke(cr);
+            cairo_destroy(cr);
         }
     }
-    draw_dimensions(cr, box, painted, width, height);
+    snapshot_dimensions(widget, snapshot, box, painted, width, height);
+}
+
+static void screenshot_canvas_class_init(ScreenshotCanvasClass *class) {
+    GTK_WIDGET_CLASS(class)->snapshot = screenshot_canvas_snapshot;
+}
+
+static void screenshot_canvas_init(ScreenshotCanvas *widget) {
+    gtk_widget_set_overflow(GTK_WIDGET(widget), GTK_OVERFLOW_HIDDEN);
 }
 
 static struct rectangle span(double ax, double ay, double bx, double by) {
@@ -362,8 +409,11 @@ static void drag_begin(GtkGestureDrag *gesture, double x, double y, gpointer dat
 static void drag_update(GtkGestureDrag *gesture, double dx, double dy, gpointer data) {
     (void)gesture; (void)data;
     if (!dragging || mode != CAPTURE_AREA) return;
-    if (!moved && hypot(dx, dy) < 4) return;
-    moved = TRUE;
+    if (!moved) {
+        if (hypot(dx, dy) < 4) return;
+        moved = TRUE;
+        set_message(NULL, FALSE);
+    }
     double x = start_x + dx * logical_width / MAX(1, gtk_widget_get_width(canvas));
     double y = start_y + dy * logical_height / MAX(1, gtk_widget_get_height(canvas));
     x = CLAMP(x, 0, logical_width);
@@ -371,7 +421,6 @@ static void drag_update(GtkGestureDrag *gesture, double dx, double dy, gpointer 
     if (drag == MOVE_AREA) area = move_box(initial_area, x - start_x, y - start_y);
     else if (drag == RESIZE_AREA) area = span(opposite_x, opposite_y, x, y);
     else area = span(start_x, start_y, x, y);
-    set_message(NULL, FALSE);
     gtk_widget_queue_draw(canvas);
 }
 
@@ -408,15 +457,18 @@ static void drag_cancel(GtkGesture *gesture, GdkEventSequence *sequence, gpointe
     update_controls();
 }
 
-static void change_mode(GtkButton *button, gpointer data) {
-    (void)button;
-    if (!active || waiting != EXPORT_NONE) return;
-    mode = GPOINTER_TO_INT(data);
+static void set_mode(enum capture_mode next) {
+    mode = next;
     selected = hovered = NULL;
     anchor_set = dragging = FALSE;
     gtk_widget_set_cursor_from_name(canvas, mode == CAPTURE_AREA ? "crosshair" : "default");
-    guidance();
+    if (waiting == EXPORT_NONE) guidance();
     update_controls();
+}
+
+static void change_mode(GtkButton *button, gpointer data) {
+    (void)button;
+    if (active && waiting == EXPORT_NONE) set_mode(GPOINTER_TO_INT(data));
 }
 
 static gboolean write_all(int fd, const guint8 *bytes, gsize size) {
@@ -476,14 +528,7 @@ static struct image crop_frame(GdkRectangle crop) {
     return (struct image){g_bytes_new_take(bytes, size), crop.width, crop.height, stride};
 }
 
-static void complete_export(const struct image *image, enum export_action action) {
-    g_autoptr(GdkTexture) texture = image->pixels ? image_texture(image) : NULL;
-    g_autoptr(GBytes) png = texture ? gdk_texture_save_to_png_bytes(texture) : NULL;
-    if (!png) {
-        set_message("Could not prepare the screenshot. Try again.", TRUE);
-        return;
-    }
-
+static void publish_export(GBytes *png, enum export_action action) {
     g_autofree char *success = NULL;
     if (action == EXPORT_COPY) {
         GdkClipboard *clipboard = gtk_widget_get_clipboard(canvas);
@@ -505,9 +550,44 @@ static void complete_export(const struct image *image, enum export_action action
     show_notice(success);
 }
 
-static void export_clicked(GtkButton *button, gpointer data) {
-    (void)button;
-    enum export_action action = GPOINTER_TO_INT(data);
+static void encode_png(GTask *task, gpointer source, gpointer data, GCancellable *cancel) {
+    (void)source; (void)cancel;
+    if (g_task_return_error_if_cancelled(task)) return;
+    GBytes *png = gdk_texture_save_to_png_bytes(GDK_TEXTURE(data));
+    g_task_return_pointer(task, png, png ? (GDestroyNotify)g_bytes_unref : NULL);
+}
+
+static void export_encoded(GObject *source, GAsyncResult *result, gpointer data) {
+    (void)source; (void)data;
+    GTask *task = G_TASK(result);
+    // A dismissed overlay must not publish a late result into a new capture.
+    if (g_task_get_cancellable(task) != export_cancel) return;
+    g_clear_object(&export_cancel);
+    enum export_action action = waiting;
+    waiting = EXPORT_NONE;
+    g_autoptr(GBytes) png = g_task_propagate_pointer(task, NULL);
+    if (png) publish_export(png, action);
+    else set_message("Could not prepare the screenshot. Try again.", TRUE);
+    if (active) update_controls();
+}
+
+static void start_export(const struct image *image, enum export_action action) {
+    if (!image->pixels) {
+        waiting = EXPORT_NONE;
+        set_message("Could not prepare the screenshot. Try again.", TRUE);
+        update_controls();
+        return;
+    }
+    waiting = action;
+    set_message("Preparing screenshot…", FALSE);
+    update_controls();
+    export_cancel = g_cancellable_new();
+    g_autoptr(GTask) task = g_task_new(NULL, export_cancel, export_encoded, NULL);
+    g_task_set_task_data(task, image_texture(image), g_object_unref);
+    g_task_run_in_thread(task, encode_png);
+}
+
+static void export_selection(enum export_action action) {
     if (!active || waiting != EXPORT_NONE || dragging) return;
     if (mode == CAPTURE_WINDOW) {
         if (!selected) return;
@@ -516,12 +596,17 @@ static void export_clicked(GtkButton *button, gpointer data) {
         update_controls();
         map_pointer_screenshot_window(selected->hi, selected->lo);
     } else if (mode == CAPTURE_DISPLAY) {
-        complete_export(&frame, action);
+        start_export(&frame, action);
     } else if (valid(area)) {
         struct image cropped = crop_frame(pixel_box(area));
-        complete_export(&cropped, action);
+        start_export(&cropped, action);
         image_clear(&cropped);
     }
+}
+
+static void export_clicked(GtkButton *button, gpointer data) {
+    (void)button;
+    export_selection(GPOINTER_TO_INT(data));
 }
 
 static void cancel_clicked(GtkButton *button, gpointer data) {
@@ -537,7 +622,8 @@ static void cycle_focus(gboolean previous) {
         if (focus == order[i]) current = i;
     for (int step = 1; step <= count; ++step) {
         int i = (current + (previous ? count - step : step)) % count;
-        if (gtk_widget_is_sensitive(order[i]) && gtk_widget_grab_focus(order[i])) return;
+        if (gtk_widget_get_visible(order[i]) && gtk_widget_is_sensitive(order[i]) &&
+            gtk_widget_grab_focus(order[i])) return;
     }
 }
 
@@ -551,7 +637,14 @@ gboolean panel_screenshot_enabled(void) {
 
 gboolean screenshot_key(guint key, GdkModifierType mods) {
     if (!active) return FALSE;
-    const GdkModifierType command = GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK | GDK_META_MASK;
+    const GdkModifierType command = GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK |
+        GDK_META_MASK | GDK_HYPER_MASK;
+    guint lower = gdk_keyval_to_lower(key);
+    if ((mods & (command | GDK_SHIFT_MASK)) == GDK_CONTROL_MASK &&
+        (lower == GDK_KEY_c || lower == GDK_KEY_s)) {
+        export_selection(lower == GDK_KEY_c ? EXPORT_COPY : EXPORT_SAVE);
+        return TRUE;
+    }
     if (key == GDK_KEY_Escape) {
         finish(TRUE);
         return TRUE;
@@ -562,7 +655,6 @@ gboolean screenshot_key(guint key, GdkModifierType mods) {
     }
     if (gtk_window_get_focus(owner) != canvas || mods & command || waiting != EXPORT_NONE) return FALSE;
 
-    guint lower = gdk_keyval_to_lower(key);
     if (mode == CAPTURE_WINDOW && targets->len && (lower == GDK_KEY_w || lower == GDK_KEY_s)) {
         guint index;
         if (!selected || !g_ptr_array_find(targets, selected, &index)) index = targets->len - 1;
@@ -641,11 +733,18 @@ void panel_screenshot_target(uint32_t hi, uint32_t lo, int x, int y, int width, 
             if (hovered == item) hovered = NULL;
             if (selected == item) {
                 selected = NULL;
-                waiting = EXPORT_NONE;
+                if (!export_cancel) waiting = EXPORT_NONE;
             }
             g_ptr_array_remove_index(targets, i);
-            guidance();
-            update_controls();
+            gboolean window_focused = targets->len == 0 &&
+                gtk_window_get_focus(owner) == modes[CAPTURE_WINDOW];
+            if (targets->len == 0 && mode == CAPTURE_WINDOW) {
+                set_mode(CAPTURE_AREA);
+            } else {
+                if (!export_cancel) guidance();
+                update_controls();
+            }
+            if (window_focused) gtk_widget_grab_focus(modes[CAPTURE_AREA]);
             break;
         }
         return;
@@ -686,22 +785,19 @@ void panel_screenshot_frame(int fd, int width, int height, int stride, int logic
     prepare_session(FALSE);
     area = (struct rectangle){0};
     gtk_widget_set_visible(surface, TRUE);
-    change_mode(NULL, GINT_TO_POINTER(CAPTURE_AREA));
-    gtk_widget_grab_focus(modes[0]);
+    set_mode(CAPTURE_AREA);
+    gtk_widget_grab_focus(modes[CAPTURE_AREA]);
     update_region();
 }
 
 void panel_screenshot_image(int fd, int width, int height, int stride) {
-    if (!active || waiting == EXPORT_NONE) {
+    if (!active || waiting == EXPORT_NONE || export_cancel) {
         if (fd >= 0) close(fd);
         return;
     }
-    enum export_action action = waiting;
-    waiting = EXPORT_NONE;
     struct image image = image_from_fd(fd, width, height, stride);
-    complete_export(&image, action);
+    start_export(&image, waiting);
     image_clear(&image);
-    if (active) update_controls();
 }
 
 void panel_screenshot_problem(const char *text, gboolean terminal) {
@@ -712,6 +808,7 @@ void panel_screenshot_problem(const char *text, gboolean terminal) {
         return;
     }
 
+    if (export_cancel) return;
     waiting = EXPORT_NONE;
     set_message(text && *text ? text : "Could not capture the window", TRUE);
     update_controls();
@@ -722,8 +819,21 @@ static void entry_clicked(GtkButton *button, gpointer data) {
     screenshot_open_from_menu();
 }
 
-static GtkWidget *make_button(GtkWidget *row, const char *label, GCallback clicked, int data) {
-    GtkWidget *button = gtk_button_new_with_label(label);
+static GtkWidget *make_button(GtkWidget *row, const char *label, const char *control_key,
+        GCallback clicked, int data) {
+    GtkWidget *button = control_key ? gtk_button_new() : gtk_button_new_with_label(label);
+    if (control_key) {
+        g_autofree char *hint = g_strconcat("Ctrl+", control_key, NULL);
+        g_autofree char *key_shortcut = g_strconcat("Control+", control_key, NULL);
+        GtkWidget *content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
+        GtkWidget *shortcut = gtk_label_new(hint);
+        gtk_widget_add_css_class(shortcut, "screenshot-shortcut");
+        gtk_box_append(GTK_BOX(content), gtk_label_new(label));
+        gtk_box_append(GTK_BOX(content), shortcut);
+        gtk_button_set_child(GTK_BUTTON(button), content);
+        gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, label,
+            GTK_ACCESSIBLE_PROPERTY_KEY_SHORTCUTS, key_shortcut, -1);
+    }
     analog_button_style(button, 9, 7);
     g_signal_connect(button, "clicked", clicked, GINT_TO_POINTER(data));
     gtk_box_append(GTK_BOX(row), button);
@@ -733,7 +843,7 @@ static GtkWidget *make_button(GtkWidget *row, const char *label, GCallback click
 static void toolbar_reflow(GtkDrawingArea *area_, int width, int height, gpointer data) {
     (void)area_; (void)height; (void)data;
     gtk_orientable_set_orientation(GTK_ORIENTABLE(controls),
-        width < 350 ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
+        width < 460 ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
 }
 
 void screenshot_init(GtkWindow *window, GtkOverlay *root, GtkWidget *normal_entry,
@@ -757,11 +867,10 @@ void screenshot_init(GtkWindow *window, GtkOverlay *root, GtkWidget *normal_entr
     gtk_widget_set_can_target(picture, FALSE);
     gtk_overlay_set_child(GTK_OVERLAY(surface), picture);
 
-    canvas = gtk_drawing_area_new();
+    canvas = g_object_new(screenshot_canvas_get_type(), NULL);
     gtk_widget_set_focusable(canvas, TRUE);
     gtk_accessible_update_property(GTK_ACCESSIBLE(canvas), GTK_ACCESSIBLE_PROPERTY_LABEL, "Capture selection",
         GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, "Use W A S D to adjust the area or to choose a window. Hold Shift to resize an area.", -1);
-    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(canvas), draw_selection, NULL, NULL);
     gtk_overlay_add_overlay(GTK_OVERLAY(surface), canvas);
 
     GtkEventController *motion = gtk_event_controller_motion_new();
@@ -811,13 +920,13 @@ void screenshot_init(GtkWindow *window, GtkOverlay *root, GtkWidget *normal_entr
     GtkWidget *action_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 1);
     gtk_box_append(GTK_BOX(controls), mode_row);
     gtk_box_append(GTK_BOX(controls), action_row);
-    modes[CAPTURE_AREA] = make_button(mode_row, "Area", G_CALLBACK(change_mode), CAPTURE_AREA);
-    modes[CAPTURE_WINDOW] = make_button(mode_row, "Window", G_CALLBACK(change_mode), CAPTURE_WINDOW);
-    modes[CAPTURE_DISPLAY] = make_button(mode_row, "Display", G_CALLBACK(change_mode), CAPTURE_DISPLAY);
-    copy_button = make_button(action_row, "Copy", G_CALLBACK(export_clicked), EXPORT_COPY);
+    modes[CAPTURE_AREA] = make_button(mode_row, "Area", NULL, G_CALLBACK(change_mode), CAPTURE_AREA);
+    modes[CAPTURE_WINDOW] = make_button(mode_row, "Window", NULL, G_CALLBACK(change_mode), CAPTURE_WINDOW);
+    modes[CAPTURE_DISPLAY] = make_button(mode_row, "Display", NULL, G_CALLBACK(change_mode), CAPTURE_DISPLAY);
+    copy_button = make_button(action_row, "Copy", "C", G_CALLBACK(export_clicked), EXPORT_COPY);
     gtk_widget_add_css_class(copy_button, "screenshot-primary");
-    save_button = make_button(action_row, "Save PNG", G_CALLBACK(export_clicked), EXPORT_SAVE);
-    cancel_button = make_button(action_row, "×", G_CALLBACK(cancel_clicked), 0);
+    save_button = make_button(action_row, "Save PNG", "S", G_CALLBACK(export_clicked), EXPORT_SAVE);
+    cancel_button = make_button(action_row, "×", NULL, G_CALLBACK(cancel_clicked), 0);
     gtk_accessible_update_property(GTK_ACCESSIBLE(cancel_button), GTK_ACCESSIBLE_PROPERTY_LABEL, "Cancel screenshot", -1);
     g_signal_connect(canvas, "resize", G_CALLBACK(toolbar_reflow), NULL);
 
@@ -825,6 +934,7 @@ void screenshot_init(GtkWindow *window, GtkOverlay *root, GtkWidget *normal_entr
     gtk_css_provider_load_from_string(style,
         ".screenshot-message { color: #dceef5; background: #101e28; border: 1px solid #547884; padding: 3px 8px; }"
         ".screenshot-message.screenshot-error { color: #ffded0; border-color: #9c6659; }"
+        ".screenshot-shortcut { font-size: 0.8em; opacity: 0.84; }"
         "button.screenshot-primary.analog-button { color: #a8f1f4; }"
         "button.screenshot-primary.analog-button:disabled { color: #728693; }");
     gtk_style_context_add_provider_for_display(gtk_widget_get_display(surface), GTK_STYLE_PROVIDER(style),

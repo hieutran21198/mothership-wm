@@ -1,7 +1,7 @@
 //go:build linux && cgo && panel
 
 #include "home-panel.h"
-#include "map-fleet.h"
+#include "media-player.h"
 #include "shell-type.h"
 #include <math.h>
 #include <string.h>
@@ -9,20 +9,19 @@
 struct point { double x,y; };
 static GtkWidget *dock,*rail,*telemetry,*health_lamp,*node_readout,*buttons[HOME_ACTIONS];
 static void (*on_action)(enum home_action);
-static void (*on_connect)(const char *);
-static void (*on_region)(void);
-enum { HANGAR_COLUMNS=3, HANGAR_SLOTS=9 };
-static char **hangar_nodes;
-static int hangar_count,hangar_anchor;
-static GtkWidget *hangar,*hangar_buttons[HANGAR_SLOTS];
-static GtkWidget *hangar_ink[HANGAR_SLOTS],*hangar_labels[HANGAR_SLOTS],*hangar_pads[HANGAR_SLOTS];
-static guint hangar_launch_timer;
-static int hangar_launch_slot=-1;
-static char *hangar_launch_name;
-static gboolean hangar_open;
-static int width,wing,tx,tw,center_width,bw,button_gap;
-static gboolean tray_available,tray_open;
-static int tray_center;
+static int output,node_output,home_left;
+// One dock serves Home and the active Node. Each mode has a target shape;
+// the drawn shape blends between them, then toward any changed target.
+struct dock_shape { double w,wing,tray,face,gap,inset,tel_x,tel_w,tel_a; };
+static struct dock_shape home_shape,node_shape,shape_from,drawn;
+static double mode_pos,mode_target;
+static double shape_k=1;
+static gint64 mode_last,shape_start;
+static guint morph_tick;
+static gboolean home_shown,node_shown,node_ready,ever_shown;
+static int drawn_x,drawn_w,drawn_wing,drawn_tray,drawn_bell_center,node_divider;
+static GtkWidget *node_left[3],*node_right[3];
+static void (*on_settled)(void),(*on_resize_cb)(void);
 static int cpu=-1, cores[256], ncpu;
 static double ram_used,ram_total,down,up;
 static double rx_history[20],tx_history[20];
@@ -75,11 +74,6 @@ static void box(cairo_t *cr,double x,double y,double w,double h,int cut,unsigned
 	housing(cr,p,G_N_ELEMENTS(p),fill,rim,seam);
 }
 
-static void paint_housing(cairo_t *cr,int w,int bay) {
-	struct point p[]={{13,10},{bay-10,10},{bay+1,21},{w-bay-1,21},{w-bay+10,10},
-		{w-13,10},{w,23},{w,49},{w-13,62},{13,62},{0,49},{0,23}};
-	housing(cr,p,G_N_ELEMENTS(p),0x182832,0x5c7c8c,0x314d5a);
-}
 void home_node_dock_face(cairo_t *cr,int w,int tray_x,int tray_width) {
 	if(tray_x<25 || tray_width<30) return;
 	int left=tray_x,right=tray_x+tray_width;
@@ -131,10 +125,17 @@ void home_node_dock_face(cairo_t *cr,int w,int tray_x,int tray_width) {
 }
 static void paint_rail(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user) {
 	(void)a;(void)h;(void)user;
-	if(w<100 || wing<30) return;
-	int bay=MAX(wing,tx-12);
-
-	paint_housing(cr,w,bay);
+	if(w<100 || drawn_wing<25) return;
+	// Home and Node share this housing. Only a settled Node adds the
+	// divider between its telemetry and preview lane.
+	home_node_dock_face(cr,w,drawn_wing,drawn_tray);
+	if(node_divider>0 && home_dock_node_settled()) {
+		cairo_set_source_rgb(cr,.22,.34,.39);
+		cairo_set_line_width(cr,1);
+		cairo_move_to(cr,node_divider+.5,9);
+		cairo_line_to(cr,node_divider+.5,HOME_HEIGHT-9);
+		cairo_stroke(cr);
+	}
 }
 
 static void text_at(cairo_t *cr,PangoLayout *l,double x,double y,const char *s,
@@ -236,8 +237,7 @@ static void update_health_tick(GtkWidget *w,gpointer unused) {
 }
 
 static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user) {
-	(void)a;
-	if(!user) box(cr,0,0,w,h,10,ANALOG_BAY_FILL,0x637f8c,0x324e5b);
+	(void)a;(void)h;(void)user;
 	PangoLayout *l=pango_cairo_create_layout(cr);
 	char buf[80];
 	unsigned label=0xaac1ce,value=0xdae8ef,signal=0x79b6c2;
@@ -304,7 +304,7 @@ void home_slash_face(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer unused) 
 	box(cr,0,0,w,h,10,0x101e28,0x607f91,0x304a56);
 }
 static gboolean notice_open;
-static int notice_unread,bell_center,systems_center;
+static int notice_unread,systems_center;
 static gboolean systems_open,systems_out_muted,systems_mic_muted;
 
 
@@ -434,17 +434,11 @@ static void mechanical_face(cairo_t *cr,int w,int h,GtkWidget *button,
 	}
 }
 
-void home_tray_glyph(cairo_t *cr) {
-	cairo_move_to(cr,-7,0);cairo_line_to(cr,-7,6);
-	cairo_line_to(cr,7,6);cairo_line_to(cr,7,0);
-	cairo_move_to(cr,-3,-2);cairo_line_to(cr,0,-5);cairo_line_to(cr,3,-2);
-}
-
 static void draw_icon(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
 	int act=GPOINTER_TO_INT(data);
 	GtkWidget *widget=gtk_widget_get_parent(GTK_WIDGET(a));
 	GtkStateFlags state=gtk_widget_get_state_flags(widget);
-	gboolean selected=(act==HOME_HANGAR&&hangar_open)||(act==HOME_NOTIFICATIONS&&notice_open)||(act==HOME_TRAY&&tray_open)||(act==HOME_AUDIO&&systems_open);
+	gboolean selected=(act==HOME_NOTIFICATIONS&&notice_open)||(act==HOME_AUDIO&&systems_open);
 	gboolean safe=gtk_widget_is_sensitive(widget);
 	gboolean active=selected || (state & (GTK_STATE_FLAG_PRELIGHT|GTK_STATE_FLAG_ACTIVE));
 	mechanical_face(cr,w,h,widget,selected,FALSE);
@@ -463,11 +457,6 @@ static void draw_icon(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
 		cairo_arc(cr,0,0,6,.44,2.9);
 		cairo_new_sub_path(cr);cairo_move_to(cr,3,-1);cairo_line_to(cr,6,-1);cairo_line_to(cr,7,-4);
 		cairo_new_sub_path(cr);cairo_move_to(cr,-3,1);cairo_line_to(cr,-6,1);cairo_line_to(cr,-7,4);break;
-	case HOME_HANGAR:
-		cairo_move_to(cr,-8,7);cairo_line_to(cr,-8,-3);cairo_line_to(cr,-4,-7);
-		cairo_line_to(cr,4,-7);cairo_line_to(cr,8,-3);cairo_line_to(cr,8,7);cairo_close_path(cr);
-		cairo_move_to(cr,-5,7);cairo_line_to(cr,-5,-1);cairo_line_to(cr,5,-1);cairo_line_to(cr,5,7);
-		path(cr,-2,3,2,3);break;
 	case HOME_AUDIO:
 		// Systems: three control tracks with their knobs at different levels.
 		for(int k=0;k<3;k++) {
@@ -476,7 +465,6 @@ static void draw_icon(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
 			cairo_rectangle(cr,x-2,knob-1.6,4,3.2);
 		}
 		break;
-	case HOME_TRAY: home_tray_glyph(cr);break;
 	case HOME_NOTIFICATIONS:
 		cairo_move_to(cr,-7,4);cairo_curve_to(cr,-4,2,-5,-1,-4,-4);
 		cairo_curve_to(cr,-3,-8,3,-8,4,-4);cairo_curve_to(cr,5,-1,4,2,7,4);
@@ -509,17 +497,44 @@ static void draw_icon(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
 	cairo_restore(cr);
 }
 
-int home_wing_width(int faces) {
-	return 2*HOME_BUTTON_INSET+faces*HOME_BUTTON_WIDTH+MAX(0,faces-1)*HOME_BUTTON_GAP;
+static int wing_width(int faces,struct home_wing_fit fit) {
+	return faces>0?2*fit.inset+faces*fit.face+(faces-1)*fit.gap:0;
 }
 
-struct home_wing_fit home_wing_fit(int wing,int faces) {
-	if(faces<1 || wing>=home_wing_width(faces))
-		return (struct home_wing_fit){HOME_BUTTON_WIDTH,HOME_BUTTON_GAP,HOME_BUTTON_INSET};
+static struct home_wing_fit fit_buttons(int wing,int faces) {
+	const struct home_wing_fit normal={HOME_BUTTON_WIDTH,HOME_BUTTON_GAP,HOME_BUTTON_INSET};
+	if(faces<1 || wing>=wing_width(faces,normal)) return normal;
 	// Narrow outputs only: compact faces and gaps equally so every action stays reachable.
 	struct home_wing_fit fit={0,wing>=150?8:wing>=100?5:wing>=66?3:1,wing>=150?13:wing>=100?9:wing>=66?6:3};
 	fit.face=MAX(4,MIN(HOME_BUTTON_WIDTH,(wing-2*fit.inset-(faces-1)*fit.gap)/faces));
 	return fit;
+}
+
+static int count_slots(GtkWidget *const slots[3]) {
+	int count=0;
+	for(int i=0;i<3;i++) if(slots[i]) count++;
+	return count;
+}
+
+struct home_dock_geometry home_dock_measure(int output_width,gboolean node) {
+	const struct home_wing_fit normal={HOME_BUTTON_WIDTH,HOME_BUTTON_GAP,HOME_BUTTON_INSET};
+	const int left_faces=node?count_slots(node_left):1;
+	const int right_faces=node?count_slots(node_right):HOME_NOTIFICATIONS-HOME_AUDIO+1;
+	const int max_faces=MAX(left_faces,right_faces);
+	const int normal_wing=wing_width(max_faces,normal);
+	const int preview_min=2*HOME_DISPLAY_INSET+NODE_PREVIEW_MIN_WIDTH;
+	const int full_node=preview_min+NODE_TELEMETRY_GAP+NODE_TELEMETRY_FULL_WIDTH;
+	const int available=MAX(1,output_width-24);
+	const int compact_tray=node?preview_min:48;
+	const int wing_budget=MAX(0,(available-compact_tray)/2);
+	const struct home_wing_fit fit=fit_buttons(wing_budget,max_faces);
+	const int left=wing_width(left_faces,fit),right=wing_width(right_faces,fit);
+	// Keep the bay centered, so the fuller wing limits the available span.
+	const int tray_limit=MAX(1,available-2*MAX(left,right));
+	const int wanted=node?CLAMP((int)lround(output_width*.70)-2*normal_wing,full_node,792):492;
+	const int tray=MIN(tray_limit,wanted);
+	const int x=MAX(0,(output_width-tray)/2-left);
+	return (struct home_dock_geometry){x,left+tray+right,left,tray,fit};
 }
 
 static void place(GtkWidget *child,int x,int y,int w,int h) {
@@ -566,182 +581,12 @@ void home_mechanical_button(GtkWidget *button,gboolean primary) {
 	g_object_unref(label);
 }
 
-GtkWidget *home_dock_hangar(void) {return hangar;}
-
-static void hangar_cancel_launch(void) {
-	g_clear_handle_id(&hangar_launch_timer,g_source_remove);
-	if(hangar_launch_slot>=0) {
-		gtk_widget_remove_css_class(hangar_ink[hangar_launch_slot],"hangar-takeoff");
-		hangar_launch_slot=-1;
-	}
-	g_clear_pointer(&hangar_launch_name,g_free);
-}
-
-gboolean home_dock_hangar_close(void) {
-	if(!hangar_open) return FALSE;
-	hangar_open=FALSE;
-	hangar_cancel_launch();
-	gtk_revealer_set_reveal_child(GTK_REVEALER(hangar),FALSE);
-	gtk_widget_set_can_target(hangar,FALSE);
-	gtk_widget_queue_draw(gtk_button_get_child(GTK_BUTTON(buttons[HOME_HANGAR])));
-	on_region();
-	return TRUE;
-}
-void home_dock_hangar_toggle(void) {
-	if(home_dock_hangar_close() || !gtk_widget_is_sensitive(buttons[HOME_HANGAR])) return;
-	hangar_open=TRUE;
-	gtk_widget_set_can_target(hangar,TRUE);
-	gtk_revealer_set_reveal_child(GTK_REVEALER(hangar),TRUE);
-	gtk_widget_queue_draw(gtk_button_get_child(GTK_BUTTON(buttons[HOME_HANGAR])));
-	on_region();
-}
-static gboolean hangar_connect(gpointer data) {
-	(void)data;
-	hangar_launch_timer=0;
-	g_autofree char *name=g_steal_pointer(&hangar_launch_name);
-	home_dock_hangar_close();
-	if(name) on_connect(name);
-	return G_SOURCE_REMOVE;
-}
-static void hangar_ship_clicked(GtkButton *button,gpointer data) {
-	int i=GPOINTER_TO_INT(data);
-	if(!hangar_open || i>=hangar_count || hangar_launch_name) return;
-	hangar_launch_slot=i;
-	hangar_launch_name=g_strdup(hangar_nodes[i]);
-	gboolean motion=TRUE;
-	g_object_get(gtk_widget_get_settings(GTK_WIDGET(button)),"gtk-enable-animations",&motion,NULL);
-	if(!motion) {hangar_connect(NULL);return;}
-	gtk_widget_add_css_class(hangar_ink[i],"hangar-takeoff");
-	hangar_launch_timer=g_timeout_add(205,hangar_connect,NULL);
-}
-static void hangar_back(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
-	(void)a;(void)data;
-	box(cr,0,0,w,h,12,0x15242d,0x657f8b,0x314854);
-}
-static gboolean hangar_ship_active(int slot) {
-	GtkWidget *button=hangar_buttons[slot];
-	return gtk_widget_is_sensitive(button) && (gtk_widget_has_visible_focus(button) ||
-		(gtk_widget_get_state_flags(button)&GTK_STATE_FLAG_PRELIGHT));
-}
-static void hangar_pad(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
-	(void)a;
-	gboolean occupied=GPOINTER_TO_INT(data)<hangar_count;
-	gboolean active=occupied && hangar_ship_active(GPOINTER_TO_INT(data));
-	if(!occupied) {
-		box(cr,1,2,w-2,h-3,6,0x13212a,0x263b46,0x13212a);
-		double l=w*.23,r=w*.77,t=h-13,b=h-8;
-		cairo_save(cr);
-		cairo_rectangle(cr,l,t,r-l,b-t);cairo_clip(cr);
-		ink(cr,0x0a1217);cairo_paint(cr);
-		ink(cr,0x806a3e);
-		for(double x=l-5;x<r;x+=8) {
-			cairo_move_to(cr,x,b);cairo_line_to(cr,x+4,b);
-			cairo_line_to(cr,x+9,t);cairo_line_to(cr,x+5,t);cairo_close_path(cr);
-		}
-		cairo_fill(cr);
-		cairo_restore(cr);
-		return;
-	}
-	box(cr,1,2,w-2,h-3,6,0x0f1c25,active?0x719ca8:0x3b5664,0x263d48);
-	ink(cr,active?0x9ce9ee:0x648996);cairo_set_line_width(cr,1);
-	path(cr,w*.23,h-10,w*.77,h-10);cairo_stroke(cr);
-}
-static void hangar_ship(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
-	(void)a;
-	double scale=MIN(w*.04,1.85);
-	cairo_translate(cr,w*.5,h*.49);
-	cairo_scale(cr,scale,scale);
-	ink(cr,hangar_ship_active(GPOINTER_TO_INT(data))?0xc3f5f4:0x9dc4d0);
-	cairo_set_line_width(cr,.9);
-	cairo_move_to(cr,fleet_node[0].x,fleet_node[0].y);
-	for(unsigned j=1;j<FLEET_COUNT(fleet_node);j++) cairo_line_to(cr,fleet_node[j].x,fleet_node[j].y);
-	cairo_close_path(cr);cairo_move_to(cr,0,-4);cairo_line_to(cr,0,3);cairo_stroke(cr);
-}
-static void hangar_state(GtkWidget *w,GtkStateFlags previous,gpointer data) {
-	(void)w;(void)previous;gtk_widget_queue_draw(hangar_ink[GPOINTER_TO_INT(data)]);
-	gtk_widget_queue_draw(hangar_pads[GPOINTER_TO_INT(data)]);
-}
-static void hangar_revealed(GObject *widget,GParamSpec *prop,gpointer data) {
-	(void)widget;(void)prop;(void)data;on_region();
-}
-static void create_hangar(void) {
-	hangar=gtk_revealer_new();
-	gtk_revealer_set_transition_type(GTK_REVEALER(hangar),GTK_REVEALER_TRANSITION_TYPE_SLIDE_UP);
-	gtk_revealer_set_transition_duration(GTK_REVEALER(hangar),190);
-	g_signal_connect(hangar,"notify::child-revealed",G_CALLBACK(hangar_revealed),NULL);
-	gtk_widget_set_halign(hangar,GTK_ALIGN_START);gtk_widget_set_valign(hangar,GTK_ALIGN_END);
-	gtk_widget_set_margin_bottom(hangar,HOME_BOTTOM+HOME_HEIGHT+8);
-	gtk_widget_set_can_target(hangar,FALSE);
-	GtkWidget *overlay=gtk_overlay_new();
-	gtk_revealer_set_child(GTK_REVEALER(hangar),overlay);
-	GtkWidget *hangar_face=gtk_drawing_area_new();
-	gtk_widget_set_can_target(hangar_face,FALSE);
-	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(hangar_face),hangar_back,NULL,NULL);
-	gtk_overlay_set_child(GTK_OVERLAY(overlay),hangar_face);
-	GtkWidget *grid=gtk_grid_new();
-	gtk_widget_add_css_class(grid,"home-hangar");
-	gtk_grid_set_column_homogeneous(GTK_GRID(grid),TRUE);
-	gtk_grid_set_row_spacing(GTK_GRID(grid),8);
-	gtk_grid_set_column_spacing(GTK_GRID(grid),8);
-	gtk_overlay_add_overlay(GTK_OVERLAY(overlay),grid);
-	gtk_overlay_set_measure_overlay(GTK_OVERLAY(overlay),grid,TRUE);
-	for(int i=0;i<HANGAR_SLOTS;i++) {
-		GtkWidget *button=hangar_buttons[i]=gtk_button_new();
-		gtk_widget_set_sensitive(button,FALSE);
-		gtk_widget_set_hexpand(button,TRUE);
-		gtk_widget_add_css_class(button,"home-dock-button");
-		GtkWidget *col=gtk_box_new(GTK_ORIENTATION_VERTICAL,3);
-		gtk_button_set_child(GTK_BUTTON(button),col);
-		GtkWidget *bay=gtk_overlay_new();
-		gtk_box_append(GTK_BOX(col),bay);
-		hangar_pads[i]=gtk_drawing_area_new();
-		gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(hangar_pads[i]),62);
-		gtk_widget_set_can_target(hangar_pads[i],FALSE);
-		gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(hangar_pads[i]),hangar_pad,GINT_TO_POINTER(i),NULL);
-		gtk_overlay_set_child(GTK_OVERLAY(bay),hangar_pads[i]);
-		hangar_ink[i]=gtk_drawing_area_new();
-		gtk_widget_set_visible(hangar_ink[i],FALSE);
-		gtk_widget_set_can_target(hangar_ink[i],FALSE);
-		gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(hangar_ink[i]),hangar_ship,GINT_TO_POINTER(i),NULL);
-		gtk_overlay_add_overlay(GTK_OVERLAY(bay),hangar_ink[i]);
-		hangar_labels[i]=gtk_label_new(" ");
-		gtk_label_set_ellipsize(GTK_LABEL(hangar_labels[i]),PANGO_ELLIPSIZE_END);
-		gtk_box_append(GTK_BOX(col),hangar_labels[i]);
-		g_signal_connect(button,"clicked",G_CALLBACK(hangar_ship_clicked),GINT_TO_POINTER(i));
-		g_signal_connect(button,"state-flags-changed",G_CALLBACK(hangar_state),GINT_TO_POINTER(i));
-		gtk_grid_attach(GTK_GRID(grid),button,i%HANGAR_COLUMNS,i/HANGAR_COLUMNS,1,1);
-	}
-}
-static void fit_hangar(int output_width) {
-	const int size=306;
-	int anchor=(output_width-width)/2+hangar_anchor;
-	gtk_widget_set_size_request(hangar,size,-1);
-	gtk_widget_set_margin_start(hangar,CLAMP(anchor-size/2,12,MAX(12,output_width-12-size)));
-}
-
-void home_dock_set_nodes(const char *names) {
-	g_clear_pointer(&hangar_nodes,g_strfreev);
-	hangar_nodes=g_strsplit(names?names:"","\n",-1);
-	hangar_cancel_launch();
-	hangar_count=MIN(HANGAR_SLOTS,(int)g_strv_length(hangar_nodes));
-	if(!hangar_nodes[0] || !*hangar_nodes[0]) hangar_count=0;
-	for(int i=0;i<HANGAR_SLOTS;i++) {
-		gboolean occupied=i<hangar_count;
-		const char *name=occupied?hangar_nodes[i]:" ";
-		g_autofree char *label=occupied?g_strdup_printf("Connect to Node %s",name):g_strdup("Empty berth");
-
-		gtk_label_set_text(GTK_LABEL(hangar_labels[i]),name);
-		gtk_widget_set_visible(hangar_ink[i],occupied);
-		gtk_widget_set_sensitive(hangar_buttons[i],occupied);
-		gtk_accessible_update_property(GTK_ACCESSIBLE(hangar_buttons[i]),GTK_ACCESSIBLE_PROPERTY_LABEL,label,-1);
-	}
-}
-
-GtkWidget *home_dock_new(void (*action)(enum home_action),void (*connect)(const char *),void (*region_changed)(void)) {
+GtkWidget *home_dock_new(void (*action)(enum home_action)) {
 	on_action=action;
-	on_connect=connect;
-	on_region=region_changed;
-	dock=gtk_fixed_new();gtk_widget_set_halign(dock,GTK_ALIGN_CENTER);gtk_widget_set_valign(dock,GTK_ALIGN_END);
+	dock=gtk_fixed_new();
+	gtk_widget_set_direction(dock,GTK_TEXT_DIR_LTR);
+	gtk_widget_set_halign(dock,GTK_ALIGN_START);
+	gtk_widget_set_valign(dock,GTK_ALIGN_END);
 	gtk_widget_set_margin_bottom(dock,HOME_BOTTOM);
 	rail=gtk_drawing_area_new();telemetry=gtk_drawing_area_new();
 	GtkWidget *areas[]={rail,telemetry};
@@ -761,7 +606,7 @@ GtkWidget *home_dock_new(void (*action)(enum home_action),void (*connect)(const 
 	gtk_fixed_put(GTK_FIXED(dock),health_lamp,0,0);
 	gtk_widget_set_visible(health_lamp,FALSE);
 	const char *labels[]={"Command Center","Reload configuration (Home only)",
-		"Node Hangar","Systems","Lock host session","System Tray","Notification Log"};
+		"Systems","Lock host session","Notification Log"};
 	for(int i=0;i<HOME_ACTIONS;i++){
 		if(i==HOME_CENTER)continue;
 		GtkWidget *ink_widget=gtk_drawing_area_new();
@@ -776,62 +621,220 @@ GtkWidget *home_dock_new(void (*action)(enum home_action),void (*connect)(const 
 		g_signal_connect(buttons[i],"state-flags-changed",G_CALLBACK(mechanical_button_state),NULL);
 		gtk_fixed_put(GTK_FIXED(dock),buttons[i],0,0);
 	}
-	gtk_accessible_update_state(GTK_ACCESSIBLE(buttons[HOME_TRAY]),GTK_ACCESSIBLE_STATE_EXPANDED,FALSE,-1);
-	gtk_widget_set_visible(buttons[HOME_TRAY],FALSE);
-	create_hangar();
 	return dock;
 }
 
-void home_dock_layout(int output_width,int output_height,int wanted,gboolean reload,gboolean tray) {
-	int w=MAX(1,MIN(wanted,output_width-24));
-	gboolean hangar_available=reload && output_height>=380 && output_width>=330;
-	gtk_widget_set_sensitive(buttons[HOME_HANGAR],hangar_available);
-	if(!hangar_available) home_dock_hangar_close();
+static double ease(double x) {return x<.5?2*x*x:1-pow(-2*x+2,2)/2;}
+static double unit(double x) {return CLAMP(x,0.,1.);}
+static struct dock_shape mix_shape(const struct dock_shape *a,const struct dock_shape *b,double x) {
+	return (struct dock_shape){mix(a->w,b->w,x),mix(a->wing,b->wing,x),mix(a->tray,b->tray,x),
+		mix(a->face,b->face,x),mix(a->gap,b->gap,x),mix(a->inset,b->inset,x),
+		mix(a->tel_x,b->tel_x,x),mix(a->tel_w,b->tel_w,x),mix(a->tel_a,b->tel_a,x)};
+}
+static gboolean shape_equal(const struct dock_shape *a,const struct dock_shape *b) {
+	return memcmp(a,b,sizeof *a)==0;
+}
+static gboolean motion_allowed(void) {
+	gboolean allowed=TRUE;
+	g_object_get(gtk_widget_get_settings(dock),"gtk-enable-animations",&allowed,NULL);
+	return allowed && gtk_widget_get_mapped(dock);
+}
+static gboolean settled(void) {return mode_pos==mode_target && shape_k>=1;}
+gboolean home_dock_node_settled(void) {
+	return node_shown && settled() && mode_target==1 && gtk_widget_get_visible(dock);
+}
+
+// Slots hang from the outer wing edges, so faces ride the moving rim.
+// A changing face sinks into the rail and its replacement rises (8 px).
+static void place_slot(GtkWidget *b,int side,int slot,double alpha,double sink,const struct dock_shape *s) {
+	if(!b) return;
+	int face=(int)lround(s->face),gap=(int)lround(s->gap),inset=(int)lround(s->inset);
+	int offset=inset+slot*(face+gap);
+	int x=side<0?offset:drawn_w-offset-face;
+	int wing=side<0?drawn_wing:drawn_w-drawn_wing-drawn_tray;
+	// Keep a changing face inside its wing as the shoulder moves past it.
+	alpha*=unit((wing-offset-face)/(double)MAX(1,inset));
+	gboolean live=alpha>.001;
+	gtk_widget_set_visible(b,live);
+	if(!live) return;
+	gtk_widget_set_opacity(b,alpha);
+	gtk_widget_set_can_target(b,alpha>=.999);
+	place(b,x,18+(int)lround(8*sink),face,HOME_BUTTON_HEIGHT);
+}
+static void apply_shape(void) {
+	if(!dock) return;
+	double e=ease(mode_pos);
+	struct dock_shape target_node=node_ready?node_shape:home_shape;
+	if(target_node.tel_a<=0) {
+		// Telemetry without a Node readout fades in place instead of moving.
+		target_node.tel_x=target_node.wing+(target_node.tray-home_shape.tel_w)/2;
+		target_node.tel_w=home_shape.tel_w;
+	}
+	struct dock_shape base=mix_shape(&home_shape,&target_node,e);
+	base.tel_a=mix(home_shape.tel_a,target_node.tel_a,unit(2*e));
+	drawn=shape_k<1?mix_shape(&shape_from,&base,ease(shape_k)):base;
+	int w=MAX(1,(int)lround(drawn.w));
+	int old_x=drawn_x,old_width=drawn_w,old_bell=drawn_bell_center;
+	drawn_w=w;
+	drawn_wing=(int)lround(drawn.wing);
+	drawn_tray=(int)lround(drawn.tray);
+	drawn_x=MAX(0,(output-drawn_tray)/2-drawn_wing);
+	drawn_bell_center=drawn_x+w-(int)lround(drawn.inset)-(int)lround(drawn.face)/2;
+	gtk_widget_set_margin_start(dock,drawn_x);
+	place(rail,0,0,w,HOME_HEIGHT);
+	gtk_widget_queue_draw(rail);
+
+	// A settled Node shows telemetry on its own small paint-only layer.
+	int tel_x=(int)lround(drawn.tel_x),tel_w=(int)lround(drawn.tel_w);
+	if(mode_target==0) {
+		const int media=home_shown && settled()?media_player_width(tel_w,145,FALSE):0;
+		media_player_place(tel_x+tel_w-media,media);
+		tel_w-=media;
+	}
+	gboolean tel=tel_w>=32 && drawn.tel_a>.01 && !home_dock_node_settled();
+	place(telemetry,tel_x,HOME_DISPLAY_TOP,tel_w,NODE_TELEMETRY_SCREEN_HEIGHT);
+	gtk_widget_set_opacity(telemetry,unit(drawn.tel_a));
+	gtk_widget_set_visible(telemetry,tel);
+	gtk_widget_queue_draw(telemetry);
+	place(health_lamp,tel_x+10,HOME_DISPLAY_TOP+12,HEALTH_LAMP_SIZE,HEALTH_LAMP_SIZE);
+	gtk_widget_set_opacity(health_lamp,unit(drawn.tel_a));
+	gtk_widget_set_visible(health_lamp,tel && tel_w>=HEALTH_MIN_WIDTH);
+
+	double out=unit(2*e),in=unit(2*e-1);
+	place_slot(buttons[HOME_RELOAD],-1,0,1-out,out,&drawn);
+	for(int i=0;i<3;i++) place_slot(node_left[i],-1,i,in,1-in,&drawn);
+	// Both modes keep the bell in the outer right slot; it does not sink.
+	place_slot(buttons[HOME_NOTIFICATIONS],1,0,e<.5,0,&drawn);
+	place_slot(node_right[0],1,0,e>=.5,0,&drawn);
+	place_slot(buttons[HOME_LOCK],1,1,1-out,out,&drawn);
+	place_slot(buttons[HOME_AUDIO],1,2,1-out,out,&drawn);
+	for(int i=1;i<3;i++) place_slot(node_right[i],1,i,in,1-in,&drawn);
+	if((drawn_x!=old_x || w!=old_width || drawn_bell_center!=old_bell) && on_resize_cb)
+		on_resize_cb();
+}
+static gboolean morph_step(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
+	(void)widget;(void)data;
+	gint64 now=gdk_frame_clock_get_frame_time(clock);
+	if(!motion_allowed()) {mode_pos=mode_target;shape_k=1;}
+	if(mode_pos!=mode_target) {
+		if(!mode_last) mode_last=now;
+		double step=(now-mode_last)/(double)HOME_DOCK_MORPH_US;
+		mode_last=now;
+		mode_pos=mode_target>mode_pos?MIN(mode_target,mode_pos+step):MAX(mode_target,mode_pos-step);
+	}
+	if(shape_k<1) {
+		if(!shape_start) shape_start=now;
+		shape_k=MIN(1.,(now-shape_start)/(double)HOME_DOCK_MORPH_US);
+	}
+	apply_shape();
+	if(!settled()) return G_SOURCE_CONTINUE;
+	morph_tick=0;
+	if(on_settled) on_settled();
+	return G_SOURCE_REMOVE;
+}
+static void morph_stop(void) {
+	if(morph_tick) gtk_widget_remove_tick_callback(dock,morph_tick);
+	morph_tick=0;
+}
+static guint settle_idle;
+static gboolean settle_later(gpointer data) {
+	(void)data;
+	settle_idle=0;
+	if(on_settled) on_settled();
+	return G_SOURCE_REMOVE;
+}
+static void morph_run(void) {
+	if(!gtk_widget_get_visible(dock)) return;
+	if(settled() || !motion_allowed()) {
+		gboolean moved=!settled();
+		morph_stop();
+		mode_pos=mode_target;shape_k=1;
+		apply_shape();
+		// Callers are often mid-layout; report the snapped shape afterwards.
+		if(moved && !settle_idle) settle_idle=g_idle_add(settle_later,NULL);
+		return;
+	}
+	mode_last=0;
+	if(!morph_tick) morph_tick=gtk_widget_add_tick_callback(dock,morph_step,NULL,NULL);
+	apply_shape();
+}
+static void retarget(struct dock_shape *target,const struct dock_shape *next,gboolean weighted,gboolean snap) {
+	if(shape_equal(target,next)) return;
+	if(gtk_widget_get_visible(dock) && weighted && !snap) {
+		shape_from=drawn;
+		shape_k=0;shape_start=0;
+	}
+	*target=*next;
+	if(snap) shape_k=1;
+	morph_run();
+	if(!gtk_widget_get_visible(dock)) apply_shape();
+}
+static void resolve_mode(void) {
+	if(!node_shown && !home_shown) {
+		// Hold the drawn state; showing another mode later continues from it.
+		morph_stop();
+		gtk_widget_set_visible(dock,FALSE);
+		return;
+	}
+	double target=node_shown?1:0;
+	if(!ever_shown) {mode_pos=target;ever_shown=TRUE;}
+	mode_target=target;
+	gtk_widget_set_visible(dock,TRUE);
+	morph_run();
+}
+void home_dock_media_changed(void) {
+	if(home_shown && !node_shown && settled())apply_shape();
+}
+void home_dock_show_home(gboolean shown) {
+	if(home_shown==shown && gtk_widget_get_visible(dock)==(home_shown||node_shown)) return;
+	home_shown=shown;resolve_mode();
+}
+void home_dock_show_node(gboolean shown) {
+	if(node_shown==shown && gtk_widget_get_visible(dock)==(home_shown||node_shown)) return;
+	node_shown=shown;resolve_mode();
+}
+void home_dock_node_shape(struct home_dock_geometry g,int tel_w,int divider) {
+	struct dock_shape next={g.width,g.left_wing,g.tray,g.fit.face,g.fit.gap,g.fit.inset,
+		g.left_wing+HOME_DISPLAY_INSET,tel_w,tel_w>0};
+	if(node_divider!=divider) {node_divider=divider;gtk_widget_queue_draw(rail);}
+	gboolean snap=!node_ready || node_output!=output;
+	node_output=output;
+	node_ready=TRUE;
+	retarget(&node_shape,&next,mode_pos>0 || mode_target>0,snap);
+}
+void home_dock_node_buttons(GtkWidget *const left[3],GtkWidget *const right[3]) {
+	for(int i=0;i<3;i++) {
+		node_left[i]=left[i];node_right[i]=right[i];
+		if(left[i]) {gtk_fixed_put(GTK_FIXED(dock),left[i],0,18);gtk_widget_set_visible(left[i],FALSE);}
+		if(right[i]) {gtk_fixed_put(GTK_FIXED(dock),right[i],0,18);gtk_widget_set_visible(right[i],FALSE);}
+	}
+}
+void home_dock_morph_handlers(void (*settle)(void),void (*resize)(void)) {
+	on_settled=settle;on_resize_cb=resize;
+}
+GtkWidget *home_dock_widget(void) {return dock;}
+
+void home_dock_layout(int output_width,gboolean reload) {
 	gtk_widget_set_sensitive(buttons[HOME_RELOAD],reload);
 	// No compositor lock surface exists in the native developer session yet.
 	gtk_widget_set_sensitive(buttons[HOME_LOCK],g_strcmp0(g_getenv("MOTHERSHIP_NATIVE_SESSION"),"1")!=0);
-	gtk_widget_set_sensitive(buttons[HOME_TRAY],reload);
-	if(w==width && tray_available==tray) {fit_hangar(output_width);return;}
-	tray_available=tray;
-	gtk_widget_set_visible(buttons[HOME_TRAY],tray);
-	width=w;
-	// Both wings fit the fuller side at the fixed face size. Anchor each
-	// outer face to the same inset; spare space belongs to the telemetry.
-	int left_count=0;
-	for(int i=0;i<HOME_HANGAR;i++) left_count+=buttons[i]!=NULL;
-	int faces=MAX(left_count,tray?5:4);
-	wing=MAX(28,MIN(home_wing_width(faces),(w-48)/2));
-	struct home_wing_fit fit=home_wing_fit(wing,faces);
-	button_gap=fit.gap;bw=fit.face;
-	int end_pad=fit.inset,right_width=bw;
-	center_width=MAX(0,w-2*(wing+12));
-	tw=MIN(center_width,HOME_TELEMETRY_WIDTH_MAX);
-	tx=tw>0?(w-tw)/2:wing+12;
-	place(rail,0,0,w,HOME_HEIGHT);
-	place(telemetry,tx,0,tw,51);
-	gtk_widget_set_visible(telemetry,tw>=32);
-	place(health_lamp,tx+10,12,HEALTH_LAMP_SIZE,HEALTH_LAMP_SIZE);
-	gtk_widget_set_visible(health_lamp,tw>=HEALTH_MIN_WIDTH);
-	for(int i=0,slot=0;i<HOME_HANGAR;i++) {
-		if(buttons[i]) place(buttons[i],end_pad+slot++*(bw+button_gap),18,bw,HOME_BUTTON_HEIGHT);
-	}
-	for(int i=HOME_NOTIFICATIONS,slot=0;i>=HOME_HANGAR;i--) {
-		if(i==HOME_TRAY && !tray)continue;
-		int x=w-end_pad-right_width-slot++*(right_width+button_gap);
-		place(buttons[i],x,18,right_width,HOME_BUTTON_HEIGHT);
-		if(i==HOME_NOTIFICATIONS)bell_center=x+right_width/2;
-		if(i==HOME_HANGAR)hangar_anchor=x+right_width/2;
-		if(i==HOME_TRAY)tray_center=x+right_width/2;
-		if(i==HOME_AUDIO)systems_center=x+right_width/2;
-	}
-	fit_hangar(output_width);
-	gtk_widget_queue_draw(rail);gtk_widget_queue_draw(telemetry);
+	if(output_width==output && home_shape.w>0) return;
+	output=output_width;
+	struct home_dock_geometry g=home_dock_measure(output_width,FALSE);
+	home_left=g.x;
+	home_shape=(struct dock_shape){g.width,g.left_wing,g.tray,g.fit.face,g.fit.gap,g.fit.inset,
+		g.left_wing+HOME_DISPLAY_INSET,MAX(0,g.tray-2*HOME_DISPLAY_INSET),1};
+	systems_center=g.x+g.width-g.fit.inset-g.fit.face/2-2*(g.fit.face+g.fit.gap);
+	mode_pos=mode_target;
+	shape_k=1;
+	morph_run();
+	if(!gtk_widget_get_visible(dock)) apply_shape();
 }
 
-int home_dock_notice_center(void) {return bell_center;}
+int home_dock_left(void) {return home_left;}
+int home_dock_width(void) {return (int)home_shape.w;}
+int home_dock_notice_center(void) {return drawn_bell_center;}
 GtkWidget *home_dock_notice_button(void) {return buttons[HOME_NOTIFICATIONS];}
-GtkWidget *home_dock_tray_button(void) {return buttons[HOME_TRAY];}
-int home_dock_tray_center(void) {return tray_center;}
 int home_dock_systems_center(void) {return systems_center;}
 GtkWidget *home_dock_systems_button(void) {return buttons[HOME_AUDIO];}
 static void systems_redraw(void) {
@@ -850,11 +853,6 @@ void home_dock_systems_mute(gboolean output,gboolean input) {
 		output && input?"Output and microphone muted":output?"Output muted":input?"Microphone muted":"",-1);
 	systems_redraw();
 }
-void home_dock_tray_open(gboolean open) {
-	if(tray_open==open)return;
-	tray_open=open;
-	gtk_widget_queue_draw(gtk_button_get_child(GTK_BUTTON(buttons[HOME_TRAY])));
-}
 void home_dock_notice_open(gboolean open) {
 	notice_open=open;
 	if(buttons[HOME_NOTIFICATIONS]) gtk_widget_queue_draw(gtk_button_get_child(GTK_BUTTON(buttons[HOME_NOTIFICATIONS])));
@@ -863,9 +861,7 @@ void home_dock_notice_count(int unread) {
 	notice_unread=unread;
 	if(buttons[HOME_NOTIFICATIONS]) gtk_widget_queue_draw(gtk_button_get_child(GTK_BUTTON(buttons[HOME_NOTIFICATIONS])));
 }
-int home_dock_center_width(void) {return center_width;}
-int home_dock_telemetry_center(void) {return tx+tw/2-width/2;}
-int home_dock_telemetry_width(void) {return tw;}
+int home_dock_telemetry_width(void) {return (int)home_shape.tel_w;}
 
 static void paint_node_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
 	(void)data;

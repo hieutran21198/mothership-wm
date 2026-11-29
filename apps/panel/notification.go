@@ -49,6 +49,7 @@ type notification struct {
 	Received                 time.Time
 	Read                     bool
 	BusID                    uint32 `json:"-"`
+	window                   domainipc.WindowRef
 	id                       uint32
 }
 
@@ -91,6 +92,7 @@ func (l *notificationLog) prepend(v notification) {
 		for i, prev := range l.entries {
 			if prev.BusID == v.BusID {
 				v.Source = prev.Source
+				v.window = prev.window
 				v.id = prev.id
 				l.entries = append(l.entries[:i], l.entries[i+1:]...)
 				break
@@ -106,6 +108,15 @@ func (l *notificationLog) prepend(v notification) {
 		l.entries = l.entries[:noticeLimit]
 	}
 	l.save()
+}
+
+func (l *notificationLog) entry(id uint32) (notification, bool) {
+	for _, n := range l.entries {
+		if n.id == id {
+			return n, true
+		}
+	}
+	return notification{}, false
 }
 
 func (l *notificationLog) markRead(source string) {
@@ -175,11 +186,12 @@ func (l *notificationLog) save() {
 	}
 }
 
-func notificationSource(s domainipc.Snapshot, pid int) string {
+func notificationOrigin(s domainipc.Snapshot, pid int) (string, domainipc.WindowRef) {
 	if !s.WMReady || pid <= 0 {
-		return noticeVoid
+		return noticeVoid, domainipc.WindowRef{}
 	}
 	source := ""
+	var window domainipc.WindowRef
 	for _, w := range s.Windows {
 		if !w.Mapped || w.PID != pid {
 			continue
@@ -189,14 +201,20 @@ func notificationSource(s domainipc.Snapshot, pid int) string {
 			node = noticeDefault
 		}
 		if source != "" && source != node {
-			return noticeVoid
+			return noticeVoid, domainipc.WindowRef{}
+		}
+		if source == "" && s.Session != "" && w.ID != 0 {
+			window = domainipc.WindowRef{Session: s.Session, WindowID: w.ID}
+		} else {
+			// Several windows can agree on a Node without identifying an exact target.
+			window = domainipc.WindowRef{}
 		}
 		source = node
 	}
 	if source == "" {
-		return noticeVoid
+		return noticeVoid, domainipc.WindowRef{}
 	}
-	return source
+	return source, window
 }
 
 func noticeText(s string, limit int) string {

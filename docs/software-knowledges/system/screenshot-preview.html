@@ -40,11 +40,22 @@
   .input-plane:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .input-plane[data-mode="window"] { cursor: default; }
   .input-plane[data-mode="display"] { cursor: default; }
-  .blank-shade { position: absolute; inset: 0; background: rgba(3, 9, 16, .59); pointer-events: none; }
+  .excluded {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(135deg, transparent 0 6px, #a9ccd638 6px 7px, transparent 7px 9px),
+      #03091078;
+  }
+  .excluded[data-cutout] {
+    clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+      var(--left) var(--top), var(--right) var(--top), var(--right) var(--bottom),
+      var(--left) var(--bottom), var(--left) var(--top), 0 0);
+  }
   .selection {
     position: absolute;
     border: 1px solid #b5e6ee;
-    box-shadow: 0 0 0 1600px rgba(3, 9, 16, .59), inset 0 0 0 1px #152c3a;
+    box-shadow: inset 0 0 0 1px #152c3a;
     cursor: move;
   }
   .selection[data-mode="window"] { cursor: pointer; }
@@ -165,6 +176,7 @@
   .desktop button:disabled { color: #91a4ad; cursor: default; }
   .desktop .copy:enabled { background: #a2d9e2; color: #071923; }
   .desktop .copy:focus-visible::after { background: #062937; }
+  .actions kbd { margin-inline-start: 5px; font: inherit; font-size: .8em; opacity: .84; }
   .desktop .cancel { width: 32px; padding: 0; font-size: 19px; line-height: 1; }
   .desktop .launcher {
     position: absolute;
@@ -210,7 +222,7 @@
   <div class="desktop" id="desktop">
     <canvas id="scene" width="1440" height="760" aria-label="Sample Mothership desktop with two overlapping app windows"></canvas>
     <div class="input-plane" id="plane" data-mode="area" tabindex="0" role="region" aria-label="Capture selection" aria-describedby="guide" aria-keyshortcuts="W A S D">
-      <div id="shade" class="blank-shade"></div>
+      <div id="excluded" class="excluded" aria-hidden="true"></div>
       <div id="selection" class="selection" data-mode="area" hidden>
         <span class="handle" data-edge="nw"></span><span class="handle" data-edge="ne"></span>
         <span class="handle" data-edge="sw"></span><span class="handle" data-edge="se"></span>
@@ -225,8 +237,8 @@
         <button type="button" data-mode="display" aria-pressed="false">Display</button>
       </div>
       <div class="controls actions" role="group" aria-label="Capture actions">
-        <button type="button" class="copy" id="copy" disabled>Copy</button>
-        <button type="button" id="save" disabled>Save PNG</button>
+        <button type="button" class="copy" id="copy" aria-keyshortcuts="Control+C" disabled>Copy <kbd aria-hidden="true">Ctrl+C</kbd></button>
+        <button type="button" id="save" aria-keyshortcuts="Control+S" disabled>Save PNG <kbd aria-hidden="true">Ctrl+S</kbd></button>
         <button type="button" class="cancel" id="cancel" aria-label="Cancel screenshot">×</button>
       </div>
     </div>
@@ -249,6 +261,7 @@
   const context = scene.getContext("2d");
   const plane = find("plane");
   const bar = find("bar");
+  const excluded = find("excluded");
   const selection = find("selection");
   const dimensions = find("dimensions");
   const launcher = find("launcher");
@@ -325,13 +338,18 @@
   function paint() {
     if (!active) return;
     const box = currentSelection();
-    find("shade").hidden = Boolean(box);
+    excluded.hidden = mode === "display";
+    excluded.toggleAttribute("data-cutout", Boolean(box));
     selection.hidden = !box;
     dimensions.hidden = !box || box.w < 2 || box.h < 2;
     plane.dataset.mode = selection.dataset.mode = mode;
     selection.dataset.hover = String(mode === "window" && !selectedWindow);
     selection.dataset.drawing = String(drag?.kind === "draw");
     if (box) {
+      excluded.style.setProperty("--left", percent(box.x, output.w));
+      excluded.style.setProperty("--top", percent(box.y, output.h));
+      excluded.style.setProperty("--right", percent(box.x + box.w, output.w));
+      excluded.style.setProperty("--bottom", percent(box.y + box.h, output.h));
       place(selection, box.x, box.y);
       selection.style.width = percent(box.w, output.w);
       selection.style.height = percent(box.h, output.h);
@@ -477,6 +495,7 @@
   });
 
   plane.addEventListener("keydown", (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     const key = event.key.toLowerCase();
     if (mode === "window" && (key === "w" || key === "s")) {
       event.preventDefault();
@@ -485,7 +504,7 @@
       paint();
     }
     const directions = { a: [-1, 0], w: [0, -1], s: [0, 1], d: [1, 0] };
-    if (mode !== "area" || !directions[key] || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (mode !== "area" || !directions[key]) return;
     event.preventDefault();
     const [dx, dy] = directions[key];
     area ||= { ...example };
@@ -550,6 +569,13 @@
   find("cancel").addEventListener("click", () => { if (!exporting) closeTool(); });
   launcher.addEventListener("click", openTool);
   document.addEventListener("keydown", (event) => {
+    const key = event.key.toLowerCase();
+    if (active && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey &&
+        (key === "c" || key === "s")) {
+      event.preventDefault();
+      if (!event.repeat) exportImage(key === "c" ? "copy" : "save");
+      return;
+    }
     if (event.key === "PrintScreen" && !event.repeat && !active) {
       event.preventDefault();
       openTool();

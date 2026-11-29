@@ -71,12 +71,24 @@ the child socket disappears and the same parent is still usable. Follow the
 [Flow scenarios](../../docs/software-knowledges/flows/boot-nested-wayland-compositor.md)
 for the failure check. A successful CLI test is not native acceptance.
 
+### Picture-in-picture
+
+Run Firefox in a disposable Mothership session. If Firefox does not offer
+the experimental Wayland PiP role, set
+`widget.wayland.experimental.pip.enabled` in the disposable Firefox
+profile. Open a video and use Firefox's PiP control. Follow the
+[PiP flow](../../docs/software-knowledges/flows/use-picture-in-picture.md)
+to check Home, Flow, Stage, input and resize at 100% and 150%.
+
+The `wm-native` profile builds the pinned wlroots with the local PiP role
+patch. The WM generates the protocol bindings from the checked-in XML.
+
 ### Shell popup regression check
 
 In a disposable full Mothership session, open Home Settings with comma.
-Pause the pointer over **Panel width**; no tooltip should appear. Click **+**,
-select **All Nodes** under **Show toasts**, and save. Reopen Settings and
-verify that both changes persisted. Open the Notification Log and use its
+Change **Cursor size**, select **All Nodes** under **Show toasts**, and
+save. Reopen Settings and verify that both changes persisted. Open the
+Notification Log and use its
 Node filter to exercise a real layer popup. Repeat at 100% and 150%.
 For a freeze, launch the test session with `WAYLAND_DEBUG=client`.
 Each command-center layer popup must receive `xdg_popup.configure`

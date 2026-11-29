@@ -1,0 +1,122 @@
+--- a/include/wlr/types/wlr_xdg_shell.h
++++ b/include/wlr/types/wlr_xdg_shell.h
+@@ -136,6 +136,7 @@
+ 	WLR_XDG_SURFACE_ROLE_NONE,
+ 	WLR_XDG_SURFACE_ROLE_TOPLEVEL,
+ 	WLR_XDG_SURFACE_ROLE_POPUP,
++	WLR_XDG_SURFACE_ROLE_PIP,
+ };
+ 
+ struct wlr_xdg_toplevel_state {
+@@ -585,6 +586,13 @@
+ 		wlr_surface_iterator_func_t iterator, void *user_data);
+ 
+ /**
++ * Install the xx_pip_v1 role and bind its resource to the xdg_surface lifetime.
++ * Returns false if the xdg_surface already has a different role or role object.
++ */
++bool wlr_xdg_surface_set_pip(struct wlr_xdg_surface *surface,
++	struct wl_resource *pip_resource);
++
++/**
+  * Schedule a surface configuration. This should only be called by protocols
+  * extending the shell.
+  */
+--- a/types/xdg_shell/wlr_xdg_surface.c
++++ b/types/xdg_shell/wlr_xdg_surface.c
+@@ -55,6 +55,7 @@
+ 			reset_xdg_popup(surface->popup);
+ 		}
+ 		break;
++	case WLR_XDG_SURFACE_ROLE_PIP:
+ 	case WLR_XDG_SURFACE_ROLE_NONE:
+ 		break;
+ 	}
+@@ -114,6 +115,8 @@
+ 				configure->popup_configure);
+ 		}
+ 		break;
++	case WLR_XDG_SURFACE_ROLE_PIP:
++		break;
+ 	}
+ 
+ 	surface->configured = true;
+@@ -154,6 +157,8 @@
+ 				send_xdg_popup_configure(surface->popup);
+ 		}
+ 		break;
++	case WLR_XDG_SURFACE_ROLE_PIP:
++		break;
+ 	}
+ 
+ 	wl_signal_emit_mutable(&surface->events.configure, configure);
+@@ -283,7 +288,13 @@
+ 	struct wlr_xdg_surface *surface = wlr_xdg_surface_try_from_wlr_surface(wlr_surface);
+ 	assert(surface != NULL);
+ 
+-	if (wlr_surface_state_has_buffer(&wlr_surface->pending) && !surface->configured) {
++	// Firefox's experimental PiP path can commit its GTK buffer before
++	// dispatching the already-sent configure. Keep the ordinary xdg roles
++	// strict, and require at least one issued configure for PiP.
++	bool pip_configure_sent = surface->role == WLR_XDG_SURFACE_ROLE_PIP &&
++		!wl_list_empty(&surface->configure_list);
++	if (wlr_surface_state_has_buffer(&wlr_surface->pending) &&
++			!surface->configured && !pip_configure_sent) {
+ 		wlr_surface_reject_pending(wlr_surface, surface->resource,
+ 			XDG_SURFACE_ERROR_UNCONFIGURED_BUFFER, "xdg_surface has never been configured");
+ 		return;
+@@ -309,6 +320,8 @@
+ 			handle_xdg_popup_client_commit(surface->popup);
+ 		}
+ 		break;
++	case WLR_XDG_SURFACE_ROLE_PIP:
++		break;
+ 	}
+ }
+ 
+@@ -341,6 +354,8 @@
+ 			return;
+ 		}
+ 		break;
++	case WLR_XDG_SURFACE_ROLE_PIP:
++		break;
+ 	}
+ 
+ 	if (!wlr_surface->mapped && wlr_surface_has_buffer(wlr_surface)) {
+@@ -463,6 +478,7 @@
+ 	static const char *role_names[] = {
+ 		[WLR_XDG_SURFACE_ROLE_TOPLEVEL] = "xdg_toplevel",
+ 		[WLR_XDG_SURFACE_ROLE_POPUP] = "xdg_popup",
++		[WLR_XDG_SURFACE_ROLE_PIP] = "xx_pip_v1",
+ 	};
+ 
+ 	if (surface->role != WLR_XDG_SURFACE_ROLE_NONE && surface->role != role) {
+@@ -502,6 +518,9 @@
+ 			destroy_xdg_popup(surface->popup);
+ 		}
+ 		break;
++	case WLR_XDG_SURFACE_ROLE_PIP:
++		wlr_surface_unmap(surface->surface);
++		break;
+ 	}
+ 
+ 	surface->role_resource = NULL;
+@@ -525,6 +544,18 @@
+ 	wl_resource_add_destroy_listener(role_resource, &surface->role_resource_destroy);
+ }
+ 
++bool wlr_xdg_surface_set_pip(struct wlr_xdg_surface *surface,
++		struct wl_resource *pip_resource) {
++	if ((surface->role != WLR_XDG_SURFACE_ROLE_NONE &&
++			surface->role != WLR_XDG_SURFACE_ROLE_PIP) ||
++			surface->role_resource != NULL) {
++		return false;
++	}
++	surface->role = WLR_XDG_SURFACE_ROLE_PIP;
++	set_xdg_surface_role_object(surface, pip_resource);
++	return true;
++}
++
+ void destroy_xdg_surface(struct wlr_xdg_surface *surface) {
+ 	destroy_xdg_surface_role_object(surface);
+ 	reset_xdg_surface(surface);

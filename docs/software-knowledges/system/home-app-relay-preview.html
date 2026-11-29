@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home Map app relay preview</title>
+<style>
+  /* Preview subsets of the SIL OFL fonts in internal/shellfonts/fonts. */
+  @font-face {font-family:Chakra;src:url(data:font/woff2;base64,d09GMgABAAAAABWsAA4AAAAANRQAABVVAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGigbowAcgxYGYACBRhEICrJwpEgBNgIkA4NwC4F6AAQgBYU+ByAb+yuzok6TVstI8F8mmGPofIH2oEFDwlAbCoKGojTGia0NX0vN/e+A3Lbff5rh/IwWMUKSWfj/2os79+3+WiilFhkjGIyKjooRWAaH0Sj25/lt/nmkYtYC0a3FAEzmYKKbgJLifNR9YMCkhrHKdtU8/JHOx69yc7/a/10lUTJGzl6Z3asqVKyA4wEdkHpwRVuly6pOViggvWaqGUBJH3apcdN+Cq3CfNGcE0jojvY7pKRuDGDOdVfIOwVhlIljaYT/37gjfBo9cU0GFFMTE1MTcyaDDrIpiuv/dJat/np1wEq4O8BuL0W176psG6A2TaP5Gs/oz/cssFbnA9Y5YB+xLAcIKsCiXoXQF0CogV4PdTouqu6q6BBbQhVftDkWGOttW6YNeEuPy4wiY5kqmCgqUYmTno/P/o9DoAQAxjMrYFYpgtmtBM1nPhiB3Fql6BcuKfWQ+Jxo90DisoNwQiIGIPwT0LMHfg+EAQNi4kSDSTmlaX0wCzFAbjuDcgYGUxgYIMvROHuVAg6ogLnLKIy5W2Ms0NytM9bRHSzDW2NsDc3dgrEu3N6asrZNKJTXTSxICtKqSYWKggyAgevg4JDBy44m0jsoPTEEjgvKEZj3+Mwzid58XHCeAAxSifggBsJkQfrJ1OlNv6xlMFsxwMiikd9Gu73nJ38kGstOYcTRpjGdWZqfmYQD5xTMiMZJVGq9ZKnS8eQQECmCM7Jo5jANZmZP0c1ukd5C1IJtbp2gTtQM7wFjD1gaNFbQfGzkbcThq8Kq4qqSW5HaIK1XMhoIGgh7pbBX2GYX0itEdXjXGbvOnBDMvZGEW1FdptSNnhVHKsE6VVQY08Iaa1kLujdq3tUTVC6bTVcrUYQNih7NbuoAw7QQiVGe+5kH6DSzhzlJWkWGojK1B4YVBA2FgovTxRIEG+RC9HVBmrnodiDSytmPNd/CQPQjHi3RCBAAeaFW7mm9mdLAfmW82lpLpQngl4cCltmQmQDBESBE73dkuA0BCpw9yWzq5QVznQ4D8eyJc25UDgCQt1F6LM1URsSWSUIcxZq18hsTFEAy2wU8VMF42vXGGWcRJKYGrGuaceGzbloGsmUkdUlWKpncNAeMxoDGO+GVMRTWuC/kWFrUULZyDYyRuvBQHqCw2tBpT0GwNZ2YhHRRu+tIpx1jNOwErCCAZ90mWJuquXF3uLfMSNWykUiZBbsRYREzU7KiFZUowSy6dRXCaUnk4bFtiFIBIqErLNcATeWXCagpK0Q5nBuptb40NPamZaC+ssA5N0pbxuSeHQC3aQl4K1E/IhlvM/sGmSUJY8WnTXBuEWlrdr5gDArD9lQPQOA+w60AcAwAb3JQqvRcPhed7tUURYIaABkZSGh0g2Hb7N/7FBRqic4QEcSZK4YkTIsOwIvEYsDwobClMrlCL9IgSk3MR/EAAYB3nAMgYVXDE3u1yIhlwNbIIuQ/HRbLyKT5asPj/8zSRSh1oswWaYEwKWgByw0HLAUslOnuFGdJ0nGZ94CZgFzOVv0FA34tY704Q0EovSp3cGWw1P3HswCxRrU7bh1gJjMJA2/YK+tRQi6WqWs2ZGPjLeUgnbaax73q1I5GWmb/qWzNb06v+sI97UAWk1VrBp/KkPYXctCpk8I0wDlBtthCd3L7uZQ25bWNrXnNIL+GpK9Asjkm9ZUA6c8mjS0rdQHoq/QVqlxAyy0AS3O7sqvr2Qhb0leJjfe9iCYVVNd3pUzDElL11FPkgkG60KSE1DhotjDJoFnO+iadXfNZH7IDJ5VMvLbXE6+qvlAo3hvaba3TDRJDiQFoRdokB0LjLTAcsMQodGsV4fjIKxXNTEMNRbfQMAxLZMIsxRNpmSzhlstGt8IIUVYaKdoqo9CsNQ7dejkYNuKj2yQXy2Z52LbIF2arAuG2EYixnRDHDiKxChUKt0uRCB95MbddwNxWwnM3zrbxc+vQzMfmpLxIL01SYHBlGAeaqzbJ/6YnS5EqWqkwW5S7U8xlOs7znBkAsZhFhgFdz3xsM5tq6eslS/+fA8MltienJwSoa0j1s4DxhYGf/dnKT+sQbABpr79GCzGEZX/hphqEUdTmrr8UVggm+cnsNv6iLpi74jA5ozNj4K/UFTG7m+Y2Ep47d7aJn5snLZYOm4ECVMGW9nFrGsVGDXGS+JajOWF46FJJIHeU42+Y9mNp7Oe5YufP6rlwEP45IMYDL9i53f/L9Jwg8bmzhYD05167C7gAESjYBw1e7qJvA8TA5JajAzPiw4ww4IisJvDc5LnnOn4y2Eq99yYl3zG1SlUxcWDI9dLxaNA9J6aFB0+gP7icYfNJMN41yuY0sdoNYvv6c9/Gxt75qZF9xCaYSFoRz4ULmlhp909foQTNahhZSueFKvDITbXyE8Rd83xNZTXGjMsDTNi7uQ04Fx5R9xVkLIDY6OjOB3LsgoLLW7gLB1f98D8E+O9WCBBAfyYIWKwy42k0lvvyGKYAs8WiS21SQkIJh7jMNt/1hZH9B4vlKSVVw4jgNofwrSBHmHcBwqhjEC6/F8PMBmwHwH4AHAUAyCMedj4zzOLVrIXNdEYuuEYmZu382iAzTdOkVWfZP7vDbE4dMOq/BsAEAP4BfoD4OkgXgQ4BJr+I31GMIsmF0JpflMAUUIjOzg6aQUPpwKUIQ66jY6aqMv39Byo/U0Y9gZ3oVl2VsJE1P6rjMrxzWhKHSPfSbeHp8NlD5e+Zr3QI6sYdhYcB0ZpH1z+hOzOp6fmOVhtil00UA+HAEVLQz7sXpuV2VVkN/qTREo7s6/Tp6fqOkOeMm8jRcLTAtNUm6ZJYPBp1iHKwrmtRvPI8D7qGlbDKdaW33WpTsLi3XoU1K0uUWLnLDcgOcYewHUNbsUbVpK243JXSShrWBtuJhdMcC9z0tHLsoDnLAKZkdMKGx6eo96RWg68owR99AQ+bhIuVHDOxlMP98EqgGQHNgt7dNuA6ensi/VnXXRnQSc+4fgu6JOXKDeu1OrF7k9i/ASix7v/QVWXB+SHw5FFOXoCfadRWjuW+0tXbvdw/1JkC1OCuexU/E6ZC69JoZAVVJmsKqlxJMaRQQfkGJt/IY90ZqX3xKHO7AqU65VNNQcBdLZQ/9LktCPL1qfEspm+toQfV4ycFbOnIXjoYsXBjWb9L05x2UIYsR6H8h75XQE6rO6xUC3S6Iik25HaJbiRpj+LrrWss/B8Lj2oTYCxb2OvVAfdQbuND73NixIBalcq7EUCFdS+AG7TZ4PkArs/SkUKSp8+PmteyHy5pDwJqZcO24OYI6+muVqqy44ipG1w2xcBe8k33OShWoGb9PiurYnEv6hEDBQKvMIlBufpoSeHaqkZU2cc4xRPuDnBdX+O2RX07h8qjeFn7QHECuqME/HP9gk9YpCKUmI4Tfc1ZgZq156fPDAlaar+1wmSRLx6EYgfu3GhC0nFgGN/17Jxl+Zzg6U/HOBuNFxPDs++2JOwEoZz5Xb5hThx9SykTTL/ys3wy45uOPgydbnbL/nj+mzLNf1v6lRPujAJnjycqJ9IeUwDjGY/R8ASp8SRaqVd9/qRcb9awc6otVVm9OjU2CSYp9LQNx8o1VwO1NiSxYG9Wekeh9+Xgu3K+DHqb7rAiUOT2GA3BiS1bHQuxTZidXX3jXgYrTbE9ve/pru7ItuuebMuOlPNMceuIzzi3vikpwU8/4jGK8vbAq4aU9szxZOyVgeuaYZJaOZeS7OFZ/9153dWHjpQfRDyRo1Fj8uhv/IAtJny0cSR6TtonXEyaP0b7XpqviuapAjm502J55yOFkmxsvNi6IrSKiv4pW1QxXzbid5B473i9pa2tKpSz627/zv67u3KQ6rNNKcjJIz5fn0RHOnR5T3Jikve1vvP7Bl3DT536rx+7hvSuP8R68XjE1SqBX6p/Cm3co3/GrEjsj4FEehEKIoFegEBFku1g6HS3uebf/clKrdP5cG7uxgvCaT2mbyyu7oKNfZEtd9p078T9Ifpe026/JoKm16H7vCx4nvb636Y4PpQ27OCDXEef3AtMxqppAIW/6H0I/UEQ4jg03Uadp+LZsKisq70z07tsVXV1UmvIHwDl7TvoPe3U/4ai4PFt+pRKdWk8dcS+DlCGlNac078GNwYiEdGNEB+hGgufvE0uJCMRCtlshfC34wsdS/eFE4Hcp0Bj+/v6xyKFzyeEBNL+3hTa/HbbH5M24JFEM5++j6/bxac18ol1JLGbTz/EJ+D10W8610X2ebbrt/r/7a5AynUUF7zKfLDLQUppEjo2cnkIxtfNiqf5NHcM9g2brfkNCvVz9HqWPnCka4R5AkKDCG2q19Zprp5QmhuEt3nVmVCJnOa8qfWXLNYCi5Xdp+5/0O93ua72Q5lFaLE8t1onm8eEjoce4TZjzJOt1udQtuBrM+9US9LMvQ2GurpAlxoRhwzK1Sfg4iMEVivzU7zmQOTlAM9Ubraww7KjLlIa8B/C1Xir0bhP1dGs2avee9gMjEG31fp6TTPRwvvoLHVap7xh3cs796ZGrWGcNuFL+x/0L7KaoPKWuchi2UcQG83tIcLv55tBggqyRFm4LEFuvrc9RnU/p953hmrNLqt1S/aj729d837L8f8uYC3bv5vWZwZ59pp7zVA52GDE8VlyebX8CEKbzO2hJokE4R2ksrm5dN4qG0HsLVqwBofOnGNVy7mrpp5QVxEXrNRrdW9MN/O2QppsLs8OPQotJGx7cA0cq5/4kqhcFkJNZme203MldLmHy5uvrzMs0/iaW0rMMN5Qbh4ReyF2Uvw3Op2/7rtvmGhzOLY8/qu6uvbvIgZ+SwWuNh02Ht6j2ZNNeTQ7QWLdbO6gzG1tOeZ7DXabbS+ED6JV6xgr16Ebg40wdNCqmEt3z53aOJeunWudP2hpWUT3LbLCvEVXFl9xXn9x6YFz3rm555wXH117Bs8G3cj6RKOZaM66c5zqtlr2Hp3HQP728cBTjdHSuDar/77+sfZChOVQ/yHzIVyDtxvx/aqOzoYy4Fpm9c6w7tbsnvGAM41GDUgcfzkcox2g5rlO1iX71D4p6K7frZp6wqgLIshb02rRkDfIMoQjFI3QWiee6dF9CuNRAyole8k1XT36nq4V5HtkafGJonSE3tm5632EuOBcbZjLv7Kiv05ftwZht5cwH9iHQyHCURnZQwYC8voe3bQLyQTxCKFhIEHPVt9jhAyoiOqhvqqechuhAYSyH+uoC9Q+o3EhBe2KIc36no6EqmYoQ7cGZN13+d2ygVsICV+upZZQPaP5z4qp9aE7ofUUVCItElDvUL1S6c8I3bs62c6zdek9Ro1m38caoq5QMPu0KbfOI55yFAdF/1tj4m28cQ1VMtnFChn6+Cz7c3kZjFKX49nxLt7E2NlTZseJeQ5edkP55Wt1QyZzDwx4K2RB+FP+2dQ3wBUpIFDgrK0XaLOPcWC8WtowKrM1U5/52feFyv7JByplK2SyAPx9g/1FbaGuS41gvMa1gtdUUdEty5riZ7ietbd2P+GV8ly2wPSzPAlvZhUkkhtJQmtgsCBOFCcRoJjnoxTG6YXzRZA7owBEWL70cEVuwJm8qY0G8/8XRRsWeJhe8Bi1ouVoefTySSnrc18XVF+070oun5Xd2bYz16L0eH73++dePe83cVbPe/u2DJUKn6i4qszHUkG4roKjmyR4rM5Uc59MEnJ0FRB1IePQIvV67humF28Bww51Z1Y1X712eMCovNUva1V/ubVKtsLiIKEvGoK2jSQB8sivWlpmaWv1O/S12lmQ1L7LL8WzGjoSwmpUwjEaG6FObQ3FnCIPuyQsqkbbeUQkBVYLM0aI7ZywPGBczvtBs4S+RPPD/mWaxfTFG6/9GOSPKtYWAyegDkBZtR/5Y5ZKQMQP2WytnjpPJ7oexDV/tAdqz0pNV4TnLv7W/c63cnIhGTU/UPFHRRAG7148YTlxUQtqIX/5W9q3cGsC8k3b3mZtu2l+/pfl+T0Ye8/yC83bISt9YjN8kpxRV2BWWJF+CZGyi480BTEk8f076CzB6iIQ5G/6pbLywIxg9G6vbSFpK9kS6AqouqZLKWvmDHROnnx74OHmdKlkBo5fMRpX9I+XDyuuu7Bt2/2du37fvmNb7Zvvvjvu/fcrxzfwr+bmecKBGEPnkpVVr6UMvS2rnNmL0HOLRWbO3n2ma33ontQklWqlnyAk4OiC56OppRQwLtda0i0wjGqRH6zbArBUFEg8icAw2jp6OaqfccZxoI/uCfeke7pwJuFRPwUdUewmZ758zXajevKxSkrB1i+l3AZh/Egd+ojv4YsnZ3tGu8X+mo3evnCFvpnyhNixyKdz5CO0A5OTate4/MJXE1UHxuc7h2aW3HPDAcvgvgM4d3MRkLhZv/B4P4lPjgIMHAYsev2OhAZwDtgWWpACaHl6GZZUX01QVlKDIowGN+TAdEgD1ZwC4I67Z9yP7hZ3yb3mfnXfw40F84Dd1pkXcipHifO+JP5aMCC8PPb77laM+L/Y9D8A+PMKfeVe+LeC8JdvX/7gF6z+FiBhAIS/3MIvrXGvXl0PzGh/J6YG7iWwFTGznmIWkM7BSLUIebSVO105AS6P0LBpryhTnXHjVsWNn1N0pms7IWypdhNPsTQu2GufLXFVo6xxiRkLzkjkTK6iqVY1w4hHkVMRZ6E0lz9JlZekiXxNk87a3qfIaopVNeIMtBvmelUjo1UxCYMNWT9oosZ/w2ld8lDMSHnyE1mj6VAr0lwFT8KXMwrZXiBxahWNpaZna6/MQzx24sQZlvmycsDobJSWrXLijnB6X4oacqZY1iqHglVuhB9gIhyDufAL3HVWHek7eTNzfSNv3Kzu80oLkzVUpV7B3NQF8gugv945iunJsRstIkk5SGlvFwIbvyD2LbHmcbaCuGCIxk1pDJfI+FVyR/BHmOXEHlD433AYmCDDdgjTXdmxjnkoOq0OB5gG2BxZ6cYcU/t7bp+eE1vunzlVuIl9Z2rbJ08FL59Z/JxaOLTjKpAnXzEufQFNVBHzCK38CFxq99rZEUv8vKYNtnNEUh3xgRy8/NpwjeaO2vnozqVy5WrhJOZ3sOGz83LLxUjIr16+plTZ9jmWz3Jhx1RGNWzhRk4d3LTUIpELYalcHTrKQeHsFFCp4uWRRjoCzTyDDXWRRHJFsnPyGDIB12fQCH7brmGiU00ZYxVfTqrAeZVMMJ4NLNSm7M2J8/Fj2ZLM8qqqiNA52Ck5tnER7AzNkYTlYykN5ldQqhokQ9zGbgbyDWob3MbJ/IZSS+++V6mizO2jG51aaCsAAA==) format("woff2")}
+  @font-face {font-family:BlackOps;src:url(data:font/woff2;base64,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) format("woff2")}
+  * {box-sizing:border-box}
+  [hidden] {display:none !important}
+  body {margin:0;color:var(--foreground,#dce8ed);font:14px/1.4 Chakra,system-ui,sans-serif}
+  main {max-width:1024px;margin:auto}
+  button,input {font:inherit}
+  button {cursor:pointer}
+  button:focus-visible,input:focus-visible {outline:2px solid #8fe5f4;outline-offset:3px}
+  .viewport {position:relative;isolation:isolate;padding:6px 6px 0;color:#dceaf2;background:#0c141a}
+  .map {height:clamp(284px,44vw,405px);position:relative;overflow:hidden;isolation:isolate;
+    color:#d9f5fa;background:#77b4c1;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}
+  .map::before,.map::after {content:'';position:absolute;pointer-events:none}
+  .map::before {inset:1px;z-index:-3;background:#1b2a34;
+    clip-path:polygon(11.6px 0,100% 0,100% calc(100% - 11.6px),calc(100% - 11.6px) 100%,0 100%,0 11.6px)}
+  .map::after {inset:5px;z-index:-2;background:#587a87;
+    clip-path:polygon(9.9px 0,100% 0,100% calc(100% - 9.9px),calc(100% - 9.9px) 100%,0 100%,0 9.9px)}
+  .stars,.beam {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .stars {inset:6px;width:calc(100% - 12px);height:calc(100% - 12px);z-index:-1;
+    background:linear-gradient(147deg,#355661,#1b313e 15%,#132533 34%,#0b1723 56%,#25382f 86%,#344238 100%);
+    clip-path:polygon(9.5px 0,100% 0,100% calc(100% - 9.5px),calc(100% - 9.5px) 100%,0 100%,0 9.5px)}
+  .stars path {opacity:.55}
+  .viewport:has(#light:checked) .stars {background:linear-gradient(135deg,#a9bfb9,#6e94a4 45%,#a0ada0)}
+  .beam {z-index:2;color:#b9f2fc}
+  .ship,.marker {position:absolute;left:var(--x);top:var(--y);translate:-50% -50%;z-index:1}
+  .ship {display:flex;align-items:center;gap:5px;color:#d3eef4;white-space:nowrap;background:none;border:0;padding:4px 5px;font:12px BlackOps,monospace;
+    text-shadow:0 1px 3px #07151a,0 0 3px #07151a;translate:-20px -50%}
+  .ship svg {width:28px;height:35px;flex:none}
+  .ship.mother {translate:-24px -50%;pointer-events:none}
+  .ship.mother svg {width:38px;height:56px}
+  .ship.mother span {position:absolute;left:41px}
+  .ship .hull {display:grid;place-items:center;position:relative}
+  .ship.eligible .hull::after,.ship.arrival .hull::after {content:'';position:absolute;inset:-6px;border:1px dashed #a0dce6;border-radius:50%}
+  .ship:hover.eligible .hull::after,.ship.aimed .hull::after,.ship.arrival .hull::after {border-style:solid;border-color:#dcfbff}
+  .ship:hover.eligible span,.ship.aimed span {color:white}
+  .map-key {position:absolute;bottom:12px;left:12px;margin:0;color:#cfdee2;text-shadow:0 1px 3px #07151a;font-size:11px;letter-spacing:.03em}
+  .dock {margin-top:16px;min-height:40px;display:flex;justify-content:center;align-items:center;gap:6px;
+    background:linear-gradient(#283a43,#17232a 16%,#121a21 88%,#0d151a);border-top:1px solid #657c83;
+    clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% 100%,0 100%,0 10px)}
+  .dock span {display:grid;place-items:center;height:25px;min-width:26px;padding:0 8px;border:1px solid #415863;
+    background:linear-gradient(#243942,#17242c);color:#aabfc9;font-size:11px}
+  .dock .home {color:#c1f3f7;border-color:#6398a7}
+  .settings {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 8px;background:#0c141a}
+  .settings label {display:inline-flex;gap:5px;align-items:center;cursor:pointer}
+  .settings input {accent-color:#9bd9e7;margin:0}
+  .settings button {color:#d1e3eb;border:1px solid #42606e;background:#162630;padding:3px 8px}
+  .settings button:hover {background:#244556}
+  .settings button:active {background:#345869}
+  .settings .status {margin-right:auto;color:#acc1ca;font-size:12px}
+  .marker {width:36px;aspect-ratio:1;padding:0;border:0;background:none;touch-action:none;color:#b8e0e8}
+  .marker[data-selected=true] {z-index:3}
+  .marker.transit {z-index:3;pointer-events:none}
+  .tile {display:block;width:100%;height:100%;overflow:hidden;pointer-events:none}
+  .tile .face {fill:url(#glass)}
+  .tile .contour,.tile .sweep,.tile .lock {fill:none;stroke-linejoin:miter}
+  .tile .contour {stroke:#5d8694;stroke-width:1}
+  .is-active .tile .contour,[data-selected=true] .tile .contour {stroke:#9bdce9}
+  .tile .lock {opacity:0;stroke:#9bdce9;stroke-width:1.1}
+  [data-selected=true] .tile .lock {opacity:1}
+  .tile .sweep {opacity:0;stroke:#d2faff;stroke-width:1.55;stroke-dasharray:18 82;stroke-dashoffset:18}
+  .marker:not(.transit):active .tile .face {fill:#254859}
+  .relay {position:absolute;z-index:2;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;pointer-events:none}
+  @media (prefers-reduced-motion:no-preference) {
+    main:not(.motion-off) :is(.is-active,.relayed) .tile .sweep {animation:trace 480ms ease-out both}
+    main:not(.motion-off) .ship.arrival .hull::after {animation:arrival 300ms ease-out both}
+  }
+  @keyframes trace {0% {opacity:0;stroke-dashoffset:18} 16% {opacity:1} 72% {opacity:.95} 100% {opacity:0;stroke-dashoffset:-64}}
+  @keyframes arrival {from {opacity:1;transform:scale(.8)} to {opacity:0;transform:scale(1.24)}}
+  .preview {position:absolute;z-index:3;pointer-events:none;left:var(--x);top:var(--y);translate:calc(-100% - 24px) -50%;
+    width:102px;padding:4px 5px 6px;background:#0e202c;border:1px solid #5c8695;color:#cce5ee;font:10px/1.3 Chakra,monospace}
+  .preview.right {translate:24px -50%}
+  .preview-body {margin-top:3px;height:29px;border-top:1px solid #405c69;background:repeating-linear-gradient(to bottom,#243e4d 0 1px,transparent 1px 5px);background-size:65% 100%;background-repeat:no-repeat;background-position:4px 8px}
+  @media (max-width:520px) {
+    .settings .status {flex-basis:100%;order:1}
+    .ship {font-size:11px}
+  }
+</style>
+</head>
+<body>
+<svg hidden xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <linearGradient id="glass" x2=".75" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#213e4c"/><stop offset="1" stop-color="#091620"/></linearGradient>
+    <symbol id="terminal" viewBox="0 0 24 24">
+      <path d="M3 3h18l2 2v15l-2 2H3l-2-2V5z" fill="#08141d" stroke="#8da6b6"/>
+      <path d="M2 4h20v4H2z" fill="#435c68"/><path d="m6 11 3 3-3 3m6 0h5" fill="none" stroke="#9af0a5" stroke-width="1.5"/>
+    </symbol>
+    <symbol id="files" viewBox="0 0 24 24">
+      <path d="M2 6h8l2 3h10v12H2z" fill="#b48b48" stroke="#ffcc77"/><path d="M2 10h20l-2 11H2z" fill="#efad58"/><path d="M4 11h16" stroke="#ffe6ad"/>
+    </symbol>
+    <symbol id="editor" viewBox="0 0 24 24">
+      <path d="M3 2h12l5 5v15H3z" fill="#c6dded"/><path d="M15 2v5h5" fill="#78adc8"/><path d="M6 8h6m-6 4h10m-10 4h10" stroke="#587b99" stroke-width="1.5"/>
+      <path d="m11 17 8-8 3 3-8 8-4 1z" fill="#a883ea" stroke="#411d6b" stroke-width=".8"/>
+    </symbol>
+    <symbol id="unknown" viewBox="0 0 24 24"><path d="M3 5h18v14H3zm0 4h18" fill="none" stroke="#b4d4e3" stroke-width="1.5"/></symbol>
+    <symbol id="cutter" viewBox="-15 -19 30 38">
+      <path d="M0-17 4-13 5-6 10-2 12 8 8 12 4 10 3 16-3 16-4 10-8 12-12 8-10-2-5-6-4-13Z" fill="#1a303b" stroke="#a1bfc5" stroke-width="1.05"/>
+      <path d="M0-14 2.8-10 3-3 6 1 5 8 2 7 2 13-2 13-2 7-5 8-6 1-3-3-2.8-10Z" fill="#3d6170" stroke="#718f98" stroke-width=".55"/>
+      <path d="M-9 1-6 1m-4 3 4 1m-3 3 3 1m15-8-3 1m4 2-4 1m3 3-3 1M-2 13h4v2h-4" fill="none" stroke="#99c7d0" stroke-width=".75"/>
+      <path d="M-2-6h4l1.6 4-2 2h-3.2l-2-2Z" fill="#101e28" stroke="#8db7c0" stroke-width=".55"/>
+    </symbol>
+    <symbol id="sentinel" viewBox="-23 -32 46 64">
+      <path d="M0-29 6-20 8-11 13-3 17-10 20-7 22 12 17 21 12 19 11 12 7 14 4 26-4 26-7 14-11 12-12 19-17 21-22 12-20-7-17-10-13-3-8-11-6-20Z" fill="#203643" stroke="#a1bfc6" stroke-width="1.15"/>
+      <path d="M0-25 4-18 5-10 9 0 6 8 4 15 1 21h-2l-3-6-2-7-3-8 4-10 1-8Z" fill="#466574" stroke="#86a8b0" stroke-width=".75"/>
+      <path d="M-18-5-14 2-14 14-17 17-19 12Zm36 0-4 7v12l3 3 2-5Z" fill="#375968" stroke="#6f9ba6" stroke-width=".75"/>
+      <path d="M-4-14h8m-5-7h2m-5 33h8m-8 7h8m-23-7 5 2m24 0 5-2" stroke="#b1d6dc" stroke-width=".8"/>
+      <path d="M-4-8h8l2 8-2 4h-8l-2-4Z" fill="#101d28" stroke="#799ca7" stroke-width=".7"/>
+    </symbol>
+  </defs>
+</svg>
+<main>
+  <div class="viewport">
+    <section class="map" aria-label="Simulated Home fleet">
+      <svg class="stars" aria-hidden="true" viewBox="0 0 700 360" preserveAspectRatio="none">
+        <path d="M20 78h1m51 162h1m32-132h1m28 182h1m39-230h1m43 153h1m12 59h1m22-182h1m24 54h1m36 46h1m17 137h1m33-265h1m26 69h1m27 142h1m30-158h1m23 51h1m30 154h1m20-241h1m48 91h1m17 84h1m29-143h1m29 166h1m30-134h1m12-100h1" fill="none" stroke="#c7e7ef" stroke-linecap="round" stroke-width="1.2"/>
+      </svg>
+      <svg class="beam" aria-hidden="true"><line stroke="currentColor" stroke-dasharray="5 4" stroke-width="1.3" hidden/></svg>
+      <div class="ship mother" style="--x:23%;--y:46%"><svg aria-hidden="true"><use href="#sentinel"/></svg><span>Mothership</span></div>
+      <button type="button" class="ship node" style="--x:66%;--y:30%" data-node="Dev" aria-label="Dock at Dev"><span class="hull"><svg aria-hidden="true"><use href="#cutter"/></svg></span><span>Dev</span></button>
+      <button type="button" class="ship node" style="--x:73%;--y:71%" data-node="Studio" aria-label="Dock at Studio"><span class="hull"><svg aria-hidden="true"><use href="#cutter"/></svg></span><span>Studio</span></button>
+      <button type="button" class="marker" data-app="Terminal" data-icon="terminal" style="--x:46%;--y:23%" aria-label="Terminal window" aria-pressed="false"></button>
+      <button type="button" class="marker" data-app="Files" data-icon="files" style="--x:12%;--y:68%" aria-label="Files window" aria-pressed="false"></button>
+      <button type="button" class="marker" data-app="Editor" data-icon="editor" style="--x:52%;--y:58%" aria-label="Editor window" aria-pressed="false"></button>
+      <button type="button" class="marker" data-app="Unknown app" data-icon="unknown" style="--x:83%;--y:47%" aria-label="Unknown app window" aria-pressed="false"></button>
+      <svg class="relay" viewBox="-11 -11 22 22" aria-hidden="true" hidden>
+        <circle r="11" fill="#0a1c29"/>
+        <path d="M-6.8-.3a8 8 0 0 1 13.6 0M-3.4 1.85a4 4 0 0 1 6.8 0"
+              fill="none" stroke="#8ff5eb" stroke-width="1.4" stroke-linecap="round"/>
+        <circle cy="4" r="1.45" fill="#8ff5eb"/>
+      </svg>
+      <div class="preview" aria-hidden="true" hidden><span></span><div class="preview-body"></div></div>
+      <p class="map-key">Home · Sample windows</p>
+    </section>
+    <div class="dock" aria-hidden="true"><span>⌨</span><span>◫</span><span class="home">HOME</span><span>⌕</span><span>⚙</span></div>
+    <div class="settings">
+      <span class="status" role="status">Select an app to choose its destination.</span>
+      <label><input type="checkbox" id="motion" checked> Motion</label>
+      <label><input type="checkbox" id="light"> Light wallpaper</label>
+      <button type="button" id="reset">Replay relay</button>
+    </div>
+  </div>
+</main>
+<script>
+'use strict';
+const main = document.querySelector('main');
+const map = document.querySelector('.map');
+const markers = [...map.querySelectorAll('.marker')];
+const nodes = [...map.querySelectorAll('.node')];
+const relay = map.querySelector('.relay');
+const flagship = map.querySelector('.mother svg');
+const preview = map.querySelector('.preview');
+const beam = map.querySelector('.beam line');
+const status = document.querySelector('.status');
+const motion = document.querySelector('#motion');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let nextMarker = 0;
+let relayTimer;
+let relayAnimation = null;
+let relayed = null;
+let selected = null;
+let hovered = null;
+let gesture = null;
+let flight = null;
+let arrivalTimer = 0;
+
+function tile(icon) {
+  const contour = 'M7.5.5H35.5V28.5L28.5 35.5H.5V7.5Z';
+  return `<svg class="tile" viewBox="0 0 36 36" aria-hidden="true">
+    <path class="face" d="${contour}"/><path class="contour" d="${contour}"/>
+    <path class="sweep" pathLength="100" d="${contour}"/>
+    <path class="lock" d="M2.5 13V8.4L8.4 2.5H15M33.5 23V27.6L27.6 33.5H21"/>
+    <svg x="7" y="7" width="22" height="22" viewBox="0 0 24 24"><use href="#${icon}"/></svg>
+  </svg>`;
+}
+
+function stopRelay() {
+  relayAnimation?.cancel();
+  relayAnimation = null;
+  relay.setAttribute('hidden', '');
+  relayed?.classList.remove('relayed');
+  relayed = null;
+}
+
+function scheduleRelay(delay = 2100) {
+  clearTimeout(relayTimer);
+  if (!motion.checked || reducedMotion.matches || document.hidden) return;
+  relayTimer = setTimeout(() => {
+    sendRelay();
+    scheduleRelay();
+  }, delay);
+}
+
+function sendRelay() {
+  stopRelay();
+  if (!motion.checked || reducedMotion.matches || document.hidden ||
+      selected || hovered || gesture || flight || markers.some(marker => marker.matches(':focus-visible'))) return;
+  const visible = markers.filter(marker => !marker.hidden);
+  if (visible.length === 0) return;
+  const target = visible[nextMarker % visible.length];
+  nextMarker++;
+  const origin = map.getBoundingClientRect();
+  const from = center(flagship);
+  const to = center(target);
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const length = Math.hypot(dx,dy);
+  if (length < 65) return;
+  const ux = dx/length;
+  const uy = dy/length;
+
+  // Stop outside the painted ends so the signal never covers either icon.
+  function inset(element) {
+    const box = element.getBoundingClientRect();
+    return Math.min(box.width/2 / Math.abs(ux), box.height/2 / Math.abs(uy)) + 12;
+  }
+  const position = distance => `translate(${from.x + ux*distance - origin.left}px,${from.y + uy*distance - origin.top}px)`;
+  relay.removeAttribute('hidden');
+  const animation = relay.animate([
+    {transform:position(inset(flagship)), opacity:0},
+    {opacity:1, offset:.18},
+    {opacity:1, offset:.88},
+    {transform:position(length - inset(target)), opacity:0}
+  ], {duration:520, easing:'ease-in-out'});
+  relayAnimation = animation;
+  animation.finished.then(() => {
+    if (relayAnimation !== animation) return;
+    stopRelay();
+    relayed = target;
+    target.classList.add('relayed');
+  }, () => {});
+}
+
+function showState() {
+  if (selected || hovered || gesture || markers.some(marker => marker.matches(':focus-visible'))) stopRelay();
+  for (const marker of markers) {
+    const active = marker === hovered || marker.matches(':focus-visible');
+    marker.classList.toggle('is-active', active);
+    marker.dataset.selected = marker === selected;
+    marker.setAttribute('aria-pressed', marker === selected);
+  }
+  for (const node of nodes) node.classList.toggle('eligible', !!selected || !!gesture?.dragging);
+  const inspected = selected || hovered || markers.find(marker => marker.matches(':focus-visible'));
+  preview.hidden = !inspected || inspected.hidden || !!gesture?.dragging || !!flight;
+  if (!preview.hidden) {
+    const x = inspected.style.getPropertyValue('--x');
+    preview.style.setProperty('--x', x);
+    preview.style.setProperty('--y', inspected.style.getPropertyValue('--y'));
+    preview.classList.toggle('right', parseFloat(x) < 28);
+    preview.firstElementChild.textContent = inspected.dataset.app;
+  }
+}
+
+function clearAim() {
+  beam.setAttribute('hidden', '');
+  for (const node of nodes) node.classList.remove('aimed');
+}
+
+function pick(marker) {
+  selected = selected === marker ? null : marker;
+  status.textContent = selected ? `${selected.dataset.app} selected. Choose a Node.` : 'Select an app to choose its destination.';
+  showState();
+}
+
+function center(element) {
+  const box = element.getBoundingClientRect();
+  return {x:box.left + box.width/2, y:box.top + box.height/2};
+}
+
+function showAim(event, target) {
+  const origin = map.getBoundingClientRect();
+  const from = center(gesture.marker);
+  const to = target ? center(target.querySelector('.hull')) : {x:event.clientX, y:event.clientY};
+  const distance = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+  const ux = (to.x - from.x) / distance;
+  const uy = (to.y - from.y) / distance;
+  const start = Math.min(gesture.marker.offsetWidth/2, distance);
+  const end = target ? Math.min(22, distance - start) : 0;
+  const points = {x1:from.x + ux*start-origin.left, y1:from.y + uy*start-origin.top,
+    x2:to.x - ux*end-origin.left, y2:to.y - uy*end-origin.top};
+  for (const [name, value] of Object.entries(points)) beam.setAttribute(name, value);
+  beam.removeAttribute('hidden');
+  for (const node of nodes) node.classList.toggle('aimed', node === target);
+}
+
+function dock(marker, node) {
+  if (flight) return;
+  const from = center(marker);
+  const to = center(node.querySelector('.hull'));
+  const label = `${marker.dataset.app} docked at ${node.dataset.node}.`;
+  selected = null;
+  hovered = null;
+  marker.hidden = true;
+  showState();
+  if (!motion.checked || reducedMotion.matches) {
+    status.textContent = label;
+    node.focus({preventScroll:true});
+    return;
+  }
+  const craft = marker.cloneNode(true);
+  craft.hidden = false;
+  craft.disabled = true;
+  craft.setAttribute('aria-hidden', 'true');
+  craft.classList.add('transit');
+  map.append(craft);
+  status.textContent = `Docking ${marker.dataset.app} at ${node.dataset.node}…`;
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const animation = craft.animate([
+    {offset:0, transform:'translate(0,0) scale(1)', opacity:1, easing:'cubic-bezier(.42,0,.58,1)'},
+    {offset:.79, transform:`translate(${dx*.89}px,${dy*.89}px) scale(.58)`, opacity:1, easing:'ease-out'},
+    {offset:1, transform:`translate(${dx}px,${dy}px) scale(.32)`, opacity:0}
+  ], {duration:1250});
+  const finish = () => {
+    if (flight?.animation !== animation) return;
+    flight = null;
+    animation.cancel();
+    craft.remove();
+    status.textContent = label;
+    if (document.activeElement === document.body) node.focus({preventScroll:true});
+    if (motion.checked && !reducedMotion.matches) {
+      clearTimeout(arrivalTimer);
+      for (const ship of nodes) ship.classList.toggle('arrival', ship === node);
+      arrivalTimer = setTimeout(() => node.classList.remove('arrival'), 300);
+    }
+    showState();
+  };
+  flight = {animation, craft, finish};
+  animation.finished.then(finish, () => {});
+}
+
+for (const marker of markers) {
+  marker.addEventListener('pointerenter', event => {
+    if (event.pointerType !== 'touch') hovered = marker;
+    showState();
+  });
+  marker.addEventListener('pointerleave', () => {
+    if (hovered === marker) hovered = null;
+    showState();
+  });
+  marker.addEventListener('focus', showState);
+  marker.addEventListener('blur', () => queueMicrotask(showState));
+  marker.addEventListener('click', event => {
+    if (!flight && event.detail === 0) pick(marker);
+  });
+  marker.addEventListener('pointerdown', event => {
+    if (flight || gesture || !event.isPrimary || event.button !== 0) return;
+    marker.setPointerCapture(event.pointerId);
+    gesture = {marker, id:event.pointerId, x:event.clientX, y:event.clientY, dragging:false};
+  });
+  marker.addEventListener('pointermove', event => {
+    if (gesture?.id !== event.pointerId) return;
+    if (!gesture.dragging && Math.hypot(event.clientX-gesture.x, event.clientY-gesture.y) < 6) return;
+    if (!gesture.dragging) {
+      gesture.dragging = true;
+      showState();
+    }
+    showAim(event, document.elementFromPoint(event.clientX,event.clientY)?.closest('.node'));
+  });
+  marker.addEventListener('pointerup', event => {
+    if (gesture?.id !== event.pointerId) return;
+    const wasDragging = gesture.dragging;
+    gesture = null;
+    clearAim();
+    const target = document.elementFromPoint(event.clientX,event.clientY);
+    const node = target?.closest('.node');
+    if (wasDragging && node) dock(marker,node);
+    else if (!wasDragging && target?.closest('.marker') === marker) pick(marker);
+    else showState();
+  });
+  marker.addEventListener('lostpointercapture', () => {
+    if (gesture?.marker !== marker) return;
+    gesture = null;
+    clearAim();
+    showState();
+  });
+}
+
+for (const node of nodes) node.addEventListener('click', () => {
+  if (selected) dock(selected, node);
+  else if (!flight) status.textContent = 'Choose a window marker first.';
+});
+
+function syncMotion() {
+  main.classList.toggle('motion-off', !motion.checked || reducedMotion.matches);
+  if (!motion.checked || reducedMotion.matches) {
+    stopRelay();
+    flight?.finish();
+  }
+  scheduleRelay(250);
+}
+
+function clearSelection() {
+  if (selected && !flight) status.textContent = 'Select an app to choose its destination.';
+  selected = null;
+  hovered = null;
+  gesture = null;
+  clearAim();
+  showState();
+}
+
+map.addEventListener('click', event => {
+  if (!event.target.closest('.marker,.ship')) clearSelection();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') clearSelection();
+});
+window.addEventListener('blur', clearSelection);
+document.addEventListener('visibilitychange', () => {
+  stopRelay();
+  scheduleRelay(250);
+});
+window.addEventListener('resize', stopRelay);
+motion.addEventListener('change', syncMotion);
+reducedMotion.addEventListener('change', syncMotion);
+document.querySelector('#reset').addEventListener('click', () => {
+  const previous = flight;
+  flight = null;
+  previous?.animation.cancel();
+  previous?.craft.remove();
+  clearTimeout(arrivalTimer);
+  for (const node of nodes) node.classList.remove('arrival');
+  for (const marker of markers) marker.hidden = false;
+  clearSelection();
+  status.textContent = 'Select an app to choose its destination.';
+  nextMarker = 0;
+  sendRelay();
+  scheduleRelay();
+});
+for (const marker of markers) marker.innerHTML = tile(marker.dataset.icon);
+syncMotion();
+</script>
+</body>
+</html>

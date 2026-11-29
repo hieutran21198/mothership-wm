@@ -82,11 +82,36 @@ tasks:
     cmds:
       - go test ./apps/panel
 
+  panel:test-map-drift:
+    desc: Test fleet position and local animation during a Home window grab
+    cmds:
+      - |
+        set -eu
+        out="$(mktemp)"
+        trap 'rm -f "$out"' EXIT
+        cc -std=c11 -Wall -Wextra -Werror apps/panel/tests/map-drift.c apps/panel/map-drift.c $(pkg-config --cflags --libs glib-2.0) -lm -o "$out"
+        "$out"
+
   panel:build:
     desc: Build the native GTK4 Command Center
     cmds:
       - ./internal/wayland/generate-map-pointer.sh panel
       - CGO_ENABLED=1 go build -tags panel -o "${MOTHERSHIP_BUILD_DIR:-bin}/mothership-command-center" ./apps/panel
+
+  theme:install:
+    desc: Install Mothership Analog and its Framed variant
+    cmds:
+      - sh themes/Mothership-Analog/install.sh
+
+  theme:apply:
+    desc: Set Mothership Analog and prefer dark application appearance
+    cmds:
+      - sh themes/Mothership-Analog/apply.sh
+
+  theme:test:
+    desc: Check Mothership Analog in a native GTK4 process
+    cmds:
+      - sh themes/Mothership-Analog/tests/test.sh
 
   mothership:run:
     env:
@@ -109,7 +134,7 @@ tasks:
         trap 'rm -rf -- "$candidate"' EXIT
         export MOTHERSHIP_BUILD_DIR="$candidate"
         devenv shell --offline --profile wm-native -- task wm:test wm:test-frost wm:test-flow-group wm:test-flow-order desktopd:test wm:build desktopd:build
-        devenv shell --offline --profile panel-native -- task panel:test panel:build
+        devenv shell --offline --profile panel-native -- task panel:test panel:test-map-drift panel:build
         go test ./cmd/mothership
         go build -o "$candidate/mothership" ./cmd/mothership
         touch "$candidate/.mothership-candidate"

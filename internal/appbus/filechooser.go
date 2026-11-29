@@ -12,13 +12,12 @@ import (
 )
 
 const (
-	fileChooserConfig = "[preferred]\ndefault=none\norg.freedesktop.impl.portal.FileChooser=gtk\n"
-	gtkFileChooser    = "[portal]\nDBusName=org.freedesktop.impl.portal.desktop.gtk\nInterfaces=org.freedesktop.impl.portal.FileChooser;\n"
+	gtkPortalConfig = "[preferred]\ndefault=none\norg.freedesktop.impl.portal.FileChooser=gtk\norg.freedesktop.impl.portal.Settings=gtk\n"
+	gtkPortal       = "[portal]\nDBusName=org.freedesktop.impl.portal.desktop.gtk\nInterfaces=org.freedesktop.impl.portal.FileChooser;org.freedesktop.impl.portal.Settings;\n"
 )
 
-// Use only these installed entries. The private bus does not load service
-// directories and never asks the parent desktop to activate a service.
-func installedPortal(env map[string]string, name string) string {
+// Resolve one installed entry without importing host service directories.
+func installedService(env map[string]string, name string) string {
 	dirs := env["XDG_DATA_DIRS"]
 	if dirs == "" {
 		dirs = "/usr/local/share:/usr/share"
@@ -45,13 +44,13 @@ func installedPortal(env map[string]string, name string) string {
 	return ""
 }
 
-// StartFileChooser runs the portal and its GTK backend on the private bus
+// StartGTKPortal runs the file chooser and settings on the private bus
 // and the child display. The launcher owns their lifetime.
-func StartFileChooser(ctx context.Context, runtime, display, address string, env map[string]string, stderr io.Writer) (func(), error) {
+func StartGTKPortal(ctx context.Context, runtime, display, address string, env map[string]string, stderr io.Writer) (func(), error) {
 	const frontendName = "org.freedesktop.portal.Desktop"
 	const backendName = "org.freedesktop.impl.portal.desktop.gtk"
-	portal := installedPortal(env, frontendName)
-	backend := installedPortal(env, backendName)
+	portal := installedService(env, frontendName)
+	backend := installedService(env, backendName)
 	if portal == "" || backend == "" {
 		return nil, fmt.Errorf("xdg-desktop-portal and xdg-desktop-portal-gtk are required")
 	}
@@ -59,10 +58,10 @@ func StartFileChooser(ctx context.Context, runtime, display, address string, env
 	if err := os.MkdirAll(configDir, 0700); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(configDir, "mothership-portals.conf"), []byte(fileChooserConfig), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(configDir, "mothership-portals.conf"), []byte(gtkPortalConfig), 0600); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(configDir, "gtk.portal"), []byte(gtkFileChooser), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(configDir, "gtk.portal"), []byte(gtkPortal), 0600); err != nil {
 		return nil, err
 	}
 	setEnv := func(cmd *exec.Cmd) {

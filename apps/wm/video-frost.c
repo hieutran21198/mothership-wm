@@ -3,7 +3,6 @@
 #include "video-frost.h"
 #include "surface-sync.h"
 #include "video-frost-sample.h"
-#include "../../internal/wayland/map-frame.h"
 #include <drm_fourcc.h>
 #include <math.h>
 #include <stdlib.h>
@@ -25,6 +24,7 @@ struct video_frost {
 	struct wlr_buffer *scratch;
 	struct wlr_texture *input;
 	int width,height,view_w,view_h,margin;
+	enum map_tray_corner tray;
 	uint32_t seq,format;
 	struct wlr_surface *wallpaper;
 	bool visible,failed;
@@ -109,7 +109,8 @@ static bool blur_pass(struct wlr_renderer *r,struct wlr_buffer *out,struct wlr_t
 	return wlr_render_pass_submit(pass);
 }
 
-static void frame_clip(pixman_region32_t *clip,int w,int h,double scale) {
+static void frame_clip(pixman_region32_t *clip,int w,int h,double scale,
+		struct map_frame_box frame,enum map_tray_corner tray) {
 	pixman_region32_init(clip);
 	int cut=(int)ceil(MAP_FRAME_CUT*scale);
 	for (int y=0;y<cut;y++) {
@@ -118,17 +119,34 @@ static void frame_clip(pixman_region32_t *clip,int w,int h,double scale) {
 		pixman_region32_union_rect(clip,clip,inset,h-1-y,w-2*inset,1);
 	}
 	pixman_region32_union_rect(clip,clip,0,cut,w,h-2*cut);
+	if(tray==MAP_TRAY_HIDDEN || !map_tray_width(frame)) return;
+	const double sx=w/frame.width,sy=h/frame.height;
+	const double shoulder=frame.width-map_tray_shoulder(frame);
+	pixman_region32_t recess;
+	pixman_region32_init(&recess);
+	int end=(int)ceil((MAP_TRAY_DEPTH+MAP_FRAME_CUT)*sy);
+	for(int row=0;row<end;row++) {
+		double y=(row+.5)/sy;
+		double space=y<MAP_TRAY_DEPTH?shoulder-y:MAP_FRAME_CUT+MAP_TRAY_DEPTH-y;
+		int width=(int)ceil(space*sx);
+		if(width<=0) continue;
+		pixman_region32_union_rect(&recess,&recess,map_tray_left(tray)?0:w-width,
+			map_tray_bottom(tray)?h-row-1:row,width,1);
+	}
+	pixman_region32_subtract(clip,clip,&recess);
+	pixman_region32_fini(&recess);
 }
 
-enum video_frost_result video_frost_update(struct video_frost *f,struct wlr_surface *wallpaper,int w,int h,int margin) {
+enum video_frost_result video_frost_update(struct video_frost *f,struct wlr_surface *wallpaper,int w,int h,int margin,
+		enum map_tray_corner tray) {
 	if (!f) return FROST_FALLBACK;
 	if (!wallpaper || !wallpaper->mapped || !f->output->swapchain || !map_frame_available(w,h) ||
 		surface_has_explicit_sync(wallpaper) ||
 		wallpaper->current.transform!=WL_OUTPUT_TRANSFORM_NORMAL) {video_frost_hide(f);return FROST_FALLBACK;}
-	if (f->wallpaper==wallpaper && f->view_w==w && f->view_h==h && f->margin==margin &&
+	if (f->wallpaper==wallpaper && f->view_w==w && f->view_h==h && f->margin==margin && f->tray==tray &&
 		(f->failed || (f->visible && f->seq==wallpaper->current.seq)))
 		return f->failed?FROST_FALLBACK:FROST_HIT;
-	f->wallpaper=wallpaper;f->view_w=w;f->view_h=h;f->margin=margin;
+	f->wallpaper=wallpaper;f->view_w=w;f->view_h=h;f->margin=margin;f->tray=tray;
 	struct wlr_texture *src=wlr_surface_get_texture(wallpaper);
 	if (!src) {video_frost_hide(f);return FROST_FALLBACK;}
 	struct map_frame_box view=map_frame_layout(w,h,margin);
@@ -144,7 +162,7 @@ enum video_frost_result video_frost_update(struct video_frost *f,struct wlr_surf
 	double px=full.width/w,py=full.height/h,pad=8*view.height/oh;
 	struct wlr_fbox region={full.x+view.x*px,full.y+(view.y-pad)*py,
 		view.width*px,(view.height+2*pad)*py};
-	pixman_region32_t clip;frame_clip(&clip,ow,oh,scale);
+	pixman_region32_t clip;frame_clip(&clip,ow,oh,scale,view,tray);
 	bool ok=blur_pass(f->output->renderer,f->scratch,src,full,region,view.width/ow*px*2,0,NULL) &&
 		blur_pass(f->output->renderer,out,f->input,(struct wlr_fbox){0,0,ow,oh+16},
 			(struct wlr_fbox){0,8,ow,oh},0,2,&clip);
@@ -162,6 +180,6 @@ enum video_frost_result video_frost_update(struct video_frost *f,struct wlr_surf
 fail:
 	release_targets(f);
 	f->failed=true;
-	wlr_log(WLR_ERROR,"Mothership video frost target unavailable; using clear glass");
+	wlr_log(WLR_ERROR,"Mothership video frost target unavailable; using unblurred wallpaper");
 	return FROST_FALLBACK;
 }

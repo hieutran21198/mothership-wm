@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared Dock Preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#05090d; --ink:#dae8ef; --muted:#8fa6b2; --line:#1f3440; --accent:#77dce8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 "Chakra Petch",system-ui,sans-serif; }
+  header { padding:20px 16px 8px; max-width:1520px; margin:0 auto; }
+  h1 { font-size:18px; margin:0 0 4px; font-weight:600; }
+  p { margin:0 0 6px; color:var(--muted); max-width:860px; }
+  .controls { display:flex; flex-wrap:wrap; gap:14px 22px; align-items:center; padding:10px 16px; max-width:1520px; margin:0 auto; }
+  .group { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .group > span { color:var(--muted); margin-right:4px; }
+  button.opt { font:inherit; color:var(--ink); background:#0f1c24; border:1px solid var(--line); padding:5px 11px; cursor:pointer; clip-path:polygon(5px 0,calc(100% - 5px) 0,100% 5px,100% calc(100% - 5px),calc(100% - 5px) 100%,5px 100%,0 calc(100% - 5px),0 5px); }
+  button.opt[aria-pressed="true"] { background:#1d3a47; color:#b0f0f3; }
+  input[type=range] { width:200px; accent-color:var(--accent); }
+  .stage { max-width:1520px; margin:0 auto; padding:8px 16px 24px; }
+  .viewport { position:relative; width:100%; overflow:hidden; background:radial-gradient(ellipse at 50% 30%,#0c1a22 0%,#05090d 70%); border:1px solid var(--line); }
+  .viewport canvas { display:block; margin:0 auto; }
+  .caption { color:var(--muted); font-size:12px; margin-top:6px; }
+  .compare { display:grid; gap:12px; }
+  .row-label { font-size:12px; color:var(--muted); margin:10px 0 4px; }
+  .notes { max-width:1520px; margin:0 auto; padding:0 16px 32px; color:var(--muted); }
+  .notes li { margin-bottom:4px; }
+  code { color:#b0f0f3; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Home dùng chung dock với Node Panel</h1>
+  <p>Home dùng đúng vỏ của Node Panel: hai cánh cơ khí, màn hình analog nhô lên ở giữa, cùng anchor, chiều cao và kích thước nút.
+     Home không có preview tray. Màn hình giữa chỉ chứa telemetry (Health, CPU, RAM, NET, giờ/ngày).</p>
+  <p>Dữ liệu telemetry và cửa sổ Node là mẫu. Hình vẽ lấy theo <code>home_node_dock_face</code> và <code>paint_telemetry</code>.</p>
+</header>
+
+<div class="controls">
+  <div class="group" id="layoutGroup"><span>Bố cục telemetry trên Home mới</span>
+    <button class="opt" data-layout="A" aria-pressed="false">A · bay full, telemetry giữa</button>
+    <button class="opt" data-layout="B" aria-pressed="true">B · bay ôm telemetry (đã chọn)</button>
+  </div>
+  <div class="group"><span>Panel width</span>
+    <input id="width" type="range" min="520" max="1440" step="10" value="840">
+    <output id="widthOut">840</output>
+  </div>
+  <div class="group"><span>Zoom</span>
+    <button class="opt" data-zoom="1" aria-pressed="true">1×</button>
+    <button class="opt" data-zoom="2" aria-pressed="false">2×</button>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="row-label">1 · Home hiện tại</div>
+  <div class="viewport"><canvas id="cur"></canvas></div>
+  <div class="row-label">2 · Home mới (vỏ Node, không preview tray)</div>
+  <div class="viewport"><canvas id="next"></canvas></div>
+  <div class="row-label">3 · Node Panel (tham chiếu, Telemetry bật)</div>
+  <div class="viewport"><canvas id="node"></canvas></div>
+  <div class="caption">Mỗi khung mô phỏng phần đáy output 1600 logical px. Dock cao 62 px, cách đáy 22 px.</div>
+</div>
+
+<ul class="notes">
+  <li>Nút giữ mặt 44 × 36, inset 13, gap 8. Trái: Reload. Phải: Systems, Lock, Notification Log. Không đổi vị trí so với hiện tại.</li>
+  <li><b>A</b>: hình học giống hệt Node: cánh rộng bằng 3 nút, màn hình giữa trải hết phần còn lại; telemetry (tối đa 600) nằm giữa màn hình.</li>
+  <li><b>B</b>: màn hình giữa co theo telemetry (tối đa 600 + lề); phần width dư đi vào kim loại hai cánh, nút vẫn neo mép ngoài.</li>
+  <li>Ở 840 và 960 px, A và B trùng nhau; chỉ khác khi panel width &gt; ~962 px.</li>
+  <li>Đỉnh painted của dock vẫn ở y = 0, nên khoảng 16 px tới fleet frame không đổi.</li>
+</ul>
+
+<script>
+const OUT_W=1600, VIEW_H=150, DOCK_H=62, DOCK_BOTTOM=22;
+const FACE=44, FACE_H=36, GAP=8, INSET=13;
+const SEAM=3.6, BAY=0x0b161d;
+let layout='B', zoom=1, panelW=840;
+const hex=c=>'#'+c.toString(16).padStart(6,'0');
+const font=(s,w)=>`${w} ${s}px "Chakra Petch", system-ui, sans-serif`;
+
+function wingWidth(f){return 2*INSET+f*FACE+Math.max(0,f-1)*GAP;}
+function wingFit(wing,f){
+  if(wing>=wingWidth(f)) return {face:FACE,gap:GAP,inset:INSET};
+  const gap=wing>=150?8:wing>=100?5:wing>=66?3:1, inset=wing>=150?13:wing>=100?9:wing>=66?6:3;
+  return {face:Math.max(4,Math.min(FACE,Math.floor((wing-2*inset-(f-1)*gap)/f))),gap,inset};
+}
+// Same offset contour as home-panel.c: intersect displaced edge lines.
+function contour(ctx,p,inset){
+  ctx.beginPath();
+  const n=p.length;
+  for(let i=0;i<n;i++){
+    const a=p[(i+n-1)%n],b=p[i],c=p[(i+1)%n];
+    const al=Math.hypot(b.x-a.x,b.y-a.y),bl=Math.hypot(c.x-b.x,c.y-b.y);
+    const u={x:-(b.y-a.y)/al,y:(b.x-a.x)/al},v={x:-(c.y-b.y)/bl,y:(c.x-b.x)/bl};
+    const d=1+u.x*v.x+u.y*v.y;
+    const x=b.x+inset*(u.x+v.x)/d,y=b.y+inset*(u.y+v.y)/d;
+    i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+  }
+  ctx.closePath();
+}
+const P=a=>a.map(([x,y])=>({x,y}));
+function strokes(ctx,p){
+  ctx.lineWidth=1;
+  contour(ctx,p,.5);ctx.strokeStyle=hex(0x5c7c8c);ctx.stroke();
+  contour(ctx,p,SEAM);ctx.strokeStyle=hex(0x314d5a);ctx.stroke();
+}
+function housing(ctx,p,fill){
+  contour(ctx,p,.5);ctx.fillStyle=hex(fill);ctx.fill();strokes(ctx,p);
+}
+function box(ctx,x,y,w,h,cut,fill,rim,seam){
+  const p=P([[x+cut,y],[x+w-cut,y],[x+w,y+cut],[x+w,y+h-cut],[x+w-cut,y+h],[x+cut,y+h],[x,y+h-cut],[x,y+cut]]);
+  contour(ctx,p,.5);ctx.fillStyle=hex(fill);ctx.fill();
+  ctx.lineWidth=1;contour(ctx,p,.5);ctx.strokeStyle=hex(rim);ctx.stroke();
+  contour(ctx,p,SEAM);ctx.strokeStyle=hex(seam);ctx.stroke();
+}
+
+// --- Node dock face (home_node_dock_face) ---
+function nodeFace(ctx,w,left,trayW){
+  const right=left+trayW;
+  const p=P([[13,10],[left-10,10],[left,0],[right,0],[right+10,10],[w-13,10],[w,23],[w,49],[w-13,62],[13,62],[0,49],[0,23]]);
+  ctx.save();contour(ctx,p,.5);ctx.clip();
+  ctx.fillStyle=hex(0x182832);ctx.fillRect(0,0,w,DOCK_H);
+  const floor=DOCK_H-SEAM,join=SEAM*(Math.SQRT2-1),top=SEAM+1;
+  const l=left-10+join,r=right+10-join;
+  const rec=P([[l+10,top],[r-10,top],[r,top+10],[r,floor-9],[r-9,floor],[l+9,floor],[l,floor-9],[l,top+10]]);
+  ctx.save();contour(ctx,rec,0);ctx.clip();
+  ctx.fillStyle=hex(BAY);ctx.fillRect(0,0,w,DOCK_H);
+  const strength=[.22,.15,.12,.12,.13,.13,.16,.18];
+  for(let i=0;i<rec.length;i++){
+    const a=rec[i],b=rec[(i+1)%rec.length],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),fade=i===0?4:3.5;
+    const g=ctx.createLinearGradient(a.x,a.y,a.x-dy/len*fade,a.y+dx/len*fade);
+    g.addColorStop(0,`rgba(0,0,0,${strength[i]})`);g.addColorStop(.45,`rgba(0,0,0,${strength[i]*.34})`);g.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=g;ctx.fillRect(0,0,w,DOCK_H);
+  }
+  ctx.save();ctx.translate((l+r)/2,floor+1);ctx.scale((r-l)*.37,5);
+  const rg=ctx.createRadialGradient(0,0,0,0,0,1);
+  rg.addColorStop(0,'rgba(82,125,145,.08)');rg.addColorStop(1,'rgba(82,125,145,0)');
+  ctx.fillStyle=rg;ctx.fillRect(-2,-2,4,4);ctx.restore();
+  ctx.restore();ctx.restore();
+  strokes(ctx,p);
+}
+
+// --- Mechanical button face + glyphs ---
+function button(ctx,x,y,w,h,glyph,bright){
+  ctx.save();ctx.translate(x,y);
+  const cut=Math.min(5,(Math.min(w,h)-2)*.5);
+  const p=P([[cut,0],[w-cut,0],[w,cut],[w,h-cut],[w-cut,h],[cut,h],[0,h-cut],[0,cut]]);
+  contour(ctx,p,.6);ctx.save();ctx.clip();
+  ctx.fillStyle=hex(bright?0x244553:0x182933);ctx.fillRect(0,0,w,h);
+  ctx.fillStyle='rgba(8,19,28,.72)';ctx.fillRect(0,h-3,w,3);
+  ctx.fillStyle=hex(bright?0x547989:0x3d5665);ctx.fillRect(cut,.92,w-2*cut,1);
+  ctx.restore();
+  contour(ctx,p,.6);ctx.strokeStyle=hex(bright?0x83c7d2:0x3c5968);ctx.lineWidth=1;ctx.stroke();
+  ctx.translate(w/2,h/2);
+  if(w<30){const s=Math.max(.1,Math.min(.85,(w-3)/17));ctx.scale(s,s);}
+  ctx.strokeStyle=hex(0xb2cad5);ctx.lineWidth=1.25;ctx.lineCap='round';ctx.lineJoin='round';
+  glyph(ctx);ctx.restore();
+}
+const line=(c,a,b,x,y)=>{c.moveTo(a,b);c.lineTo(x,y);};
+const G={
+  reload(c){c.beginPath();c.arc(0,0,6,-2.70,-.24);c.moveTo(6*Math.cos(.44),6*Math.sin(.44));c.arc(0,0,6,.44,2.9);
+    c.moveTo(3,-1);c.lineTo(6,-1);c.lineTo(7,-4);c.moveTo(-3,1);c.lineTo(-6,1);c.lineTo(-7,4);c.stroke();},
+  systems(c){c.beginPath();[2,-3,4].forEach((k,i)=>{const x=-5+5*i;line(c,x,-7,x,k-1.6);line(c,x,k+1.6,x,7);c.rect(x-2,k-1.6,4,3.2);});c.stroke();},
+  lock(c){c.beginPath();c.rect(-7,-1,14,9);c.moveTo(-4,-1);c.lineTo(-4,-4);c.arc(0,-4,4,Math.PI,2*Math.PI);c.lineTo(4,-1);line(c,0,3,0,5);c.stroke();},
+  bell(c){c.beginPath();c.moveTo(-7,4);c.bezierCurveTo(-4,2,-5,-1,-4,-4);c.bezierCurveTo(-3,-8,3,-8,4,-4);c.bezierCurveTo(5,-1,4,2,7,4);c.closePath();
+    c.moveTo(2,4);c.arc(0,4,2,0,Math.PI);c.stroke();
+    c.fillStyle='#77dce8';c.beginPath();c.arc(9,-9,2.4,0,2*Math.PI);c.fill();},
+  home(c){c.strokeStyle='#abdbeb';c.lineWidth=1.5;c.beginPath();c.moveTo(-7,5);c.lineTo(0,-7);c.lineTo(7,5);c.lineTo(0,2);c.closePath();line(c,0,-3,0,1);c.stroke();},
+  sliders(c){c.strokeStyle='#abdbeb';c.lineWidth=1.5;c.beginPath();for(let i=0;i<3;i++){const y=-5+5*i,x=i==1?3:-3;line(c,-7,y,7,y);line(c,x,y-1.8,x,y+1.8);}c.stroke();},
+  moon(c){c.strokeStyle='#abdbeb';c.lineWidth=1.5;c.beginPath();c.arc(0,0,7,Math.PI*.30,Math.PI*1.70);c.arc(3.2,0,5.4,Math.PI*1.62,Math.PI*.38,true);c.closePath();c.stroke();},
+  speaker(c){c.beginPath();c.moveTo(-7,-2);c.lineTo(-4,-2);c.lineTo(0,-6);c.lineTo(0,6);c.lineTo(-4,2);c.lineTo(-7,2);c.closePath();
+    c.moveTo(3,-3);c.quadraticCurveTo(5,0,3,3);c.moveTo(5,-5.5);c.quadraticCurveTo(9,0,5,5.5);c.stroke();},
+};
+
+// --- Telemetry (paint_telemetry, sample data) ---
+const T={cpu:23,cores:[12,30,8,44,18,61,9,27,15,35,5,22],ramU:11.4,ramT:31.2,down:4.2,up:.6,clock:'14:32',date:'29/11',
+  rx:[1,2,1.5,3,4,2.5,3.8,4.2,3.1,2.2,2.9,4.6,3.9,4.2,3.3,2.8,3.5,4.1,4.4,4.2],tx:[.3,.4,.2,.5,.8,.6,.4,.6,.5,.3,.4,.7,.6,.5,.4,.6,.5,.7,.6,.6]};
+function text(ctx,s,x,y,size,w,col,align='left'){ctx.font=font(size,w);ctx.fillStyle=hex(col);ctx.textAlign=align;ctx.textBaseline='top';ctx.fillText(s,x,y);}
+function health(ctx,x,y){
+  ctx.save();ctx.translate(x+14,y+14);
+  ctx.strokeStyle='#3b5a68';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,11,0,2*Math.PI);ctx.stroke();
+  const g=ctx.createRadialGradient(0,0,0,0,0,7);g.addColorStop(0,'rgba(120,230,170,.95)');g.addColorStop(1,'rgba(120,230,170,0)');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,7,0,2*Math.PI);ctx.fill();ctx.restore();
+}
+function telemetry(ctx,x0,y0,w,boxed){
+  ctx.save();ctx.translate(x0,y0);
+  if(boxed) box(ctx,0,0,w,51,10,BAY,0x637f8c,0x324e5b);
+  const label=0xaac1ce,value=0xdae8ef,signal=0x79b6c2;
+  if(w<106){if(w>=53)text(ctx,T.clock,w/2,10,12,700,value,'center');if(w>=46)text(ctx,T.date,w/2,29,9,500,label,'center');ctx.restore();return;}
+  const hs=w>=156?37:0;
+  if(hs) health(ctx,10,12);
+  if(w<304){
+    text(ctx,`CPU ${T.cpu}%`,11+hs,6,9,600,value);
+    text(ctx,`RAM ${Math.round(100*T.ramU/T.ramT)}%`,11+hs,20,9,500,label);
+    if(w>=165)text(ctx,'NET active',11+hs,34,9,500,label);
+    text(ctx,T.clock,w-43,9,12,700,value);text(ctx,T.date,w-40,28,9,500,label);
+    ctx.restore();return;
+  }
+  const gut=12,edge=14,clock=58,y=6,fill=(a,b,c,d,col)=>{ctx.fillStyle=hex(col);ctx.fillRect(a,b,c,d);};
+  const lead=hs?edge+hs-9:0;
+  if(hs) fill(lead,9,1,32,0x2b4150);
+  let x=hs?lead+1+gut:edge;const right=w-edge;
+  const space=Math.max(30,right-x-clock-3*(2*gut+1));
+  const cw=Math.floor(space*.29),rw=Math.floor(space*.30),nw=space-cw-rw;
+  text(ctx,'CPU',x,y,9,600,label);text(ctx,T.cpu+'%',x+cw,y,9,500,value,'right');
+  const pitch=(cw+2)/T.cores.length;
+  if(pitch>=3)T.cores.forEach((c,i)=>{const bx=x+i*pitch,bw=pitch-2;fill(bx,23,bw,16,0x29414c);fill(bx,39-16*c/100,bw,16*c/100,signal);});
+  x+=cw+gut;fill(x,9,1,32,0x2b4150);x+=1+gut;
+  text(ctx,'RAM',x,y,9,600,label);text(ctx,`${T.ramU.toFixed(1)} / ${T.ramT.toFixed(0)} GiB`,x,18,10,600,value);
+  fill(x,35,rw,4,0x29414c);fill(x,35,rw*T.ramU/T.ramT,4,signal);
+  x+=rw+gut;fill(x,9,1,32,0x2b4150);x+=1+gut;
+  text(ctx,'NET',x,y,9,600,label);
+  const peak=Math.max(.1,...T.rx,...T.tx);
+  [[T.rx,signal],[T.tx,0xa59375]].forEach(([v,col])=>{ctx.beginPath();v.forEach((s,i)=>{const px=x+nw*i/(v.length-1),py=19+7-7*s/peak;i?ctx.lineTo(px,py):ctx.moveTo(px,py);});ctx.strokeStyle=hex(col);ctx.lineWidth=1;ctx.stroke();});
+  text(ctx,`↓${T.down.toFixed(1)}  ↑${T.up.toFixed(1)} Mb/s`,x,29,9,500,value);
+  x+=nw+gut;fill(x,9,1,32,0x2b4150);x+=1+gut;
+  const mid=(x+right)/2;text(ctx,T.clock,mid,7,14,700,value,'center');text(ctx,T.date,mid,26,9,500,label,'center');
+  ctx.restore();
+}
+
+function setup(canvas){
+  const vw=canvas.parentElement.clientWidth, cssW=Math.min(vw,OUT_W*zoom);
+  const dpr=window.devicePixelRatio||1;
+  canvas.style.width=cssW+'px';canvas.style.height=VIEW_H*zoom+'px';
+  canvas.width=Math.round(cssW*dpr);canvas.height=Math.round(VIEW_H*zoom*dpr);
+  const ctx=canvas.getContext('2d');
+  const s=cssW/OUT_W*dpr*(zoom===1?1:1);
+  // At 2× show the dock center region at double size.
+  if(zoom===1){ctx.setTransform(cssW/OUT_W*dpr,0,0,cssW/OUT_W*dpr,0,0);return {ctx,ox:0,scale:cssW/OUT_W};}
+  const scale=2, visible=cssW/scale, ox=(OUT_W-visible)/2;
+  ctx.setTransform(scale*dpr,0,0,scale*dpr,-ox*scale*dpr,0);
+  return {ctx,ox,scale};
+}
+function dockOrigin(w){return {x:(OUT_W-w)/2,y:VIEW_H-DOCK_BOTTOM-DOCK_H};}
+function frameLine(ctx,y){ctx.strokeStyle='rgba(119,220,232,.25)';ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(0,y-16+.5);ctx.lineTo(OUT_W,y-16+.5);ctx.stroke();ctx.setLineDash([]);
+  text(ctx,'fleet frame (−16 px)',12,y-30,9,500,0x4f7482);}
+
+// 1 · Current Home (home_dock_layout + paint_housing).
+function drawCurrent(){
+  const {ctx}=setup(document.getElementById('cur'));
+  const w=Math.min(panelW,OUT_W-24),o=dockOrigin(w);frameLine(ctx,o.y);
+  ctx.save();ctx.translate(o.x,o.y);
+  const wing=Math.max(28,Math.min(wingWidth(3),Math.floor((w-48)/2))),fit=wingFit(wing,3);
+  const center=Math.max(0,w-2*(wing+12)),tw=Math.min(center,600),tx=tw>0?Math.floor((w-tw)/2):wing+12;
+  const bay=Math.max(wing,tx-12);
+  housing(ctx,P([[13,10],[bay-10,10],[bay+1,21],[w-bay-1,21],[w-bay+10,10],[w-13,10],[w,23],[w,49],[w-13,62],[13,62],[0,49],[0,23]]),0x182832);
+  if(tw>=32) telemetry(ctx,tx,0,tw,true);
+  button(ctx,fit.inset,18,fit.face,FACE_H,G.reload);
+  [G.bell,G.lock,G.systems].forEach((g,i)=>button(ctx,w-fit.inset-fit.face-i*(fit.face+fit.gap),18,fit.face,FACE_H,g));
+  ctx.restore();
+}
+
+// 2 · Proposed Home: Node housing, telemetry in the display, no previews.
+function drawNext(){
+  const {ctx}=setup(document.getElementById('next'));
+  const w=Math.min(panelW,OUT_W-24),o=dockOrigin(w);frameLine(ctx,o.y);
+  ctx.save();ctx.translate(o.x,o.y);
+  const inset=7,maxWing=wingWidth(3);
+  let wing=Math.max(28,Math.min(maxWing,Math.floor((w-48)/2)));
+  let tray=w-2*wing;
+  let inner=tray-2*inset, tw=Math.min(inner,600);
+  if(layout==='B' && inner>600){tray=600+2*inset;wing=Math.floor((w-tray)/2);tray=w-2*wing;inner=tray-2*inset;tw=600;}
+  const fit=wingFit(Math.min(wing,maxWing),3);
+  nodeFace(ctx,w,wing,tray);
+  const tx=wing+inset+(inner-tw)/2;
+  if(tw>=32) telemetry(ctx,tx,6,tw,false);
+  button(ctx,fit.inset,18,fit.face,FACE_H,G.reload);
+  [G.bell,G.lock,G.systems].forEach((g,i)=>button(ctx,w-fit.inset-fit.face-i*(fit.face+fit.gap),18,fit.face,FACE_H,g));
+  ctx.restore();
+}
+
+// 3 · Node reference (node_panel_update with Telemetry on).
+function drawNode(){
+  const {ctx}=setup(document.getElementById('node'));
+  let w=Math.min(panelW,OUT_W-24);
+  const inset=7,gap=16,minPrev=208,maxWing=wingWidth(3);
+  w=Math.max(w,Math.min(2*(maxWing+inset)+gap+minPrev+380,OUT_W-24));
+  const o=dockOrigin(w);
+  ctx.save();ctx.translate(o.x,o.y);
+  const wing=Math.max(46,Math.min(maxWing,Math.floor((w-2*inset-minPrev)/2))),tray=w-2*wing,fit=wingFit(wing,3);
+  nodeFace(ctx,w,wing,tray);
+  const inner=tray-2*inset;
+  const show=inner>=156+gap+minPrev;
+  const readout=show?Math.min(600,Math.min(Math.max(Math.floor((inner-gap)/2),380),inner-gap-minPrev)):0;
+  const start=wing+inset+(show?readout+gap:0),strip=inner-(show?readout+gap:0);
+  if(show){telemetry(ctx,wing+inset,6,readout,false);ctx.strokeStyle=hex(0x385762);ctx.beginPath();ctx.moveTo(start-8+.5,9);ctx.lineTo(start-8+.5,DOCK_H-9);ctx.stroke();}
+  ctx.save();ctx.beginPath();ctx.rect(start,0,strip,DOCK_H);ctx.clip();
+  for(let i=0;i<5;i++){
+    const x=start+i*78,cw=72,ch=41,cy=DOCK_H-3-ch-6;
+    ctx.fillStyle=['#2a4a5a','#3c3448','#284034','#47402a','#2c3c52'][i];ctx.fillRect(x,cy,cw,ch);
+    ctx.fillStyle='rgba(255,255,255,.08)';ctx.fillRect(x,cy,cw,6);
+    if(i===1){ctx.strokeStyle='#77dce8';ctx.lineWidth=1.2;ctx.beginPath();
+      [[x,cy+6,x,cy,x+6,cy],[x+cw-6,cy,x+cw,cy,x+cw,cy+6],[x,cy+ch-6,x,cy+ch,x+6,cy+ch],[x+cw-6,cy+ch,x+cw,cy+ch,x+cw,cy+ch-6]].forEach(([a,b,c,d,e,f])=>{ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.lineTo(e,f);});ctx.stroke();}
+  }
+  ctx.restore();
+  [G.home,G.sliders,G.moon].forEach((g,i)=>button(ctx,fit.inset+i*(fit.face+fit.gap),18,fit.face,FACE_H,g));
+  [G.bell,G.speaker].forEach((g,i)=>button(ctx,w-fit.inset-fit.face-i*(fit.face+fit.gap),18,fit.face,FACE_H,g));
+  ctx.restore();
+}
+
+function draw(){drawCurrent();drawNext();drawNode();}
+document.getElementById('width').addEventListener('input',e=>{panelW=+e.target.value;document.getElementById('widthOut').textContent=panelW;draw();});
+document.querySelectorAll('[data-layout]').forEach(b=>b.addEventListener('click',()=>{layout=b.dataset.layout;document.querySelectorAll('[data-layout]').forEach(x=>x.setAttribute('aria-pressed',x===b));draw();}));
+document.querySelectorAll('[data-zoom]').forEach(b=>b.addEventListener('click',()=>{zoom=+b.dataset.zoom;document.querySelectorAll('[data-zoom]').forEach(x=>x.setAttribute('aria-pressed',x===b));draw();}));
+window.addEventListener('resize',draw);
+(document.fonts?document.fonts.ready:Promise.resolve()).then(draw);
+draw();
+</script>
+</body>
+</html>

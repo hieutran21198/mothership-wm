@@ -17,6 +17,8 @@ Void**.
 Do not use focus or the displayed app name as evidence. Store the source
 when the notification first arrives; moving a window does not relabel old
 entries. Replacements for the same live sender/ID update the existing entry.
+If exactly one mapped window matches the sender, retain its session and
+window ID in memory for toast activation. A replacement keeps that target.
 
 ## Reading
 
@@ -24,13 +26,30 @@ entries. Replacements for the same live sender/ID update the existing entry.
   **Current Node** by default. **All Nodes** also shows notices from other
   Nodes, Home and From the Void. **Off** never shows a toast. Save stores
   `home_panel.show_toasts` as `current_node`, `all_nodes` or `off`.
-- The top-right toast uses local wallpaper blur and thin analog corner marks,
-  and shows **Node · App** or **Home · System** above the title. It does not
-  acquire keyboard focus. Only its dismiss control joins the input region.
+- Center the toast over the Home or Node dock bell, clamped to the viewport,
+  with a 16 logical px gap above the dock. If a Panel dialog would leave
+  less than 8 logical px of clearance at this spot, center the toast above
+  the dialog with that gap. When there is too little space above, use the
+  nearest side that fits with the same gap. If neither side fits, hide the
+  toast until space is available or it expires. Recompute the position
+  when the dialog resizes or the dock moves the bell. Keep the same
+  expiry when a dialog opens, resizes, or closes.
+  The toast uses local wallpaper blur and thin analog corner marks, and
+  shows **Node · App** or **Home · System** above the title. It does not
+  acquire keyboard focus when it appears. Its dismiss control joins the
+  input region while visible. The body joins it for toasts backed by a
+  log record. The Silent running digest has only the dismiss action.
   Its footprint is 336 × 104 logical px, reduced in width only to fit
   the viewport. The source and title each use one line; the body uses
   at most two. End-ellipsize long text. The log wraps descriptions and
   collapses them to three lines until expanded.
+- Click the toast body to dismiss it and use [Connect to a window](search-windows.md#connect-to-a-window).
+  The Panel sends the original window reference. The WM focuses it in
+  its current Node and restores it if minimized. When there is no exact
+  target or the request fails, the Panel opens the Notification Log in the
+  current view, scoped to the notification's recorded source, and focuses
+  that row. If the record was cleared, the toast simply dismisses. Use
+  **×** to dismiss the toast alone. Neither click marks the entry read.
 - Toggle the analog Notification Log from the rightmost physical dock bell
   or **N** on focused Home. **Q**, **N**, or **Esc** closes it;
   show these three keycaps in that order in the log footer without captions.
@@ -82,6 +101,19 @@ entries. Replacements for the same live sender/ID update the existing entry.
   in the user's private local state file. No notification text is sent to
   desktopd. If the state file cannot be written, the current in-memory log
   remains usable and the shell logs the write error.
+
+### Toast activation checks
+
+- From Home with **All Nodes** enabled, click a toast from a single-window
+  app in another Node. Move that window to a different Node or minimize it
+  after the toast appears. Clicking the toast opens the window in its
+  current Node and it receives the next keystroke.
+- Repeat with two windows from the same process in one Node, with a system
+  notification, and after closing a uniquely matched window. Each click
+  opens and focuses the exact log row while the current view stays selected.
+- Click **×** while the log or another dialog is open. Only the toast
+  closes and the entry stays unread. Press the body of one toast and
+  release after a different toast arrives. The replacement does not open.
 
 ## Home fleet feedback
 

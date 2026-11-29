@@ -23,15 +23,26 @@ use the templates to draft the missing knowledge before proposing implementation
 Add only affected rules and contracts. Review unapproved design with the owner.
 A behavior-preserving fix within approved knowledge needs no new documents.
 
-Before implementing or reviewing Center Map or shell UI, open the
+Before designing, implementing or reviewing Center Map or shell UI, open the
 [mothership-shell-design skill](.agents/skills/mothership-shell-design/SKILL.md),
-then the linked UI spec, source assets and reviewer checklist. This
-applies to delegated agents too. In a spawn brief, include the affected
-feature, exact rule/reference paths and required native evidence; do not
-assume the new agent has the chat or its screenshots.
+then the linked design rules, UI contract and review checks. Use the
+[concept preview workflow](.agents/skills/mothership-shell-design/SKILL.md#concept-previews)
+to explore ideas in HTML/CSS, Canvas, or SVG. This applies to delegated
+agents too. In a spawn brief, include the affected feature, exact rule
+paths and required native evidence.
 
 Use the project tooling and its local instructions. Do not add global tools,
 extra process gates, duplicate runbooks, or stale copies of task handoffs.
+
+## GTK themes
+
+Keep the Panel theme and the GTK application theme independent. The
+[shell design](docs/software-knowledges/system/shell-design.md) owns Panel visuals,
+and the Panel owns its GTK base and settings inside its own process. The
+[application theme](themes/Mothership-Analog/README.md) is selected through
+the user's GTK4 settings. The Panel must keep its own theme when the global
+application theme changes. Client processes use their own GTK settings and
+app-specific overrides. Follow the [GTK theme boundary](docs/architecture/README.md#gtk-theme-boundary).
 
 ## Implementation
 

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -120,7 +121,7 @@ func runMode(ctx context.Context, bin string, original []string, out, stderr io.
 	} else {
 		env = append(env, "WAYLAND_DISPLAY="+parent)
 	}
-	address, stopBus, err := appbus.Start(ctx, owned)
+	address, stopBus, err := appbus.Start(ctx, owned, initial)
 	if err != nil {
 		fmt.Fprintln(stderr, "mothership:", err)
 	} else {
@@ -160,11 +161,11 @@ func runMode(ctx context.Context, bin string, original []string, out, stderr io.
 		return errors.New("WM startup: invalid child socket")
 	}
 	if address != "" {
-		stopChooser, err := appbus.StartFileChooser(ctx, owned, filepath.Join(owned, socket), address, initial, stderr)
+		stopPortal, err := appbus.StartGTKPortal(ctx, owned, filepath.Join(owned, socket), address, initial, stderr)
 		if err != nil {
-			fmt.Fprintln(stderr, "mothership: file chooser:", err)
+			fmt.Fprintln(stderr, "mothership: GTK portal:", err)
 		} else {
-			defer stopChooser()
+			defer stopPortal()
 		}
 	}
 
@@ -298,8 +299,7 @@ func exitError(n notice, phase string) error {
 }
 
 func (s *session) stop() {
-	for i := len(s.children) - 1; i >= 0; i-- {
-		c := s.children[i]
+	for _, c := range slices.Backward(s.children) {
 		select {
 		case <-c.done:
 			continue

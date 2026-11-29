@@ -1,17 +1,17 @@
 # Flow window frame
 
 Use the approved analog **Open Corners** variant for individual Flow and
-Stage frames. App content and the application glyph in the concept are
-illustrative, not part of the compositor frame. The earlier
-[Flight Deck concept](Mothership-Window-Frame-Flight-Deck.png) is not the
-current visual target. See the [shell design system](shell-design.md)
-for the analog material.
+Stage frames. Draw the chrome around the client surface and leave app artwork
+to the client. See the [shell design system](shell-design.md) for the analog
+material.
 
 - Show four short 45° corner marks over a dark translucent bezel. For the
   focused app, brighten and thicken the corners and add short cyan dashes along the
   straight edges. Center the dashes on each edge and leave a gap at each
   corner arm. Focus keeps the frame geometry and app size fixed. Group
   members use shorter, quieter marks so the group shell stays legible.
+- Blur the live scene behind standalone bezels. Group members use clear
+  bezels over the shared Group blur. Keep the client area and frame ink sharp.
 - Mark each pinned window with short amber 45° stripes inset along the
   upper-left header edge. Keep the mark visible across focus changes and
   clear it when that window is unpinned. See the
@@ -24,6 +24,9 @@ for the analog material.
   Float changes only this window's placement. Maximize overrides placement
   until Restore. Close sends the native app close request. The WM owns
   chrome hit targets; app areas keep their ordinary pointer events.
+  Tiled members show **Maximize/Restore** and **Close**. The maximized member
+  takes the existing interior below the Group header, with the same frame
+  padding as a tile.
 - In a named Node or Default Node, **Win + Q** requests the same close
   for the keyboard-focused window. Do not force-kill the app, close its
   other windows, or handle the shortcut while an overlay owns focus.
@@ -43,6 +46,11 @@ for the analog material.
   the [resize gesture](../flows/view-node-layouts.md#f-view-8). Use subtle,
   translucent diagonal stripes across the area added or removed, measured
   from the bounds at the start of the drag. Leave the shared area clear.
+- Mark each resizable group divider with three small cyan dots along the
+  gutter. Center the column grip in the upper segment of a 2×2 grid so
+  it clears the row grip. The hit area stays clear of client content.
+  Show the [split preview](../flows/view-node-layouts.md#f-view-8)
+  as stripes across the space between the old and proposed divider.
 - Keep four logical pixels of frame-owned padding between the chrome
   and client content on every edge. Use the resulting inner rectangle
   for the client's requested size, placement and clip, including during
@@ -51,6 +59,21 @@ for the analog material.
 - Retain the frame separately from app pixels. Crop it with the workspace
   reveal; do not resize the app for animation frames. Geometry is logical
   and chrome is rasterized at the output scale. Client-drawn UI stays intact.
+- Show a compact preview card in the visible Flow slot of an unfocused
+  maximized strip member. Use a muted chamfered outline, a thumbnail fitted
+  inside its recess, then the window title and **Return to maximized**.
+  Brighten only the outline on hover. The whole painted card is clickable.
+  Keep it below live windows and inside its slot and the work area above
+  the rail. A missing thumbnail keeps the title and action available.
+
+## Picture-in-picture frame
+
+Use the compact Open Corners bezel from the [PiP preview](pip-preview.html).
+Keep app artwork and playback controls inside the frame. The title strip
+has Close and, when the origin is available, Return to source. In Nodes,
+the title is a move handle and the inner lower corner holds the resize grip.
+Home uses a fixed frame with the same client controls. Follow the
+[picture-in-picture flow](../flows/use-picture-in-picture.md) for review.
 
 ## Review
 
@@ -75,6 +98,10 @@ for the analog material.
    frame and a group member. Verify that they follow keyboard focus,
    that the client keeps its size when focus changes, and that a changed
    close key appears without reopening the window.
+7. Capture the maximized return preview beside a real focused app at 100%
+   and 150%. Compare its chamfers, outline and readable labels at matched
+   zoom. Verify that the thumbnail stays within its recess and that
+   overlapping floating windows keep their own input.
 
 See [Node layouts](../flows/view-node-layouts.md#f-view-2) for input routing
 and compatibility behavior. See the [resize scenario](../flows/view-node-layouts.md#f-view-8)

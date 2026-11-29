@@ -959,3 +959,55 @@ func TestLoadoutSetPublishesAndStaysOutOfMembership(t *testing.T) {
 	}
 	assertQuiet(t, sub)
 }
+
+func TestHomeMarkersRequireDockingAndPreserveWindowIdentity(t *testing.T) {
+	s := newTestServer(t)
+	wm := s.register()
+	send(t, wm, "ready_home_markers")
+	success(t, s.request(1, domainipc.CreateMethod, `{"domain":"Dev"}`), 1)
+	success(t, s.request(2, domainipc.CreateMethod, `{"domain":"Ops"}`), 2)
+	send(t, wm, "new 71")
+	send(t, wm, "map 71")
+	ref := `{"session":"` + sessionID + `","window_id":71}`
+	for i, command := range []struct{ method, body string }{
+		{domainipc.DefaultNodeMethod, "{}"},
+		{domainipc.FocusWindowMethod, ref},
+	} {
+		seq := uint64(i + 3)
+		got := reply(t, s.request(seq, command.method, command.body), seq)
+		if got.Error == nil {
+			t.Fatalf("%s opened an unassigned window", command.method)
+		}
+	}
+
+	dock := func(seq uint64, node string) *net.UnixConn {
+		return s.request(seq, domainipc.AssignMethod, `{"session":"`+sessionID+`","window_id":71,"domain":"`+node+`","from_home":true}`)
+	}
+	first := dock(5, "Dev")
+	packet := strings.Fields(read(t, wm))
+	if len(packet) != 3 || packet[0] != "docked" || packet[2] != "71" {
+		t.Fatalf("dock packet = %v", packet)
+	}
+	send(t, wm, "applied "+packet[1])
+	success(t, first, 5)
+
+	if got := reply(t, dock(6, "Ops"), 6); got.Error == nil {
+		t.Fatal("a window already assigned to a Node could dock a second time")
+	}
+	snap := decode[domainipc.Snapshot](t, success(t, s.request(7, domainipc.SnapshotMethod, "{}"), 7))
+	if snap.Selection.View != "home" || len(snap.Windows) != 1 ||
+		snap.Windows[0].ID != 71 || snap.Windows[0].Domain != "Dev" || !snap.Windows[0].HomeMarker {
+		t.Fatalf("docking did not preserve Home and the window marker: %+v", snap)
+	}
+
+	open := s.request(8, domainipc.FocusWindowMethod, ref)
+	packet = strings.Fields(read(t, wm))
+	if len(packet) < 4 || packet[0] != "node_window" || packet[3] != "71" {
+		t.Fatalf("open packet = %v", packet)
+	}
+	send(t, wm, "applied "+packet[1])
+	success(t, open, 8)
+	if got := reply(t, dock(9, "Dev"), 9); got.Error == nil {
+		t.Fatal("a dock command outside Home was accepted")
+	}
+}

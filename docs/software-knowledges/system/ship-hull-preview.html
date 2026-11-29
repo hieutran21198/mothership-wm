@@ -1,0 +1,827 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ship Hull Preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Chakra+Petch:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --panel:#0d1d25; --line:#2b4a57; --ink:#cfe6ec; --dim:#7f9ca6; --accent:#8fd9e3; }
+  * { box-sizing: border-box; }
+  html { background: #081218; }
+  body { margin: 0; color: var(--ink); font: 14px/1.45 "Chakra Petch", system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 8px 16px 16px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; letter-spacing: .02em; }
+  h2 { font-size: 14px; font-weight: 600; margin: 18px 0 6px; color: var(--accent); text-transform: uppercase; letter-spacing: .08em; }
+  p.lede { margin: 0 0 12px; color: var(--dim); max-width: 860px; }
+  .stage { position: relative; border: 1px solid var(--line); background: #050b0f; }
+  canvas { display: block; width: 100%; height: auto; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin: 10px 0 0; padding: 10px 14px;
+    background: var(--panel); border: 1px solid var(--line);
+    clip-path: polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px); }
+  .seg { display: flex; gap: 2px; }
+  .seg button { font: inherit; color: var(--dim); background: #0a171e; border: 0; padding: 5px 12px; cursor: pointer;
+    clip-path: polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px); }
+  .seg button[aria-pressed=true] { color: #061016; background: var(--accent); font-weight: 600; }
+  label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  select { background: #0a171e; color: var(--ink); border: 1px solid var(--line); padding: 3px 6px; font: inherit; }
+  .notes { color: var(--dim); font-size: 13px; margin: 8px 0 0; padding-left: 18px; }
+  .notes b { color: var(--ink); font-weight: 600; }
+  .notes li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ship hull redesign: commander flagship</h1>
+  <p class="lede"><b>Owner choice 2026-11-29:</b> Sentinel flagship at 2× the Node size, Cutter Nodes, thrust on both.</p>
+  <p class="lede">Use <b>Summon a Node</b> and <b>Dismiss a Node</b> under the map to see ships arrive and leave.
+    Concept for owner review before any native change. The scene is a simulated Home fleet with sample Nodes;
+    click a hull or its name to select it. Labels, the unread badge, comms arcs, cloaking and the selection ring follow
+    the current contract so only the hulls change. <b>Current</b> is the hull in <code>map-fleet.h</code> today.</p>
+
+  <div class="stage"><canvas id="map"></canvas></div>
+  <div class="bar">
+    <span>Mothership</span><div class="seg" id="mothers" role="group" aria-label="Mothership design"></div>
+    <label>Size <select id="msize">
+      <option value="1">1×</option><option value="1.5">1.5×</option><option value="1.8">1.8×</option><option value="2" selected>2×</option></select></label>
+    <div class="seg"><button id="summon">Summon a Node</button><button id="summon3">Summon three</button><button id="dismiss">Dismiss a Node</button></div>
+  </div>
+  <div class="bar">
+    <span>Nodes</span><div class="seg" id="designs" role="group" aria-label="Node hull design"></div>
+    <label><input id="motion" type="checkbox" checked> Motion</label>
+    <label><input id="light" type="checkbox"> Light wallpaper</label>
+    <label><input id="thrust" type="checkbox" checked> Thrust</label>
+    <label><input id="nav" type="checkbox" checked> Window lights</label>
+    <label>Fleet size <select id="size">
+      <option value="1" selected>1× (today)</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select></label>
+  </div>
+
+  <h2>Mothership options</h2>
+  <div class="stage"><canvas id="msheet"></canvas></div>
+  <ul class="notes">
+    <li><b>Idea:</b> Mothership is the commander's flagship. It leads the fleet rather than carrying it, so it has no
+      hangar. New Nodes are escorts that jump in to join it; removed Nodes are dismissed and jump out.</li>
+    <li><b>Military realism:</b> armoured hulls with a chamfered armour band, raised deck plates, recessed details,
+      panel seams and engine bells with dark throats. Every flagship has a raised command tower with bridge windows,
+      a sensor mast with a crossbar, and two big drives. Turrets are static and point forward. Light is fixed to the
+      hull from starboard-forward.</li>
+    <li><b>Vanguard:</b> battlecruiser. A long armoured prow, angled shoulder sponsons with turrets, the command tower
+      amidships and a broad drive section.</li>
+    <li><b>Bulwark:</b> dreadnought. A blunt armoured bow, two superfiring turrets forward, side barbettes, a thick
+      armour belt along the flanks and the tower aft. The heaviest, widest silhouette.</li>
+    <li><b>Sentinel:</b> command and sensor ship. A slim spine with the command block forward, a large recessed sensor
+      array amidships and two drives on outrigger nacelles.</li>
+    <li><b>Summon:</b> a new Node jumps in just inside the nearest top, left or right frame edge (never the bottom,
+      where the dock and key guide sit). One streak flashes at the jump point and fades (0.6 s), Mothership sends
+      one comms pulse toward it, and the ship glides to its free spot fast then slowing (1.9 s), bending around
+      other ships. Its name fades in on arrival. <b>Summon three</b> staggers arrivals by 0.2 s.</li>
+    <li><b>Dismiss:</b> Mothership sends one comms pulse, the ship's name fades, and it turns to the nearest edge,
+      speeds up (1.7 s) and jumps out with one streak. It takes no clicks on the way out.</li>
+    <li>Motion Off: ships appear and vanish in place. Nothing animates at rest; the streaks and pulses play once per
+      event.</li>
+    <li><b>Size:</b> 1.5× the Node size is proposed (1.8× to compare). The Mothership reach becomes about 26–29 px
+      instead of 18.4 px; its label offset, hit target, route endpoint and selection ring follow the reach, and the
+      fleet layout must keep more room around it (a fleet cell is 54 × 42 px today).</li>
+    <li><b>Window lights</b> (toggle) are rows of tiny static dots that give each hull its scale; they switch off
+      when cloaked. They are lit at rest, so they need approval as a contract exception.</li>
+  </ul>
+
+  <h2>Node options</h2>
+  <div class="stage"><canvas id="sheet"></canvas></div>
+  <ul class="notes">
+    <li><b>Frigate:</b> chisel prow, a recessed docking collar at the waist, a wider drive section with the bridge on
+      top and one engine bell. <b>Cutter:</b> a slimmer hull with ribbed radiator flanks and one bell.</li>
+    <li>Both are narrower and longer than every Mothership and have a single drive, as the contract asks. The Node bow
+      grows from 12.6 px to about 14 px and stays inside the 20 px selection ring.</li>
+    <li><b>Thrust</b> (toggle) is a steady cone with a white-hot core behind each nozzle; its length follows cruise
+      speed and it is gone when stopped, selected or Motion Off. No flicker or particles. It needs approval as a contract
+      exception.</li>
+    <li>All hulls keep one closed outline (route endpoints and hit tests still use it), dark filled planes and the cyan
+      steel edge, drawn slightly thinner (1.1 px instead of 1.3 px) so the plating reads.</li>
+    <li>Simulated: roaming paths, member counts, unread count, comms and cloaked states. Route endpoints here use a
+      circle around each hull rather than the exact contour clearance used natively. Fleet size above 1× is an
+      exploration knob only.</li>
+  </ul>
+</main>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const DPR = Math.min(2, window.devicePixelRatio || 1);
+const rgb = (c, a = 1) => `rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const mirror = pts => pts.map(([x, y]) => [-x, y]);
+// Build a symmetric outline from its starboard half, bow (on axis) to stern (on axis).
+const sym = r => r.concat(mirror(r.slice(1, -1).reverse()));
+
+// Native colours from map_hud.c.
+const BASE = [.080, .168, .216], CYAN = [.56, .85, .89], IDLE = [.61, .77, .81], GLASS = [.67, .92, .94];
+const NOZZLE = [.43, .78, .83], SEAM = [.04, .10, .13], SELECTED = [.80, .97, .98], PALE = [.36, .61, .68];
+
+// ---- Hull designs -------------------------------------------------------------
+const CUR_N = [[0,-12.6],[4.3,-7.8],[5,-2.6],[10.6,3.4],[10.6,7.2],[6,6.3],[3.5,3.8],[2.6,8.9],[1.8,9.8],[-1.8,9.8],[-2.6,8.9],[-3.5,3.8],[-6,6.3],[-10.6,7.2],[-10.6,3.4],[-5,-2.6],[-4.3,-7.8]];
+const CUR_M = [[0,-13],[4,-9],[5.6,-3.8],[11.3,-1.3],[16.5,3.6],[16.5,8.1],[10.6,7.3],[8,9.5],[5.6,7.8],[4.1,11.6],[2.6,13],[1.8,11.6],[-1.8,11.6],[-2.6,13],[-4.1,11.6],[-5.6,7.8],[-8,9.5],[-10.6,7.3],[-16.5,8.1],[-16.5,3.6],[-11.3,-1.3],[-5.6,-3.8],[-4,-9]];
+
+// ---- Sci-fi pass: capital ships, not toys -------------------------------------------------
+// Long armoured hulls instead of blocky modules. A chamfered armour band runs inside the
+// outline and is shaded by which way each edge faces (light from starboard-forward, fixed to
+// the hull). Raised deck plates catch a highlight on lit edges and drop a shadow on the
+// others; trenches are recessed. Fine seams, seeded surface detail, rows of tiny window
+// lights for scale, and engine bells with dark throats. Still one closed outline, dark
+// planes and a cyan steel edge; nothing glows at rest.
+const LIGHT = (() => { const l = Math.hypot(.55, .84); return [.55 / l, -.84 / l]; })();
+const DECK = [.065,.13,.165], P1 = [.10,.19,.235], P2 = [.14,.25,.30], P3 = [.20,.34,.39];
+const TRENCH = [.02,.05,.07], BEV_HI = [.36,.57,.63], BEV_LO = [.02,.05,.07];
+const EDGE_HI = [.68,.91,.95], EDGE_LO = [.005,.02,.035], WIN = [.86,.97,1];
+const BELL = [.28,.46,.52], BELL_D = [.15,.27,.32], THROAT = [.03,.07,.09], MARK = [.44,.70,.76];
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const both = (pts, c, w, dash) => [{pts, c, w, dash}, {pts: mirror(pts), c, w, dash}];
+// Symmetric plate pair; the port copy is a touch darker. raise: 1 raised, -1 recessed, 0 flat.
+const pair = (pts, c, raise = 1) => [{pts, c, raise}, {pts: mirror(pts), c: mix(c, DECK, .3), raise}];
+const one = (pts, c, raise = 1) => [{pts, c, raise}];
+const rib = (x0, x1, ys, c = SEAM, w = .3) => ys.flatMap(y => both([[x0, y], [x1, y]], c, w));
+const seam = (pts, w = .3) => both(pts, SEAM, w);
+// Seeded surface detail: small raised or recessed blocks inside rectangular zones, mirrored.
+function greebles(seed, zones) {
+  let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const out = [];
+  for (const [x0, y0, x1, y1, n] of zones) for (let i = 0; i < n; i++) {
+    const w = .45 + rnd() * 1.1, h = .35 + rnd() * .8;
+    const x = x0 + rnd() * Math.max(0, x1 - x0 - w), y = y0 + rnd() * Math.max(0, y1 - y0 - h);
+    const r = rnd(), c = r < .45 ? P2 : r < .8 ? P3 : TRENCH;
+    out.push(...pair([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], c, c === TRENCH ? -1 : 1));
+  }
+  return out;
+}
+
+// ---- Commander flagships: military realism ---------------------------------------------
+// Mothership leads the fleet rather than carrying it, so it has no hangar. Every option is
+// built around a raised command tower with a bridge, a sensor mast, heavy armour and two big
+// drives. Turrets are static and point forward. Original designs.
+
+// Vanguard: battlecruiser. Long armoured prow, angled shoulder sponsons with turrets, the
+// command tower amidships and a broad drive section.
+const VAN_HALF = [[0,-19.4],[.8,-19],[1.8,-16],[2.6,-12.4],[3.8,-11.4],[4.6,-8],[7.2,-5.4],[7.2,-3],[6.4,-2.2],[6.4,1.4],[7.8,2.6],[8.6,6.4],[8.6,10.2],[7.6,11.2],[7.6,12.4],[6.8,12.4],[7.2,16.2],[3.4,16.2],[3.8,12.4],[0,12.4]];
+const flagVanguard = {
+  sf: true, outline: sym(VAN_HALF), bow: 19.4, bevel: 1.05, edge: 1.1,
+  parts: [
+    ...pair([[0,-17.4],[1.3,-15.6],[2.1,-12],[0,-11.4]], P2),
+    ...pair([[0,-10.8],[3.4,-10.8],[4,-8],[4,-3.6],[0,-3.6]], P1),
+    ...pair([[4.4,-7.2],[6.6,-5.2],[6.6,-3.2],[4.4,-3.2]], P2),
+    ...pair([[0,-3],[5.8,-3],[5.8,1.6],[0,1.6]], P1),
+    ...pair([[2.4,2.2],[7.3,3],[8,6.6],[8,9.8],[2.4,9.8]], P1),
+    ...greebles(31, [[.6,-10.2,3.2,-4.4,4],[4,-2.6,5.6,1.2,3],[4.4,3.6,7.6,9.4,7],[.4,10.4,7,12,4]]),
+    ...pair([[0,-1.8],[2.8,-1.8],[3.8,-.6],[3.8,6.4],[2.8,7.4],[0,7.4]], P2),
+    ...pair([[0,-.8],[2,-.8],[2.6,0],[2.6,3.4],[0,3.4]], P3),
+    ...pair([[0,10.2],[7,10.2],[7,12.2],[0,12.2]], P1),
+    ...pair([[3.8,12.4],[6.8,12.4],[7.2,16.2],[3.4,16.2]], BELL, 0),
+    ...pair([[4.2,12.9],[6.4,12.9],[6.7,15.9],[3.9,15.9]], THROAT, -1),
+  ],
+  lines: [
+    ...rib(0, 4, [-9.6,-5.2]), ...rib(2.4, 8, [4.8,6.6,8.4]), ...seam([[0,-11.4],[0,-17.4]], .25),
+    ...seam([[4,-10.8],[4,-3.6]]),
+    {pts: [[-1.8,-.3],[1.8,-.3]], c: GLASS, w: .55, dash: [.45,.25]},
+  ],
+  masts: [[0,5.6,1.2,1.4]],
+  turrets: [[0,-7.6,1.15],[5.2,-4.4,.9],[-5.2,-4.4,.9]],
+  windows: [[[8.2,3.2],[8.2,10]], [[6.8,-5],[6.8,-2.6]], [[2.4,-14.8],[3.2,-12]], [[6,-2],[6,1.2]]],
+  nozzles: [[5.3,16.2,1.7],[-5.3,16.2,1.7]],
+};
+
+// Bulwark: dreadnought. A blunt armoured bow, two superfiring turrets forward, side barbettes,
+// a thick armour belt along the flanks and the tower aft.
+const BUL_HALF = [[0,-16.8],[3.6,-16.8],[6.6,-14],[6.6,-10.4],[8.6,-9],[8.6,-3.4],[9.6,-2.4],[9.6,6.2],[8.6,7.2],[8.6,10.8],[7.4,12],[7.6,15.8],[2.6,15.8],[2.8,12],[0,12]];
+const flagBulwark = {
+  sf: true, outline: sym(BUL_HALF), bow: 16.8, bevel: 1.15, edge: 1.1,
+  parts: [
+    ...pair([[0,-16.8],[3.6,-16.8],[6.6,-14],[6.6,-12.4],[0,-12.4]], P2),
+    ...pair([[0,-11.8],[6,-11.8],[6,-4],[0,-4]], P1),
+    ...pair([[6.8,-9],[8.2,-8],[8.2,-3.6],[6.8,-3.6]], P2),
+    ...pair([[0,-3.4],[8.4,-3.4],[9.2,-2.4],[9.2,6],[8.4,6.8],[0,6.8]], P1),
+    ...pair([[8.1,-2],[9.2,-2],[9.2,5.8],[8.1,5.8]], P2),
+    ...greebles(53, [[2.2,-11.4,5.6,-5.4,5],[4.8,-2.8,7.8,6.2,7],[.4,9.8,7.6,11.6,4]]),
+    ...pair([[0,1],[3.6,1],[4.6,2.2],[4.6,8.4],[3.6,9.4],[0,9.4]], P2),
+    ...pair([[0,2],[2.6,2],[3,2.6],[3,5],[0,5]], P3),
+    ...pair([[0,9.8],[8,9.8],[8,11.6],[0,11.6]], P1),
+    ...pair([[2.8,12],[7.4,12],[7.6,15.8],[2.6,15.8]], BELL, 0),
+    ...pair([[3.3,12.6],[6.9,12.6],[7.1,15.5],[3.1,15.5]], THROAT, -1),
+  ],
+  lines: [
+    ...rib(8.1, 9.2, [-.4,1.2,2.8,4.4]), ...rib(0, 6, [-7.4,-5.4]), ...seam([[6,-11.8],[6,-4]]),
+    ...seam([[0,-12.4],[6.6,-12.4]], .35),
+    {pts: [[-2.2,2.5],[2.2,2.5]], c: GLASS, w: .55, dash: [.45,.25]},
+  ],
+  masts: [[0,7.8,3.4,1.6]],
+  turrets: [[0,-14.2,1.2],[0,-9.6,1.25],[7.4,-6.2,.9],[-7.4,-6.2,.9]],
+  windows: [[[9.2,-1.6],[9.2,5.4]], [[8.2,7.6],[8.2,10.6]], [[6.2,-13.6],[6.2,-10.8]], [[8.2,-8.4],[8.2,-4]]],
+  nozzles: [[5.1,15.8,2.3],[-5.1,15.8,2.3]],
+};
+
+// Sentinel: command and sensor ship. A slim spine with the command block forward, a large
+// recessed sensor array amidships and two drives on outrigger nacelles.
+const SEN_HALF = [[0,-18.6],[1.4,-17.6],[2.6,-13.4],[3.4,-12.6],[3.4,-4.4],[4.4,-3.4],[4.4,2.4],[5.6,2.4],[8.2,4.4],[8.2,11.4],[7.4,12.4],[7.7,16],[4.3,16],[4.6,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]];
+const flagSentinel = {
+  sf: true, outline: sym(SEN_HALF), bow: 18.6, bevel: 1, edge: 1.1,
+  parts: [
+    ...pair([[0,-16.6],[1.6,-14.6],[2.4,-12.6],[0,-12.2]], P2),
+    ...pair([[0,-4.2],[3.9,-4.2],[3.9,12],[0,12]], P1),
+    ...pair([[0,-11.8],[2.9,-11.8],[2.9,-4.8],[0,-4.8]], P2),
+    ...pair([[0,-10.8],[2,-10.8],[2.4,-10.2],[2.4,-7.8],[0,-7.8]], P3),
+    ...pair([[1,-3.4],[3.6,-3.4],[3.6,1.8],[1,1.8]], [.05,.1,.13], -1),
+    ...pair([[4.8,2.9],[5.5,2.9],[7.7,4.6],[7.7,11.2],[4.8,11.2]], P1),
+    ...greebles(71, [[.4,2.6,3.6,11.4,8],[5,5,7.4,10.8,5]]),
+    ...pair([[4.6,12.4],[7.4,12.4],[7.7,16],[4.3,16]], BELL, 0),
+    ...pair([[5,12.9],[7,12.9],[7.25,15.7],[4.75,15.7]], THROAT, -1),
+    ...pair([[0,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]], BELL_D, 0),
+  ],
+  lines: [
+    ...[1.65,2.3,2.95].flatMap(x => both([[x,-3.4],[x,1.8]], MARK, .16)),
+    ...[-2.1,-.8,.5].flatMap(y => both([[1,y],[3.6,y]], MARK, .16)),
+    ...rib(4.8, 7.7, [6.4,8.4]), ...seam([[0,-12.2],[0,-16.6]], .25),
+    {pts: [[-1.8,-10.3],[1.8,-10.3]], c: GLASS, w: .55, dash: [.45,.25]},
+  ],
+  masts: [[0,-5.4,-7.4,1.6]],
+  turrets: [[0,-13.6,.85]],
+  windows: [[[3.15,-12.2],[3.15,-5]], [[8,5],[8,11]], [[4.15,-3],[4.15,2]]],
+  nozzles: [[6,16,1.5],[-6,16,1.5]],
+};
+
+// Nodes in the same language: narrower, longer, a single drive.
+const FRI_HALF = [[0,-14.2],[.9,-13.6],[1.9,-10.6],[2.4,-7.6],[3.4,-6.8],[3.4,-2.6],[2.8,-2],[2.8,.6],[4.4,1.8],[4.6,7],[3.8,7.8],[3.8,9.2],[2.2,9.2],[2.6,12.4],[0,12.4]];
+const nodeFrigate = {
+  sf: true, outline: sym(FRI_HALF), bow: 14.2, bevel: .85, edge: 1.1,
+  parts: [
+    ...pair([[0,-12.6],[1.1,-11.2],[1.6,-8],[0,-7.6]], P2),
+    ...pair([[0,-7],[2.7,-6.4],[2.7,-3],[0,-3]], P1),
+    ...pair([[0,-2.4],[1.7,-2.4],[1.7,1],[0,1]], TRENCH, -1),
+    ...pair([[0,1.6],[3.6,2.2],[3.8,6.8],[3.2,7.4],[0,7.4]], P1),
+    ...greebles(5, [[2.3,2.6,3.6,6.6,4],[1,-6.2,2.5,-3.4,2]]),
+    ...pair([[0,2.6],[1.8,2.6],[2.2,3.2],[2.2,5.8],[0,5.8]], P3),
+    ...pair([[0,7.8],[3.4,7.8],[3.4,9],[0,9]], P1),
+    ...pair([[0,9.2],[2.2,9.2],[2.6,12.4],[0,12.4]], BELL, 0),
+    ...pair([[0,9.7],[1.7,9.7],[2.05,12.2],[0,12.2]], THROAT, -1),
+  ],
+  lines: [
+    ...rib(0, 2.7, [-5.6,-4.3]), ...rib(2.2, 3.8, [6.4]), ...seam([[0,-12.6],[0,-7.6]], .25),
+    {pts: [[-1.2,3.1],[1.2,3.1]], c: GLASS, w: .45, dash: [.4,.2]},
+  ],
+  windows: [[[3.05,-6.3],[3.05,-3]], [[4.15,2.4],[4.25,6.6]]],
+  nozzles: [[0,12.4,2.2]],
+};
+const CUT_HALF = [[0,-13.8],[2.2,-12.2],[3.6,-8],[3.6,-4.4],[4.2,-3.8],[4.2,5.6],[3.2,7.4],[3.2,9],[1.9,9],[2.3,12.4],[0,12.4]];
+const nodeCutter = {
+  sf: true, outline: sym(CUT_HALF), bow: 13.8, bevel: .85, edge: 1.1,
+  parts: [
+    ...pair([[0,-12.2],[1.8,-11],[2.8,-8],[0,-8]], P2),
+    ...pair([[0,-7.4],[2.9,-7.4],[2.9,-1],[0,-1]], P1),
+    ...pair([[3,-.4],[3.6,-.4],[3.6,5],[3,5]], P2),
+    ...greebles(17, [[.4,-6.8,2.6,-1.6,4],[.4,5.4,2.6,8.4,3]]),
+    ...pair([[0,0],[2,0],[2.4,.6],[2.4,4.6],[0,4.6]], P2),
+    ...pair([[0,.8],[1.4,.8],[1.7,1.3],[1.7,3],[0,3]], P3),
+    ...pair([[0,5.2],[2.8,5.2],[2.8,8.6],[0,8.6]], P1),
+    ...pair([[0,9],[1.9,9],[2.3,12.4],[0,12.4]], BELL, 0),
+    ...pair([[0,9.5],[1.45,9.5],[1.8,12.2],[0,12.2]], THROAT, -1),
+  ],
+  lines: [
+    ...rib(3, 3.6, [.6,1.6,2.6,3.6]), ...seam([[2.9,-7.4],[2.9,-1]]), ...seam([[0,-12.2],[0,-8]], .25),
+    {pts: [[-1,1.3],[1,1.3]], c: GLASS, w: .45, dash: [.4,.2]},
+  ],
+  windows: [[[3.3,-7.6],[3.3,-4.6]], [[2.95,6],[2.95,8.4]]],
+  nozzles: [[0,12.4,1.9]],
+};
+
+const DESIGNS = {
+  current: {name: "Current", node: {outline: CUR_N, bow: 12.6, parts: [
+      {pts: [[0,-12.6],[4.2,-8],[5,-2],[10.6,3.4],[10.6,7.2],[3.5,3.8],[0,6.5]], c: [.19,.33,.39]},
+      {pts: [[0,-7.5],[2.2,-4.9],[1.7,-2.5],[-1.7,-2.5],[-2.2,-4.9]], c: [.65,.84,.87]},
+      {pts: [[-1.8,8.1],[1.8,8.1],[1.8,9.8],[-1.8,9.8]], c: [.36,.64,.71], engine: true}], lines: []},
+    mother: {outline: CUR_M, bow: 13, parts: [
+      {pts: [[0,-13],[4,-9],[6,-3],[12,-1],[16,4],[16,8],[10,6],[6,9],[0,10]], c: [.14,.27,.33]},
+      {pts: [[-4,-3],[-10,-1],[-14,3],[-15,6],[-11,4],[-7,3]], c: [.17,.34,.41]},
+      {pts: mirror([[-4,-3],[-10,-1],[-14,3],[-15,6],[-11,4],[-7,3]]), c: [.18,.35,.42]},
+      {pts: [[0,-8],[2.5,-5.6],[2.5,-3],[0,-1.6],[-2.5,-3],[-2.5,-5.6]], c: GLASS},
+      {pts: [[-4.8,9.6],[-3.6,10.3],[-2.7,12.4],[-4.5,12.4]], c: NOZZLE, engine: true},
+      {pts: mirror([[-4.8,9.6],[-3.6,10.3],[-2.7,12.4],[-4.5,12.4]]), c: NOZZLE, engine: true}],
+      lines: [{pts: [[0,0],[0,4.8]], c: PALE, w: .65}]}},
+  frigate: {name: "Frigate", node: nodeFrigate},
+  cutter: {name: "Cutter", node: nodeCutter},
+};
+const MOTHERS = {
+  current: {name: "Current", hull: DESIGNS.current.mother},
+  vanguard: {name: "Vanguard", hull: flagVanguard},
+  bulwark: {name: "Bulwark", hull: flagBulwark},
+  sentinel: {name: "Sentinel", hull: flagSentinel},
+};
+const reachOfHull = h => Math.max(...h.outline.map(([x, y]) => Math.hypot(x, y)));
+for (const d of Object.values(DESIGNS)) d.node.reach = reachOfHull(d.node);
+for (const m of Object.values(MOTHERS)) m.hull.reach = reachOfHull(m.hull);
+
+// ---- Hull painter ---------------------------------------------------------------
+function poly(ctx, pts) { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); }
+function signedArea(pts) {
+  let a = 0; for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length]; a += x0 * y1 - x1 * y0; }
+  return a >= 0 ? 1 : -1;
+}
+// Outward edge normals, skipping edges on the centre line where two mirrored plates meet.
+function edgesOf(pts, skipAxis) {
+  const s = signedArea(pts), out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < .01 || (skipAxis && Math.abs(x0) < .01 && Math.abs(x1) < .01)) continue;
+    const nx = s * (y1 - y0) / len, ny = -s * (x1 - x0) / len;
+    out.push({x0, y0, x1, y1, nx, ny, d: nx * LIGHT[0] + ny * LIGHT[1]});
+  }
+  return out;
+}
+// Chamfered armour band just inside the outline, shaded by which way each edge faces.
+function bevelBand(ctx, pts, b) {
+  for (const e of edgesOf(pts, false)) {
+    const t = Math.pow(clamp(e.d * .5 + .5, 0, 1), 1.6);
+    ctx.beginPath(); ctx.moveTo(e.x0, e.y0); ctx.lineTo(e.x1, e.y1);
+    ctx.lineTo(e.x1 - e.nx * b, e.y1 - e.ny * b); ctx.lineTo(e.x0 - e.nx * b, e.y0 - e.ny * b); ctx.closePath();
+    ctx.fillStyle = rgb(mix(BEV_LO, BEV_HI, t)); ctx.fill();
+  }
+}
+// Raised plates catch light on edges facing it and shadow the rest; recessed ones invert.
+function litEdges(ctx, pts, w, raise) {
+  for (const e of edgesOf(pts, true)) {
+    const d = e.d * raise; if (Math.abs(d) < .15) continue;
+    ctx.beginPath(); ctx.moveTo(e.x0, e.y0); ctx.lineTo(e.x1, e.y1);
+    ctx.strokeStyle = d > 0 ? rgb(EDGE_HI, .2 + .6 * d) : rgb(EDGE_LO, .3 + .6 * -d); ctx.lineWidth = w; ctx.stroke();
+  }
+}
+function drawPlating(ctx, hull, st) {
+  const r = hull.reach, g = ctx.createLinearGradient(r * .45, -r, -r * .45, r);
+  g.addColorStop(0, rgb(mix(DECK, [.22,.38,.44], .4))); g.addColorStop(1, rgb(mix(DECK, [0,0,0], .35)));
+  poly(ctx, hull.outline); ctx.fillStyle = g; ctx.fill();
+  bevelBand(ctx, hull.outline, hull.bevel);
+  for (const p of hull.parts) {
+    poly(ctx, p.pts); ctx.fillStyle = rgb(p.c); ctx.fill();
+    if (p.raise) litEdges(ctx, p.pts, .26, p.raise);
+  }
+  ctx.lineCap = "butt";
+  for (const l of hull.lines) {
+    ctx.beginPath(); l.pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
+    ctx.setLineDash(l.dash || []); ctx.strokeStyle = rgb(l.c); ctx.lineWidth = l.w; ctx.stroke();
+  }
+  // Static turrets (barrels forward) and sensor masts with a crossbar. Nothing rotates.
+  ctx.setLineDash([]);
+  for (const [tx, ty, r] of hull.turrets || []) {
+    ctx.beginPath(); for (const bx of [-.38 * r, .38 * r]) { ctx.moveTo(tx + bx, ty - r * .5); ctx.lineTo(tx + bx, ty - r * 2.5); }
+    ctx.strokeStyle = rgb(EDGE_HI, .85); ctx.lineWidth = .3 * r; ctx.stroke();
+    // Angular housing: flat sloped front, wider back.
+    const hp = [[-r,r*.7],[-r,-r*.15],[-r*.5,-r*.75],[r*.5,-r*.75],[r,-r*.15],[r,r*.7]].map(([hx, hy]) => [tx + hx, ty + hy]);
+    poly(ctx, hp); ctx.fillStyle = rgb(P3); ctx.fill(); litEdges(ctx, hp, .26, 1);
+    ctx.beginPath(); ctx.moveTo(tx - r * .5, ty + r * .15); ctx.lineTo(tx + r * .5, ty + r * .15); ctx.strokeStyle = rgb(SEAM); ctx.lineWidth = .22; ctx.stroke();
+  }
+  for (const [mx, y0, y1, cw] of hull.masts || []) {
+    ctx.beginPath(); ctx.moveTo(mx, y0); ctx.lineTo(mx, y1); ctx.moveTo(mx - cw, y1 + .9); ctx.lineTo(mx + cw, y1 + .9);
+    ctx.strokeStyle = rgb(EDGE_HI, .8); ctx.lineWidth = .3; ctx.stroke();
+    ctx.beginPath(); ctx.arc(mx, y1, .45, 0, 6.2832); ctx.fillStyle = rgb(EDGE_HI); ctx.fill();
+  }
+  // Window lights: rows of tiny static dots that give the hull its scale. Off when cloaked.
+  if (hullLights && !st.cloaked) {
+    ctx.setLineDash([.3, .55]); ctx.strokeStyle = rgb(WIN, .9); ctx.lineWidth = .34;
+    for (const w of hull.windows || []) for (const pts of [w, mirror(w)]) {
+      ctx.beginPath(); pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
+}
+function drawHull(ctx, hull, x, y, scale, heading, st = {}) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(heading); ctx.scale(scale, scale); ctx.lineJoin = "miter";
+  // Thrust: a hard-edged cone behind each nozzle whose length follows cruise speed, with a
+  // white-hot core. No flicker or particles.
+  if (st.thrust > 0 && hull.nozzles && !st.cloaked) for (const [nx, ny, hw] of hull.nozzles) {
+    const len = 2 + st.thrust * (st.mother ? 8 : 10);
+    const g = ctx.createLinearGradient(0, ny, 0, ny + len);
+    g.addColorStop(0, rgb([.70, .96, .98], .8)); g.addColorStop(.3, rgb(CYAN, .45)); g.addColorStop(1, rgb(CYAN, 0));
+    ctx.beginPath(); ctx.moveTo(nx - hw, ny); ctx.lineTo(nx + hw, ny); ctx.lineTo(nx + hw * .35, ny + len * .6);
+    ctx.lineTo(nx, ny + len); ctx.lineTo(nx - hw * .35, ny + len * .6); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+    const c = ctx.createLinearGradient(0, ny, 0, ny + len * .55);
+    c.addColorStop(0, "rgba(245,255,255,.95)"); c.addColorStop(1, "rgba(245,255,255,0)");
+    ctx.beginPath(); ctx.moveTo(nx - hw * .45, ny); ctx.lineTo(nx + hw * .45, ny); ctx.lineTo(nx, ny + len * .55); ctx.closePath();
+    ctx.fillStyle = c; ctx.fill();
+  }
+  const fade = st.alpha ?? 1, planes = (st.cloaked ? .5 : 1) * fade;
+  ctx.globalAlpha = planes;
+  poly(ctx, hull.outline); ctx.fillStyle = rgb(BASE); ctx.fill();
+  ctx.save(); poly(ctx, hull.outline); ctx.clip();
+  if (hull.sf) drawPlating(ctx, hull, st);
+  else {
+    for (const p of hull.parts) { poly(ctx, p.pts); ctx.fillStyle = rgb(p.c); ctx.fill(); }
+    for (const l of hull.lines) {
+      ctx.beginPath(); l.pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
+      ctx.setLineDash(l.dash || []); ctx.strokeStyle = rgb(l.c); ctx.lineWidth = l.w; ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+  ctx.globalAlpha = fade;
+  poly(ctx, hull.outline);
+  ctx.strokeStyle = rgb(st.mother ? CYAN : st.selected ? SELECTED : IDLE);
+  ctx.lineWidth = (hull.edge || 1.3) / scale;
+  if (st.cloaked) ctx.setLineDash([2.4, 1.6]);
+  ctx.stroke(); ctx.setLineDash([]);
+  ctx.restore();
+}
+function drawRing(ctx, x, y, r, phase) {
+  const seg = 12, pitch = Math.PI * 2 / seg;
+  ctx.beginPath();
+  for (let i = 0; i < seg; i++) { const s = phase + i * pitch; ctx.moveTo(x + Math.cos(s) * r, y + Math.sin(s) * r); ctx.arc(x, y, r, s, s + .6 * pitch); }
+  ctx.strokeStyle = rgb(SELECTED, .94); ctx.lineWidth = 1.15; ctx.stroke();
+}
+function drawComms(ctx, x, y, heading, bow, muted) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(heading - Math.PI / 2);
+  for (let i = 0; i < 3; i++) {
+    const r = bow + 3 + i * 3.2;
+    ctx.beginPath(); ctx.arc(0, 0, r, -.42, .42);
+    ctx.strokeStyle = rgb(CYAN, .9 - i * .2); ctx.lineWidth = 1; ctx.stroke();
+  }
+  if (muted) { ctx.beginPath(); ctx.moveTo(bow + 2, -6); ctx.lineTo(bow + 12, 6); ctx.strokeStyle = rgb([.8,.9,.93]); ctx.stroke(); }
+  ctx.restore();
+}
+const LABEL_FONT = "13px 'Black Ops One', 'Chakra Petch', sans-serif";
+function drawLabel(ctx, s, x, y, reach, light) {
+  ctx.font = LABEL_FONT; ctx.textBaseline = "middle";
+  const tx = x + reach + 6, ty = y - 6;
+  ctx.fillStyle = s.mother ? rgb([.56, .80, .87], .95) : s.selected ? (light ? "#061a22" : "#f2fbfc") : light ? "#0f2a33" : "#cfe3e8";
+  ctx.fillText(s.label, tx, ty);
+  if (s.unread) {
+    const w = ctx.measureText(s.label).width, bx = tx + w + 6, h = 15, cut = 3;
+    ctx.font = "600 11px 'Chakra Petch', sans-serif";
+    const tw = ctx.measureText(String(s.unread)).width, bw = Math.max(15, tw + 8), by = ty - h / 2;
+    ctx.beginPath(); ctx.moveTo(bx + cut, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + h - cut);
+    ctx.lineTo(bx + bw - cut, by + h); ctx.lineTo(bx, by + h); ctx.lineTo(bx, by + cut); ctx.closePath();
+    ctx.fillStyle = "rgba(40,24,78,.92)"; ctx.fill(); ctx.strokeStyle = "#B39DFF"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#e7defe"; ctx.textAlign = "center"; ctx.fillText(String(s.unread), bx + bw / 2, ty + .5); ctx.textAlign = "left";
+  }
+}
+
+// ---- Scene --------------------------------------------------------------------------
+const map = $("map"), mctx = map.getContext("2d");
+const W = 1160, H = 620;
+map.width = W * DPR; map.height = H * DPR;
+const frame = {x: 18, y: 18, w: W - 36, h: H - 36, cut: 16};
+const GUIDE_H = 30;
+const area = {x: frame.x + 30, y: frame.y + 30, w: frame.w - 60, h: frame.h - 60 - GUIDE_H};
+let hullLights = true;
+let motherKey = "sentinel", motherSize = 2;
+let design = "cutter", hullSize = 1, selected = null, ringPhase = 0;
+
+function ship(label, fx, fy, o = {}) {
+  return Object.assign({label, x: area.x + area.w * fx, y: area.y + area.h * fy, sx: 0, sy: 0, vx: 0, vy: 0,
+    h: Math.random() * 6 - 3, tx: NaN, ty: NaN, speed: 20, leg: 0, members: 0}, o);
+}
+const fleet = [
+  ship("Mothership", .46, .5, {mother: true}),
+  ship("02 Dev", .2, .26, {members: 3}),
+  ship("03 Comms", .72, .22, {members: 2, comms: true}),
+  ship("04 Studio", .78, .68, {members: 5}),
+  ship("05 Mail", .2, .72, {members: 1, unread: 3}),
+  ship("06 Archive", .5, .18, {members: 0, cloaked: true}),
+  ship("07 Research Lab", .5, .84, {members: 8}),
+];
+fleet.forEach(s => { s.sx = s.x; s.sy = s.y; });
+const hullOf = s => s.mother ? MOTHERS[motherKey].hull : DESIGNS[design].node;
+const sizeOf = s => hullSize * (s.mother ? motherSize : 1) * (s.k ?? 1);
+const reachOf = s => hullOf(s).reach * sizeOf(s);
+function labelW(s) { mctx.font = LABEL_FONT; return mctx.measureText(s.label).width + (s.unread ? 34 : 0); }
+function box(s, x = s.x, y = s.y) {
+  const r = Math.max(reachOf(s), s === selected ? 20 * hullSize : 0) + 2;
+  return {l: x - r, t: y - r, r: x + r + 6 + labelW(s), b: y + r};
+}
+const gap = (a, b) => Math.max(b.l - a.r, a.l - b.r, b.t - a.b, a.t - b.b);
+function pickTarget(s) {
+  let best = -1e9;
+  for (let c = 0; c < 16; c++) {
+    const b0 = box(s, 0, 0);
+    const cx = area.x - b0.l + Math.random() * (area.w - (b0.r - b0.l));
+    const cy = area.y - b0.t + Math.random() * (area.h - (b0.b - b0.t));
+    let room = 140;
+    for (const o of fleet) if (o !== s) room = Math.min(room, gap(box(s, cx, cy), box(o)), isNaN(o.tx) ? 1e9 : gap(box(s, cx, cy), box(o, o.tx, o.ty)));
+    const score = room + .25 * Math.min(Math.hypot(cx - s.x, cy - s.y), 400) + Math.random() * 8;
+    if (score > best) { best = score; s.tx = cx; s.ty = cy; }
+  }
+  s.speed = (s.mother ? 13 : 22) * (.7 + Math.random() * .6);
+  s.leg = Math.hypot(s.tx - s.x, s.ty - s.y) / s.speed * 1.8 + 3;
+}
+function steer(s, dt) {
+  if (s.anim) return;
+  const brake = selected && (s === selected || s.mother);
+  s.leg -= dt;
+  if (!brake && (isNaN(s.tx) || s.leg <= 0 || Math.hypot(s.tx - s.x, s.ty - s.y) < 40)) pickTarget(s);
+  let ax, ay;
+  if (brake) { ax = -s.vx * 4; ay = -s.vy * 4; }
+  else {
+    const dx = s.tx - s.x, dy = s.ty - s.y, len = Math.max(1, Math.hypot(dx, dy));
+    ax = (dx / len * s.speed - s.vx) * .9; ay = (dy / len * s.speed - s.vy) * .9;
+    const me = box(s);
+    for (const o of fleet) if (o !== s && !o.anim) {
+      const ob = box(o), ox = Math.min(me.r, ob.r) - Math.max(me.l, ob.l) + 18, oy = Math.min(me.b, ob.b) - Math.max(me.t, ob.t) + 18;
+      if (ox > 0 && oy > 0) {
+        const px = (me.l + me.r - ob.l - ob.r) / 2, py = (me.t + me.b - ob.t - ob.b) / 2, pl = Math.hypot(px, py) || 1;
+        const push = Math.min(46, 2.4 * Math.min(ox, oy)); ax += px / pl * push; ay += py / pl * push;
+      }
+    }
+    const m = Math.hypot(ax, ay); if (m > 33) { ax *= 33 / m; ay *= 33 / m; }
+  }
+  s.vx += ax * dt; s.vy += ay * dt;
+  const sp = Math.hypot(s.vx, s.vy), top = s.speed * 1.4; if (sp > top) { s.vx *= top / sp; s.vy *= top / sp; }
+  s.x += s.vx * dt; s.y += s.vy * dt;
+  const b0 = box(s, 0, 0);
+  s.x = clamp(s.x, area.x - b0.l, area.x + area.w - b0.r); s.y = clamp(s.y, area.y - b0.t, area.y + area.h - b0.b);
+  if (Math.hypot(s.vx, s.vy) > 2) { let d = Math.atan2(s.vx, -s.vy) - s.h; d = Math.atan2(Math.sin(d), Math.cos(d)); s.h += d * Math.min(1, dt * 2.6); }
+}
+
+// Wallpaper: procedural, dark or light, to check idle contrast.
+function wallpaper(ctx, w, h, light) {
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  if (light) { g.addColorStop(0, "#c9d6de"); g.addColorStop(.55, "#e6ddd2"); g.addColorStop(1, "#b8c8cf"); }
+  else { g.addColorStop(0, "#07131b"); g.addColorStop(.5, "#0b1f2a"); g.addColorStop(1, "#140f22"); }
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  const blobs = light ? [["#f4efe6", .55, .3, .35], ["#9fb6c2", .2, .75, .3]] : [["#123947", .3, .3, .35], ["#2a1a40", .8, .7, .3]];
+  for (const [c, bx, by, r] of blobs) {
+    const rg = ctx.createRadialGradient(w * bx, h * by, 0, w * bx, h * by, w * r);
+    rg.addColorStop(0, c); rg.addColorStop(1, "rgba(0,0,0,0)"); ctx.globalAlpha = .7; ctx.fillStyle = rg; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1;
+  }
+  if (!light) { let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 160; i++) { ctx.fillStyle = `rgba(200,230,240,${.15 + rnd() * .4})`; ctx.fillRect(rnd() * w, rnd() * h, 1, 1); } }
+}
+function frameContour(ctx, inset) {
+  const {x, y, w, h, cut} = frame, i = inset, c = cut;
+  ctx.beginPath(); ctx.moveTo(x + i + c - i * .414, y + i); ctx.lineTo(x + w - i, y + i);
+  ctx.lineTo(x + w - i, y + h - i - c + i * .414); ctx.lineTo(x + w - i - c + i * .414, y + h - i);
+  ctx.lineTo(x + i, y + h - i); ctx.lineTo(x + i, y + i + c - i * .414); ctx.closePath();
+}
+function drawFrame(ctx, light) {
+  frameContour(ctx, 0); ctx.fillStyle = light ? "rgba(220,235,240,.18)" : "rgba(8,24,32,.28)"; ctx.fill();
+  ctx.strokeStyle = light ? "rgba(40,70,82,.7)" : "rgba(143,217,227,.55)"; ctx.lineWidth = 1; ctx.stroke();
+  frameContour(ctx, 5); ctx.strokeStyle = light ? "rgba(40,70,82,.45)" : "rgba(143,217,227,.3)"; ctx.stroke();
+  ctx.font = "12px 'Chakra Petch', sans-serif"; ctx.textBaseline = "middle"; ctx.fillStyle = light ? "rgba(20,45,55,.8)" : "rgba(160,200,210,.75)";
+  const keys = ["1–9  Jump", "Click  Select", "Esc  Clear", ",  Settings", "G  Arcade"];
+  let gx = frame.x + 30; for (const k of keys) { ctx.fillText(k, gx, frame.y + frame.h - 24); gx += ctx.measureText(k).width + 28; }
+}
+function drawRoute(ctx, a, b, t, motion) {
+  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy); if (len < 1) return;
+  const ux = dx / len, uy = dy / len, ra = reachOf(a) + 5, rb = 20 * hullSize + 4;
+  ctx.beginPath(); ctx.moveTo(a.x + ux * ra, a.y + uy * ra); ctx.lineTo(b.x - ux * rb, b.y - uy * rb);
+  ctx.setLineDash([5, 5]); ctx.lineDashOffset = motion ? -t * 18 : 0;
+  ctx.strokeStyle = rgb(CYAN, .8); ctx.lineWidth = 1.2; ctx.stroke(); ctx.setLineDash([]);
+}
+
+// ---- Summon and dismiss: Nodes jump in and out at the frame edge ------------------------
+// A new Node jumps in just inside the nearest top, left or right edge (never the bottom,
+// where the dock and key guide sit) and glides to its free spot, fast then slowing. A
+// removed Node turns to the nearest edge, speeds up and jumps out. Each jump leaves one
+// streak that fades; Mothership sends one comms pulse toward the ship. Nothing repeats.
+const bez = (a, b, c, t) => (1 - t) * (1 - t) * a + 2 * (1 - t) * t * b + t * t * c;
+const easeOut = t => 1 - Math.pow(1 - t, 3), easeIn = t => t * t * t;
+let summoned = 0;
+const SPARE = ["08 Forge", "09 Notes", "10 Games", "11 Ops", "12 Lab"];
+const effects = [];
+function edgePoint(x, y) {
+  const c = [{x: area.x - 4, y, d: x - area.x, dx: 1, dy: 0}, {x: area.x + area.w + 4, y, d: area.x + area.w - x, dx: -1, dy: 0},
+    {x, y: area.y - 4, d: y - area.y, dx: 0, dy: 1}];
+  return c.sort((a, b) => a.d - b.d)[0];
+}
+function clearance(px, py, self) {
+  let m = 1e9; for (const o of fleet) if (o !== self && !o.anim) m = Math.min(m, Math.hypot(px - o.x, py - o.y) - reachOf(o));
+  return m;
+}
+// Bend the path around the fleet: pick the control point whose curve keeps furthest from other ships.
+function bendAround(a, b, self) {
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L;
+  let best = {x: mx, y: my}, bs = -1e9;
+  for (const k of [0, -.2, .2, -.4, .4]) {
+    const c = {x: mx + nx * L * k, y: my + ny * L * k}; let m = 1e9;
+    for (let t = .1; t < .95; t += .1) m = Math.min(m, clearance(bez(a.x, c.x, b.x, t), bez(a.y, c.y, b.y, t), self));
+    const score = Math.min(m, 50) - Math.abs(k) * 25;
+    if (score > bs) { bs = score; best = c; }
+  }
+  return best;
+}
+function summonNode() {
+  const motion = $("motion").checked;
+  const s = ship(SPARE[summoned++ % SPARE.length], .5, .5, {members: 0, summoned: true});
+  pickTarget(s); fleet.push(s);
+  if (!motion) { s.x = s.sx = s.tx; s.y = s.sy = s.ty; s.tx = NaN; return; }
+  const e = edgePoint(s.tx, s.ty), a = {x: e.x, y: e.y}, b = {x: s.tx, y: s.ty};
+  s.x = a.x; s.y = a.y; s.h = Math.atan2(e.dx, -e.dy);
+  s.anim = {kind: "in", t: 0, dur: 1.9, a, b, c: bendAround(a, b, s)}; s.alpha = 0; s.labelAlpha = 0;
+  effects.push({kind: "streak", x: a.x, y: a.y, dx: e.dx, dy: e.dy, t: 0, dur: .6});
+  effects.push({kind: "comms", to: s, t: 0, dur: .9});
+}
+function dismissNode() {
+  const motion = $("motion").checked;
+  const s = [...fleet].reverse().find(o => !o.mother && !o.anim && o.summoned) || [...fleet].reverse().find(o => !o.mother && !o.anim);
+  if (!s) return;
+  if (selected === s) selected = null;
+  if (!motion) { fleet.splice(fleet.indexOf(s), 1); return; }
+  const e = edgePoint(s.x, s.y), a = {x: s.x, y: s.y}, b = {x: e.x, y: e.y};
+  s.anim = {kind: "out", t: 0, dur: 1.7, a, b, c: bendAround(a, b, s), e};
+  effects.push({kind: "comms", to: s, t: 0, dur: .9});
+}
+function animate(dt) {
+  for (const s of [...fleet]) {
+    const a = s.anim; if (!a) continue;
+    a.t = Math.min(1, a.t + dt / a.dur);
+    const e = a.kind === "in" ? easeOut(a.t) : easeIn(a.t);
+    const px = bez(a.a.x, a.c.x, a.b.x, e), py = bez(a.a.y, a.c.y, a.b.y, e);
+    if (a.kind === "in") {
+      s.alpha = clamp(a.t / .06, 0, 1); s.labelAlpha = clamp((a.t - .8) / .2, 0, 1); s.thr = 1 - .8 * a.t;
+    } else {
+      s.labelAlpha = clamp(1 - a.t / .35, 0, 1); s.alpha = a.t > .94 ? (1 - a.t) / .06 : 1; s.thr = .3 + .7 * a.t;
+    }
+    const vx = px - s.x, vy = py - s.y;
+    if (Math.hypot(vx, vy) > .05) s.h = Math.atan2(vx, -vy);
+    s.vx = vx / Math.max(dt, 1e-3); s.vy = vy / Math.max(dt, 1e-3); s.x = px; s.y = py;
+    if (a.t >= 1) {
+      if (a.kind === "out") {
+        fleet.splice(fleet.indexOf(s), 1);
+        effects.push({kind: "streak", x: a.e.x, y: a.e.y, dx: a.e.dx, dy: a.e.dy, t: 0, dur: .6});
+      } else { delete s.anim; s.alpha = 1; s.labelAlpha = 1; s.sx = s.x; s.sy = s.y; s.tx = NaN; s.vx *= .1; s.vy *= .1; }
+    }
+  }
+  for (const f of [...effects]) { f.t += dt / f.dur; if (f.t >= 1) effects.splice(effects.indexOf(f), 1); }
+}
+// One streak at the jump point, reaching out past the frame along the travel axis, plus a
+// short cross flash. (dx, dy) points into the map.
+function drawStreak(ctx, x, y, dx, dy, p) {
+  const len = 90 * (1 - .4 * p), a = 1 - p;
+  const g = ctx.createLinearGradient(x, y, x - dx * len, y - dy * len);
+  g.addColorStop(0, `rgba(235,253,255,${a})`); g.addColorStop(.3, rgb(CYAN, .6 * a)); g.addColorStop(1, rgb(CYAN, 0));
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - dx * len, y - dy * len);
+  ctx.strokeStyle = g; ctx.lineWidth = 2.2 * (1 - .5 * p); ctx.lineCap = "round"; ctx.stroke(); ctx.lineCap = "butt";
+  const w = 8 * a;
+  ctx.beginPath(); ctx.moveTo(x - dy * w, y + dx * w); ctx.lineTo(x + dy * w, y - dx * w);
+  ctx.strokeStyle = `rgba(235,253,255,${.8 * a})`; ctx.lineWidth = 1; ctx.stroke();
+}
+// One comms pulse from Mothership toward the ship: three short arcs that travel out and fade.
+function drawCommsPulse(ctx, x, y, r0, heading, p) {
+  for (let i = 0; i < 3; i++) {
+    const r = r0 + 4 + i * 3.4 + p * 18, ang = heading - Math.PI / 2;
+    ctx.beginPath(); ctx.arc(x, y, r, ang - .42, ang + .42);
+    ctx.strokeStyle = rgb(CYAN, (1 - p) * (.9 - i * .22)); ctx.lineWidth = 1.1; ctx.stroke();
+  }
+}
+function drawEffects(ctx) {
+  const m = fleet[0];
+  for (const f of effects) {
+    if (f.kind === "streak") drawStreak(ctx, f.x, f.y, f.dx, f.dy, f.t);
+    else drawCommsPulse(ctx, m.x, m.y, reachOf(m), Math.atan2(f.to.x - m.x, -(f.to.y - m.y)), f.t);
+  }
+}
+
+let last = performance.now(), clock = 0;
+function frameLoop(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const motion = $("motion").checked, light = $("light").checked;
+  if (motion) { clock += dt; ringPhase += dt * .6; fleet.forEach(s => steer(s, dt)); }
+  else fleet.forEach(s => { if (!s.anim) { s.x = s.sx; s.y = s.sy; s.h = 0; s.vx = s.vy = 0; s.tx = NaN; } });
+  animate(dt);
+  const ctx = mctx; ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  wallpaper(ctx, W, H, light); drawFrame(ctx, light);
+  const mother = fleet[0];
+  if (selected && !selected.mother) drawRoute(ctx, mother, selected, clock, motion);
+  for (const s of fleet) {
+    const hull = hullOf(s), sel = s === selected, k = sizeOf(s);
+    if (sel) drawRing(ctx, s.x, s.y, Math.max(20, hull.reach + 6) * k, ringPhase);
+    drawHull(ctx, hull, s.x, s.y, k, s.h, {mother: s.mother, selected: sel, cloaked: s.cloaked, members: s.members,
+      alpha: s.alpha ?? 1, thrust: s.anim ? s.thr : motion && $("thrust").checked ? clamp(Math.hypot(s.vx, s.vy) / 28, 0, 1) : 0});
+    if (s.comms) drawComms(ctx, s.x, s.y, s.h, hull.bow * k, false);
+    ctx.globalAlpha = s.labelAlpha ?? 1;
+    drawLabel(ctx, Object.assign({}, s, {selected: sel}), s.x, s.y, Math.max(reachOf(s), 17), light);
+    ctx.globalAlpha = 1;
+  }
+  drawEffects(ctx);
+  requestAnimationFrame(frameLoop);
+}
+map.addEventListener("click", e => {
+  const r = map.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width, py = (e.clientY - r.top) * H / r.height;
+  let hit = null;
+  for (const s of fleet) {
+    const reach = reachOf(s);
+    if (Math.hypot(px - s.x, py - s.y) <= reach + 2) hit = s;
+    mctx.font = LABEL_FONT;
+    const lx = s.x + Math.max(reach, 17) + 6, lw = mctx.measureText(s.label).width;
+    if (px >= lx && px <= lx + lw && py >= s.y - 15 && py <= s.y + 3) hit = s;
+  }
+  selected = hit;
+});
+addEventListener("keydown", e => { if (e.key === "Escape") selected = null; });
+
+// ---- Design switcher ------------------------------------------------------------------
+const seg = $("designs");
+for (const [k, d] of Object.entries(DESIGNS)) {
+  const b = document.createElement("button"); b.textContent = d.name; b.dataset.k = k;
+  b.setAttribute("aria-pressed", k === design); b.onclick = () => { design = k; for (const x of seg.children) x.setAttribute("aria-pressed", x.dataset.k === k); drawSheet(); };
+  seg.appendChild(b);
+}
+$("size").onchange = e => { hullSize = +e.target.value; };
+const mseg = $("mothers");
+for (const [k, d] of Object.entries(MOTHERS)) {
+  const b = document.createElement("button"); b.textContent = d.name; b.dataset.k = k;
+  b.setAttribute("aria-pressed", k === motherKey);
+  b.onclick = () => { motherKey = k; for (const x of mseg.children) x.setAttribute("aria-pressed", x.dataset.k === k); drawMotherSheet(); drawSheet(); };
+  mseg.appendChild(b);
+}
+$("msize").onchange = e => { motherSize = +e.target.value; drawMotherSheet(); };
+$("summon").onclick = summonNode; $("dismiss").onclick = dismissNode;
+$("summon3").onclick = () => [0, 1, 2].forEach(i => setTimeout(summonNode, i * 200));
+$("nav").onchange = e => { hullLights = e.target.checked; drawSheet(); drawMotherSheet(); };
+
+// ---- Close-up sheet ---------------------------------------------------------------------
+const sheet = $("sheet"), sctx = sheet.getContext("2d");
+const SW = 1160, ROW = 160, HEAD = 30, SH = HEAD + ROW * Object.keys(DESIGNS).length;
+sheet.width = SW * DPR; sheet.height = SH * DPR;
+const COLS = [{x: 0, w: 150}, {x: 150, w: 110, t: "1× dark"}, {x: 260, w: 110, t: "1× light"},
+  {x: 370, w: 210, t: "Mothership 3.4× (cruising)"}, {x: 580, w: 170, t: "Node 4.4× (cruising)"}, {x: 750, w: 410, t: "Node 2.5×: idle · selected · comms · cloaked"}];
+function drawSheet() {
+  const ctx = sctx; ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = "#050b0f"; ctx.fillRect(0, 0, SW, SH);
+  ctx.font = "600 12px 'Chakra Petch', sans-serif"; ctx.textBaseline = "middle"; ctx.fillStyle = "#7f9ca6";
+  for (const c of COLS) if (c.t) ctx.fillText(c.t, c.x + 8, HEAD / 2);
+  Object.entries(DESIGNS).forEach(([k, d], row) => {
+    const y0 = HEAD + row * ROW, cy = y0 + ROW / 2;
+    const mh = k === "current" ? d.mother : MOTHERS[motherKey === "current" ? "sentinel" : motherKey].hull;
+    if (k === design) { ctx.fillStyle = "rgba(143,217,227,.07)"; ctx.fillRect(0, y0, SW, ROW); }
+    ctx.strokeStyle = "#16303a"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y0 + .5); ctx.lineTo(SW, y0 + .5); ctx.stroke();
+    ctx.font = "600 13px 'Chakra Petch', sans-serif"; ctx.fillStyle = k === design ? "#8fd9e3" : "#cfe6ec"; ctx.fillText(d.name, 12, cy);
+    // 1× on dark and light swatches.
+    for (const [ci, light] of [[1, false], [2, true]]) {
+      const c = COLS[ci];
+      ctx.save(); ctx.beginPath(); ctx.rect(c.x + 6, y0 + 8, c.w - 12, ROW - 16); ctx.clip();
+      wallpaper(ctx, SW, SH, light); ctx.restore();
+      drawHull(ctx, mh, c.x + 32, cy - 24, 1, 0, {mother: true});
+      drawHull(ctx, d.node, c.x + 32, cy + 26, 1, 0, {members: 4});
+      drawHull(ctx, d.node, c.x + 76, cy + 26, 1, .7, {members: 4});
+      drawHull(ctx, mh, c.x + 78, cy - 24, 1, -.5, {mother: true});
+    }
+    const grid = (c) => { ctx.strokeStyle = "rgba(143,217,227,.06)"; for (let gx = c.x + 10; gx < c.x + c.w - 6; gx += 10) { ctx.beginPath(); ctx.moveTo(gx + .5, y0 + 8); ctx.lineTo(gx + .5, y0 + ROW - 8); ctx.stroke(); } };
+    grid(COLS[3]); grid(COLS[4]);
+    drawHull(ctx, mh, COLS[3].x + COLS[3].w / 2, cy - 6, 3.4, 0, {mother: true, thrust: .55});
+    drawHull(ctx, d.node, COLS[4].x + COLS[4].w / 2, cy - 6, 4.4, 0, {members: 5, thrust: .55});
+    const states = [{}, {selected: true}, {comms: true}, {cloaked: true}];
+    states.forEach((st, i) => {
+      const x = COLS[5].x + 52 + i * 100, s = 2.5;
+      ctx.save(); ctx.translate(x, cy); ctx.scale(s / 2.5, s / 2.5);
+      if (st.selected) { ctx.save(); ctx.scale(2.5, 2.5); drawRing(ctx, 0, 0, Math.max(20, d.node.reach + 6), .3); ctx.restore(); }
+      drawHull(ctx, d.node, 0, 0, s, 0, Object.assign({members: 3}, st));
+      if (st.comms) { ctx.save(); ctx.scale(2.5, 2.5); drawComms(ctx, 0, 0, 0, d.node.bow, false); ctx.restore(); }
+      ctx.restore();
+    });
+  });
+}
+// ---- Mothership sheet --------------------------------------------------------------------
+const msheet = $("msheet"), mctx2 = msheet.getContext("2d");
+const MROW = 170, MSH = HEAD + MROW * Object.keys(MOTHERS).length;
+msheet.width = SW * DPR; msheet.height = MSH * DPR;
+const MCOLS = [{x: 0, w: 150}, {x: 150, w: 170, t: "Fleet size, dark (with a Node)"}, {x: 320, w: 170, t: "Fleet size, light"},
+  {x: 490, w: 260, t: "3.4× (cruising)"}, {x: 750, w: 410, t: "2×: summon pulse · Node jumping in at the frame edge"}];
+function drawMotherSheet() {
+  const ctx = mctx2; ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = "#050b0f"; ctx.fillRect(0, 0, SW, MSH);
+  ctx.font = "600 12px 'Chakra Petch', sans-serif"; ctx.textBaseline = "middle"; ctx.fillStyle = "#7f9ca6";
+  for (const c of MCOLS) if (c.t) ctx.fillText(c.t, c.x + 8, HEAD / 2);
+  const node = DESIGNS[design].node;
+  Object.entries(MOTHERS).forEach(([k, d], row) => {
+    const y0 = HEAD + row * MROW, cy = y0 + MROW / 2, h = d.hull;
+    if (k === motherKey) { ctx.fillStyle = "rgba(143,217,227,.07)"; ctx.fillRect(0, y0, SW, MROW); }
+    ctx.strokeStyle = "#16303a"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y0 + .5); ctx.lineTo(SW, y0 + .5); ctx.stroke();
+    ctx.font = "600 13px 'Chakra Petch', sans-serif"; ctx.fillStyle = k === motherKey ? "#8fd9e3" : "#cfe6ec"; ctx.fillText(d.name, 12, cy - 8);
+    ctx.font = "11px 'Chakra Petch', sans-serif"; ctx.fillStyle = "#7f9ca6";
+    ctx.fillText(`reach ${(h.reach * motherSize).toFixed(1)} px`, 12, cy + 10);
+    for (const [ci, light] of [[1, false], [2, true]]) {
+      const c = MCOLS[ci];
+      ctx.save(); ctx.beginPath(); ctx.rect(c.x + 6, y0 + 8, c.w - 12, MROW - 16); ctx.clip();
+      wallpaper(ctx, SW, MSH, light);
+      drawHull(ctx, h, c.x + 48, cy, motherSize, 0, {mother: true});
+      drawHull(ctx, h, c.x + 118, cy - 14, motherSize, .6, {mother: true});
+      drawHull(ctx, node, c.x + 96, cy + 52, 1, -.4, {});
+      ctx.restore();
+    }
+    for (let gx = MCOLS[3].x + 10; gx < MCOLS[3].x + MCOLS[3].w - 6; gx += 10) { ctx.strokeStyle = "rgba(143,217,227,.06)"; ctx.beginPath(); ctx.moveTo(gx + .5, y0 + 8); ctx.lineTo(gx + .5, y0 + MROW - 8); ctx.stroke(); }
+    drawHull(ctx, h, MCOLS[3].x + MCOLS[3].w / 2, cy - 8, 3.4, 0, {mother: true, thrust: .45});
+    // 2× vignette: Mothership sends a summon pulse; a Node has just jumped in at the frame edge.
+    const mx = MCOLS[4].x + 70, k2 = 2;
+    drawHull(ctx, h, mx, cy, k2, 0, {mother: true});
+    ctx.save(); ctx.beginPath(); ctx.rect(MCOLS[4].x, y0 + 4, MCOLS[4].w, MROW - 8); ctx.clip();
+    drawCommsPulse(ctx, mx, cy, h.reach * k2, Math.PI / 2, .3);
+    const ex = MCOLS[4].x + MCOLS[4].w - 30;
+    ctx.lineWidth = 1; ctx.strokeStyle = "rgba(143,217,227,.55)";
+    ctx.beginPath(); ctx.moveTo(ex + 5.5, y0 + 10); ctx.lineTo(ex + 5.5, y0 + MROW - 10); ctx.stroke();
+    ctx.strokeStyle = "rgba(143,217,227,.3)"; ctx.beginPath(); ctx.moveTo(ex + .5, y0 + 10); ctx.lineTo(ex + .5, y0 + MROW - 10); ctx.stroke();
+    drawStreak(ctx, ex - 4, cy, -1, 0, .3);
+    drawHull(ctx, node, ex - 100, cy, 2, -Math.PI / 2, {thrust: .9});
+    ctx.restore();
+  });
+}
+document.fonts.ready.then(() => { drawSheet(); drawMotherSheet(); }); drawSheet(); drawMotherSheet();
+requestAnimationFrame(frameLoop);
+})();
+</script>
+</body>
+</html>

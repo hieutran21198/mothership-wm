@@ -22,8 +22,6 @@ const maxMapSVG = 256 << 10
 const minMapFontSize, maxMapFontSize = 8, 28
 
 type mapTheme struct {
-	Background  string            `json:"background"`
-	Opacity     float64           `json:"opacity"`
 	Grid        string            `json:"grid"`
 	Text        string            `json:"text"`
 	BorderColor string            `json:"border_color"`
@@ -35,7 +33,7 @@ type mapTheme struct {
 }
 
 func defaultMapTheme() mapTheme {
-	return mapTheme{Background: "#172C42", Opacity: 0, Grid: "#324C62", Text: "#EDF5FB", Stroke: "#759BB0", BorderColor: "#7895A5", FontFamily: defaultMapLabelFamily, FontSize: 13, PanSpeed: defaultMapPanSpeed}
+	return mapTheme{Grid: "#324C62", Text: "#EDF5FB", Stroke: "#759BB0", BorderColor: "#7895A5", FontFamily: defaultMapLabelFamily, FontSize: 13, PanSpeed: defaultMapPanSpeed}
 }
 
 var mapColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
@@ -80,8 +78,9 @@ func loadMapTheme(path string, warn func(string, ...any)) mapTheme {
 }
 
 type rawTheme struct {
-	Background  *string           `json:"background"`
-	Opacity     *float64          `json:"opacity"`
+	// Accept legacy tint keys when reading existing theme files.
+	Background  json.RawMessage   `json:"background"`
+	Opacity     json.RawMessage   `json:"opacity"`
 	Grid        *string           `json:"grid"`
 	Text        *string           `json:"text"`
 	BorderColor *string           `json:"border_color"`
@@ -98,7 +97,7 @@ func applyMapTheme(t mapTheme, raw rawTheme, warn func(string, ...any)) mapTheme
 		in   *string
 		out  *string
 	}{
-		{"background", raw.Background, &t.Background}, {"grid", raw.Grid, &t.Grid}, {"text", raw.Text, &t.Text}, {"stroke", raw.Stroke, &t.Stroke},
+		{"grid", raw.Grid, &t.Grid}, {"text", raw.Text, &t.Text}, {"stroke", raw.Stroke, &t.Stroke},
 	} {
 		if k.in == nil {
 			continue
@@ -114,14 +113,6 @@ func applyMapTheme(t mapTheme, raw rawTheme, warn func(string, ...any)) mapTheme
 			t.BorderColor = *raw.BorderColor
 		} else {
 			warn("theme border_color must be #RRGGBB or #RRGGBBAA; using default")
-		}
-	}
-	if raw.Opacity != nil {
-		v := *raw.Opacity
-		if math.IsNaN(v) || v < 0 || v > 1 {
-			warn("theme opacity must be 0 through 1; using default")
-		} else {
-			t.Opacity = v
 		}
 	}
 	if raw.FontFamily != nil {

@@ -23,14 +23,27 @@ type mapSettings struct {
 	BorderColor      string `json:"border_color"`
 	OuterMargin      int    `json:"outer_margin"`
 	InnerPadding     int    `json:"inner_padding"`
-	Frosted          bool   `json:"frosted,omitempty"`
+	Frosted          bool   `json:"frosted"`
 	Animation        int    `json:"animation"`
 	ShowFPS          bool   `json:"show_fps,omitempty"`
 	PanSpeedOverride int    `json:"pan_speed_percent,omitempty"`
+	TrayCorner       string `json:"tray_corner"`
+}
+
+// Order matches enum map_tray_corner in map-tray-frame.h.
+var mapTrayCorners = [...]string{"top-right", "top-left", "bottom-right", "bottom-left"}
+
+func mapTrayCornerIndex(corner string) int {
+	for i, name := range mapTrayCorners {
+		if corner == name {
+			return i
+		}
+	}
+	return -1
 }
 
 func defaultMapSettings(border string) mapSettings {
-	return mapSettings{BorderColor: border, OuterMargin: defaultMapMargin, InnerPadding: defaultMapPadding, Animation: defaultMapAnimation}
+	return mapSettings{BorderColor: border, OuterMargin: defaultMapMargin, InnerPadding: defaultMapPadding, Frosted: true, Animation: defaultMapAnimation, TrayCorner: mapTrayCorners[0]}
 }
 
 func loadMapSettings(path string, base mapSettings) (mapSettings, error) {
@@ -56,6 +69,15 @@ type rawMapSettings struct {
 	Animation    json.RawMessage `json:"animation"`
 	ShowFPS      json.RawMessage `json:"show_fps"`
 	PanSpeed     json.RawMessage `json:"pan_speed_percent"`
+	TrayCorner   json.RawMessage `json:"tray_corner"`
+}
+
+func mapTrayCorner(raw json.RawMessage) string {
+	var value string
+	if json.Unmarshal(raw, &value) == nil && mapTrayCornerIndex(value) >= 0 {
+		return value
+	}
+	return ""
 }
 
 func applyMapSettings(base mapSettings, raw rawMapSettings) mapSettings {
@@ -81,6 +103,9 @@ func applyMapSettings(base mapSettings, raw rawMapSettings) mapSettings {
 	}
 	if v, ok := mapPanSpeed(raw.PanSpeed); ok {
 		base.PanSpeedOverride = v
+	}
+	if corner := mapTrayCorner(raw.TrayCorner); corner != "" {
+		base.TrayCorner = corner
 	}
 	return base
 }
@@ -110,6 +135,9 @@ func warnInvalidMapSettings(raw rawMapSettings, warn func(string, ...any)) {
 	if _, ok := mapPanSpeed(raw.PanSpeed); !ok && len(raw.PanSpeed) != 0 && string(raw.PanSpeed) != "null" {
 		warn("center_map.pan_speed_percent must be an integer %d through %d", minMapPanSpeed, maxMapPanSpeed)
 	}
+	if len(raw.TrayCorner) != 0 && string(raw.TrayCorner) != "null" && mapTrayCorner(raw.TrayCorner) == "" {
+		warn("center_map.tray_corner must be top-right, top-left, bottom-right or bottom-left")
+	}
 }
 
 func validMapPanSpeed(v int) bool { return v >= minMapPanSpeed && v <= maxMapPanSpeed }
@@ -129,6 +157,7 @@ func validateMapSettings(settings mapSettings) error {
 		settings.OuterMargin < 0 || settings.OuterMargin > maxMapMargin ||
 		settings.InnerPadding < 0 || settings.InnerPadding > maxMapPadding ||
 		!validMapAnimation(settings.Animation) ||
+		mapTrayCornerIndex(settings.TrayCorner) < 0 ||
 		(settings.PanSpeedOverride != 0 && !validMapPanSpeed(settings.PanSpeedOverride)) {
 		return errors.New("invalid Center Map settings")
 	}

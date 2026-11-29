@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Automatic Mothership dock width</title>
+<style>
+  :root {
+    color: var(--foreground, #dceaf2);
+    font: 0.875rem/1.45 var(--font-sans, system-ui, sans-serif);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { container-type: inline-size; display: grid; gap: 10px; padding-block: 4px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
+  label, figure { margin: 0; }
+  .controls label { display: grid; gap: 3px; }
+  .controls label:has(input) { align-self: center; display: flex; align-items: center; margin-top: 1rem; }
+  select {
+    min-height: 35px; font: inherit; padding: 4px 7px; color: inherit;
+    background: var(--card, #15232b); border: 1px solid var(--border, #486070);
+    border-radius: 6px; color-scheme: dark;
+  }
+  select:focus-visible, input:focus-visible { outline: 2px solid var(--ring, #77dce8); outline-offset: 2px; }
+  .scene {
+    position: relative; overflow: hidden; isolation: isolate; aspect-ratio: var(--scene-ratio, 16 / 10);
+    background: radial-gradient(ellipse at 65% 35%, #273e50, #101d29 51%, #070e18);
+    border: 1px solid var(--border, #304550); border-radius: 8px;
+  }
+  .scene img, canvas { width: 100%; height: 100%; display: block; }
+  .scene img { position: absolute; inset: 0; z-index: -1; object-fit: cover; filter: brightness(.74); }
+  .detail { height: 92px; aspect-ratio: auto; }
+  .detail img { object-position: 50% 88%; }
+  figcaption { margin-bottom: 4px; color: color-mix(in srgb, var(--foreground, #dceaf2) 75%, transparent); font-size: .8125rem; }
+  figure:first-of-type figcaption { color: var(--foreground, #dceaf2); }
+  @container (max-width: 35rem) {
+    .controls label:has(select) { flex: 1 1 8rem; }
+    .controls label:has(input) { flex: 1 0 100%; margin-top: 0; }
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="controls">
+    <label>Display
+      <select id="display">
+        <option value="compact">Compact · 720 px</option>
+        <option value="standard" selected>Standard · 1440 px</option>
+        <option value="wide">Ultrawide · 2560 px</option>
+      </select>
+    </label>
+    <label>View
+      <select id="view">
+        <option value="home" selected>Home</option>
+        <option value="node">Node</option>
+      </select>
+    </label>
+    <label id="home-options">Compare Home
+      <select id="home-layout">
+        <option value="fit" selected>Fitted wings</option>
+        <option value="equal">Equal wings</option>
+        <option value="wide">Current wide setting</option>
+      </select>
+    </label>
+    <label id="node-options" hidden>Open windows
+      <select id="windows">
+        <option value="0">0</option>
+        <option value="3">3</option>
+        <option value="10" selected>10</option>
+      </select>
+    </label>
+    <label id="node-telemetry" hidden><input id="telemetry" type="checkbox" checked>Node telemetry</label>
+  </div>
+  <figure>
+    <figcaption><output id="summary" aria-live="polite"></output></figcaption>
+    <div class="scene" id="viewport">
+      <img src="../../../apps/panel/assets/mothership-frost-ring.png" alt="">
+      <canvas id="desktop" role="img" aria-label="Simulated full shell viewport"></canvas>
+    </div>
+  </figure>
+  <figure>
+    <figcaption>Dock close-up, scaled to fit · Sample telemetry and windows</figcaption>
+    <div class="scene detail">
+      <img src="../../../apps/panel/assets/mothership-frost-ring.png" alt="">
+      <canvas id="detail" role="img" aria-label="Close-up of the simulated dock"></canvas>
+    </div>
+  </figure>
+</main>
+<script>
+const DOCK_H = 62, DOCK_BOTTOM = 22;
+const FACE = 44, FACE_H = 36, GAP = 8, INSET = 13;
+const SEAM = 3.6, BAY = 0x0b161d;
+const hex=c=>'#'+c.toString(16).padStart(6,'0');
+const font=(s,w)=>`${w} ${s}px "Chakra Petch", system-ui, sans-serif`;
+
+function wingWidth(count, fit = {inset: INSET, face: FACE, gap: GAP}) {
+  return 2 * fit.inset + count * fit.face + Math.max(0, count - 1) * fit.gap;
+}
+function wingFit(wing,f){
+  if(wing>=wingWidth(f)) return {face:FACE,gap:GAP,inset:INSET};
+  const gap=wing>=150?8:wing>=100?5:wing>=66?3:1, inset=wing>=150?13:wing>=100?9:wing>=66?6:3;
+  return {face:Math.max(4,Math.min(FACE,Math.floor((wing-2*inset-(f-1)*gap)/f))),gap,inset};
+}
+// Same offset contour as home-panel.c: intersect displaced edge lines.
+function contour(ctx,p,inset){
+  ctx.beginPath();
+  const n=p.length;
+  for(let i=0;i<n;i++){
+    const a=p[(i+n-1)%n],b=p[i],c=p[(i+1)%n];
+    const al=Math.hypot(b.x-a.x,b.y-a.y),bl=Math.hypot(c.x-b.x,c.y-b.y);
+    const u={x:-(b.y-a.y)/al,y:(b.x-a.x)/al},v={x:-(c.y-b.y)/bl,y:(c.x-b.x)/bl};
+    const d=1+u.x*v.x+u.y*v.y;
+    const x=b.x+inset*(u.x+v.x)/d,y=b.y+inset*(u.y+v.y)/d;
+    i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+  }
+  ctx.closePath();
+}
+const P=a=>a.map(([x,y])=>({x,y}));
+function strokes(ctx,p){
+  ctx.lineWidth=1;
+  contour(ctx,p,.5);ctx.strokeStyle=hex(0x5c7c8c);ctx.stroke();
+  contour(ctx,p,SEAM);ctx.strokeStyle=hex(0x314d5a);ctx.stroke();
+}
+// --- Node dock face (home_node_dock_face) ---
+function nodeFace(ctx,w,left,trayW){
+  const right=left+trayW;
+  const p=P([[13,10],[left-10,10],[left,0],[right,0],[right+10,10],[w-13,10],[w,23],[w,49],[w-13,62],[13,62],[0,49],[0,23]]);
+  ctx.save();contour(ctx,p,.5);ctx.clip();
+  ctx.fillStyle=hex(0x182832);ctx.fillRect(0,0,w,DOCK_H);
+  const floor=DOCK_H-SEAM,join=SEAM*(Math.SQRT2-1),top=SEAM+1;
+  const l=left-10+join,r=right+10-join;
+  const rec=P([[l+10,top],[r-10,top],[r,top+10],[r,floor-9],[r-9,floor],[l+9,floor],[l,floor-9],[l,top+10]]);
+  ctx.save();contour(ctx,rec,0);ctx.clip();
+  ctx.fillStyle=hex(BAY);ctx.fillRect(0,0,w,DOCK_H);
+  const strength=[.22,.15,.12,.12,.13,.13,.16,.18];
+  for(let i=0;i<rec.length;i++){
+    const a=rec[i],b=rec[(i+1)%rec.length],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),fade=i===0?4:3.5;
+    const g=ctx.createLinearGradient(a.x,a.y,a.x-dy/len*fade,a.y+dx/len*fade);
+    g.addColorStop(0,`rgba(0,0,0,${strength[i]})`);g.addColorStop(.45,`rgba(0,0,0,${strength[i]*.34})`);g.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=g;ctx.fillRect(0,0,w,DOCK_H);
+  }
+  ctx.save();ctx.translate((l+r)/2,floor+1);ctx.scale((r-l)*.37,5);
+  const rg=ctx.createRadialGradient(0,0,0,0,0,1);
+  rg.addColorStop(0,'rgba(82,125,145,.08)');rg.addColorStop(1,'rgba(82,125,145,0)');
+  ctx.fillStyle=rg;ctx.fillRect(-2,-2,4,4);ctx.restore();
+  ctx.restore();ctx.restore();
+  strokes(ctx,p);
+}
+
+// --- Mechanical button face + glyphs ---
+function button(ctx,x,y,w,h,glyph,bright){
+  ctx.save();ctx.translate(x,y);
+  const cut=Math.min(5,(Math.min(w,h)-2)*.5);
+  const p=P([[cut,0],[w-cut,0],[w,cut],[w,h-cut],[w-cut,h],[cut,h],[0,h-cut],[0,cut]]);
+  contour(ctx,p,.6);ctx.save();ctx.clip();
+  ctx.fillStyle=hex(bright?0x244553:0x182933);ctx.fillRect(0,0,w,h);
+  ctx.fillStyle='rgba(8,19,28,.72)';ctx.fillRect(0,h-3,w,3);
+  ctx.fillStyle=hex(bright?0x547989:0x3d5665);ctx.fillRect(cut,.92,w-2*cut,1);
+  ctx.restore();
+  contour(ctx,p,.6);ctx.strokeStyle=hex(bright?0x83c7d2:0x3c5968);ctx.lineWidth=1;ctx.stroke();
+  ctx.translate(w/2,h/2);
+  if(w<30){const s=Math.max(.1,Math.min(.85,(w-3)/17));ctx.scale(s,s);}
+  ctx.strokeStyle=hex(0xb2cad5);ctx.lineWidth=1.25;ctx.lineCap='round';ctx.lineJoin='round';
+  glyph(ctx);ctx.restore();
+}
+const line=(c,a,b,x,y)=>{c.moveTo(a,b);c.lineTo(x,y);};
+const G={
+  reload(c){c.beginPath();c.arc(0,0,6,-2.70,-.24);c.moveTo(6*Math.cos(.44),6*Math.sin(.44));c.arc(0,0,6,.44,2.9);
+    c.moveTo(3,-1);c.lineTo(6,-1);c.lineTo(7,-4);c.moveTo(-3,1);c.lineTo(-6,1);c.lineTo(-7,4);c.stroke();},
+  systems(c){c.beginPath();[2,-3,4].forEach((k,i)=>{const x=-5+5*i;line(c,x,-7,x,k-1.6);line(c,x,k+1.6,x,7);c.rect(x-2,k-1.6,4,3.2);});c.stroke();},
+  lock(c){c.beginPath();c.rect(-7,-1,14,9);c.moveTo(-4,-1);c.lineTo(-4,-4);c.arc(0,-4,4,Math.PI,2*Math.PI);c.lineTo(4,-1);line(c,0,3,0,5);c.stroke();},
+  bell(c){c.beginPath();c.moveTo(-7,4);c.bezierCurveTo(-4,2,-5,-1,-4,-4);c.bezierCurveTo(-3,-8,3,-8,4,-4);c.bezierCurveTo(5,-1,4,2,7,4);c.closePath();
+    c.moveTo(2,4);c.arc(0,4,2,0,Math.PI);c.stroke();
+    c.fillStyle='#77dce8';c.beginPath();c.arc(9,-9,2.4,0,2*Math.PI);c.fill();},
+  home(c){c.strokeStyle='#abdbeb';c.lineWidth=1.5;c.beginPath();c.moveTo(-7,5);c.lineTo(0,-7);c.lineTo(7,5);c.lineTo(0,2);c.closePath();line(c,0,-3,0,1);c.stroke();},
+  sliders(c){c.strokeStyle='#abdbeb';c.lineWidth=1.5;c.beginPath();for(let i=0;i<3;i++){const y=-5+5*i,x=i==1?3:-3;line(c,-7,y,7,y);line(c,x,y-1.8,x,y+1.8);}c.stroke();},
+  moon(c){c.strokeStyle='#abdbeb';c.lineWidth=1.5;c.beginPath();c.arc(0,0,7,Math.PI*.30,Math.PI*1.70);c.arc(3.2,0,5.4,Math.PI*1.62,Math.PI*.38,true);c.closePath();c.stroke();},
+  speaker(c){c.beginPath();c.moveTo(-7,-2);c.lineTo(-4,-2);c.lineTo(0,-6);c.lineTo(0,6);c.lineTo(-4,2);c.lineTo(-7,2);c.closePath();
+    c.moveTo(3,-3);c.quadraticCurveTo(5,0,3,3);c.moveTo(5,-5.5);c.quadraticCurveTo(9,0,5,5.5);c.stroke();},
+};
+
+// --- Telemetry (paint_telemetry, sample data) ---
+const T={cpu:3,cores:[1,9,1,2,4,3,1,3],ramU:3.9,ramT:15,down:.5,up:.3,clock:'14:52',date:'29/11',
+  rx:[1,2,1.5,3,4,2.5,3.8,4.2,3.1,2.2,2.9,4.6,3.9,4.2,3.3,2.8,3.5,4.1,4.4,4.2],tx:[.3,.4,.2,.5,.8,.6,.4,.6,.5,.3,.4,.7,.6,.5,.4,.6,.5,.7,.6,.6]};
+function text(ctx,s,x,y,size,w,col,align='left'){ctx.font=font(size,w);ctx.fillStyle=hex(col);ctx.textAlign=align;ctx.textBaseline='top';ctx.fillText(s,x,y);}
+function health(ctx,x,y){
+  ctx.save();ctx.translate(x+14,y+14);
+  ctx.strokeStyle='#3b5a68';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,11,0,2*Math.PI);ctx.stroke();
+  const g=ctx.createRadialGradient(0,0,0,0,0,7);g.addColorStop(0,'rgba(120,230,170,.95)');g.addColorStop(1,'rgba(120,230,170,0)');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,7,0,2*Math.PI);ctx.fill();ctx.restore();
+}
+function telemetry(ctx,x0,y0,w){
+  ctx.save();ctx.translate(x0,y0);
+  const label=0xaac1ce,value=0xdae8ef,signal=0x79b6c2;
+  if(w<106){if(w>=53)text(ctx,T.clock,w/2,10,12,700,value,'center');if(w>=46)text(ctx,T.date,w/2,29,9,500,label,'center');ctx.restore();return;}
+  const hs=w>=156?37:0;
+  if(hs) health(ctx,10,12);
+  if(w<304){
+    text(ctx,`CPU ${T.cpu}%`,11+hs,6,9,600,value);
+    text(ctx,`RAM ${Math.round(100*T.ramU/T.ramT)}%`,11+hs,20,9,500,label);
+    if(w>=165)text(ctx,'NET active',11+hs,34,9,500,label);
+    text(ctx,T.clock,w-43,9,12,700,value);text(ctx,T.date,w-40,28,9,500,label);
+    ctx.restore();return;
+  }
+  const gut=12,edge=14,clock=58,y=6,fill=(a,b,c,d,col)=>{ctx.fillStyle=hex(col);ctx.fillRect(a,b,c,d);};
+  const lead=hs?edge+hs-9:0;
+  if(hs) fill(lead,9,1,32,0x2b4150);
+  let x=hs?lead+1+gut:edge;const right=w-edge;
+  const space=Math.max(30,right-x-clock-3*(2*gut+1));
+  const cw=Math.floor(space*.29),rw=Math.floor(space*.30),nw=space-cw-rw;
+  text(ctx,'CPU',x,y,9,600,label);text(ctx,T.cpu+'%',x+cw,y,9,500,value,'right');
+  const pitch=(cw+2)/T.cores.length;
+  if(pitch>=3)T.cores.forEach((c,i)=>{const bx=x+i*pitch,bw=pitch-2;fill(bx,23,bw,16,0x29414c);fill(bx,39-16*c/100,bw,16*c/100,signal);});
+  x+=cw+gut;fill(x,9,1,32,0x2b4150);x+=1+gut;
+  text(ctx,'RAM',x,y,9,600,label);text(ctx,`${T.ramU.toFixed(1)} / ${T.ramT.toFixed(0)} GiB`,x,18,10,600,value);
+  fill(x,35,rw,4,0x29414c);fill(x,35,rw*T.ramU/T.ramT,4,signal);
+  x+=rw+gut;fill(x,9,1,32,0x2b4150);x+=1+gut;
+  text(ctx,'NET',x,y,9,600,label);
+  const peak=Math.max(.1,...T.rx,...T.tx);
+  [[T.rx,signal],[T.tx,0xa59375]].forEach(([v,col])=>{ctx.beginPath();v.forEach((s,i)=>{const px=x+nw*i/(v.length-1),py=19+7-7*s/peak;i?ctx.lineTo(px,py):ctx.moveTo(px,py);});ctx.strokeStyle=hex(col);ctx.lineWidth=1;ctx.stroke();});
+  text(ctx,`↓${T.down.toFixed(1)}  ↑${T.up.toFixed(1)} Mb/s`,x,29,9,500,value);
+  x+=nw+gut;fill(x,9,1,32,0x2b4150);x+=1+gut;
+  const mid=(x+right)/2;text(ctx,T.clock,mid,7,14,700,value,'center');text(ctx,T.date,mid,26,9,500,label,'center');
+  ctx.restore();
+}
+
+
+const displays = {
+  compact: {width: 720, height: 540},
+  standard: {width: 1440, height: 900},
+  wide: {width: 2560, height: 1080},
+};
+const elements = Object.fromEntries(
+  [...document.querySelectorAll('[id]')].map(element => [element.id, element])
+);
+const displayInset = 7, previewPitch = 78, previewMin = 208;
+const telemetryGap = 16, fullNodeTelemetry = 380, minNodeTelemetry = 156;
+const homeControls = {left: [G.reload], right: [G.bell, G.lock, G.systems]};
+const nodeControls = {left: [G.home, G.sliders, G.moon], right: [G.bell, G.speaker]};
+
+function geometry(outputWidth, node, comparison, withTelemetry) {
+  const controls = node ? nodeControls : homeControls;
+  const maxCount = Math.max(controls.left.length, controls.right.length);
+  const maxWing = wingWidth(maxCount);
+  const fullNodeTray = 2 * displayInset + telemetryGap + fullNodeTelemetry + previewMin;
+  const wantedTray = node
+    ? Math.min(792, Math.max(fullNodeTray, Math.round(outputWidth * .70) - 2 * maxWing))
+    : Math.min(600 + 2 * displayInset, (comparison === 'wide' ? 1350 : 840) - 2 * maxWing);
+  const available = outputWidth - 24;
+  const minTray = node ? 2 * displayInset + previewMin : 48;
+  const fitWing = Math.min(maxWing, Math.floor((available - minTray) / 2));
+  const fit = wingFit(fitWing, maxCount);
+  const tray = Math.min(wantedTray, available - 2 * fitWing);
+  const comparisonWidth = Math.min(comparison === 'wide' ? 1350 : 840, available);
+  const equalWing = Math.floor((comparisonWidth - tray) / 2);
+  const fitted = node || comparison === 'fit';
+  const leftWing = fitted ? wingWidth(controls.left.length, fit) : equalWing;
+  const rightWing = fitted ? wingWidth(controls.right.length, fit) : comparisonWidth - tray - equalWing;
+  const inner = tray - 2 * displayInset;
+  const readout = node
+    ? withTelemetry && inner >= minNodeTelemetry + telemetryGap + previewMin
+      ? Math.min(fullNodeTelemetry, inner - telemetryGap - previewMin) : 0
+    : inner;
+  const width = leftWing + tray + rightWing;
+  const previewStart = leftWing + displayInset + (readout ? readout + telemetryGap : 0);
+  return {width, leftWing, rightWing, tray, fit, readout, previewStart, node, controls};
+}
+
+function drawDock(ctx, shape, windows) {
+  const {width, leftWing, rightWing, tray, fit, readout, previewStart, node, controls} = shape;
+  nodeFace(ctx, width, leftWing, tray);
+  if (readout) telemetry(ctx, leftWing + displayInset, 6, readout);
+  if (node) {
+    if (readout) {
+      ctx.fillStyle = '#385762';
+      ctx.fillRect(previewStart - 8, 10, 1, 42);
+    }
+    drawPreviews(ctx, previewStart, width - rightWing - displayInset - previewStart, windows);
+  }
+  controls.left.forEach((glyph, i) => button(ctx, fit.inset + i * (fit.face + fit.gap), 18, fit.face, FACE_H, glyph));
+  controls.right.forEach((glyph, i) => button(ctx, width - fit.inset - fit.face - i * (fit.face + fit.gap), 18, fit.face, FACE_H, glyph));
+}
+
+function drawPreviews(ctx, start, room, count) {
+  const remaining = count * previewPitch - 6 > room ? room - 40 : room;
+  const visible = Math.min(count, Math.max(0, Math.ceil(remaining / previewPitch)));
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(start, 0, remaining, DOCK_H);
+  ctx.clip();
+  for (let i = 0; i < visible; i++) {
+    const x = start + i * previewPitch, y = 11;
+    ctx.fillStyle = ['#253d4c', '#414051', '#213b3c', '#433d32'][i % 4];
+    ctx.fillRect(x, y, 72, 41);
+    ctx.fillStyle = '#101d26';
+    ctx.fillRect(x + 1, y + 6, 70, 34);
+    ctx.fillStyle = '#355664';
+    ctx.fillRect(x + 6, y + 11, 13, 24);
+    for (let line = 0; line < 4; line++) {
+      ctx.fillRect(x + 24, y + 12 + 6 * line, 37 - 4 * ((line + i) % 3), 2);
+    }
+    if (i === 0) {
+      ctx.strokeStyle = '#77dce8';
+      ctx.strokeRect(x + .5, y + .5, 71, 40);
+    }
+  }
+  ctx.restore();
+  if (count > visible) text(ctx, '+' + (count - visible), start + room - 17, 24, 13, 700, 0xdceaf2, 'center');
+}
+
+function drawFleet(ctx, width, height, dockTop) {
+  const margin = width > 1800 ? 62 : 34;
+  const bottom = dockTop - 16;
+  const cx = width / 2, cy = (bottom + margin) / 2;
+  const rx = Math.min(width * .29, bottom * .62), ry = Math.min(bottom * .26, rx * .42);
+  const cut = 12;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(138,197,219,.52)';
+  contour(ctx, P([[margin+cut,margin],[width-margin-cut,margin],[width-margin,margin+cut],
+    [width-margin,bottom-cut],[width-margin-cut,bottom],[margin+cut,bottom],[margin,bottom-cut],[margin,margin+cut]]), .5);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(143,200,218,.35)';
+  [0.56, .78, 1].forEach(ring => {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx * ring, ry * ring, -.22, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+  [[-.71, -.12, 'DEV'], [.40, -.27, 'REVIEW'], [.73, .21, 'INBOX']].forEach(([x, y, name]) => {
+    const px = cx + rx * x, py = cy + ry * y * 2;
+    ctx.fillStyle = '#b0e4ed';
+    contour(ctx, P([[px,py-8],[px+10,py],[px,py+8],[px+3,py]]), 0);
+    ctx.fill();
+    text(ctx, name, px + 15, py - 6, 12, 600, 0xb0d6e3);
+  });
+  const keyX = margin + 16, keyY = bottom - 50;
+  text(ctx, '/   ,   R   N   L   D', keyX, keyY + 8, 13, 600, 0x9cbeca);
+}
+
+function drawNodeContext(ctx, width, height) {
+  const windowWidth = Math.min(width * .61, height * 1.12);
+  const windowHeight = height * .64;
+  const left = (width - windowWidth) / 2, top = height * .12;
+  ctx.fillStyle = 'rgba(10,19,28,.93)';
+  ctx.fillRect(left, top, windowWidth, windowHeight);
+  ctx.strokeStyle = '#345762';
+  ctx.strokeRect(left + .5, top + .5, windowWidth - 1, windowHeight - 1);
+  ctx.fillStyle = '#172c38';
+  ctx.fillRect(left + 1, top + 1, windowWidth - 2, 31);
+  text(ctx, 'WORKSPACE', left + 14, top + 8, 12, 700, 0xb0d6e3);
+  for (let line = 0; line < 8; line++) {
+    ctx.fillStyle = line % 4 === 0 ? '#44838a' : '#304753';
+    ctx.fillRect(left + 18 + (line % 4) * 12, top + 56 + line * 17,
+      windowWidth * (.20 + ((line * 7) % 5) * .065), 3);
+  }
+}
+
+function context(canvas) {
+  const {width, height} = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  return {ctx, width, height};
+}
+
+function draw() {
+  const output = displays[elements.display.value];
+  const node = elements.view.value === 'node';
+  const windows = Number(elements.windows.value);
+  const shape = geometry(output.width, node, elements['home-layout'].value, elements.telemetry.checked);
+  elements['home-options'].hidden = node;
+  elements['node-options'].hidden = elements['node-telemetry'].hidden = !node;
+  elements.viewport.style.setProperty('--scene-ratio', output.width + ' / ' + output.height);
+
+  const renderedWidth = `Dock ${shape.width} px · Left ${shape.leftWing} px · Right ${shape.rightWing} px`;
+  elements.summary.textContent = renderedWidth +
+    (node && elements.telemetry.checked && !shape.readout ? ' · Telemetry folded away to make room for previews' : '');
+
+  const desktop = context(elements.desktop);
+  const fit = desktop.width / output.width;
+  const y = output.height - DOCK_BOTTOM - DOCK_H;
+  desktop.ctx.scale(fit, fit);
+  if (node && windows > 0) drawNodeContext(desktop.ctx, output.width, output.height);
+  if (!node) drawFleet(desktop.ctx, output.width, output.height, y);
+  const displayCenter = shape.leftWing + shape.tray / 2;
+  desktop.ctx.translate(output.width / 2 - displayCenter, y);
+  drawDock(desktop.ctx, shape, windows);
+
+  const detail = context(elements.detail);
+  const centeredSpan = shape.tray + 2 * Math.max(shape.leftWing, shape.rightWing);
+  const zoom = Math.min(1.25, (detail.width - 16) / centeredSpan);
+  detail.ctx.translate(detail.width / 2 - displayCenter * zoom, (detail.height - DOCK_H * zoom) / 2);
+  detail.ctx.scale(zoom, zoom);
+  drawDock(detail.ctx, shape, windows);
+}
+
+document.querySelector('main').addEventListener('change', draw);
+new ResizeObserver(draw).observe(elements.viewport);
+draw();
+</script>
+</body>
+</html>

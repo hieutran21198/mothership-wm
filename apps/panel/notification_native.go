@@ -4,7 +4,7 @@ package main
 
 /*
 #include <stdlib.h>
-#include "notification-ui.h"
+#include "native.h"
 #include "map_hud.h"
 int notice_connect_bus(const char *);
 void notice_disconnect_bus(void);
@@ -157,9 +157,35 @@ func receiveNotification(n notification, state domainipc.Snapshot) {
 	if !silent.hold() && showToast(preferences.toastMode, n.Source, notificationSelectionSource(state)) {
 		displayedBusNotice = n.BusID
 		cNoticeStrings([]string{n.Source, sourceLabel(n.Source), n.App, n.Title, n.Body}, func(s []*C.char) {
-			C.notice_show(s[0], s[1], s[2], s[3], s[4])
+			C.notice_show(C.guint(n.id), s[0], s[1], s[2], s[3], s[4])
 		})
 	}
+}
+
+func openNotificationEntry(id uint32) {
+	if n, ok := panelNotices.entry(id); ok {
+		cNoticeStrings([]string{n.Source, sourceLabel(n.Source)}, func(s []*C.char) {
+			C.panel_open_notice_entry(s[0], s[1], C.guint(id))
+		})
+	}
+}
+
+//export panelActivateNotification
+func panelActivateNotification(id C.guint) {
+	n, ok := panelNotices.entry(uint32(id))
+	if !ok {
+		return
+	}
+	if active == nil || n.window.WindowID == 0 {
+		openNotificationEntry(n.id)
+		return
+	}
+	C.panel_prepare_notice_focus()
+	active.submitCommand(domainipc.FocusWindowMethod, n.window, 0, func(err error) {
+		if err != nil {
+			onGTK(func() { openNotificationEntry(n.id) })
+		}
+	})
 }
 
 //export panelRefreshNotificationLog
@@ -204,8 +230,9 @@ func panelShellNotification(title *C.char) {
 //export panelAppNotification
 func panelAppNotification(id C.uint, pid C.int, name, title, body *C.char) {
 	s := notificationSnapshot()
-	receiveNotification(notification{BusID: uint32(id), Source: notificationSource(s, int(pid)), App: C.GoString(name),
-		Title: C.GoString(title), Body: C.GoString(body)}, s)
+	source, window := notificationOrigin(s, int(pid))
+	receiveNotification(notification{BusID: uint32(id), Source: source, App: C.GoString(name),
+		Title: C.GoString(title), Body: C.GoString(body), window: window}, s)
 }
 
 //export panelAppNotificationEnded

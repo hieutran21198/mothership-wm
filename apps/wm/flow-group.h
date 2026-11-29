@@ -3,7 +3,10 @@
 #include "nested-layout.h"
 
 enum { FLOW_GROUP_MAX=4, FLOW_GROUP_GAP=16, FLOW_GROUP_MIN_WIDTH=1024,
-	FLOW_GROUP_MIN_HEIGHT=560, FLOW_GROUP_GAP_MAX=72 };
+	FLOW_GROUP_MIN_HEIGHT=560,
+	FLOW_GROUP_SPLIT_MIN=25, FLOW_GROUP_SPLIT_MAX=75 };
+
+enum group_divider { GROUP_DIVIDER_NONE, GROUP_DIVIDER_COLUMNS, GROUP_DIVIDER_ROWS };
 
 static inline void flow_group_tiles(struct rect r,int n,int sx,int sy,int gap,
 		int min_w,int min_h,struct rect out[FLOW_GROUP_MAX]) {
@@ -24,5 +27,26 @@ static inline void flow_group_tiles(struct rect r,int n,int sx,int sy,int gap,
 		out[2]=(struct rect){r.x,by,left,bot};
 		out[3]=(struct rect){rx,by,right,bot};
 	}
+}
+
+// The divider spans the adjacent tiles, even when their gap is zero.
+static inline struct rect flow_group_divider(const struct rect tiles[FLOW_GROUP_MAX],
+		int count,enum group_divider divider) {
+	struct rect left=tiles[0], right=tiles[1];
+	if(divider==GROUP_DIVIDER_COLUMNS) {
+		int bottom=left.y+left.height;
+		if(count==4) bottom=tiles[2].y+tiles[2].height;
+		return (struct rect){left.x+left.width,left.y,right.x-left.x-left.width,bottom-left.y};
+	}
+	struct rect lower=tiles[count-1];
+	int x=count==4?left.x:right.x;
+	return (struct rect){x,right.y+right.height,right.x+right.width-x,lower.y-right.y-right.height};
+}
+
+static inline int flow_group_drag_split(int current,int first,int second,int delta) {
+	if(!delta) return current;
+	int total=first+second;
+	int proposed=clamp_int(first+delta,0,total);
+	return clamp_int((proposed*100+total/2)/total,FLOW_GROUP_SPLIT_MIN,FLOW_GROUP_SPLIT_MAX);
 }
 #endif

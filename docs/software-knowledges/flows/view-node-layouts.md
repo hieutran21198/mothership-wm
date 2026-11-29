@@ -13,6 +13,12 @@ Leave Dev for Home. The [framed fleet](show-center-map.md) shows Dev and
 Review. Click either ship to inspect and enter its Node. Unassigned
 windows belong to Inbox and appear when Default Node is foregrounded.
 
+Resize the output in Home and in a Node. Verify that the
+[dock display](../system/home-panel.md#geometry) stays centered and each
+wing fits its controls. Enter and leave the Node with motion enabled and
+disabled. Toggle Node Telemetry and open or close several windows. Check
+that the resting rail and its buttons stay in place through those changes.
+
 ### F-VIEW-2
 
 Use three actual native windows in Dev. Flow is the initial layout. It puts
@@ -52,7 +58,7 @@ restore it. This also applies to Default Node.
 The [native frame](../system/window-frame.md) controls individual windows.
 A float keeps its stable slot but occupies no strip space; returning it
 reinserts it in current order. Float bounds are separate from Flow bounds.
-Maximize is explicit and restores the previous mode and bounds. With motion
+Standalone Maximize restores the previous mode and bounds on toggle. With motion
 enabled, the frame and app content scale together between their current
 bounds and the workspace edge above the rail. A second click on the moving
 Maximize/Restore control reverses from the drawn bounds. The app receives
@@ -64,6 +70,13 @@ If needed, request the final client size once; the slide only translates
 the compositor scene. The older explicit Stack, all-
 Float and Tiling modes remain compatible; Flow does not depend on Tiling.
 
+When focus moves from a maximized strip member to a regular window, WM shows
+a clickable preview in the visible part of the maximized window's Flow slot.
+Click the preview to bring the window back at its maximized size. Clicking
+changes focus without resizing either app. Panning moves the preview with its
+slot. When the visible part is too small for the preview, or the maximized
+window came from Float, use the preview tray or Alt+Tab.
+
 Repeat Maximize and Restore in a named Node and Default Node at 100% and
 150%. Try a strip window and a moved, resized Float. With a client that
 draws its own title bar, repeat using its Maximize and Restore controls.
@@ -73,6 +86,14 @@ Check the protocol trace for one final size request per toggle. Close or
 minimize the window, change Node or layout, and resize the output during
 motion. Verify that the captured frame clears and pointer input follows
 the live frame.
+
+Maximize A and select neighboring B from the tray. Check that A's preview
+appears in its slot, hover keeps focus on B, and one click brings A back
+maximized. Check that the click and release do not reach A and that neither
+app receives a different size. Repeat in both Flow axes with Motion Off.
+Pan A partly and fully offscreen and return by the tray. Minimize or close
+A, switch to Stage, and leave the Node with its preview visible. Check that
+its preview is dismissed and has no click target in each case.
 
 ### F-VIEW-3
 
@@ -124,31 +145,47 @@ to it. A focus change within the group leaves its tiles in place. Animate
 the joining app in Flow using a preview and apply the final size when
 needed. Respect reduced motion.
 
-Use the split-layout icon on the Group frame or right-click its tray
-thumbnail to open Group Settings. The frame control anchors the settings
-popover to its icon. Edit Split and Tiling Gap, or choose Ungroup. The
-minimize dash on the Group frame hides the whole group and keeps its tray
-entry. Click a member or commit Alt+Tab to restore the group with its split
-and gap. Groups stay with their Node across view changes and
-minimize/restore. Individual Minimize, Maximize and Float are unavailable
-in a tiled group. Close affects only that window. If one window remains,
-the WM dissolves the group and treats the remaining window as standalone.
+The minimize dash on the Group frame hides the whole group and keeps its
+tray entry. Click a member in the tray or commit Alt+Tab to restore the group
+with its splits. Groups stay with their Node across view changes and
+minimize/restore. Use the [divider handles](#f-view-8) to adjust the splits.
+
+A tiled member's Maximize control or Wayland maximize request fills the
+interior of its group. Keep the group frame, its place in the layout, and
+every member's tray entry. Hide the other members and the divider handles
+without resizing the hidden apps. Restore, or select another member from
+the tray or Alt+Tab, to show the saved splits. Focus outside the group keeps
+its maximized state. Keep that state across Node and layout switches and
+whole-group minimize. On a compact output, use the individual projection
+until the group fits again.
+
+Individual Minimize and Float are unavailable in a tiled group. Close
+affects only that window. If one window remains, the WM dissolves
+the group and treats the remaining window as standalone.
 
 The Group frame uses one thin chamfered perimeter. Draw the Black Ops One
-heading and the two icons directly over the scene. The scene stays visible
-through the space around and between member frames. Leave 12 logical pixels
+heading and minimize dash over a shared blurred backdrop. The backdrop fills
+the exposed group area, including the clear member bezels. Leave 12 logical pixels
 between the group header or perimeter and the individual window frames.
-Tiling Gap changes the space between those frames. Keep client content
-rectangular and unblurred. Use fixed, separate hit targets for the two icons.
+Leave 16 logical pixels between adjacent member frames. Keep client content
+rectangular and unblurred.
 
 With real Wayland clients on Stage, join two thumbnails and check that
-selecting either member moves focus without moving the tiles. Minimize,
-restore, adjust the split and gap, then ungroup. Verify that a compact
-output shows one member and that widening it restores the layout. Capture
+selecting either member moves focus without moving the tiles. Minimize from
+the frame and restore from the tray. Right-click the tray entry and check
+that it opens no toolbar. Verify that a compact output shows one member
+and that widening it restores the layout. Capture
 the viewport and matching header crops in Flow and Stage at 100% and 150%
-scale. Check that the scene shows through the header, edges, and gutters.
-Check the icon hit targets and popover anchor
-against the live scene.
+scale. Check that a sharp background edge softens across the header, gutters
+and member bezels. Check that the edge outside the group and the app pixels
+stay sharp.
+Check the minimize hit target and measure the gap between member frames.
+In each layout, adjust a split and maximize one member using its frame.
+Check that the group stays in place, its header remains usable, and the
+other members keep their sizes and tray entries. Use Restore and check the
+original split. Repeat using client maximize requests, then select a
+different member from the tray or Alt+Tab. Minimize and restore the group,
+switch layouts, and close the maximized member to check the surviving tiles.
 
 ### F-VIEW-6
 
@@ -160,7 +197,7 @@ stops the move. Minimized, floating and maximized windows are ineligible.
 Holding a key makes one move. A shell overlay that owns keyboard focus
 keeps control of its keys.
 
-Inside a tiled group, **Meta + Shift + Arrow** swaps with a neighbor in
+Inside a group with visible splits, **Meta + Shift + Arrow** swaps with a neighbor in
 that screen direction within the same group. The group keeps its place
 and its tile geometry. Each window takes its destination tile's bounds.
 The preview tiles swap inside the shared tray outline. In compact Flow,
@@ -253,3 +290,42 @@ Repeat with a canceled drag and a release at the
 original size. In Flow, check the order of neighboring windows. In Stage,
 check the work-area limit and that only the active window presents. Switch
 between layouts and verify that each size is restored.
+
+In a tiled group, drag the three-dot column handle left or right to
+redistribute width. With three windows, the row handle adjusts the two
+stacked tiles on the right. With four, it adjusts both rows together. The
+WM keeps the group in place and limits each split to its existing range
+and tile size constraints. Show stripes between the old and proposed
+divider. On release, apply the split to the group and send a final size to
+each app whose tile changed. **Esc** discards the preview. Flow, Stage and
+the preview tray use the same saved splits.
+
+Verify both handles in Flow and Stage at 100% and 150%. Test two, three,
+and four members. Check that the gap stays at 16 logical pixels and the
+drag changes only one axis. Verify that keyboard focus stays on the same
+member and only affected clients receive a size after release. Repeat with
+a canceled drag and a release back at the original divider. Switch layouts
+and verify that the tray and tiled group reflect the saved split.
+
+### F-VIEW-9
+
+When a new app window maps and first appears in the active Flow or Stage
+Node, the WM reveals its frame and live pixels with a centered horizontal
+clip over 120 ms. When a visible window unmaps, retain its last drawable
+frame and reverse the clip over 140 ms, starting at the painted width if
+it was still opening. Send the app's close request on the usual input
+path and hand off focus as soon as it unmaps. The retained image has no
+input surface. In Stage, reveal the next presentation after the outgoing
+standalone image finishes. Closing one member of a visible Stage group
+applies the new tiling immediately.
+
+Motion Off, a Node switch, and an unavailable capture settle immediately.
+The clip changes only painting and pointer coverage. Layout owns all
+client sizes. See the [approved preview](../system/node-window-motion-preview.html).
+
+Open and close native Wayland clients in Flow and Stage at 100% and 150%.
+Use the frame Close control, **Win + Q**, and the client's own close action.
+Observe that the app pixels keep their scale and the window folds inward
+from both sides. Confirm keyboard focus moves to an eligible window at
+unmap and the next Stage presentation appears only after the clip clears.
+Repeat with motion disabled and while switching away during a clip.

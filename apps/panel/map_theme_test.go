@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestMapThemeSeparatesBackgroundOpacity(t *testing.T) {
+func TestMapThemeAcceptsLegacyTintKeys(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "map.json")
 	for _, opacity := range []float64{0, .4, 1} {
@@ -17,7 +17,7 @@ func TestMapThemeSeparatesBackgroundOpacity(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := loadMapTheme(file, func(f string, a ...any) { t.Fatalf(f, a...) })
-		if got.Opacity != opacity || got.Background != "#2B485F" || got.Grid != "#36546B" || got.Text != "#EFF5FA" || got.Stroke != "#88A8B9" || got.Icons["Dev"] != "dev.svg" || got.Icons["dev"] != "" {
+		if got.Grid != "#36546B" || got.Text != "#EFF5FA" || got.Stroke != "#88A8B9" || got.Icons["Dev"] != "dev.svg" || got.Icons["dev"] != "" {
 			t.Fatalf("theme %+v", got)
 		}
 	}
@@ -28,14 +28,14 @@ func TestMapThemeFallbackAndLocalAsset(t *testing.T) {
 	warn := func(f string, a ...any) { warnings = append(warnings, fmt.Sprintf(f, a...)) }
 	dir := t.TempDir()
 	file := filepath.Join(dir, "map.json")
-	if got := loadMapTheme(file, warn); got.Opacity != defaultMapTheme().Opacity || len(warnings) != 1 {
+	if got := loadMapTheme(file, warn); len(warnings) != 1 {
 		t.Fatalf("missing theme: %+v / %v", got, warnings)
 	}
 	if err := os.WriteFile(file, []byte(`{"opacity":2,"background":"incorrect","grid":"#abcdef"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	got := loadMapTheme(file, warn)
-	if got.Grid != "#abcdef" || got.Opacity != defaultMapTheme().Opacity || got.Background != defaultMapTheme().Background || len(warnings) != 3 {
+	if got.Grid != "#abcdef" || len(warnings) != 1 {
 		t.Fatalf("invalid fields: %+v / %v", got, warnings)
 	}
 	svg := `<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0H10V10Z"/></svg>`
@@ -63,9 +63,6 @@ func TestMapSampleTheme(t *testing.T) {
 	path := "themes/orbital.json"
 	theme := loadMapTheme(path, func(f string, a ...any) { t.Fatalf(f, a...) })
 	asset, err := readMapIcon(path, theme.Icons["Dev"])
-	if theme.Opacity != 0 || defaultMapTheme().Opacity != 0 {
-		t.Fatalf("sample and default tint should be fully transparent: %+v", theme)
-	}
 	if err != nil || !strings.Contains(string(asset), "<svg") {
 		t.Fatalf("sample SVG: %v", err)
 	}
@@ -111,7 +108,7 @@ func TestMapBorderColorIncludesIndependentAlpha(t *testing.T) {
 		}
 		warnings := 0
 		got := loadMapTheme(file, func(string, ...any) { warnings++ })
-		if got.BorderColor != v.expected || got.Opacity != 0 || warnings != v.warns {
+		if got.BorderColor != v.expected || warnings != v.warns {
 			t.Fatalf("theme=%+v warnings=%d for %q", got, warnings, v.input)
 		}
 	}

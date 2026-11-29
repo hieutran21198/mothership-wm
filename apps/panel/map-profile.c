@@ -256,7 +256,7 @@ static void stealth_glyph(cairo_t *cr,struct profile_rect b,gboolean on) {
 	cairo_stroke(cr);
 }
 
-static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layout layout,const char *name,struct profile_data *d,GtkStateFlags button_state,GtkStateFlags stealth_state) {
+static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layout layout,const char *name,struct profile_data *d,GtkStateFlags button_state,GtkStateFlags stealth_state,GtkStateFlags turn_back_state) {
 	struct profile_rect r=layout.card,b=layout.fly;
 	double extent=PROFILE_RIM_GAP+2;
 	graphene_rect_t bounds=GRAPHENE_RECT_INIT(r.x-extent,r.y-extent,r.w+2*extent,r.h+2*extent);
@@ -303,7 +303,10 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 	}
 	double row=b.y+(b.h-29)*.5;
 	double available=(layout.stealth.w>0?layout.stealth.x:b.x)-x-12;
-	if(d && d->empty) label(cr,"No windows open",x,row+6,MAX(1,available),12,FALSE);
+	if(d && d->empty) {
+		if(layout.turn_back.w>0) label(cr,"No windows open",x,b.y-29,w,12,FALSE);
+		else label(cr,"No windows open",x,row+6,MAX(1,available),12,FALSE);
+	}
 	int shown=0;
 	if(widget) icons_resolve(widget,d);
 	int count=d && d->icons ? (int)d->icons->len : 0;
@@ -328,6 +331,22 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 		analog_button_paint(cr,st.x,st.y,st.w,st.h,stealth_state);
 		stealth_glyph(cr,st,(stealth_state&GTK_STATE_FLAG_CHECKED)!=0);
 	}
+	struct profile_rect back=layout.turn_back;
+	if(back.w>0) {
+		analog_button_paint(cr,back.x,back.y,back.w,back.h,turn_back_state);
+		double cx=back.x+back.w*.5,cy=back.y+back.h*.5;
+		cairo_save(cr);
+		cairo_translate(cr,cx,cy);
+		cairo_set_source_rgb(cr,241./255,203./255,134./255);
+		cairo_set_line_width(cr,2);
+		cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
+		cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
+		cairo_move_to(cr,-3,-7);cairo_line_to(cr,-8,-2);cairo_line_to(cr,-3,3);
+		cairo_move_to(cr,-8,-2);cairo_line_to(cr,3,-2);
+		cairo_arc(cr,3,3,5,-G_PI/2,G_PI/2);cairo_line_to(cr,0,8);
+		cairo_stroke(cr);
+		cairo_restore(cr);
+	}
 	analog_button_paint(cr,b.x,b.y,b.w,b.h,button_state);
 	cairo_save(cr);cairo_translate(cr,b.x+b.w*.5,b.y+b.h*.5);cairo_rotate(cr,.60);
 	cairo_set_source_rgb(cr,.69,.90,.94);
@@ -347,8 +366,8 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 }
 
 
-void profile_snapshot(GtkSnapshot *snap,GtkWidget *widget,struct profile_layout layout,const char *name,struct profile_data *d,GtkStateFlags button_state,GtkStateFlags stealth_state) {
-	if(!d) { draw_profile(snap,widget,layout,name,NULL,button_state,stealth_state); return; }
+void profile_snapshot(GtkSnapshot *snap,GtkWidget *widget,struct profile_layout layout,const char *name,struct profile_data *d,GtkStateFlags button_state,GtkStateFlags stealth_state,GtkStateFlags turn_back_state) {
+	if(!d) { draw_profile(snap,widget,layout,name,NULL,button_state,stealth_state,turn_back_state); return; }
 	gint64 now=g_get_real_time()/G_USEC_PER_SEC;
 	gint64 age=d->created_at>0?MAX((gint64)0,now-d->created_at)/60:-1;
 	gint64 active=d->last_active>0?MAX((gint64)0,now-d->last_active)/60:-1;
@@ -356,15 +375,16 @@ void profile_snapshot(GtkSnapshot *snap,GtkWidget *widget,struct profile_layout 
 	if(d->paint_scale!=scale) g_clear_pointer(&d->icons,g_ptr_array_unref);
 	struct profile_rect r=layout.card;
 	if(!d->paint || d->paint_width!=r.w || d->paint_height!=r.h ||
-			d->paint_scale!=scale || d->button_state!=button_state || d->stealth_state!=stealth_state ||
+			d->paint_scale!=scale || d->button_state!=button_state || d->stealth_state!=stealth_state || d->turn_back_state!=turn_back_state ||
 			d->age_min!=age || d->activity_min!=active) {
 		g_clear_pointer(&d->paint,gsk_render_node_unref);
 		layout.card.x=layout.card.y=0;
 		layout.fly.x-=r.x;layout.fly.y-=r.y;
 		layout.stealth.x-=r.x;layout.stealth.y-=r.y;
+		layout.turn_back.x-=r.x;layout.turn_back.y-=r.y;
 		GtkSnapshot *cache=gtk_snapshot_new();
-		draw_profile(cache,widget,layout,name,d,button_state,stealth_state);
-		d->button_state=button_state;d->stealth_state=stealth_state;
+		draw_profile(cache,widget,layout,name,d,button_state,stealth_state,turn_back_state);
+		d->button_state=button_state;d->stealth_state=stealth_state;d->turn_back_state=turn_back_state;
 		d->paint=gtk_snapshot_free_to_node(cache);
 		d->paint_width=r.w;d->paint_height=r.h;d->paint_scale=scale;
 		d->age_min=age;d->activity_min=active;

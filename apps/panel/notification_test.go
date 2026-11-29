@@ -11,31 +11,38 @@ import (
 	"mothership-wm/internal/domainipc"
 )
 
-func TestNotificationSourceUsesOnlyUnambiguousLiveNode(t *testing.T) {
-	state := domainipc.Snapshot{WMReady: true, Selection: domainipc.Selection{Domain: "Review"}, Windows: []domainipc.Window{
+func TestNotificationOriginUsesOnlyUnambiguousLiveNodeAndWindow(t *testing.T) {
+	state := domainipc.Snapshot{WMReady: true, Session: "test-session", Selection: domainipc.Selection{Domain: "Review"}, Windows: []domainipc.Window{
 		{ID: 1, PID: 42, Domain: "Dev", Mapped: true},
 		{ID: 2, PID: 42, Domain: "Dev", Mapped: true},
 		{ID: 3, PID: 42, Domain: "Review", Mapped: false},
 		{ID: 4, PID: 72, Mapped: true},
 	}}
-	if got := notificationSource(state, 42); got != "Dev" {
-		t.Fatal(got)
+	empty := domainipc.WindowRef{}
+	if source, window := notificationOrigin(state, 42); source != "Dev" || window != empty {
+		t.Fatal(source, window)
 	}
-	if got := notificationSource(state, 72); got != noticeDefault {
-		t.Fatal(got)
+	want := domainipc.WindowRef{Session: state.Session, WindowID: 4}
+	if source, window := notificationOrigin(state, 72); source != noticeDefault || window != want {
+		t.Fatal(source, window)
 	}
 	for _, p := range []int{0, 99} {
-		if got := notificationSource(state, p); got != noticeVoid {
-			t.Fatal(got)
+		if source, window := notificationOrigin(state, p); source != noticeVoid || window != empty {
+			t.Fatal(source, window)
 		}
 	}
 	state.Windows[2].Mapped = true
-	if got := notificationSource(state, 42); got != noticeVoid {
-		t.Fatal(got)
+	if source, window := notificationOrigin(state, 42); source != noticeVoid || window != empty {
+		t.Fatal(source, window)
+	}
+	state.Windows[1].Mapped, state.Windows[2].Mapped = false, false
+	want.WindowID = 1
+	if source, window := notificationOrigin(state, 42); source != "Dev" || window != want {
+		t.Fatal(source, window)
 	}
 	state.WMReady = false
-	if got := notificationSource(state, 72); got != noticeVoid {
-		t.Fatal(got)
+	if source, window := notificationOrigin(state, 72); source != noticeVoid || window != empty {
+		t.Fatal(source, window)
 	}
 }
 
@@ -65,12 +72,18 @@ func TestNotificationHistoryPersistsSourceAndReadState(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	l := openNotificationLog()
 	l.prepend(notification{Source: noticeHome, App: "System", Title: "Reloaded", Received: time.Now()})
-	l.prepend(notification{Source: "Dev", App: "Terminal", Title: "Running", BusID: 2, Received: time.Now()})
-	l.prepend(notification{Source: "Review", App: "Terminal", Title: "Complete", BusID: 2, Received: time.Now()})
+	first := domainipc.WindowRef{Session: "first-session", WindowID: 1}
+	other := domainipc.WindowRef{Session: "second-session", WindowID: 2}
+	l.prepend(notification{Source: "Dev", App: "Terminal", Title: "Running", BusID: 2, Received: time.Now(), window: first})
+	id := l.entries[0].id
+	l.prepend(notification{Source: "Review", App: "Terminal", Title: "Complete", BusID: 2, Received: time.Now(), window: other})
+	if got := l.entries[0]; got.id != id || got.window != first {
+		t.Fatalf("replacement changed the original entry or window: %+v", got)
+	}
 	l.markRead("")
 	l = openNotificationLog()
 	if len(l.entries) != 2 || l.entries[0].Source != "Dev" || l.entries[0].Title != "Complete" ||
-		l.entries[0].BusID != 0 || !l.entries[0].Read || !l.entries[1].Read {
+		l.entries[0].BusID != 0 || l.entries[0].window.WindowID != 0 || !l.entries[0].Read || !l.entries[1].Read {
 		t.Fatalf("%+v", l.entries)
 	}
 	st, err := os.Stat(l.path)
@@ -92,7 +105,7 @@ func TestToastModeSavesWithHomeOptions(t *testing.T) {
 		t.Fatal(p.toastMode)
 	}
 	mode := toastOff
-	if err := p.saveHomeAndToastSettings(path, 840, nil, nil, &mode); err != nil {
+	if err := p.saveHomePreferences(path, nil, nil, &mode, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadPanelPreferences(panelConfigPaths{user: path}, strictPreferenceWarnings(t)).toastMode; got != toastOff {

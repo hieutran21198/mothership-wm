@@ -4,7 +4,7 @@
 
 struct profile_rect { double x,y,w,h; };
 // stealth is the Silent running button, left of fly (Connect).
-struct profile_layout { struct profile_rect card,fly,stealth; };
+struct profile_layout { struct profile_rect card,fly,stealth,turn_back; };
 
 enum { PROFILE_CORNER=10, PROFILE_FLY_CORNER=8, PROFILE_RIM_GAP=6, PROFILE_PADDING=16, PROFILE_ACTION=40 };
 
@@ -19,7 +19,7 @@ struct profile_data {
 	GskRenderNode *paint;
 	double paint_width, paint_height;
 	int paint_scale;
-	GtkStateFlags button_state,stealth_state;
+	GtkStateFlags button_state,stealth_state,turn_back_state;
 	gint64 age_min, activity_min;
 };
 
@@ -27,10 +27,10 @@ void profile_data_free(gpointer);
 GHashTable *profile_parse(const char *);
 void profile_draw_chrome(cairo_t *, struct profile_rect, gboolean flat);
 double profile_height(const struct profile_data *);
-void profile_snapshot(GtkSnapshot *, GtkWidget *, struct profile_layout, const char *, struct profile_data *, GtkStateFlags, GtkStateFlags);
+void profile_snapshot(GtkSnapshot *, GtkWidget *, struct profile_layout, const char *, struct profile_data *, GtkStateFlags, GtkStateFlags, GtkStateFlags);
 
 static inline gboolean profile_contains(struct profile_rect r,double cut,double x,double y) {
-	return x>=r.x && x<=r.x+r.w && y>=r.y && y<=r.y+r.h &&
+	return r.w>0 && r.h>0 && x>=r.x && x<=r.x+r.w && y>=r.y && y<=r.y+r.h &&
 		x-r.x+y-r.y>=cut && r.x+r.w-x+y-r.y>=cut &&
 		x-r.x+r.y+r.h-y>=cut && r.x+r.w-x+r.y+r.h-y>=cut;
 }
@@ -45,6 +45,7 @@ static inline void profile_layout_box(struct profile_layout *out,double left,dou
 		top+height-PROFILE_PADDING-PROFILE_ACTION,PROFILE_ACTION,PROFILE_ACTION};
 	out->stealth=out->fly;
 	out->stealth.x-=PROFILE_ACTION+8;
+	out->turn_back=(struct profile_rect){0};
 }
 
 static inline gboolean profile_place_on(struct profile_layout *out,struct profile_rect safe,

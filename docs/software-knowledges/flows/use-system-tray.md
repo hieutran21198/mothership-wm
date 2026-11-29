@@ -10,13 +10,13 @@ Notification Log and the Node app list.
 2. An application registers an item. desktopd reads its properties and
    publishes the tray state. Item signals and bus-name loss update that
    state; desktopd does not scan processes.
-3. Panel shows an accessible System Tray button directly beside the
-   bell on Home and in Nodes only while at least one item is present. Clicking opens a compact
-   analog glass tray above the button. Escape, an outside click, or changing between Home and Nodes dismisses
-   it. Switching to a different Node also dismisses it. No global shortcut is added.
-4. Each item shows one centered icon with equal padding and no visible
-   app name. The app name remains available to assistive technology.
-   Click an icon to invoke the app's default action. Right click (or press the
+3. On Home the Panel mounts the tray in the [fleet frame](../system/center-map-ui.md#system-tray)
+   when at least one item is registered and the strip fits. Click the strip
+   to open it. Escape, an outside click or changing view dismisses it.
+   Escape returns focus to the strip when Home stays active.
+4. The mounted tray opens inward and shows named rows, with items that
+   need attention first. **Open** invokes the app's default action.
+   Right click an action (or press the
    context-menu key while focused) to see the app's DBusMenu. A menu-only item
    opens its menu on either click. Choose an enabled menu entry to send that
    choice to the application. If no DBusMenu is supplied, ask the application
@@ -25,16 +25,32 @@ Notification Log and the Node app list.
    any open menu for it. When the last item is gone, close the tray and hide
    the button. A delayed reply to a dismissed menu does not reopen it.
 
-The tray is session-wide and is not scoped to a Node. It does not index
-unregistered apps, applications on the parent desktop's bus, or legacy X11
-tray items. Keyboard navigation inside the tray uses its native controls.
+Registered items are session-wide. To reach the tray from a Node, return
+to Home. The tray does not index unregistered apps, applications on the
+parent desktop's bus, or legacy X11 tray items. Keyboard navigation inside
+the tray uses its native controls.
 
 ## Acceptance
 
+### F-TRAY-1
+
 In a disposable Mothership session, start with no registrants. Register two
-fixtures, change one icon, activate it, and choose an entry from both a root
-menu and a submenu. Close one fixture while its menu is open; the other
-remains. Close the last and check that the launcher goes away without moving
-the shell or affecting Notification Log. Repeat in a Node and check
-that Home and the Node see the same items. The Node tray uses the existing
-live scene-glass slot, never at the same time as Notification Log.
+fixtures, change one icon, and toggle its attention state. The strip stays
+closed while the affected cell changes. Open the tray, activate an item and
+choose an entry from both a root menu and a submenu. Close one fixture while
+its menu is open; the other remains. Close the last and check that the strip
+and its recess disappear without moving the dock. With items present, open
+the tray and enter a Node. Check that the tray closes, Volume and
+Notification Log remain available on the Node rail, and returning to
+Home shows the same registrations.
+
+### F-TRAY-2
+
+On Home with a registered item, open Fleet Settings and change **System
+Tray position**. Try all four corners. The strip and frame recess move
+together, and the app controls open toward the center. Cancel restores
+the saved corner. Save the chosen corner, restart, and verify the same
+position. Reset previews Top right. At 100% and 150%, compare the full
+scene and matching crops, and check that the dock, fleet and guide stay
+usable. On a frame too small for the strip, check that the rail keeps
+its usual controls and the strip returns when the frame has room again.

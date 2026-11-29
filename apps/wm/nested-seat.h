@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 struct wl_display;
+struct wl_resource;
 struct wl_surface;
 struct wlr_surface;
 struct nested_seat;
@@ -16,7 +17,7 @@ struct nested_hit {
 	struct wlr_surface *panel_keyboard;
 	void *handle, *decoration;
 	int chrome_action;
-	bool resize, frame_resize, tray, defer_move_focus, pin;
+	bool resize, frame_resize, tray, defer_move_focus, pin, pip;
 	double x, y;
 };
 
@@ -75,6 +76,8 @@ void nested_seat_cancel_map_pointer(struct nested_seat *seat);
 void nested_seat_cancel_node_switch(struct nested_seat *seat);
 struct wlr_surface *nested_seat_map_position(struct nested_seat *,double *x,double *y);
 void nested_seat_refresh(struct nested_seat *seat);
+bool nested_seat_pip_grab(struct nested_seat *,struct wlr_surface *,struct wl_resource *,
+	uint32_t serial,bool resize);
 void nested_seat_dialog_bind(struct nested_seat *,struct wlr_surface *(*target)(void *,struct wlr_surface *));
 void nested_seat_refresh_dialog(struct nested_seat *);
 void nested_seat_destroy(struct nested_seat *seat);

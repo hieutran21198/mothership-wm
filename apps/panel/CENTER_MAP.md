@@ -2,9 +2,7 @@
 
 Home shows Mothership and every named Node inside the outer frame above
 the dock. Click a ship or its name for Detail. Press **Enter** or click
-the spacecraft action to Connect. **1** enters Default Node when enabled
-and **2–9** enter the assigned named Nodes. Click Mothership to inspect
-Inbox. Click empty space or press **Escape** to clear the selection.
+the spacecraft action to Connect. Unassigned windows appear in open space. Drag one onto a named ship to dock it. Click empty space or press **Escape** to clear the selection.
 **Disconnect** or a bare **Meta** returns to Home.
 
 Press **Meta + P** on a focused window in a Node to pin it. On Home, click
@@ -23,8 +21,11 @@ selection from the CLI. For example, in a terminal scoped to that session:
 ./bin/mothership-desktopd home
 ```
 
-With motion on, the ships roam the frame on their own: a new Node launches
-from Mothership and a deleted Node flies back into it. Selecting a ship
+With motion on, the ships roam the frame on their own: a new Node jumps in
+at the nearest top, left or right edge and a deleted Node jumps out there.
+The hull plating (Sentinel Mothership at 2×, Cutter Nodes) lives in
+`map-hull.c` with data in `map-hull-data.h`, exported from the approved
+[Ship hull preview](../../docs/software-knowledges/system/ship-hull-preview.html). Selecting a ship
 holds it and Mothership still; Motion Off parks every ship in its slot.
 Home fits the fleet to the output after resizing. The wallpaper is visible
 between ships and the frame stays 16 logical px above the dock. The
@@ -34,14 +35,17 @@ describes ship selection, routes, the Connect relay and the arcade.
 ## Fleet Settings
 
 On Home press **,** and choose **Fleet Settings**. Set outer margin (0–96
-logical px), inner padding (0–64), border color, Clear or Frosted glass,
-motion, and the optional Render FPS readout. Preview changes in the actual
+logical px), inner padding (0–64), border color, Clear or Blurred background (default),
+motion, **System Tray position**, and the optional Render FPS readout. Preview changes in the actual
 frame. Reset previews the defaults, Cancel restores saved values, and Save
 patches the changed settings. A save failure leaves the form open. Render
 FPS measures changed fleet-layer samples. It does not measure presentation.
 
 The existing `center_map` configuration section supplies these preferences.
-`background`, `opacity` and `text` set the tint and label color.
+`tray_corner` accepts `top-right` (default), `top-left`, `bottom-right`, or
+`bottom-left`. The [System Tray flow](../../docs/software-knowledges/flows/use-system-tray.md)
+describes the Home map entry point.
+`text` sets the label color.
 `border_color` accepts `#RRGGBB` or `#RRGGBBAA` and defaults to
 `#7895A5`. The inner stroke follows the chosen border. `font_family`
 and `font_size` (8–28 logical px) apply to fleet labels. The default is
@@ -57,7 +61,8 @@ can remain in existing configurations.
 ## User configuration
 
 The [Home Panel](../../docs/software-knowledges/system/home-panel.md) uses the
-same file with an independent optional `home_panel.width` setting.
+same file for its preferences. The dock sizes automatically. Existing
+`home_panel.width` values are ignored.
 
 Keep preferences in **`~/config/.mothership/config.json`**. Modules and
 keys use lowercase snake case; `center_map` and `wallpaper` are separate
@@ -67,9 +72,8 @@ defaults in code. For example:
 ```json
 {
   "center_map": {
-    "opacity": 0,
     "animation": 0,
-    "frosted": false
+    "frosted": true
   },
   "wallpaper": {
     "path": "assets/my-wallpaper.png",

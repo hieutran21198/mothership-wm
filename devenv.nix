@@ -29,7 +29,9 @@ in
     packages = [
       pkgs.pkg-config
       pkgs.stdenv.cc
-      pkgs.wlroots_0_20
+      (pkgs.wlroots_0_20.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./patches/wlroots-0.20-xdg-pip-role.patch ];
+      }))
       pkgs.wayland
       pkgs.wayland-protocols
       pkgs.wayland-scanner

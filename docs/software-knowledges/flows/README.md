@@ -7,6 +7,7 @@ Artifact for its operation, payload and errors rather than duplicating them.
 
 - [Boot the WM inside a Wayland session](boot-nested-wayland-compositor.md).
 - [Route input between two nested windows](focus-nested-windows.md): isolated protocol acceptance.
+- [Compose text with Fcitx 5](use-fcitx-input-method.md) (draft).
 
 - [Focus a Domain](focus-domain.md): design accepted local command and WM handoff.
 
@@ -17,10 +18,12 @@ Artifact for its operation, payload and errors rather than duplicating them.
 
 - [Launch and close a nested Shell](launch-native-shell.md).
 - [Open native apps inside the nested session](open-native-apps.md).
+- [Use a named GTK4 application theme](use-gtk-application-theme.md).
 - [Open an app file chooser](open-app-file-dialog.md).
 - [Navigate Home and lay out a Node](view-node-layouts.md).
 
 - [Use the fleet on Home](show-center-map.md).
+- [Use the System Tray](use-system-tray.md).
 
 - [Read notifications by Node](show-notifications.md).
 - [Select and export a screenshot](capture-screenshot.md).
@@ -43,6 +46,10 @@ Design approved 2026-11-27, awaiting native acceptance:
 Design approved 2026-11-28, implemented, awaiting native acceptance:
 
 - [Join Wi-Fi from the Systems board and the Home map](control-wifi.md).
+
+- [Use picture-in-picture across Nodes and Home](use-picture-in-picture.md).
+
+- [Use Now Playing in the Panel](control-media-playback.md).
 
 ## Template
 

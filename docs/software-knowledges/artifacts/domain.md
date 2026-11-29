@@ -39,22 +39,19 @@ the name `Home`. Inbox is derived from the current session: a window must
 be mapped, live, and without Domain membership. Explicit assignment removes
 it from Inbox. Unmap or destruction also makes a window ineligible.
 
-The Default Node is the reserved foreground projection of Inbox, not stored
-in the named Domain catalog. Its detail is available from the existing
-[Mothership marker](../system/center-map-ui.md#default-node-detail), which
-occupies the first slot in the Home frame.
-Home and the active Default Node are distinct views; the latter has
-the normal stack capacity (eight projected members). Overflow remains live
-and assignable. WM owns its private position and focus history; it never
-falls back to Inbox while a named Domain is active.
+During a managed Home-marker session, the Inbox is a map presentation.
+A window must belong to a named Node before it can be opened for work.
+Docking from Home assigns a mapped Inbox window to a named Node. Minimizing
+that window returns to Home and keeps the Node as its owner. Window
+membership and minimize behavior last for the live window's lifetime.
 
 ## Delete a named Node
 
 | Rule | Invariant or allowed change |
 | --- | --- |
-| DOM-4 | Delete only a user-created named Node after leaving its active view. The Mothership marker and Default Node are not deletable. Normal Delete requires no live Window members, including unmapped members. |
+| DOM-4 | Delete only a user-created named Node after leaving its active view. The Mothership marker is part of Home. Normal Delete requires no live Window members, including unmapped members. |
 | DOM-5 | An agent still attached as a manager blocks both Delete and Force Delete, even when the Node has no windows. End or detach that manager explicitly. Deleting a Node never stops or transfers an agent. |
-| DOM-6 | Force Delete can move live Window members to Default Node by clearing their named membership into the Inbox. Preserve the existing Window IDs and clients; do not open Default Node or close apps. Inbox overflow and unmapped members remain live under the existing projection rules. Delete the Node only after the move succeeds. |
+| DOM-6 | Force Delete can return live Window members to Inbox by clearing their named membership. Preserve their Window IDs and clients. Mapped members appear as unassigned Home markers. Delete the Node only after the move succeeds. |
 | DOM-7 | Successful deletion removes the durable Node record and its loadout, frees its optional shortcut slot without renumbering other Nodes, and preserves existing notification history. |
 
 See [Delete a Node](../flows/use-command-center.md#delete-a-node).

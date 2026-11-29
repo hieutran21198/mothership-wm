@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Mothership Analog Framed
+Comment=Analog GTK4 theme for apps with a Mothership window frame
+
+[X-GNOME-Metatheme]
+GtkTheme=Mothership-Analog-Framed

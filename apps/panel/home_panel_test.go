@@ -14,46 +14,35 @@ import (
 	"mothership-wm/internal/userconfig"
 )
 
-func TestHomePanelWidthUsesCanonicalOverridesAndMigratesLegacy(t *testing.T) {
+func TestHomePanelFirstSaveMigratesLegacyMap(t *testing.T) {
 	root := t.TempDir()
 	path := userconfig.Path(root)
 	legacy := filepath.Join(root, "old", "center-map.json")
 	putPreferenceFixture(t, legacy, `{"animation":0,"outer_margin":74}`)
 	paths := panelConfigPaths{user: path, legacyMap: legacy}
 	p := loadPanelPreferences(paths, strictPreferenceWarnings(t))
-	if p.homeWidth != 840 || !p.usedLegacy {
-		t.Fatalf("initial width and legacy: %+v", p)
+	if !p.usedLegacy {
+		t.Fatalf("missing legacy Map preferences: %+v", p)
 	}
-	if err := p.saveHomeWidth(path, 960); err != nil {
+	off := false
+	if err := p.saveHomePreferences(path, nil, &off, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	next := loadPanelPreferences(paths, strictPreferenceWarnings(t))
-	if next.homeWidth != 960 || next.settings.Animation != 0 || next.settings.OuterMargin != 74 || next.usedLegacy {
+	if next.homeGuide || next.settings.Animation != 0 || next.settings.OuterMargin != 74 || next.usedLegacy {
 		t.Fatalf("first Save lost module overrides: %+v", next)
 	}
 	legacyAfter, _ := os.ReadFile(legacy)
 	if string(legacyAfter) != `{"animation":0,"outer_margin":74}` {
 		t.Fatal("legacy file was changed")
 	}
-	putPreferenceFixture(t, path, `{"home_panel":{"width":960,"future":true},"wallpaper":{"mode":"contain"},"center_map":{"show_fps":true}}`)
-	next = loadPanelPreferences(paths, strictPreferenceWarnings(t))
-	if err := next.saveHomeWidth(path, 1000); err != nil {
-		t.Fatal(err)
-	}
 	doc, _, err := userconfig.Read(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dock, _ := doc.Child("home_panel")
-	wall, _ := doc.Child("wallpaper")
-	center, _ := doc.Child("center_map")
-	if string(dock["width"]) != "1000" || string(dock["future"]) != "true" || string(wall["mode"]) != `"contain"` || string(center["show_fps"]) != "true" {
-		t.Fatal(string(doc["home_panel"]), string(doc["wallpaper"]), string(doc["center_map"]))
-	}
-	putPreferenceFixture(t, path, `{"home_panel":{"width":0}}`)
-	n := 0
-	if got := loadPanelPreferences(paths, func(string, ...any) { n++ }); got.homeWidth != 840 || n != 1 {
-		t.Fatalf("invalid width must warn and fall back: %d, %d warnings", got.homeWidth, n)
+	home, _ := doc.Child("home_panel")
+	if _, ok := home["width"]; ok {
+		t.Fatal("save added the retired width key")
 	}
 }
 
@@ -61,17 +50,17 @@ func TestHomeKeyboardGuideDefaultAndSave(t *testing.T) {
 	path := userconfig.Path(t.TempDir())
 	paths := panelConfigPaths{user: path}
 	warn := strictPreferenceWarnings(t)
-	putPreferenceFixture(t, path, `{"home_panel":{"width":960,"future":true},"center_map":{"show_fps":true}}`)
+	putPreferenceFixture(t, path, `{"home_panel":{"width":0,"future":true},"center_map":{"show_fps":true}}`)
 	p := loadPanelPreferences(paths, warn)
 	if !p.homeGuide {
 		t.Fatal("missing guide preference must default to on")
 	}
 	off := false
-	if err := p.saveHomeSettings(path, p.homeWidth, nil, &off); err != nil {
+	if err := p.saveHomePreferences(path, nil, &off, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	p = loadPanelPreferences(paths, warn)
-	if p.homeGuide || p.homeWidth != 960 || !p.settings.ShowFPS {
+	if p.homeGuide || !p.settings.ShowFPS {
 		t.Fatalf("guide save overwrote other preferences: %+v", p)
 	}
 	doc, _, err := userconfig.Read(path)
@@ -79,11 +68,11 @@ func TestHomeKeyboardGuideDefaultAndSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	home, _ := doc.Child("home_panel")
-	if string(home["future"]) != "true" {
-		t.Fatal("guide save overwrote an unknown key")
+	if string(home["future"]) != "true" || string(home["width"]) != "0" {
+		t.Fatal("guide save overwrote a retired or unknown key")
 	}
 	on := true
-	if err := p.saveHomeSettings(path, p.homeWidth, nil, &on); err != nil {
+	if err := p.saveHomePreferences(path, nil, &on, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !loadPanelPreferences(paths, warn).homeGuide {
@@ -175,15 +164,15 @@ func TestHomeCursorSizeSave(t *testing.T) {
 		t.Fatalf("default cursor size %d", p.cursorSize)
 	}
 	invalid, selected := 65, 48
-	if err := p.saveHomePreferences(path, 960, nil, nil, nil, &invalid); err == nil {
+	if err := p.saveHomePreferences(path, nil, nil, nil, &invalid); err == nil {
 		t.Fatal("invalid cursor size accepted")
 	}
-	if err := p.saveHomePreferences(path, 960, nil, nil, nil, &selected); err != nil {
+	if err := p.saveHomePreferences(path, nil, nil, nil, &selected); err != nil {
 		t.Fatal(err)
 	}
 	next := loadPanelPreferences(panelConfigPaths{user: path}, func(string, ...any) {})
-	if next.cursorSize != selected || next.homeWidth != 960 {
-		t.Fatalf("reloaded cursor %d, panel width %d", next.cursorSize, next.homeWidth)
+	if next.cursorSize != selected {
+		t.Fatalf("reloaded cursor %d", next.cursorSize)
 	}
 	b, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(b), "\"keep\": true") {

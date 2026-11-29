@@ -16,19 +16,33 @@ reference is the `Print` entry point and the three capture modes.
 
 ## Overlay design
 
-The [interactive design preview](../system/screenshot-preview.html) uses a
-sample desktop and produces PNGs from that scene.
+Use diagonal hatching over the excluded area in Area and Window modes.
+Leave the selected pixels clear. Display mode selects the entire output
+and has no hatching. The hatching is part of the overlay only.
 
-Dim the unselected area over the frozen image. Use a crisp outline and
-visible resize handles. Place one compact toolbar above the bottom rail
-with **Area**, **Window**, **Display**, **Copy**, **Save PNG**, and a cancel control. Use the
-shell's cool tint, restrained cyan accent, and small 45° corner cuts.
-Distinguish the selected mode from keyboard focus. Keep the toolbar inside
-the viewport at narrow widths. Enable export when there is a valid selection.
-`Tab` reaches the controls, `Enter`
-activates the focused control, and `Esc` cancels.
-[Shell design system](../system/shell-design.md) ·
-[Analog button reference](../system/home-panel-references/Analog-Button-Open-Corners.png)
+Use a crisp outline and visible resize handles. Place one compact toolbar
+above the bottom rail with the shell's cool tint, restrained cyan accent,
+and small 45° corner cuts. Keep the toolbar inside the viewport at narrow
+widths. Distinguish the selected mode from keyboard focus. `Tab` reaches the
+controls, `Enter` activates the focused control, and `Esc` cancels.
+[Open Corners buttons](../system/shell-design.md#open-corners-buttons)
+
+Show **Window** only while the WM reports a capturable window. On Home
+with no window targets, the mode controls are **Area** and **Display**.
+`Tab` moves directly between them and `Enter` applies the focused mode.
+If the last target closes while Window is selected, return to Area.
+
+Show **Ctrl+C** beside **Copy** and **Ctrl+S** beside **Save PNG**.
+While the overlay has input, each shortcut invokes its matching action when
+the selection is valid. The shortcuts work from both the canvas and the
+toolbar. Outside the overlay, apps receive those keys normally.
+
+The [interactive concept](../system/screenshot-preview.html) uses a sample
+desktop and exports PNGs from that scene. For native review, drag and resize
+an area, hover and select a window, and switch to Display. Check that the
+hatching tracks the selection, that both shortcuts export the selected
+pixels, and that export restores input to the previous target. On Home
+with no window targets, check that Tab skips Window in both directions.
 
 ## Ownership and recovery
 
@@ -53,18 +67,21 @@ disconnects. Release the frame and restore normal input routing.
 | Pixel bounds | A real Wayland client shows known edges at 100% and 150% scale | The user drags in either direction, resizes against the output edge, and exports | The decoded PNG dimensions and pixels agree with the selection. The image contains only the selected scene pixels. | Select |
 | Frozen frame | A client updates its contents continuously | The user opens the overlay, waits, and saves an Area or Display capture | The PNG matches the frame shown under the overlay. | Select |
 | One window | Two real windows overlap | The user selects the partly covered window by its exposed area | The PNG contains just that window and its frame. Selecting Display produces the full composed output. | Select |
+| Available modes | Home has no capturable windows | The user tabs through the mode controls in either direction | Focus moves directly between Area and Display. | Select |
 
 ## Export
 
 | Scenario | Given | When | Then | Covers |
 | --- | --- | --- | --- | --- |
 | File or clipboard | A valid selection in the nested session | The user saves twice, then copies and pastes in another nested Wayland app after the overlay closes | Both PNG files have distinct names. The paste has the captured pixels and the clipboard target is the child seat. | Deliver |
+| Shortcut export | The canvas or toolbar has focus and the selection is valid | The user presses **Ctrl+C** or **Ctrl+S** | The Panel runs Copy or Save PNG and restores focus. | Deliver, Return |
 
 ## Recovery
 
 | Scenario | Given | When | Then | Covers |
 | --- | --- | --- | --- | --- |
 | Cancel | A selection and an app that previously held focus | The user presses `Esc` | The pending image is discarded, and fresh typing goes to the app. | Return |
+| Last window closes | Window mode is active | The last capturable window closes | The overlay returns to Area and removes Window from the toolbar. | Select |
 | Bad destination | The save destination is unwritable | The user chooses **Save PNG** | The Panel reports the error, preserves the selection, and offers Copy or Cancel. | Deliver, Return |
 | Lost capture | The overlay owns input | The output changes, the seat loses focus, or the Panel exits | The WM releases the snapshot and clears capture input state. Fresh input follows the normal focus rules. | Return |
 

@@ -7,10 +7,12 @@ package main
 #cgo LDFLAGS: -lgtk4-layer-shell
 #include <stdlib.h>
 #include "native.h"
+#include "map_hud.h"
 #include "app-grid.h"
 #include "slash-ui.h"
 #include "shortcut-settings.h"
 #include "system-tray.h"
+#include "media-bus.h"
 */
 import "C"
 
@@ -57,6 +59,10 @@ func main() {
 		fail(fmt.Errorf("nested Wayland socket is unavailable"))
 	}
 	_ = os.Setenv("WAYLAND_DISPLAY", socket)
+	clientGTKTheme := os.Getenv("GTK_THEME")
+	if err := os.Unsetenv("GTK_THEME"); err != nil {
+		fail(err)
+	}
 	runtime.LockOSThread()
 	if os.Getenv("GSK_RENDERER") == "" {
 		// Keep the GTK compositor on OpenGL rather than selecting Vulkan.
@@ -77,7 +83,6 @@ func main() {
 	configureWallpaper(preferences.wallpaperSource, preferences.wallpaper)
 	icons, _ := prepareMapIcons(preferences, configWarning, false)
 	configureMap(preferences, icons)
-	C.panel_set_home_width(C.int(preferences.homeWidth))
 	C.panel_set_saved_cursor_size(C.int(preferences.cursorSize))
 	C.panel_set_home_guide(cBool(preferences.homeGuide))
 	C.panel_set_node_preferences(cBool(preferences.nodeGuide), cBool(preferences.nodeTelemetry), C.int(preferences.nodePreviewZoom), C.int(preferences.nodeHoverZoom))
@@ -85,7 +90,7 @@ func main() {
 	panelNotices = openNotificationLog()
 	renderNotificationLog()
 	C.panel_set_video_enabled(cBool(preferences.wallpaper.allowsVideo()))
-	applyDefaultNodePreference(preferences.defaultNode)
+	C.panel_set_default_node_enabled(0)
 
 	silentMarker = filepath.Join(filepath.Dir(path), "mothership-silent-audio")
 	pushSilentState()
@@ -94,10 +99,13 @@ func main() {
 	missionSelectionChanged = missionSelection
 	active = &controller{ctx: ctx, path: path, show: showNative, showSwitch: showNativeNodeSwitch}
 	checkSilentMarker()
-	apps = &appLauncher{ctx: ctx, display: filepath.Join(filepath.Dir(path), socket), report: active.report}
+	apps = &appLauncher{
+		ctx: ctx, display: filepath.Join(filepath.Dir(path), socket),
+		gtkTheme: clientGTKTheme, savedGTKTheme: savedGTKTheme, report: active.report,
+	}
 	address, shared := os.LookupEnv(appbus.AddressEnv)
 	if address == "" {
-		if private, stopBus, err := appbus.Start(ctx, filepath.Dir(path)); err == nil {
+		if private, stopBus, err := appbus.Start(ctx, filepath.Dir(path), nil); err == nil {
 			address = private
 			defer stopBus()
 		} else {
@@ -106,6 +114,10 @@ func main() {
 	}
 	if address != "" {
 		apps.bus = address
+		mediaAddress := C.CString(address)
+		C.media_bus_connect(mediaAddress)
+		C.free(unsafe.Pointer(mediaAddress))
+		defer C.media_bus_disconnect()
 		if err := registerNotificationBus(address); err != nil {
 			configWarning("notifications: %v", err)
 		} else {
@@ -140,6 +152,12 @@ func fail(err error) {
 	os.Exit(1)
 }
 
+func savedGTKTheme() string {
+	theme := C.panel_saved_gtk_theme()
+	defer C.g_free(C.gpointer(theme))
+	return C.GoString(theme)
+}
+
 func showNative(v view) {
 	var ws strings.Builder
 	for _, w := range v.windows {
@@ -155,8 +173,15 @@ func showNative(v view) {
 		fmt.Fprintf(&profiles, "%s\t%d\t%d\t%t\t%s\t%s\t%d\t%d\t%d\t%d\n", p.Domain, p.CreatedAt, p.LastActive, p.empty, p.Description, strings.Join(p.apps, ","), p.Shortcut, len(p.Loadout), closed, open)
 	}
 	var mappedWindows strings.Builder
+	fmt.Fprintln(&mappedWindows, v.session)
 	for _, w := range v.mappedWindows {
-		fmt.Fprintf(&mappedWindows, "%d\t%s\n", w.id, w.node)
+		appID := strings.Map(func(r rune) rune {
+			if r < 32 || r == 127 {
+				return -1
+			}
+			return r
+		}, w.appID)
+		fmt.Fprintf(&mappedWindows, "%d\t%s\t%s\n", w.id, w.node, appID)
 	}
 	s := []string{v.title, v.message, strings.Join(v.domains, "\n"), ws.String(), v.node, v.mode, profiles.String(), mappedWindows.String()}
 	ptr := make([]*C.char, len(s))
@@ -280,13 +305,13 @@ func configureWallpaper(path string, cfg wallpaperConfig) {
 func configureMap(p panelPreferences, icons unsafe.Pointer) {
 	warn := func(f string, a ...any) { fmt.Fprintf(os.Stderr, "mothership-center-map: "+f+"\n", a...) }
 	theme := p.theme
-	colors := []string{theme.Background, theme.Text, theme.BorderColor}
+	colors := []string{theme.Text, theme.BorderColor}
 	cs := make([]*C.char, len(colors))
 	for i, color := range colors {
 		cs[i] = C.CString(color)
 		defer C.free(unsafe.Pointer(cs[i]))
 	}
-	C.map_hud_configure(cs[0], C.double(theme.Opacity), cs[1], cs[2])
+	C.map_hud_configure(cs[0], cs[1])
 	settings := p.settings
 	border := C.CString(settings.BorderColor)
 	var frosted, showFPS C.int
@@ -296,7 +321,7 @@ func configureMap(p panelPreferences, icons unsafe.Pointer) {
 	if settings.ShowFPS {
 		showFPS = 1
 	}
-	C.panel_set_map_settings(border, C.int(settings.OuterMargin), C.int(settings.InnerPadding), frosted, C.int(settings.Animation), showFPS, maxMapMargin, maxMapPadding, cs[2], defaultMapMargin, defaultMapPadding)
+	C.panel_set_map_settings(border, C.int(settings.OuterMargin), C.int(settings.InnerPadding), frosted, C.int(settings.Animation), showFPS, C.int(mapTrayCornerIndex(settings.TrayCorner)), maxMapMargin, maxMapPadding, cs[1], defaultMapMargin, defaultMapPadding)
 	C.free(unsafe.Pointer(border))
 	family := C.CString(theme.FontFamily)
 	if C.map_hud_set_font(family, C.double(theme.FontSize)) == 0 {
@@ -363,13 +388,12 @@ func panelReloadConfig() C.int {
 	replaceWallpaper(pix, video, next.wallpaper.Mode)
 	configureMap(next, icons)
 	preferences = next
-	C.panel_set_home_width(C.int(next.homeWidth))
 	C.panel_set_saved_cursor_size(C.int(next.cursorSize))
 	C.panel_set_home_guide(cBool(next.homeGuide))
 	C.panel_set_node_preferences(cBool(next.nodeGuide), cBool(next.nodeTelemetry), C.int(next.nodePreviewZoom), C.int(next.nodeHoverZoom))
 	C.panel_set_toast_mode(C.int(next.toastMode))
 	C.panel_set_video_enabled(cBool(next.wallpaper.allowsVideo()))
-	applyDefaultNodePreference(next.defaultNode)
+	C.panel_set_default_node_enabled(0)
 
 	refreshSilentRunning()
 	configWarning("reloaded user configuration")
@@ -377,20 +401,15 @@ func panelReloadConfig() C.int {
 }
 
 //export panelSaveMapSettings
-func panelSaveMapSettings(border *C.char, outer, inner, frosted, animation, showFPS C.int) *C.char {
-	settings := mapSettings{BorderColor: C.GoString(border), OuterMargin: int(outer), InnerPadding: int(inner), Frosted: frosted != 0, Animation: int(animation), ShowFPS: showFPS != 0, PanSpeedOverride: preferences.settings.PanSpeedOverride}
+func panelSaveMapSettings(border *C.char, outer, inner, frosted, animation, showFPS, trayCorner C.int) *C.char {
+	if trayCorner < 0 || int(trayCorner) >= len(mapTrayCorners) {
+		return C.CString("Invalid System Tray position.")
+	}
+	settings := mapSettings{BorderColor: C.GoString(border), OuterMargin: int(outer), InnerPadding: int(inner), Frosted: frosted != 0, Animation: int(animation), ShowFPS: showFPS != 0, TrayCorner: mapTrayCorners[trayCorner], PanSpeedOverride: preferences.settings.PanSpeedOverride}
 	if err := preferences.saveMap(preferencePaths.user, settings); err != nil {
 		return C.CString("Could not save settings: " + err.Error())
 	}
 	return nil
-}
-
-func applyDefaultNodePreference(enabled bool) {
-	var on C.int
-	if enabled {
-		on = 1
-	}
-	C.panel_set_default_node_enabled(on)
 }
 
 //export panelSaveNodePreferences
@@ -418,11 +437,7 @@ func panelSlashEnterNode(name *C.char, create C.int, request C.uint64_t) {
 		return
 	}
 	if node == "" {
-		if !preferences.defaultNode {
-			finish(errors.New("Default Node is disabled."))
-			return
-		}
-		active.submitCommand(domainipc.DefaultNodeMethod, domainipc.Empty{}, 0, finish)
+		finish(errors.New("Choose a named Node."))
 		return
 	}
 	active.submitCommand(domainipc.FocusMethod, domainipc.DomainBody{Domain: node}, 0, finish)
@@ -464,7 +479,7 @@ func panelMoveWindow(name *C.char, id C.uint64_t) {
 	session := active.state.Session
 	active.mu.Unlock()
 	method, body := domainipc.UnassignMethod, any(domainipc.WindowRef{Session: session, WindowID: uint64(id)})
-	target := "Default Node"
+	target := "Home"
 	if node != "" {
 		method, target = domainipc.AssignMethod, node
 		body = domainipc.AssignBody{Session: session, WindowID: uint64(id), Domain: node}
@@ -476,8 +491,42 @@ func panelMoveWindow(name *C.char, id C.uint64_t) {
 	})
 }
 
+//export panelHomeNodeAcceptsWindow
+func panelHomeNodeAcceptsWindow(target *C.char) C.int {
+	node := C.GoString(target)
+	active.mu.Lock()
+	defer active.mu.Unlock()
+	count := 0
+	for _, w := range active.state.Windows {
+		if w.Domain == node {
+			count++
+		}
+	}
+	return cBool(count < domainipc.NodeWindowCapacity)
+}
+
+//export panelDockHomeWindow
+func panelDockHomeWindow(target *C.char, id C.uint64_t) {
+	node := C.GoString(target)
+	active.mu.Lock()
+	session := active.state.Session
+	active.mu.Unlock()
+	active.submitCommand(domainipc.AssignMethod, domainipc.AssignBody{
+		Session: session, WindowID: uint64(id), Domain: node, FromHome: true,
+	}, 0, func(err error) {
+		onGTK(func() {
+			C.map_hud_window_docked(id, cBool(err == nil))
+			if err != nil {
+				message := C.CString("Could not dock the window: " + windowCommandError(err).Error())
+				C.panel_home_notice(message)
+				C.free(unsafe.Pointer(message))
+			}
+		})
+	})
+}
+
 //export panelDeleteNode
-func panelDeleteNode(name *C.char, force C.int) {
+func panelDeleteNode(name *C.char, force, turnBack C.int) {
 	node := C.GoString(name)
 	active.submitCommand(domainipc.DeleteMethod, domainipc.DeleteBody{Domain: node, Force: force != 0}, 0, func(err error) {
 		message := "Deleted " + node + "."
@@ -485,7 +534,13 @@ func panelDeleteNode(name *C.char, force C.int) {
 			message = err.Error()
 		}
 		c := C.CString(message)
-		C.slash_ui_delete_result(c)
+		if turnBack == 0 {
+			C.slash_ui_delete_result(c)
+		} else if err != nil {
+			C.panel_turn_back_result(c)
+		} else {
+			C.panel_turn_back_result(nil)
+		}
 		if err == nil {
 			C.panel_home_notice(c)
 		}
@@ -509,14 +564,8 @@ func panelAction(op C.int, a, b *C.char) {
 		active.submit(domainipc.FocusMethod, domainipc.DomainBody{Domain: name})
 	case 4:
 		active.submit(domainipc.HomeMethod, domainipc.Empty{})
-	case 16:
-		if preferences.defaultNode {
-			active.submit(domainipc.DefaultNodeMethod, domainipc.Empty{})
-		}
 	case C.int(openTerminal), C.int(openFiles):
-		if apps.start(appAction(op)) == nil {
-			bringHomeLaunchForward()
-		}
+		_ = apps.start(appAction(op))
 	case 8, 9, 10:
 		modes := []string{domainipc.Stack, domainipc.Float, domainipc.Flow}
 		active.submit(domainipc.LayoutMethod, domainipc.LayoutBody{Domain: name, Mode: modes[int(op)-8]})
@@ -569,7 +618,7 @@ func sampleHome(ctx context.Context) {
 }
 
 //export panelSaveHomeSettings
-func panelSaveHomeSettings(width, video, guide, toast, cursor C.int) *C.char {
+func panelSaveHomeSettings(video, guide, toast, cursor C.int) *C.char {
 	enabled, showGuide := video != 0, guide != 0
 	next := preferences.wallpaper
 	next.VideoEnabled = &enabled
@@ -584,7 +633,7 @@ func panelSaveHomeSettings(width, video, guide, toast, cursor C.int) *C.char {
 		}
 	}
 	mode, size := int(toast), int(cursor)
-	if err := preferences.saveHomePreferences(preferencePaths.user, int(width), &enabled, &showGuide, &mode, &size); err != nil {
+	if err := preferences.saveHomePreferences(preferencePaths.user, &enabled, &showGuide, &mode, &size); err != nil {
 		if prepared != nil {
 			C.wallpaper_discard_prepared(prepared, cBool(mp4))
 		}
@@ -631,21 +680,6 @@ func panelGridAppSupported(id, executable *C.char, dbus C.int) C.int {
 		return 1
 	}
 	return 0
-}
-
-func bringHomeLaunchForward() {
-	if !preferences.defaultNode || active == nil {
-		return
-	}
-	c := active
-	c.mu.Lock()
-	s := c.state
-	inHome := s.Selection.State == "acknowledged" &&
-		s.Selection.View == "home"
-	c.mu.Unlock()
-	if inHome {
-		c.submit(domainipc.DefaultNodeMethod, domainipc.Empty{})
-	}
 }
 
 var braveLaunchPending atomic.Bool
@@ -729,19 +763,20 @@ func launchGridEntry(info *C.GDesktopAppInfo, key, executable string, dbus bool,
 		done(false)
 	}
 	if node == "" {
-		bringHomeLaunchForward()
 	}
 	return ""
 }
 
 func launchNativeDesktopApp(info *C.GDesktopAppInfo, token string) (int, error) {
 	display, bus, launch := C.CString(apps.display), C.CString(apps.bus), C.CString(token)
+	theme := C.CString(apps.gtkTheme)
 	defer C.free(unsafe.Pointer(display))
 	defer C.free(unsafe.Pointer(bus))
 	defer C.free(unsafe.Pointer(launch))
+	defer C.free(unsafe.Pointer(theme))
 	var pid C.int
 	var launchErr *C.GError
-	if C.app_catalog_launch_native(info, display, bus, launch, &pid, &launchErr) == 0 {
+	if C.app_catalog_launch_native(info, display, bus, launch, theme, &pid, &launchErr) == 0 {
 		if launchErr != nil {
 			defer C.g_error_free(launchErr)
 			return 0, fmt.Errorf("%s", C.GoString(launchErr.message))

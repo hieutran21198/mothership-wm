@@ -7,6 +7,20 @@
 #include <math.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/util/transform.h>
+
+static struct wlr_fbox owned_source_crop(struct wlr_scene_buffer *src,
+		struct wlr_surface *surface,struct wlr_buffer *owned) {
+	struct wlr_fbox full;
+	wlr_surface_get_buffer_source_box(surface,&full);
+	struct wlr_fbox crop=src->src_box;
+	if(wlr_fbox_empty(&crop) || wlr_fbox_empty(&full)) return (struct wlr_fbox){0};
+	crop=(struct wlr_fbox){(crop.x-full.x)/full.width,(crop.y-full.y)/full.height,
+		crop.width/full.width,crop.height/full.height};
+	wlr_fbox_transform(&crop,&crop,src->transform,1,1);
+	return (struct wlr_fbox){crop.x*owned->width,crop.y*owned->height,
+		crop.width*owned->width,crop.height*owned->height};
+}
 
 static void retain_layer(struct wlr_scene_buffer *src,int x,int y,void *data) {
 	struct stage_scale *scale=data;
@@ -32,13 +46,19 @@ static void retain_layer(struct wlr_scene_buffer *src,int x,int y,void *data) {
 	int i=scale->count++;
 	scale->layers[i].buffer=sprite;
 	scale->layers[i].box=(struct wlr_box){x-scale->full.x,y-scale->full.y,w,h};
+	struct wlr_fbox source=src->src_box;
 	if(explicit) {
 		owned_preview_bind(scale->owned,sprite);
+		buffer=scale->owned->buffer;
+		source=owned_source_crop(src,surface->surface,buffer);
 	} else {
-		wlr_scene_buffer_set_source_box(sprite,&src->src_box);
 		wlr_scene_buffer_set_transform(sprite,src->transform);
 	}
+	wlr_scene_buffer_set_source_box(sprite,&source);
+	scale->layers[i].source=wlr_fbox_empty(&source)?
+		(struct wlr_fbox){0,0,buffer->width,buffer->height}:source;
 	wlr_scene_buffer_set_opacity(sprite,src->opacity);
+	wlr_scene_buffer_set_filter_mode(sprite,src->filter_mode);
 	wlr_scene_buffer_set_color_encoding(sprite,src->color_encoding);
 	wlr_scene_buffer_set_color_range(sprite,src->color_range);
 }
@@ -88,6 +108,32 @@ void stage_scale_draw(struct stage_scale *scale,struct wlr_box thumbnail,double 
 		blend(thumbnail.x,f.x,amount),blend(thumbnail.y,f.y,amount),
 		blend(thumbnail.width,f.width,amount),blend(thumbnail.height,f.height,amount),
 	});
+}
+
+// Paint the retained layers at their captured scale. Crop in destination
+// coordinates, then map the crop back through the original buffer transform.
+void stage_scale_draw_clip(struct stage_scale *scale,const struct wlr_box *clip) {
+	for(int i=0;i<scale->count;i++) {
+		const __typeof__(scale->layers[0]) *layer=&scale->layers[i];
+		struct wlr_scene_buffer *sprite=layer->buffer;
+		const struct wlr_box box=layer->box;
+		struct wlr_box visible;
+		bool show=wlr_box_intersection(&visible,&box,clip);
+		wlr_scene_node_set_enabled(&sprite->node,show);
+		if(!show) continue;
+		struct wlr_fbox crop={(double)(visible.x-box.x)/box.width,
+			(double)(visible.y-box.y)/box.height,
+			(double)visible.width/box.width,(double)visible.height/box.height};
+		wlr_fbox_transform(&crop,&crop,wlr_output_transform_invert(sprite->transform),1,1);
+		const struct wlr_fbox source=layer->source;
+		crop=(struct wlr_fbox){source.x+source.width*crop.x,source.y+source.height*crop.y,
+			source.width*crop.width,source.height*crop.height};
+		wlr_scene_buffer_set_source_box(sprite,&crop);
+		wlr_scene_buffer_set_dest_size(sprite,visible.width,visible.height);
+		wlr_scene_node_set_position(&sprite->node,visible.x,visible.y);
+	}
+	wlr_scene_node_set_position(&scale->tree->node,scale->full.x,scale->full.y);
+	wlr_scene_node_set_enabled(&scale->tree->node,true);
 }
 
 void stage_scale_clear(struct stage_scale *scale) {

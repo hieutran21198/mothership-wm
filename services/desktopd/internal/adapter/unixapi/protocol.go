@@ -213,7 +213,7 @@ func (d *desktop) request(ctx context.Context, c *net.UnixConn, packet string) {
 			badBody()
 			return
 		}
-		if err := d.assign(b.Session, b.WindowID, b.Domain); err != nil {
+		if err := d.assign(b); err != nil {
 			sendCommandError(c, req.ID, err)
 			return
 		}
@@ -267,7 +267,7 @@ func selectionWire(s app.Selection) domainipc.Selection {
 }
 
 func windowWire(w domain.Window) domainipc.Window {
-	return domainipc.Window{ID: w.ID, Mapped: w.Mapped, Domain: w.Domain, AppID: w.AppID, PID: w.PID}
+	return domainipc.Window{ID: w.ID, Mapped: w.Mapped, Domain: w.Domain, AppID: w.AppID, PID: w.PID, HomeMarker: w.HomeMarker}
 }
 
 func nodeWire(n domain.Node) domainipc.NodeProfile {

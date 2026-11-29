@@ -27,11 +27,11 @@ has either a `body` or an `error` with `code` and `message`.
 | `missions.get` | `{"day":"2026-11-27"}` | `{"day":…,"lanes":[{"node":"Ops"},{"default_node":true}],"segments":[[0,start,end],…],"open":[0,start,0]}`; `merged` is set when short gaps were joined to fit one packet. See [Mission Log](../software-knowledges/flows/review-mission-log.md). |
 | `missions.clear` | `{}` | `{}` after every stored day is deleted; an open segment restarts now. |
 | `focus` | `{"domain":"Dev"}` | `{}` after WM acknowledgement |
-| `focus.window` | `{"session":"0123456789abcdef0123456789abcdef","window_id":7}` | `{}` after the WM applies the window's current Node (or the Default Node for Inbox) with that window as the keyboard target. See [Connect to a window](../software-knowledges/flows/search-windows.md#connect-to-a-window). |
+| `focus.window` | `{"session":"0123456789abcdef0123456789abcdef","window_id":7}` | `{}` after the WM applies the window's current named Node with that window as the keyboard target. See [Connect to a window](../software-knowledges/flows/search-windows.md#connect-to-a-window). |
 | `focus.prepare` | `{"domain":"Dev"}` | `{"ticket":42}` after WM preparation; no selection change |
 | `focus.reveal` | `{"ticket":42}` | `{}` after the first clipped WM output state |
 | `home` | `{}` | `{}` after WM acknowledgement of Home |
-| `home.node` | `{}` | `{}` after WM applies the internal Default Node from Home |
+| `home.node` | `{}` | Legacy WM entry. A WM with Home markers rejects it. |
 | `overview` | `{}` | `{}` after selecting Home (legacy alias) |
 | `map.show` / `map.hide` | `{}` | `unsupported` error for the retired visibility control |
 | `layout` | `{"domain":"Dev","mode":"float"}` | `{}` after applying the mode in the currently selected Node. Use `"mode":"stage"` for Stage. With `"mode":"flow"`, optional `"restore_flow":true` restores the Node’s last acknowledged Flow orientation when leaving Stage. |
@@ -54,6 +54,13 @@ assignment cannot be confirmed by WM, return `assignment_view_unknown`;
 refresh the snapshot to read current membership. An oversized
 snapshot or full subscription limit returns `snapshot_too_large` or
 `subscription_limit`; the server does not send partial snapshots.
+
+In a session advertised by `ready_home_markers`, `assign` can include
+`"from_home":true`. Use it from acknowledged Home with a mapped unassigned
+window. The first dock is sent to the WM as `docked SERIAL ID`. The window
+record includes `"home_marker":true` to indicate that its individual
+minimize action returns to Home. The named Node stays assigned. In these
+sessions, `focus.window` rejects an unassigned window.
 
 ## Snapshot and event stream
 

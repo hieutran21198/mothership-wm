@@ -36,6 +36,7 @@ type wmPeer struct {
 	returnInbox   bool
 	shortcuts     bool
 	windowFocus   bool
+	homeMarkers   bool
 	done          chan struct{}
 	applied       chan struct{}
 	pending       uint64
@@ -155,16 +156,17 @@ func (d *desktop) event(w *wmPeer, a []string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if !w.ready {
-		if len(a) != 1 || (a[0] != "ready" && a[0] != "ready_home" && a[0] != "ready_views" && a[0] != "ready_handoff" && a[0] != "ready_default_node" && a[0] != "ready_return_inbox" && a[0] != "ready_shortcuts" && a[0] != "ready_node_parity" && a[0] != "ready_window_focus") {
+		if len(a) != 1 || (a[0] != "ready" && a[0] != "ready_home" && a[0] != "ready_views" && a[0] != "ready_handoff" && a[0] != "ready_default_node" && a[0] != "ready_return_inbox" && a[0] != "ready_shortcuts" && a[0] != "ready_node_parity" && a[0] != "ready_window_focus" && a[0] != "ready_home_markers") {
 			return false
 		}
 		// WM registers before serving any Wayland clients: its initial snapshot is empty.
-		w.windowFocus = a[0] == "ready_window_focus"
+		w.homeMarkers = a[0] == "ready_home_markers"
+		w.windowFocus = w.homeMarkers || a[0] == "ready_window_focus"
 		w.defaultLayout = w.windowFocus || a[0] == "ready_node_parity"
 		w.shortcuts = w.defaultLayout || a[0] == "ready_shortcuts"
 		w.returnInbox = w.shortcuts || a[0] == "ready_return_inbox"
-		w.defaultNode = w.returnInbox || a[0] == "ready_default_node"
-		w.handoff = w.defaultNode || a[0] == "ready_handoff"
+		w.defaultNode = !w.homeMarkers && (w.returnInbox || a[0] == "ready_default_node")
+		w.handoff = w.homeMarkers || w.defaultNode || a[0] == "ready_handoff"
 		w.views = w.handoff || a[0] == "ready_views"
 		w.home = w.views || a[0] == "ready_home"
 		w.ready = d.service.Ready(w.session, w.home)
@@ -303,18 +305,26 @@ func (d *desktop) deleteNode(name string, force bool) error {
 	return err
 }
 
-func (d *desktop) assign(session string, id uint64, name string) error {
+func (d *desktop) assign(b domainipc.AssignBody) error {
 	d.controlMu.Lock()
 	defer d.controlMu.Unlock()
 	d.mu.Lock()
-	change, err := d.service.Assign(session, id, name)
+	assign := d.service.Assign
+	if b.FromHome {
+		assign = d.service.AssignFromHome
+	}
+	change, err := assign(b.Session, b.WindowID, b.Domain)
 	w := d.wm
 	if err != nil || (!change.FirstAssignment && !change.RefreshNamed) || w == nil || !w.home {
 		d.mu.Unlock()
 		return err
 	}
 	ack := d.beginApply(w, nil)
-	packet := fmt.Sprintf("assigned %d %d", ack.serial, id)
+	op := "assigned"
+	if b.FromHome && w.homeMarkers {
+		op = "docked"
+	}
+	packet := fmt.Sprintf("%s %d %d", op, ack.serial, b.WindowID)
 	if change.RefreshNamed {
 		packet += " project"
 		for _, member := range change.Members {
@@ -412,6 +422,9 @@ func (d *desktop) focusWindow(session string, id uint64) error {
 		return errors.New("WM does not support focusing a window")
 	}
 	if name == "" {
+		if w.homeMarkers {
+			return errors.New("Move this window to a Node before opening it")
+		}
 		return d.defaultNodeLocked(id)
 	}
 	return d.focusViewLocked(name, 0, id)

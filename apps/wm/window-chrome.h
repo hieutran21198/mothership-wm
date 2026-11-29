@@ -8,6 +8,7 @@ struct wlr_scene_node;
 struct wlr_scene_tree;
 struct window_chrome;
 struct window_resize_preview;
+struct window_return_preview;
 
 enum {
 	WINDOW_CHROME_TOP=44, WINDOW_CHROME_BOTTOM=28, WINDOW_CHROME_EDGE=12,
@@ -16,6 +17,7 @@ enum {
 	WINDOW_CONTENT_BOTTOM=WINDOW_CHROME_BOTTOM+WINDOW_CONTENT_PAD,
 	WINDOW_CONTENT_EDGE=WINDOW_CHROME_EDGE+WINDOW_CONTENT_PAD,
 	WINDOW_PIN_TILE_CUT=4,
+	WINDOW_RETURN_PAD=10, WINDOW_RETURN_FOOTER=40,
 };
 
 enum window_chrome_hit {
@@ -26,6 +28,7 @@ enum window_chrome_hit {
 	WINDOW_CHROME_MINIMIZE,
 	WINDOW_CHROME_CLOSE,
 	WINDOW_CHROME_RESIZE,
+	WINDOW_CHROME_RETURN_MAXIMIZED,
 };
 
 struct window_chrome *window_chrome_create(struct wlr_scene_tree *);
@@ -46,5 +49,15 @@ void window_resize_preview_destroy(struct window_resize_preview *);
 void window_resize_preview_hide(struct window_resize_preview *);
 void window_resize_preview_place(struct window_resize_preview *,
 	const struct wlr_box *original,const struct wlr_box *proposed,int width,int height);
-bool window_chrome_pin_tile(struct wlr_scene_buffer *,int width,int height,double scale);
+void window_resize_preview_band(struct window_resize_preview *,struct wlr_box band,int width,int height);
+bool window_chrome_pin_tile(struct wlr_scene_buffer *,int width,int height,double scale,bool pinned);
+struct window_return_preview *window_return_preview_create(struct wlr_scene_tree *);
+void window_return_preview_destroy(struct window_return_preview *);
+void window_return_preview_hide(struct window_return_preview *);
+bool window_return_preview_owns_node(const struct window_return_preview *,const struct wlr_scene_node *);
+struct wlr_scene_buffer *window_return_preview_place(struct window_return_preview *,
+	const struct wlr_box *,double scale,const char *title,bool hovered);
+enum { PIP_HEADER=28, PIP_PAD=4, PIP_FOOTER=8, PIP_CONTROL=25 };
+bool window_chrome_pip(struct wlr_scene_buffer *,int width,int height,double scale,
+	const char *title,bool movable,bool left,bool has_origin);
 #endif

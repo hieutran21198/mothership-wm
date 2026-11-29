@@ -8,5 +8,6 @@
 /apps/wm/parent-*-client.h
 /apps/wm/parent-*-protocol.c
 /apps/wm/generated-map-pointer.*
+/apps/wm/generated-pip.*
 /apps/panel/generated-map-pointer.*
 /apps/panel/generated-viewporter.*

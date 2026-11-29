@@ -34,7 +34,8 @@ is dismissed it does not retain keyboard focus.
 
 See the
 [Domain deletion rules](../artifacts/domain.md#delete-a-named-node).
-At Home, use `/ nodes delete` or `/ nodes force-delete`. The service guard
+At Home, use `/ nodes delete` or `/ nodes force-delete`. [Turn back](show-center-map.md#f-map-7)
+uses the same normal Delete command. The service guard
 can take manager ownership from a future agent lifecycle integration;
 the current product has no live agent lifecycle provider.
 
@@ -44,7 +45,7 @@ the current product has no live agent lifecycle provider.
 | Check | desktopd | Recheck the current view, live membership and agent management at execution. If a manager blocks deletion, identify the manager so the user can detach it or end its session. Force does not bypass this check. |
 | Move | desktopd → WM | For Force only, clear membership for all live members into Inbox. Wait for WM acknowledgement if the move affects its projection. Do not delete the Node if the move fails or its outcome is unknown. |
 | Delete | desktopd | Persist the removal before reporting success and publish the updated Node catalog. On failure, do not report successful deletion. |
-| Notify | Shell | After a successful Delete or Force Delete from Slash, log one Home · System notification naming the deleted Node. Show the toast only when the current notification setting permits it. |
+| Notify | Shell | After a successful Delete, Force Delete or Turn back, log one Home · System notification naming the deleted Node. Show the toast only when the current notification setting permits it. |
 
 ### F-COMMAND-4
 

@@ -85,7 +85,7 @@ static void method(GDBusConnection *connection,const char *sender,const char *pa
 			g_hash_table_insert(messages,GUINT_TO_POINTER(id),item);
 		}
 		g_clear_handle_id(&item->timer,g_source_remove);
-		// The shell displays a passive preview. Bound live IDs independently
+		// Bound live IDs independently
 		// of the retained history; a client can always send a newer update.
 		item->timer=g_timeout_add(CLAMP(ms>0?ms:5000,100,60000),expiration,item);
 		route_pid(connection,sender,&pid);

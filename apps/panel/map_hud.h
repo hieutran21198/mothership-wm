@@ -1,6 +1,7 @@
 #ifndef MOTHERSHIP_MAP_HUD_H
 #define MOTHERSHIP_MAP_HUD_H
 #include <gtk/gtk.h>
+#include "../../internal/wayland/map-tray-frame.h"
 
 enum { MAP_ANIMATION_OFF, MAP_ANIMATION_ON };
 
@@ -10,7 +11,11 @@ gboolean map_hud_arcade_start(void);
 void map_hud_arcade_stop(void);
 void map_hud_arcade_focus(gboolean);
 gboolean map_hud_arcade_key(guint,gboolean);
+void map_hud_pip_home_area(int x,int y,int width,int height);
 void map_hud_viewport(int width,int height,int guide_height,int guide_x,int guide_width);
+void map_hud_tray_corner(enum map_tray_corner corner);
+void map_hud_tray_visibility_handler(void (*changed)(gboolean));
+gboolean map_hud_tray_overlaps_pip(struct map_frame_box box);
 int map_hud_outer_margin(void);
 void map_hud_settings_room(int w,int h,int *inset,int *width,int *height);
 void map_hud_motion(int animation);
@@ -28,12 +33,18 @@ void map_hud_retract(void (*finish)(void));
 void map_hud_pause_route(void);
 void map_hud_allow_route(gboolean enable);
 void map_hud_press(gboolean down,double x,double y);
+gboolean map_hud_window_contact(uint32_t phase,double x,double y);
+void map_hud_window_hover(gboolean valid,double x,double y);
+gboolean map_hud_window_cancel(void);
+void map_hud_window_docked(uint64_t id,int ok);
+void map_hud_home_window_closed(uint64_t id);
 gboolean map_hud_device_key(guint key,GdkModifierType mods);
 void map_hud_device_board_changed(void);
 void map_hud_click(double x,double y,void (*connect)(const char *));
 // The Node Detail Silent running button asks the shell to toggle that Node.
+void map_hud_set_turn_back_handler(void (*activate)(const char *));
 void map_hud_set_stealth_handler(void (*toggle)(const char *));
-void map_hud_configure(const char *, double, const char *, const char *);
+void map_hud_configure(const char *, const char *);
 void map_hud_set_spacing(const char *, int outer, int inner, gboolean frosted);
 int map_hud_set_font(const char *, double);
 void *map_hud_icons_new(void);

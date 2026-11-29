@@ -11,10 +11,10 @@ destination. The WM reconciles the current projection and focus under
 
 | Step | Executor | Operation and outcome |
 | --- | --- | --- |
-| Grab | WM | A primary press on a [preview tray](../system/home-panel.md#node-panel) card in a named Node or the Default Node, on any output width, is held by the WM. A short press stays a click that focuses the window. Once the card has moved 6 px and the pointer is more than 8 px above the tray, the drag becomes a beam and the WM draws the lifted card from its existing thumbnail. Lowering it back into the tray ends the beam; on wide outputs the existing group join still applies there. |
-| Targets | WM → Panel | The WM sends `beam` begin (card center), move, drop and cancel over the private shell protocol (v28), not desktopd. The Panel shows the [Node switcher strip](../system/shell-design.md#node-switcher) titled **MOVE WINDOW TO** as paint only: the Default Node (when enabled) then named Nodes by name, the window's own Node marked **Current**, and Nodes with eight windows dimmed as **Full · 8/8**. Neither can be chosen. |
+| Grab | WM | A primary press on a [preview tray](../system/home-panel.md#node-panel) card in a named Node, on any output width, is held by the WM. A short press stays a click that focuses the window. Once the card has moved 6 px and the pointer is more than 8 px above the tray, the drag becomes a beam and the WM draws the lifted card from its existing thumbnail. Lowering it back into the tray ends the beam; on wide outputs the existing group join still applies there. |
+| Targets | WM → Panel | The WM sends `beam` begin (card center), move, drop and cancel over the private shell protocol (v28), not desktopd. The Panel shows the [Node switcher strip](../system/shell-design.md#node-switcher) titled **MOVE WINDOW TO** as paint only: named Nodes by name, the window's own Node marked **Current**, and Nodes with eight windows dimmed as **Full · 8/8**. Neither can be chosen. |
 | Aim | Panel | The Panel hit-tests its own strip cells against the reported position, highlights one target and draws a dashed cyan beam from the card to it. Keep the rail and app geometry fixed. |
-| Drop | Panel → desktopd → WM | Release on an eligible tile sends `assign`, or `unassign` for the Default Node. Release elsewhere, **Esc**, focus loss or a lost grab cancels: the strip closes and the window stays. |
+| Drop | Panel → desktopd → WM | Release on an eligible tile sends `assign`, to the target Node. Release elsewhere, **Esc**, focus loss or a lost grab cancels: the strip closes and the window stays. |
 | Keys | WM → Panel → desktopd → WM | **Meta + Shift + number** on a focused app window in a Node assigns it to the Node with that number key. Number 1 clears membership into Inbox. The number group follows the 1–9 / F1–F9 shortcut setting. A missing slot changes nothing and records a System notice, like a missing Win + number. |
 | Settle | WM and Panel | After acknowledgement, the window leaves the current projection, the tray closes the gap and focus moves under the existing rule. With motion on, the card follows the beam into the target for about 180 ms. |
 
@@ -23,8 +23,8 @@ destination. The WM reconciles the current projection and focus under
 In Node Ops with three windows, drag the middle card up to Research and
 release. The window moves to Research and stays open. Ops keeps the other
 two, focus goes to a remaining window and the view stays on Ops. Enter
-Research: the window is there. Repeat from the Default Node to triage an
-Inbox window. A short click on a card still only focuses it.
+Research: the window is there. A short click on a card still only focuses it.
+Use the [Home marker flow](use-home-inbox.md) to dock an unassigned window.
 
 ### F-BEAM-2
 

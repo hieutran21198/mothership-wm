@@ -214,16 +214,44 @@ type Assignment struct {
 }
 
 func (s *Service) Assign(sessionID string, id uint64, name string) (Assignment, error) {
+	return s.assign(sessionID, id, name, false)
+}
+
+func (s *Service) AssignFromHome(sessionID string, id uint64, name string) (Assignment, error) {
+	return s.assign(sessionID, id, name, true)
+}
+
+func (s *Service) assign(sessionID string, id uint64, name string, fromHome bool) (Assignment, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.ready {
 		return Assignment{}, ErrUnavailable
 	}
 	before := s.active.Get(id)
+	if fromHome {
+		if s.active.ID != sessionID {
+			return Assignment{}, domain.ErrStaleSession
+		}
+		if before.ID == 0 || !before.Mapped {
+			return Assignment{}, domain.ErrUnknownWindow
+		}
+		if !s.selection.onHome() {
+			return Assignment{}, errors.New("Open Home to dock a window")
+		}
+		if before.HomeMarker && before.Domain == name {
+			return Assignment{}, nil
+		}
+		if before.Domain != "" {
+			return Assignment{}, errors.New("Dock an unassigned window")
+		}
+	}
 	if err := s.names.Assign(s.active, sessionID, id, name); err != nil {
 		return Assignment{}, err
 	}
 	after := s.active.Get(id)
+	if fromHome {
+		after = s.active.MarkHomeWindow(id)
+	}
 	if after == before {
 		return Assignment{}, nil
 	}

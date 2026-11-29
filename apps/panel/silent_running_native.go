@@ -41,7 +41,7 @@ func applySilentView(view string) {
 	if ended && held > 0 && showToast(preferences.toastMode, view, view) {
 		displayedBusNotice = 0
 		cNoticeStrings([]string{view, sourceLabel(view), "System", "Silent running ended", silentDigest(held)}, func(s []*C.char) {
-			C.notice_show(s[0], s[1], s[2], s[3], s[4])
+			C.notice_show(0, s[0], s[1], s[2], s[3], s[4])
 		})
 	}
 }

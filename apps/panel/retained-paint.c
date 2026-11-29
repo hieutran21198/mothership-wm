@@ -14,17 +14,18 @@ typedef struct {
 	GskPath *frame;
 	int margin;
 	int last_w,last_h,last_margin;
+	enum map_tray_corner tray,last_tray;
 	gboolean contain,frost,blur_attempted;
 } RetainedPaint;
 
 typedef struct { GtkWidgetClass parent_class; } RetainedPaintClass;
 G_DEFINE_TYPE(RetainedPaint,retained_paint,GTK_TYPE_WIDGET)
 
-static GskPath *outline(int w,int h,int margin,double pad) {
+static GskPath *outline(int w,int h,int margin,double pad,enum map_tray_corner tray) {
 	cairo_surface_t *surface=cairo_recording_surface_create(CAIRO_CONTENT_ALPHA,NULL);
 	cairo_t *cr=cairo_create(surface);
 	struct map_frame_box box=map_frame_layout(w,h,margin);
-	map_frame_outline(cr,box.x,box.y,box.width,box.height,pad);
+	map_frame_outline_tray(cr,box.x,box.y,box.width,box.height,pad,tray);
 	cairo_path_t *shape=cairo_copy_path(cr);
 	GskPathBuilder *b=gsk_path_builder_new();
 	gsk_path_builder_add_cairo_path(b,shape);
@@ -36,10 +37,11 @@ static GskPath *outline(int w,int h,int margin,double pad) {
 
 static void paths(RetainedPaint *p,int w,int h,int margin) {
 	if (p->frame && p->last_w==w && p->last_h==h &&
-			p->last_margin==margin) return;
+			p->last_margin==margin && p->last_tray==p->tray) return;
 	g_clear_pointer(&p->frame,gsk_path_unref);
-	p->frame=outline(w,h,margin,.5);
+	p->frame=outline(w,h,margin,.5,p->tray);
 	p->last_w=w;p->last_h=h;p->last_margin=margin;
+	p->last_tray=p->tray;
 }
 
 static void image_released(gpointer p) { cairo_surface_destroy(p); }
@@ -155,10 +157,10 @@ void retained_wallpaper_source(GtkWidget *widget,cairo_surface_t *image,gboolean
 	gtk_widget_queue_draw(widget);
 }
 
-void retained_wallpaper_update(GtkWidget *widget,gboolean frost,int margin) {
+void retained_wallpaper_update(GtkWidget *widget,gboolean frost,int margin,enum map_tray_corner tray) {
 	if(!widget) return;
 	RetainedPaint *p=(RetainedPaint *)widget;
-	p->frost=frost;p->margin=margin;
+	p->frost=frost;p->margin=margin;p->tray=tray;
 	prepare_frost(p);
 	gtk_widget_queue_draw(widget);
 }

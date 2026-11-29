@@ -1,40 +1,63 @@
-# Open Home and use Inbox
+# Assign a window from Home
 
-Supports [Use Home to find unassigned windows](../goals/use-home-inbox.md).
-Home is the shell, not a named Domain. The internal Default Node renders the
-[Inbox membership](../artifacts/domain.md#home-and-inbox) when foregrounded.
+Supports [Use Home to dock unassigned windows](../goals/use-home-inbox.md).
+[Home and Inbox](../artifacts/domain.md#home-and-inbox) owns the membership
+rules. The [Home fleet UI](../system/center-map-ui.md#home-window-markers)
+owns marker appearance and placement.
 
 | Step | Executor | Operation and outcome |
 | --- | --- | --- |
-| Start | WM → desktopd | Start managed sessions at Home. Standalone WM remains unchanged. |
-| Map | WM → desktopd | A live, mapped unassigned window is in Inbox. Keep it off other projections. An explicit Home launcher may foreground the Default Node. |
-| Enter | Panel → desktopd → WM | **W** from focused Home with no other overlay opens the enabled Default Node. Apply its last acknowledged [Node layout](view-node-layouts.md#f-view-2), or Flow on first entry. Restore last valid focus. |
-| Assign | Local client → desktopd → WM | Assign the exact live Window to an existing named Domain. Remove it from Inbox, without changing the active workspace. |
-| Leave | WM → Panel → desktopd → WM | Bare **Meta** release from a focused app or Default Node returns to Home. A Meta chord, interrupted tap, or another mode is not this action. Keep windows alive and preserve their layout. |
+| Map | WM → desktopd → Panel | A live mapped window without a named Node appears as an independent marker in the Home frame. The WM keeps the window alive and off named projections. |
+| Preview | Panel → WM | Hover or select a marker to show the existing application buffer. A short click on an unassigned marker selects it for docking. |
+| Dock | Panel → desktopd → WM | Drag to a named ship or select that ship after selecting the marker. The service validates the exact live window and destination. On acknowledgement, the icon flies into the ship and disappears. With motion off, remove it immediately. Leave Home selected. |
+| Open | Panel → desktopd → WM | Connect to the named Node and open its window. Restore a minimized window through the Node’s Preview Tray or [window search](search-windows.md#connect-to-a-window). |
+| Minimize | WM → Panel → desktopd → WM | Minimizing a docked window returns to Home. The live window retains its Node assignment and geometry. Bare **Meta** also returns to Home. |
 
 ### F-HOME-1
 
-Start a managed session. Open two unassigned native windows without using the
-Home launcher; they remain live and listed but do not appear on Home. Press
-W and check both framed windows use Flow. Click a preview or use Alt+Tab
-to focus the intended window without moving it out of Inbox. In Node
-Panel Settings, select Stage and then return to Flow. The same focus,
-maximize/restore and close rules apply as in a named Node. On Home the Mothership hull opens Default Node Detail.
-A host compositor may reserve physical Meta or Alt+Tab before Mothership sees it.
+With Home selected, launch two native windows, including two from the same
+app. Both get distinct markers in open space with the app's installed icon.
+Move the pointer to one or click it. See that window's preview and check
+that it receives no keyboard focus. Resize the output and check the markers
+stay inside the frame. There is no Default Node workspace or shortcut.
 
 ### F-HOME-2
 
-Assign an Inbox window to a named Domain. Its exact live window leaves the
-Default Node, not other windows or the whole Node. New unassigned windows do not
-appear or take focus in a named Domain. A named `Home` or `Main` is distinct
-and uses the same rules as other named Domains.
+Drag a marker to Dev. The line follows the pointer and ends at Dev's
+highlight ring when the pointer reaches the ship or its label. Eligible
+ships light up and their positions hold with the
+[window grab feedback](../system/center-map-ui.md#window-grab-feedback).
+Release.
+The line clears. After acknowledgement, one icon flies to Dev, shrinks
+and disappears. Repeat by clicking a marker and then a ship. The same
+window enters the destination Node while Home stays open. An empty-space
+drop, Escape, focus loss while
+aiming, or a rejected assignment leaves the marker unassigned. A new
+unassigned window never interrupts a selected named Node.
 
 ### F-HOME-3
 
-Tap bare Meta; the shell shows Home without redirecting input back to an app.
-Re-enter with W and check that the remembered layout, window order and focus are restored. A named Node keeps its own mode.
-Close the last-focused app while hidden and re-enter: use another eligible
-window or leave focus clear. Hold Meta with another key, or change host focus
-mid-tap: do not return Home. W in an app is an ordinary key. Set
-`"home": {"default_node": false}` in the sparse user config, then R on Home; W no longer enters, and live Inbox windows stay available for explicit
-assignment. Re-enable and repeat. Only a WM acknowledgement changes selection.
+Enter Dev and type in the assigned window. Minimize it and check Home returns
+with Dev still owning the window. Reopen it in Dev and verify its contents
+and keyboard input. A whole-group minimize follows the existing Node group
+behavior.
+
+### F-HOME-4
+
+Start dragging an unassigned window marker. Once it crosses the existing
+drag threshold, the Panel shows the [Void target](../system/center-map-ui.md#void-drop-target).
+A click on the marker still selects it for docking.
+
+Release inside the aperture. The Panel clears the drag and asks the WM
+to close the exact live unassigned window. The WM uses the application's
+normal close request. Keep the marker until the window unmaps. If the
+app needs input to close, the window stays available to dock and open.
+Home stays selected.
+
+Check with two windows from one app. Aim at the Void, move away, then
+return and release inside it. Only the grabbed window receives a close
+request. Repeat with a window that keeps itself open on close. Its marker
+remains. Check that Escape, focus loss, a drop outside the aperture and
+a stale window ID never close a window. Dock another marker at a named
+ship. Compare the full Home view and aperture detail at 100% and 150%,
+with Motion Off and on.

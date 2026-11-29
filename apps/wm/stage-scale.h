@@ -17,6 +17,7 @@ struct stage_scale {
 	struct {
 		struct wlr_scene_buffer *buffer;
 		struct wlr_box box;
+		struct wlr_fbox source;
 	} layers[STAGE_SCALE_LAYERS];
 	int count;
 	bool failed, has_surface;
@@ -29,6 +30,7 @@ bool stage_scale_capture(struct stage_scale *,struct wlr_scene_tree *parent,
 	struct wlr_surface *owned_surface,struct owned_preview *owned);
 void stage_scale_draw(struct stage_scale *,struct wlr_box thumbnail,double amount);
 void stage_scale_draw_box(struct stage_scale *,struct wlr_box);
+void stage_scale_draw_clip(struct stage_scale *,const struct wlr_box *);
 void stage_scale_clear(struct stage_scale *);
 
 #endif

@@ -1,15 +1,11 @@
-# Use Home to find unassigned windows
+# Use Home to dock unassigned windows
 
-Tracking: [GitHub issue #5](https://github.com/hieutran21198/mothership-wm/issues/5).
-
-A developer can return to live, unassigned windows without creating a
-Domain. The shell opens on Home. The internal Default Node provides the same framed layouts as named Nodes for unassigned windows.
+A Mothership user can find a new window in open space on Home, choose where
+to work with it, and return to the map without closing it or losing its Node.
 
 | Criterion | Observable success | Proven by |
 | --- | --- | --- |
-| G-HOME-1 | Home initially owns the shell. W enters the internal framed Flow or Stage view for the Inbox windows. | [F-HOME-1](../flows/use-home-inbox.md#f-home-1) |
-| G-HOME-2 | Explicit assignment removes the window from Inbox. A new unassigned window does not interrupt a selected named Domain; an empty named Domain stays empty. | [F-HOME-2](../flows/use-home-inbox.md#f-home-2) |
-| G-HOME-3 | Meta returns to Home without closing apps. Re-entering restores the selected layout, window order and eligible focus. WM acknowledgement confirms the change. | [F-HOME-3](../flows/use-home-inbox.md#f-home-3) |
-
-Builds on [Domain views](focus-domain.md) and [local event delivery](stream-desktopd-state.md).
-No named Node changes, new general switcher, agent seats, new app sandbox or persistent grouping.
+| G-HOME-1 | Every mapped, unassigned window has its own compact marker in the Home frame. The marker previews the window without giving it focus. | [F-HOME-1](../flows/use-home-inbox.md#f-home-1) |
+| G-HOME-2 | A drag or click-to-assign gesture docks the exact window at a named Node. The marker flies to the ship and disappears after acknowledgement when motion is enabled. | [F-HOME-2](../flows/use-home-inbox.md#f-home-2) |
+| G-HOME-3 | Open an assigned window in its Node, minimize it back to Home, and reopen the same live window in the Node. | [F-HOME-3](../flows/use-home-inbox.md#f-home-3) |
+| G-HOME-4 | Drop a grabbed window marker into the Void to request a normal close for that window from Home. | [F-HOME-4](../flows/use-home-inbox.md#f-home-4) |

@@ -44,7 +44,7 @@ func TestUserConfigPathSparseAndExplicitValues(t *testing.T) {
 	p := loadPanelPreferences(panelConfigPaths{path, legacy, theme, wall}, strictPreferenceWarnings(t))
 	if p.usedLegacy || p.settings.Animation != 0 || p.settings.InnerPadding != 0 || p.settings.Frosted || p.settings.ShowFPS ||
 		p.settings.OuterMargin != defaultMapMargin || p.settings.PanSpeedOverride != 150 ||
-		p.theme.Opacity != 0 || p.theme.FontFamily != "Monospace" || p.theme.PanSpeed != 135 ||
+		p.theme.FontFamily != "Monospace" || p.theme.PanSpeed != 135 ||
 		p.theme.Icons["Dev"] != "dev.svg" || p.iconSource != theme ||
 		p.wallpaper.Mode != "contain" || p.wallpaper.Path != "dev-wallpaper.png" || p.wallpaperSource != wall {
 		t.Fatalf("unexpected effective configuration: %+v", p)

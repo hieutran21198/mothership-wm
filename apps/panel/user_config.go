@@ -28,7 +28,6 @@ type panelPreferences struct {
 	wallpaperSource string
 	settingsBase    mapSettings
 	usedLegacy      bool
-	homeWidth       int
 	cursorSize      int
 	homeGuide       bool
 	nodeGuide       bool
@@ -49,7 +48,7 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 	base := defaultMapSettings(theme.BorderColor)
 	p := panelPreferences{
 		theme: theme, settings: base, wallpaper: wall, iconSource: paths.theme,
-		wallpaperSource: paths.wallpaper, settingsBase: base, homeWidth: defaultHomeWidth, cursorSize: userconfig.CursorSizeDefault, homeGuide: true, nodeGuide: true, nodePreviewZoom: defaultPreviewZoom, nodeHoverZoom: defaultHoverZoom, defaultNode: true,
+		wallpaperSource: paths.wallpaper, settingsBase: base, cursorSize: userconfig.CursorSizeDefault, homeGuide: true, nodeGuide: true, nodePreviewZoom: defaultPreviewZoom, nodeHoverZoom: defaultHoverZoom, defaultNode: true,
 	}
 	doc, exists, err := userconfig.Read(paths.user)
 	if err != nil {
@@ -70,7 +69,6 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 		return p
 	}
 
-	p.homeWidth = loadHomeWidth(doc, warn)
 	p.cursorSize = userconfig.CursorSize(doc)
 	p.homeGuide = loadHomeGuide(doc, warn)
 	if node, err := doc.Child("node_panel"); err != nil {
@@ -183,6 +181,7 @@ func patchMapSettings(dst userconfig.Object, before, after mapSettings) error {
 		{"animation", before.Animation, after.Animation},
 		{"show_fps", before.ShowFPS, after.ShowFPS},
 		{"pan_speed_percent", before.PanSpeedOverride, after.PanSpeedOverride},
+		{"tray_corner", before.TrayCorner, after.TrayCorner},
 	} {
 		if field.before == field.after {
 			continue

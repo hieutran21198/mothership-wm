@@ -65,17 +65,24 @@ static bool group_member(const struct window_chrome *c) {
 }
 
 static int first_control(const struct window_chrome *c) {
-	return c->small_actions?(c->minimize?2:3):c->float_action?0:1;
+	return c->small_actions?(c->minimize?2:1):c->float_action?0:1;
 }
 
 static struct wlr_box control(const struct window_chrome *c,int index) {
-	const int first=first_control(c),count=4-first,gap=(count-1)*BUTTON_GAP;
+	const int first=first_control(c);
 	if(index<first) return (struct wlr_box){0};
+	int count=4-first,position=index-first;
+	if(group_member(c)) {
+		if(index==2)return (struct wlr_box){0};
+		count=2;
+		position=index==3?1:0;
+	}
+	const int gap=(count-1)*BUTTON_GAP;
 	const int room=c->w-2*BUTTON_EDGE-gap;
 	if(room<count*BUTTON_MIN) return (struct wlr_box){0};
 	const int cap=room/count,size=cap<BUTTON_MAX?cap:BUTTON_MAX;
 	const int base=c->w-BUTTON_EDGE-count*size-gap;
-	return (struct wlr_box){base+(index-first)*(size+BUTTON_GAP),
+	return (struct wlr_box){base+position*(size+BUTTON_GAP),
 		CONTROL_CENTER_Y-size/2,size,size};
 }
 
@@ -301,14 +308,19 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 	path(cr,p,8);
 	cairo_save(cr);
 	cairo_clip(cr);
-	// The retained strips never cover the app rectangle. Translucent ink
-	// lets the compositor supply a backdrop without a separate window surface.
-	cairo_set_source_rgba(cr,.023,.069,.104,member?.49:.57);
-	cairo_paint(cr);
+	// Members show the shared Group backdrop through their bezels.
+	if(!member) {
+		cairo_set_source_rgba(cr,.023,.069,.104,.57);
+		cairo_paint(cr);
+		if(strip==TOP || strip==BOTTOM) {
+			double top=strip==TOP?0:c->h-WINDOW_CHROME_BOTTOM;
+			int height=strip==TOP?WINDOW_CHROME_TOP:WINDOW_CHROME_BOTTOM;
+			cairo_rectangle(cr,0,top,c->w,height);
+			cairo_set_source_rgba(cr,.038,.097,.128,.42);
+			cairo_fill(cr);
+		}
+	}
 	if(strip==TOP) {
-		cairo_rectangle(cr,0,0,c->w,WINDOW_CHROME_TOP);
-		cairo_set_source_rgba(cr,.038,.097,.128,member?.35:.42);
-		cairo_fill(cr);
 		cairo_set_source_rgba(cr,.31,.59,.68,member?.14:.25);
 		cairo_set_line_width(cr,.75);
 		cairo_move_to(cr,WINDOW_CHROME_EDGE,WINDOW_CHROME_TOP-.5);
@@ -317,9 +329,6 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 	} else if(strip==BOTTOM) {
 		// The footer mirrors the header band and its separator.
 		const double top=c->h-WINDOW_CHROME_BOTTOM;
-		cairo_rectangle(cr,0,top,c->w,WINDOW_CHROME_BOTTOM);
-		cairo_set_source_rgba(cr,.038,.097,.128,member?.35:.42);
-		cairo_fill(cr);
 		cairo_set_source_rgba(cr,.31,.59,.68,member?.14:.25);
 		cairo_set_line_width(cr,.75);
 		cairo_move_to(cr,WINDOW_CHROME_EDGE,top+.5);
@@ -369,7 +378,7 @@ static struct chrome_pixels *finish_pixels(cairo_t *cr,cairo_surface_t *img,int 
 	return pixels;
 }
 
-bool window_chrome_pin_tile(struct wlr_scene_buffer *scene,int width,int height,double scale) {
+bool window_chrome_pin_tile(struct wlr_scene_buffer *scene,int width,int height,double scale,bool pinned) {
 	int w=(int)ceil(width*scale),h=(int)ceil(height*scale);
 	cairo_surface_t *image=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,w,h);
 	cairo_t *cr=cairo_create(image);
@@ -388,7 +397,7 @@ bool window_chrome_pin_tile(struct wlr_scene_buffer *scene,int width,int height,
 	cairo_stroke(cr);
 	cairo_set_source_rgb(cr,.90,.68,.39);
 	cairo_set_line_width(cr,1.35);
-	for(int x=5;x<13 && x+2<width-1;x+=4) {
+	for(int x=5;pinned && x<13 && x+2<width-1;x+=4) {
 		cairo_move_to(cr,x,5);
 		cairo_line_to(cr,x+2,3);
 	}
@@ -399,6 +408,143 @@ bool window_chrome_pin_tile(struct wlr_scene_buffer *scene,int width,int height,
 	wlr_buffer_drop(&pixels->buffer);
 	wlr_scene_buffer_set_dest_size(scene,width,height);
 	return true;
+}
+
+enum { RETURN_CUT=8 };
+
+struct window_return_preview {
+	struct wlr_scene_tree *tree;
+	struct wlr_scene_buffer *face,*image;
+	int width,height;
+	double scale;
+	char *title;
+	bool hovered;
+};
+
+static bool return_preview_accepts_input(struct wlr_scene_buffer *buffer,double *x,double *y) {
+	const struct window_return_preview *preview=buffer->node.data;
+	const double dx=fmin(*x,preview->width-*x);
+	const double dy=fmin(*y,preview->height-*y);
+	return dx+dy>=RETURN_CUT;
+}
+
+struct window_return_preview *window_return_preview_create(struct wlr_scene_tree *parent) {
+	struct window_return_preview *preview=calloc(1,sizeof(*preview));
+	if(!preview) return NULL;
+	preview->tree=wlr_scene_tree_create(parent);
+	if(preview->tree) {
+		preview->face=wlr_scene_buffer_create(preview->tree,NULL);
+		preview->image=wlr_scene_buffer_create(preview->tree,NULL);
+	}
+	if(!preview->face || !preview->image) {
+		window_return_preview_destroy(preview);
+		return NULL;
+	}
+	wlr_scene_node_lower_to_bottom(&preview->tree->node);
+	wlr_scene_node_set_enabled(&preview->tree->node,false);
+	preview->face->node.data=preview;
+	preview->face->point_accepts_input=return_preview_accepts_input;
+	return preview;
+}
+
+void window_return_preview_destroy(struct window_return_preview *preview) {
+	if(!preview) return;
+	if(preview->tree) wlr_scene_node_destroy(&preview->tree->node);
+	free(preview->title);
+	free(preview);
+}
+
+void window_return_preview_hide(struct window_return_preview *preview) {
+	if(!preview || !preview->tree->node.enabled) return;
+	wlr_scene_node_set_enabled(&preview->tree->node,false);
+	if(preview->image->buffer) wlr_scene_buffer_set_buffer(preview->image,NULL);
+}
+
+bool window_return_preview_owns_node(const struct window_return_preview *preview,
+		const struct wlr_scene_node *node) {
+	return preview && node->parent==preview->tree;
+}
+
+static void return_preview_labels(cairo_t *cr,int width,int bottom,const char *title) {
+	gchar *line=g_utf8_make_valid(title,-1);
+	for(char *cursor=line;*cursor;cursor++)
+		if(*cursor=='\n' || *cursor=='\r' || *cursor=='\t') *cursor=' ';
+	PangoLayout *layout=pango_cairo_create_layout(cr);
+	PangoFontDescription *font=pango_font_description_new();
+	pango_font_description_set_family(font,"Chakra Petch,Sans");
+	pango_font_description_set_weight(font,PANGO_WEIGHT_SEMIBOLD);
+	pango_font_description_set_absolute_size(font,13*PANGO_SCALE);
+	pango_layout_set_font_description(layout,font);
+	pango_layout_set_single_paragraph_mode(layout,TRUE);
+	pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
+	pango_layout_set_width(layout,(width-2*WINDOW_RETURN_PAD)*PANGO_SCALE);
+	pango_layout_set_text(layout,line,-1);
+	ink(cr,0xdceef6);
+	cairo_move_to(cr,WINDOW_RETURN_PAD,bottom-WINDOW_RETURN_FOOTER+5);
+	pango_cairo_show_layout(cr,layout);
+	pango_font_description_set_absolute_size(font,11*PANGO_SCALE);
+	pango_layout_set_font_description(layout,font);
+	pango_layout_set_text(layout,"Return to maximized ↗",-1);
+	ink(cr,0x9ce3eb);
+	cairo_move_to(cr,WINDOW_RETURN_PAD,bottom-WINDOW_RETURN_FOOTER+22);
+	pango_cairo_show_layout(cr,layout);
+	pango_font_description_free(font);
+	g_object_unref(layout);
+	g_free(line);
+}
+
+static struct chrome_pixels *draw_return_preview(int width,int height,double scale,
+		const char *title,bool hovered) {
+	const int w=ceil(width*scale),h=ceil(height*scale);
+	cairo_surface_t *image=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,w,h);
+	cairo_t *cr=cairo_create(image);
+	cairo_scale(cr,(double)w/width,(double)h/height);
+	const double left=.5,top=.5,right=width-.5,bottom=height-.5;
+	const double cut=RETURN_CUT-.5*(2-M_SQRT2);
+	const struct point points[]={
+		{left+cut,top},{right-cut,top},{right,top+cut},{right,bottom-cut},
+		{right-cut,bottom},{left+cut,bottom},{left,bottom-cut},{left,top+cut},
+	};
+	path(cr,points,sizeof(points)/sizeof(points[0]));
+	cairo_set_source_rgba(cr,.067,.118,.17,.96);
+	cairo_fill_preserve(cr);
+	ink(cr,hovered?0x68e4ee:0x507185);
+	cairo_set_line_width(cr,1);
+	cairo_stroke(cr);
+	const int pad=WINDOW_RETURN_PAD;
+	ink(cr,0x1e3444);
+	cairo_rectangle(cr,pad,pad,width-2*pad,height-pad-WINDOW_RETURN_FOOTER);
+	cairo_fill(cr);
+	return_preview_labels(cr,width,height,title);
+	return finish_pixels(cr,image,w,h);
+}
+
+struct wlr_scene_buffer *window_return_preview_place(struct window_return_preview *preview,
+		const struct wlr_box *box,double scale,const char *title,bool hovered) {
+	if(!preview) return NULL;
+	if(preview->width!=box->width || preview->height!=box->height ||
+			preview->scale!=scale || preview->hovered!=hovered ||
+			!preview->title || strncmp(preview->title,title,4096)!=0) {
+		char *name=strndup(title,4096);
+		if(!name) return NULL;
+		struct chrome_pixels *pixels=draw_return_preview(box->width,box->height,scale,name,hovered);
+		if(!pixels) {
+			free(name);
+			return NULL;
+		}
+		wlr_scene_buffer_set_buffer(preview->face,&pixels->buffer);
+		wlr_buffer_drop(&pixels->buffer);
+		wlr_scene_buffer_set_dest_size(preview->face,box->width,box->height);
+		free(preview->title);
+		preview->title=name;
+		preview->width=box->width;
+		preview->height=box->height;
+		preview->scale=scale;
+		preview->hovered=hovered;
+	}
+	wlr_scene_node_set_position(&preview->tree->node,box->x,box->y);
+	wlr_scene_node_set_enabled(&preview->tree->node,true);
+	return preview->image;
 }
 
 static struct chrome_pixels *draw_strip(struct window_chrome *c,struct wlr_box box,int slot) {
@@ -685,6 +831,99 @@ void window_resize_preview_place(struct window_resize_preview *preview,
 		wlr_scene_node_set_position(&preview->marks[i]->node,
 			proposed->x+((i&1)?proposed->width-RESIZE_MARK:0),
 			proposed->y+((i&2)?proposed->height-RESIZE_MARK:0));
+		wlr_scene_node_set_enabled(&preview->marks[i]->node,true);
 	}
 	wlr_scene_node_set_enabled(&preview->tree->node,true);
+}
+
+void window_resize_preview_band(struct window_resize_preview *preview,struct wlr_box band,
+		int width,int height) {
+	struct wlr_box visible;
+	if(!wlr_box_intersection(&visible,&band,&(struct wlr_box){0,0,width,height})) {
+		window_resize_preview_hide(preview);
+		return;
+	}
+	cairo_rectangle_int_t rect={visible.x,visible.y,visible.width,visible.height};
+	cairo_region_t *region=cairo_region_create_rectangle(&rect);
+	place_resize_stripes(preview,region);
+	cairo_region_destroy(region);
+	for(int i=0;i<4;i++) wlr_scene_node_set_enabled(&preview->marks[i]->node,false);
+	wlr_scene_node_set_enabled(&preview->tree->node,true);
+}
+
+bool window_chrome_pip(struct wlr_scene_buffer *target,int width,int height,double scale,
+		const char *title,bool movable,bool left,bool has_origin) {
+	int pw=ceil(width*scale),ph=ceil(height*scale);
+	cairo_surface_t *image=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,pw,ph);
+	cairo_t *cr=cairo_create(image);
+	cairo_scale(cr,(double)pw/width,(double)ph/height);
+	const double cut=6,in=.65,w=width-in,h=height-in;
+	const struct point contour[]={{cut,in},{w-cut,in},{w,cut},{w,h-cut},
+		{w-cut,h},{cut,h},{in,h-cut},{in,cut}};
+	path(cr,contour,8);
+	cairo_set_source_rgb(cr,.04,.08,.12);
+	cairo_fill(cr);
+	cairo_set_source_rgb(cr,.64,.80,.85);
+	cairo_set_line_width(cr,1.15);
+	for(int i=0;i<4;i++) {
+		cairo_save(cr);
+		cairo_translate(cr,i&1?width:0,i&2?height:0);
+		cairo_scale(cr,i&1?-1:1,i&2?-1:1);
+		const double diag=cut+in*(sqrt(2.)-1.);
+		cairo_move_to(cr,in,14);cairo_line_to(cr,in,diag);
+		cairo_line_to(cr,diag,in);cairo_line_to(cr,16,in);
+		cairo_stroke(cr);
+		cairo_restore(cr);
+	}
+	cairo_set_source_rgb(cr,.24,.34,.39);
+	cairo_set_line_width(cr,1);
+	cairo_move_to(cr,2,PIP_HEADER-.5);cairo_line_to(cr,width-2,PIP_HEADER-.5);cairo_stroke(cr);
+	cairo_set_source_rgb(cr,.79,.87,.90);
+	const double y=PIP_HEADER*.5,x=width-PIP_CONTROL*.5;
+	cairo_move_to(cr,x-3,y-3);cairo_line_to(cr,x+3,y+3);
+	cairo_move_to(cr,x+3,y-3);cairo_line_to(cr,x-3,y+3);
+	cairo_stroke(cr);
+	if(has_origin) {
+		double o=x-PIP_CONTROL;
+		cairo_move_to(cr,o+3,y+4);cairo_line_to(cr,o-4,y+4);
+		cairo_line_to(cr,o-4,y-4);cairo_line_to(cr,o+3,y-4);cairo_line_to(cr,o+3,y-1);
+		cairo_move_to(cr,o+5,y-3);cairo_line_to(cr,o-1,y+3);
+		cairo_line_to(cr,o-1,y-1);
+		cairo_move_to(cr,o-1,y+3);cairo_line_to(cr,o+3,y+3);
+		cairo_stroke(cr);
+	}
+	cairo_rectangle(cr,9,y-4,13,8);cairo_stroke(cr);
+	cairo_rectangle(cr,16,y,4,3);cairo_fill(cr);
+	if(movable) {
+		cairo_save(cr);
+		cairo_translate(cr,left?width-8:8,height-2);
+		cairo_scale(cr,left?1:-1,1);
+		cairo_move_to(cr,-4,0);cairo_line_to(cr,2,-6);
+		cairo_move_to(cr,0,0);cairo_line_to(cr,3,-3);
+		cairo_stroke(cr);
+		cairo_restore(cr);
+	}
+	int text_width=width-28-PIP_CONTROL*(has_origin?2:1);
+	if(text_width>0) {
+		PangoLayout *layout=pango_cairo_create_layout(cr);
+		PangoFontDescription *font=pango_font_description_from_string("Chakra Petch Medium");
+		pango_font_description_set_absolute_size(font,12*PANGO_SCALE);
+		pango_layout_set_font_description(layout,font);
+		pango_layout_set_single_paragraph_mode(layout,TRUE);
+		pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
+		pango_layout_set_width(layout,text_width*PANGO_SCALE);
+		pango_layout_set_text(layout,title,-1);
+		int th;
+		pango_layout_get_pixel_size(layout,NULL,&th);
+		cairo_move_to(cr,28,y-th*.5);
+		pango_cairo_show_layout(cr,layout);
+		pango_font_description_free(font);
+		g_object_unref(layout);
+	}
+	struct chrome_pixels *pixels=finish_pixels(cr,image,pw,ph);
+	if(!pixels) return false;
+	wlr_scene_buffer_set_buffer(target,&pixels->buffer);
+	wlr_buffer_drop(&pixels->buffer);
+	wlr_scene_buffer_set_dest_size(target,width,height);
+	return true;
 }

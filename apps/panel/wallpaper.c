@@ -22,13 +22,20 @@ static gulong glass_video_tick;
 static bool contain_image;
 static gboolean frost_enabled;
 static int frost_margin;
+static enum map_tray_corner frost_tray=MAP_TRAY_HIDDEN;
 
 void wallpaper_update_frost(gboolean enabled, int outer_margin) {
 	bool changed = frost_enabled != enabled || (enabled && frost_margin != outer_margin);
 	frost_enabled = enabled;
 	frost_margin = outer_margin;
 	map_pointer_video_frost(video && frost_enabled,frost_margin);
-	if (changed && !video) retained_wallpaper_update(wallpaper_accelerated, frost_enabled, frost_margin);
+	if (changed && !video) retained_wallpaper_update(wallpaper_accelerated,frost_enabled,frost_margin,frost_tray);
+}
+
+void wallpaper_tray_corner(enum map_tray_corner corner) {
+	frost_tray=corner;
+	map_pointer_video_frost_tray(corner);
+	if(frost_enabled && !video) retained_wallpaper_update(wallpaper_accelerated,frost_enabled,frost_margin,frost_tray);
 }
 
 GtkWidget *wallpaper_clock(void) { return wallpaper_canvas; }
@@ -72,7 +79,7 @@ static void stop_video(void) {
 		gtk_widget_set_visible(video_picture,FALSE);
 		gtk_picture_set_paintable(GTK_PICTURE(video_picture),NULL);
 		gtk_widget_set_visible(wallpaper_accelerated,TRUE);
-		retained_wallpaper_update(wallpaper_accelerated,frost_enabled,frost_margin);
+		retained_wallpaper_update(wallpaper_accelerated,frost_enabled,frost_margin,frost_tray);
 	}
 	g_clear_pointer(&video,wallpaper_video_free);
 	map_pointer_video_frost(FALSE,frost_margin);
@@ -212,7 +219,7 @@ void wallpaper_show(void) {
 	g_object_unref(wallpaper_canvas);
 	wallpaper_accelerated=retained_wallpaper_new(wallpaper,contain_image,wallpaper_canvas);
 	gtk_overlay_add_overlay(GTK_OVERLAY(overlay),wallpaper_accelerated);
-	retained_wallpaper_update(wallpaper_accelerated, frost_enabled, frost_margin);
+	retained_wallpaper_update(wallpaper_accelerated,frost_enabled,frost_margin,frost_tray);
 	video_picture=gtk_picture_new();
 	gtk_picture_set_can_shrink(GTK_PICTURE(video_picture),TRUE);
 	gtk_widget_set_can_target(video_picture,FALSE);

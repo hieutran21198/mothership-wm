@@ -48,6 +48,7 @@ static inline int map_radar_visible_rects(graphene_rect_t area,const graphene_re
 
 GdkRGBA map_radar_lock_color(gint64 elapsed,const GdkRGBA *);
 
-void map_frame_snapshot(GtkSnapshot *,graphene_rect_t,const GdkRGBA *);
+#include "../../internal/wayland/map-tray-frame.h"
+void map_frame_snapshot(GtkSnapshot *,graphene_rect_t,const GdkRGBA *,enum map_tray_corner);
 void map_intro_snapshot(GtkSnapshot *,graphene_rect_t,gint64 elapsed,gint64 scan_us,const GdkRGBA *border,const graphene_rect_t *exclude);
 #endif

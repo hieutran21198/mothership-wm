@@ -2,8 +2,9 @@
 
 Mothership is a spacecraft interface over an ordinary Linux desktop. Its
 hardware and display layers give the shell its identity without taking space
-or focus from the apps or restyling them. The design direction and references
-are approved. This is not approval of the final mockup or native implementation.
+or focus from the apps or restyling them. The rules below define the approved
+design direction. Use the [concept preview workflow](../../../.agents/skills/mothership-shell-design/SKILL.md#concept-previews)
+to explore and review changes.
 
 The [Home Panel](home-panel.md) owns the native dock and its controls.
 The [Home fleet](center-map-ui.md) owns the frame, ships and their interactions.
@@ -17,7 +18,7 @@ shape or palette for each piece.
 | --- | --- |
 | **Edge / shoulder** | Keep uncut corners square. Use the shared chamfer recipe for cuts on shell hardware, buttons, display bezels, and Map edges. Do not apply it to native app surfaces. |
 | **Surface / metal** | Use one rigid matte graphite body. Express CNC-machined depth with one narrow light-catching top lip and a darker bevel face immediately below. Use the same contour for the lip and inset seam. Keep their light direction and weight consistent. No chrome on the top or sides, thick glow, rounded rails, separate pods or protruding keycaps. |
-| **Surface / glass** | Use cool-tinted translucent glass for the Map and a darker tinted inset face for readouts. Share the angular edge language with the metal without making either display look like another metal slab. Keep labels and guides sharp; blur only the backdrop. |
+| **Surface / glass** | Use a blurred wallpaper backdrop for the Map and a darker tinted inset face for readouts. Share the angular edge language with the metal without making either display look like another metal slab. Keep labels and guides sharp; blur only the backdrop. |
 | **Ink / text / signal** | Use high-contrast primary labels, quieter descriptions and a restrained cool accent for meaningful readouts and active states. Keep text and icons distinct from the edge treatments; don't rely on color alone to identify an action or status. |
 | **Space / clearance** | Cut a recess only for a named receiving component. Size and position the pocket and occupant together, with a common orientation and axis as appropriate. Make the occupant visibly use its pocket. Keep positive, visually even clearance between independent contours so they never touch, join, or overlap. Preserve usable viewport space and readable controls. |
 
@@ -44,26 +45,27 @@ borders, backgrounds, hover and focus treatments belong to their own
 family. A mechanical bezel may enclose an analog display without sharing
 its chrome.
 
-The [mechanical button reference](home-panel-references/mechanical-buttons.png)
-owns Home dock and Home Settings variants. Use one chamfered face for square
-icon buttons and wider text buttons. Idle shows a shallow lower face; hover
-raises the contrast at the top edge. Press darkens the face and lowers only
-the glyph or text by 1 logical pixel. The top lip recedes into a narrow inner
+Use mechanical buttons in the Home dock and Home Settings. Use one chamfered
+face for square icon buttons and wider text buttons. Idle shows a shallow
+lower face. Hover raises the contrast at the top edge. Press darkens the face
+and lowers only the glyph or text by 1 logical pixel. The top lip recedes into a narrow inner
 shadow; press settles in 60 ms and release in 105 ms. Respect reduced motion.
 The outer contour, layout and hit target
 do not move. A toggled control retains a cyan edge. Keyboard focus has a pale
 inset outline. A primary action such as Save may have a cyan edge but does not
 latch. Keep Map Settings and other analog buttons independent.
 
-The approved [Open Corners button](home-panel-references/Analog-Button-Open-Corners.png)
-owns the discrete buttons inside analog surfaces. It is separate from
-mechanical buttons and from list or grid item highlights. Rest uses a flat, faint
-blue-black tint with no border. Hover adds four short 45° corners.
+### Open Corners buttons
+
+Use Open Corners for discrete buttons inside analog surfaces. Rest uses a
+flat, faint blue-black tint with no border. Hover adds four short 45° corners.
 Visible keyboard focus uses the same marks with a brighter stroke and
 soft glow. Press changes only color. Keep the shape, icon, layout and
 hit area fixed. On keeps a persistent tint and changed glyph or selected
 control, without adding a border. Disabled lowers contrast and does not
 react. Do not resample a blur for an individual button.
+
+### Analog item highlights
 
 Within the analog family, Slash results and Notification Log entries share
 one item treatment. Hover or selection shows local background blur with a
@@ -91,7 +93,7 @@ Hover does not change selection. The owning view controls content and actions.
   bounds and receives clicks outside the shell in both cases. Measure the
   panel's resting geometry,
   not the bounds of the floating module or a hover animation.
-- A maximized Node window meets the top edge of the resting rail. It
+- A maximized standalone Node window meets the top edge of the resting rail. It
   neither overlaps the rail nor reserves space for hover animations.
   The Node keyboard guide is painted behind app windows. It is
   noninteractive and never covers an app, even if their bounds overlap.
@@ -99,8 +101,7 @@ Hover does not change selection. The owning view controls content and actions.
 ### Shared chamfer recipe
 
 1. Use one straight 45° diagonal with zero radius and sharp endpoints.
-   Verify equal absolute x and y runs against the upper-left Command
-   Center cutout where available. Mirror counterpart cuts, not just their
+   Verify equal absolute x and y runs. Mirror counterpart cuts and their
    decoration. Round only when the owner expressly requests it.
 2. Size local corner cuts deliberately and keep them small for their role.
    Match the angle across components, not their cut lengths. An exposed
@@ -114,18 +115,6 @@ Hover does not change selection. The owning view controls content and actions.
 4. Stop a fitted seam where the two facing surfaces stop. Do not wrap
    around an exposed end or leave an overhanging spur. When there is no
    mating edge, trim the end cleanly or use its own short inward chamfer.
-
-### Penpot reference at 1440 × 900
-
-These measured examples describe the current study, not hard-coded tokens or
-layout positions for other viewport sizes. Preserve the relationships above
-when adapting them.
-
-| Component | Reference values |
-| --- | --- |
-| Panel rail | The Command Center reference cut is 8 × 8 px (45°). The study rail uses 24 × 24 px breaks around the center and shoulders that run level to both screen edges. It borrows the navy depth from **Dev · Orbital cockpit**, with a 1.2 px `#58818E` rim painted inside its contour and a thin inset echo following a 14 px perpendicular offset. |
-| Map glass | Four 8 × 8 px exposed corner cuts. Rail breaks reflect across viewport y = 816.5 px; the Map lower side and center are y = 808 and 784 px, respectively. Tint `#20384B` at 23%, 1 px `#648B9F` edge at 35%, backdrop blur 8 in Penpot. |
-| Telemetry surround | A 440 × 39 px display with 7 × 7 px chamfers, in a pocket with 13 px normal painted-edge clearance at the top, bottom, and all four corresponding diagonals. Outer `#546A76` at 80%, inset `#18252E` at 98%. |
 
 ## Keyboard navigation
 
@@ -148,12 +137,9 @@ when adapting them.
   do not add unoccupied dips or ornamental cuts at the ends. Keep the metal
   itself clear of extra controls and readouts. The open space bounded by the rail and Map holds the separate
   CPU/RAM display. Let the planet and Map remain visible.
-- Each shoulder holds one legible, nearly flush inset control. The working
-  study has **Command Center** left and **Toggle View** right; placement is
-  for review. Use a distinct label and recognizable icon for each. For any
-  interactive design, show discernible keyboard focus and toggle state.
-- The Toggle View button belongs to the original study. The current Home
-  dock provides Reload in its left wing.
+- The [Home Panel](home-panel.md#geometry) defines the controls in each wing.
+  Use legible, nearly flush inset controls with recognizable icons and
+  accessible labels. Show discernible keyboard focus and toggle state.
 
 ### Telemetry
 
@@ -176,8 +162,7 @@ when adapting them.
 
 Retain the outer bezel above the dock, with the wallpaper visible between
 ships. The [Home fleet UI contract](center-map-ui.md) defines the native
-contours, clearance, bounded placement and Node Detail. The Penpot study
-above supplies material references.
+contours, clearance, bounded placement and Node Detail.
 
 ### Native window frame
 
@@ -207,7 +192,7 @@ tile truncates its name, use the readout to show the name and count.
 Use a compact keyboard guide for next, back, switch and cancel. The
 [Node switch flow](../flows/view-node-layouts.md#f-view-7) owns the gesture.
 
-## Approved references
+## Design inspiration
 
 | Source | Borrow | Avoid |
 | --- | --- | --- |
@@ -215,23 +200,17 @@ Use a compact keyboard guide for next, back, switch and cancel. The
 | [NASA Discovery Flight Deck Panels](https://science.nasa.gov/3d-resources/discovery-flight-deck-panels/) | Make separate controls read as one installed assembly. | Do not borrow the control density, mechanical switches or legends. |
 | [teenage engineering TX-6](https://teenage.engineering/products/tx-6) | Use the compact CNC aluminum construction as a reference for matte machined metal and a light-catching chamfer. | Do not copy the mixer layout, knobs, raised controls or branding. |
 
-Sources guide the design. They are not approved mockups or a component kit.
-
 ## Agent review
 
-Compare **Overview · Orbital cockpit** (closed) and
-**Overview · Command Center mở** (open) in the editable
-[Penpot Shells file](https://penpot.home.arpa/?screen=workspace&file-id=05c6f3cc-5317-814a-8008-fcf08be704a1&page-id=05c6f3cc-5317-814a-8008-fcf08be704a2).
-Treat it as the current visual study, not authority over these rules or proof
-of runtime behavior. Do not revive the top/side frame, rounded Optical Sill,
-or separate raised keys. The Ops marker crop is not approved.
+Review the proposed view against the component rules and the current shell.
+For an overlay, compare open and closed states in the same viewport.
 
 1. **Full viewport:** Check that the main scene still dominates. Confirm the
-   planet, independent layers, Node positions and rows stay intact outside
-   the requested change. On Home, verify the fleet stays inside the frame and the dock
-   keeps its clearance when the output resizes.
+   wallpaper, independent layers and surrounding layout stay intact outside
+   the requested change. On Home, verify the fleet stays inside the frame
+   and the dock keeps its clearance when the output resizes.
 2. **Detail crops:** Compare affected corners at the same zoom. Measure
-   equal absolute x and y runs for the reference cut and 45° corners,
+   equal absolute x and y runs for 45° corners,
    small cut sizes for their roles, and constant perpendicular spacing
    through the inset. Check one clean line, sharp endpoints, and square
    uncut corners. Check equal break x coordinates and mirrored distances
@@ -239,11 +218,9 @@ or separate raised keys. The Ops marker crop is not approved.
    measure the same perpendicular painted-edge gap at the top, bottom and
    all four matching diagonals. Do not use bounding boxes or stroke
    centerlines as the measurement. Flag unavailable measurements.
-3. **Controls and data:** Read the labels at viewport scale. Verify one
-   control per shoulder, separate functions, legible data and the Node
-   empty state. Flag mock data and any design deviation.
-4. **Handoff:** Show the viewport plus the relevant crop with what changed.
-   Get owner approval before native work. If implemented later, favor
-   static shell-owned material and a preblurred shell backdrop over live
-   app-surface blur or capture; avoid idle redraw. A mockup proves neither
-   behavior nor performance.
+3. **Controls and data:** Read the labels at viewport scale. Verify the
+   controls against their component contract, along with data legibility
+   and the Node empty state. Flag sample data and any design deviation.
+4. **Native rendering:** Favor static shell-owned material and a
+   preblurred shell backdrop over live app-surface blur or capture.
+   Check idle redraw in the running shell.

@@ -79,12 +79,12 @@ func TestWallpaperVideoPreferenceKeepsSelectedPath(t *testing.T) {
 		t.Fatal("existing local MP4 must stay enabled")
 	}
 	off := false
-	if err := p.saveHomeSettings(cfg, 1440, &off, nil); err != nil {
+	if err := p.saveHomePreferences(cfg, &off, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	p = loadPanelPreferences(panelConfigPaths{user: cfg}, warn)
 	if p.wallpaper.allowsVideo() || p.wallpaper.Path != "selected.MP4" ||
-		p.wallpaper.playable().Path != "" || p.wallpaper.Mode != "contain" || p.homeWidth != 1440 {
+		p.wallpaper.playable().Path != "" || p.wallpaper.Mode != "contain" {
 		t.Fatalf("did not preserve or disable clip: %+v", p.wallpaper)
 	}
 	data, err := os.ReadFile(cfg)
@@ -92,7 +92,7 @@ func TestWallpaperVideoPreferenceKeepsSelectedPath(t *testing.T) {
 		t.Fatalf("unrelated settings changed: %s, %v", data, err)
 	}
 	on := true
-	if err := p.saveHomeSettings(cfg, 1440, &on, nil); err != nil {
+	if err := p.saveHomePreferences(cfg, &on, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	p = loadPanelPreferences(panelConfigPaths{user: cfg}, warn)

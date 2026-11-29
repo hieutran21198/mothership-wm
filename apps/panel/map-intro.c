@@ -61,25 +61,34 @@ static void frame_open(GtkSnapshot *snap,double x,double y,double w,double h,dou
 }
 
 static void steady_frame_piece(GtkSnapshot *s,graphene_rect_t frame,graphene_rect_t bounds,
-		const GdkRGBA *border) {
+		const GdkRGBA *border,enum map_tray_corner tray) {
 	if (bounds.size.width<=0 || bounds.size.height<=0) return;
 	cairo_t *cr=gtk_snapshot_append_cairo(s,&bounds);
-	map_frame_strokes(cr,frame.origin.x,frame.origin.y,frame.size.width,frame.size.height,border);
+	map_frame_strokes_tray(cr,frame.origin.x,frame.origin.y,frame.size.width,frame.size.height,border,tray);
 	cairo_destroy(cr);
 }
-void map_frame_snapshot(GtkSnapshot *snap,graphene_rect_t frame,const GdkRGBA *border) {
+void map_frame_snapshot(GtkSnapshot *snap,graphene_rect_t frame,const GdkRGBA *border,enum map_tray_corner tray) {
 	double l=frame.origin.x,r=l+frame.size.width;
 	double t=frame.origin.y,b=t+frame.size.height;
 	// Disjoint integer-aligned boxes; no full-view Cairo raster target.
 	double xl=l+16,xr=r-16,yt=t+16,yb=b-16;
-	steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(xl,t-2,xr-xl,9),border);
-	steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(xl,b-7,xr-xl,9),border);
-	steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(l-2,yt,9,yb-yt),border);
-	steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(r-7,yt,9,yb-yt),border);
-	steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(l-2,t-2,18,18),border);
-	steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(xr,t-2,18,18),border);
-	steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(l-2,yb,18,18),border);
-	steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(xr,yb,18,18),border);
+	if(tray==MAP_TRAY_HIDDEN) {
+		steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(xl,t-2,xr-xl,9),border,tray);
+		steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(xl,b-7,xr-xl,9),border,tray);
+		steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(l-2,yt,9,yb-yt),border,tray);
+		steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(r-7,yt,9,yb-yt),border,tray);
+		steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(l-2,t-2,18,18),border,tray);
+		steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(xr,t-2,18,18),border,tray);
+		steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(l-2,yb,18,18),border,tray);
+		steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(xr,yb,18,18),border,tray);
+		return;
+	}
+	if(map_tray_bottom(tray)) yb-=MAP_TRAY_DEPTH;
+	else yt+=MAP_TRAY_DEPTH;
+	steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(l-2,t-2,r-l+4,yt-t+2),border,tray);
+	steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(l-2,yb,r-l+4,b-yb+2),border,tray);
+	steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(l-2,yt,9,yb-yt),border,tray);
+	steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(r-7,yt,9,yb-yt),border,tray);
 }
 
 static void lock_corners(GtkSnapshot *snap,double l,double t,double r,double b,GdkRGBA tint) {

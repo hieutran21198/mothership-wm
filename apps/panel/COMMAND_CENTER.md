@@ -14,10 +14,9 @@ replace your parent `WAYLAND_DISPLAY` in that terminal. The Center is a
 singleton inside Mothership, not an app in Home. The old Command Center icon is not shown on the [Home Panel](../../docs/software-knowledges/system/home-panel.md). Press Escape to close it.
 On Home, **/** opens a focused Node search; Enter uses an exact or
 unique-prefix match, and Escape closes it without leaving Home.
-Use **W** from Home to enter the [Default Node](../../docs/software-knowledges/flows/use-home-inbox.md)
-and tap **Meta** without another key to return to Home. W in an app is normal
-typing. Disable entry and launch foregrounding with `"home": {"default_node": false}`
-in the same sparse config and R on Home. No apps are closed.
+On Home, drag an [unassigned window marker](../../docs/software-knowledges/flows/use-home-inbox.md)
+onto a named ship to assign it. Connect to that Node to open it. Tap
+**Meta** without another key to return to Home.
 
 Press **,** on Home to preview and save its width.
 The optional override is `"home_panel": {"width": 960}` inside
@@ -39,9 +38,8 @@ In a Node, **Win + /** opens Slash. Enter `screenshot` there.
 
 **Terminal** starts an installed Ghostty with single-instance mode off.
 **File Manager** starts installed COSMIC Files without daemonizing.
-Neither is installed by this project. Each opens in Inbox under the internal Default Node. Launching from blank
-Home brings that stack forward when enabled. From a named Node it does not
-change the current view. These actions do not run arbitrary commands. The apps remain ordinary
+Neither is installed by this project. A window launched on Home appears
+as an unassigned marker until you dock it. These actions do not run arbitrary commands. The apps remain ordinary
 Linux apps with access to your normal files, not sandboxes.
 
 To add another disposable native application for a test, use the
@@ -60,16 +58,16 @@ At Home, enter `nodes new <name>` in Slash and press Enter. The new Node
 appears in the fleet while Home stays selected.
 
 Use `nodes <number>` to switch from Home or from another Node. The number
-matches the displayed Node shortcut. Use `nodes 1` for Default Node when enabled.
+matches the displayed Node shortcut.
 
 ### Delete a Node from Slash
 
 At Home, enter `/ nodes delete <name>` to remove an empty Node or
-`/ nodes force-delete <name>` to return its windows to Default Node first.
+`/ nodes force-delete <name>` to return its windows to the Home map.
 Enter on the named result displays a confirmation; press Enter again to
 confirm or Esc to cancel. Tab only completes. Both actions require that
 the Node is no longer active. See the [deletion rules](../../docs/software-knowledges/artifacts/domain.md#delete-a-named-node).
 
 Slash opens a new Brave window in the Node that was selected at launch.
 Brave reuses its private nested profile, so existing Brave windows stay in
-their own Nodes. Use Home as before to open a Brave window in Default Node.
+their own Nodes. A Brave window launched from Home appears as an unassigned marker.

@@ -3,8 +3,9 @@
 Home shows the fleet as soon as desktopd acknowledges Home. Keep the outer
 frame over the wallpaper, with its painted bottom 16 logical px above the
 [Home dock](home-panel.md). The frame has two thin parallel 45° contours
-with a 5 logical px inset to the inner steel edge. Clear and Frosted both
-show the session wallpaper. The interior has no grid or minimap.
+with a 5 logical px inset to the inner steel edge. Clear and Blurred both
+show the session wallpaper. Blurred is the default and uses the wallpaper
+without a glass tint. The interior has no grid or minimap.
 
 Fit Mothership, every named ship and its label inside the current frame.
 Reserve space for the Home keyboard guide. With Motion Off each ship keeps
@@ -34,16 +35,25 @@ still keeps clear of the others and brakes when selected.
 - Selecting a ship brakes it and Mothership to a stop within about half a
   second, so Detail, its Connect action and the route hold still. The other
   ships keep moving. Clearing the selection resumes cruising.
-- A newly created Node launches from Mothership: a ring opens on
-  Mothership and the ship travels to a free spot with an ease-out (about
-  1.6 s), growing to full size; its name fades in on arrival.
-- A deleted Node flies back into Mothership (about 1.25 s, ease-in-out),
-  shrinking as its name fades out, and a ring closes on Mothership as it
-  docks. It takes no clicks on the way home.
+- Mothership is the commander's flagship; it leads the fleet and has no
+  hangar (owner-approved 2026-11-29, see the [Ship hull preview](ship-hull-preview.html)).
+  A newly created Node is summoned: it jumps in at full size just inside the
+  nearest top, left or right edge of the roam area, never the bottom where
+  the dock and Home guide sit. It glides to a free spot fast then slowing
+  (about 1.9 s, cubic ease-out), bending its path around other ships, and
+  its name fades in over the last fifth.
+- A deleted Node is dismissed: its name fades over the first third, then it
+  turns to the nearest top, left or right edge, speeds up (about 1.7 s,
+  cubic ease-in) and jumps out. It takes no clicks on the way out.
+- Each jump leaves one streak at the jump point, reaching out past the
+  edge along the travel axis with a short cross flash, fading over 0.6 s.
+  As a ship is summoned or dismissed, Mothership sends one comms pulse
+  toward it: three short arcs that travel out about 18 logical px and fade
+  over 0.9 s. Neither repeats and neither takes clicks.
 - A change made away from Home, or while Home is paused, plays on the next
   focused Home. Focus loss, overlays that pause the route, the radar, Arcade
   and an occluded output freeze the fleet in place. Motion Off returns every
-  ship to its slot at once, with no launch or docking.
+  ship to its slot at once, with no jump, streak or pulse.
 
 Click a hull or its label to select it, open Detail and draw the named
 Node's dashed route to Mothership. Escape or a blank click clears the
@@ -52,7 +62,7 @@ dock take pointer priority over the map.
 
 Open **Fleet Settings** from **Home Panel Settings** (comma). Keep the
 chamfered settings panel and reachable footer. Changes to the border,
-spacing, glass and motion preview on Home. Reset previews defaults, Cancel
+spacing, background and motion preview on Home. Reset previews defaults, Cancel
 or Escape rolls back, and Save writes the chosen values.
 
 - Show the real Node name, optional description, Running time and Last active
@@ -60,12 +70,16 @@ or Escape rolls back, and Save writes the chosen values.
   card with paired chamfered contours. Running time and Last active share one
   row with clock and pulse icons. Show “No windows open” only when live
   membership is known empty. Do not show dummy fields, agent slots, or
-  notification and volume controls in the card. The one exception
+  notification and volume controls in the card. The exception for ship status
   (owner-approved 2026-11-27) is the **Silent running** action: an analog
   Open Corners button with a crescent, 8 logical px left of Connect and the
   same size. On keeps the persistent tint and fills the crescent. Clicking
   it toggles that Node between Off and its last enabled mode and sends the
   command packet at once; see [Show ship status](../flows/show-ship-status.md).
+- For a named Node with known empty live membership, show **Turn back** as
+  an amber return arrow in a chamfered analog button. Match the size of
+  Silent running and place it 8 logical px to its left. Keep the empty
+  state above the action row. See [Turn back an empty Node](../flows/show-center-map.md#f-map-7).
 - Anchor Detail to the right of the selected marker and its label. Fall back
   to the left, below, or above if the card does not fit. Keep its painted rim
   inside the Home frame. On small outputs the card can overlap its anchor.
@@ -73,23 +87,95 @@ or Escape rolls back, and Save writes the chosen values.
   during the radar, Arcade, and Connect relay; Disconnect restores selection
   without opening it. Click the selected Node again to reopen it.
 
-### Default Node detail
+## System Tray
 
-On Home, click the Mothership hull or label to open the existing
-Detail card beside it when Default Node is enabled. Title the card
-**Mothership** and identify its contents as **Default Node**. Use the live
-[Inbox membership](../artifacts/domain.md) for the window count, mapped app icons and the
-existing empty state. Show activity times only when available for Default Node.
-Keep one Mothership marker at the route origin. Selecting it clears the named
-Node route and keeps Home selected.
+On settled Home with registered apps, mount a 34 logical px high analog
+strip in the selected corner of the frame. Top right is the default. Fit
+one straight 45° shoulder to its inboard edge and carry both frame strokes
+through the recess. Mirror the cuts and the outside chevron for the other
+corners. Keep the dock anchor and the rest of the frame in place.
 
-Connect and Enter use the existing Default Node entry, with the same outcome
-as key 1. When Default Node is disabled, the Mothership marker still serves
-as the route origin and does not open Detail.
+Show up to three app cells. If more apps are present, use the third cell
+for the remaining count and give attention items priority. Give a cell an
+amber edge and an exclamation mark while its app needs attention. A new
+attention state sweeps the strip once when motion is enabled. The tray
+button has a visible focus rim and the unfolded controls open toward the
+map interior. Hide the strip while the frame is too small or
+picture-in-picture occupies the chosen corner. The
+[System Tray flow](../flows/use-system-tray.md) owns actions and settings.
 
-Verify with a mapped Inbox app, after assigning that app to a named Node,
-and with Default Node disabled. Resize with Detail open and check the card
-and its Connect action stay inside the frame.
+## Home window markers
+
+Place each unassigned mapped window at a stable point in open space on Home.
+Its position is independent of Mothership and the roaming ships. Use the
+owner-approved [Signal Trace preview](home-window-marker-preview.html): a
+compact cool glass tile with two opposing 45° cuts and one thin steel-blue
+contour. Use the window's installed application icon at its original colors
+when available, with a generic window glyph as fallback.
+
+Brighten the contour while hovered. On pointer entry, send one short cyan
+trace clockwise along the contour over about 480 ms. Cancel it on pointer
+exit, press, focus loss or when the marker is hidden. Selection holds two
+thin inset marks parallel to the cut corners. Hovering and selecting keep
+the icon and hit area fixed. Motion Off and disabled GTK animations retain
+the static hover and selection feedback.
+
+Show a read-only preview beside a hovered or selected marker. Once a drag
+starts, draw a dashed cyan line from the marker to the pointer. When the
+pointer reaches an eligible named ship or its label, highlight the ship and
+end the line just outside the highlight ring. Clear the line on release or
+cancellation, including when Motion is Off. Click-to-assign highlights the
+eligible ships. After acknowledgement, the same icon flies into the ship
+over 1.25 seconds with cubic ease-in-out. It shrinks and fades out at the end.
+With motion off, the icon disappears on acknowledgement. The assigned window is
+available inside its Node. Keep the preview and icon inside the frame and
+give the existing Detail and shell overlays priority.
+
+### Window grab feedback
+
+When a window-marker drag crosses the existing movement threshold, brake
+the cruising fleet in about 150 ms. Hold the ship positions until release
+or cancellation. Hold a summon or dismissal in place during the gesture
+and resume its travel when the gesture ends. Local animation continues
+with motion enabled, including ship activity, jump streaks already in
+flight, radio orbits and the Void.
+
+Brighten the hull edges and labels of eligible named Nodes and add four
+thin cyan, chamfered corners. Replace the corners on the aimed Node with
+the existing dashed ring and a short release hint where it fits. Keep the
+grabbed marker bright. Dim the interior backdrop, flagship, other map
+markers and activity layers. Keep the Void on its own red cue. With Motion
+Off the same drop cues appear at the stationary fleet positions. See the
+[window grab preview](window-grab-preview.html).
+
+### Void drop target
+
+Reveal the Void at the start of a window-marker drag. Place it in open space
+toward the lower right of the Home frame and keep its position fixed for
+that drag. Keep the painted aperture clear of markers, ship
+targets, Detail and the Home guide. Give shell overlays priority.
+
+Use a near-black aperture with a thin crimson rim and a dim red orbital
+stream. When the pointer enters the aperture, brighten the rim, show
+short 45° warning corners and snap the beam to the rim in red. The Void
+has no text. Use the aperture itself as the drop area and keep its hit
+geometry fixed throughout the drag.
+
+With motion on, open the aperture in about 290 ms. A thin orbital stream
+circles the dark center and speeds up when the Void is armed. On arming,
+give the aperture one brief shudder of about 2 logical px while the hit
+area stays steady. Clear the beam and warning corners on release. Once the WM
+reports the window unmapped, accelerate its icon into a tight spiral over
+about 760 ms. Keep the icon visible on approach and shrink and fade it near
+the center. Speed up the existing orbital stream during the pull. When the
+icon disappears, collapse the rim and stream around their fixed center over
+about 260 ms. Use only the existing rim and orbital stream throughout the
+pull and collapse. See the [approved Void pull preview](void-pull-preview.html).
+
+On cancel or if the window stays open, collapse the aperture in about 200 ms
+with the icon in place. With Motion Off, show the target and clear it
+immediately at the same interaction points. The close request never waits
+on an animation.
 
 ## Pinned window previews
 
@@ -108,13 +194,20 @@ the tile at its source aspect ratio. A short click opens the pinned window
 through the [pin flow](../flows/pin-comms-window.md). The image itself stays
 read-only. Detail and shell overlays have pointer priority.
 
+## Picture-in-picture
+
+Keep the live player inside the lower-right frame with clearance from its
+contour and the Home guide. Fit fleet contacts above the player's footprint.
+Keep the player fixed on Home and preserve the user's corner and size in
+Nodes. An overlapping Detail card and shell overlays take priority.
+See the [approved interaction](pip-preview.html) and
+[acceptance flow](../flows/use-picture-in-picture.md).
+
 ## Visual invariants
 
 - Paint the frame, first-entry radar, activity zones, ships, annotations,
   routes and Detail in the fleet HUD. The Home guide and controls belong
-  to the shell layer. Use the [original reference assets and reviewer
-  checklist](center-map-references/README.md) for the contours, ship
-  silhouettes, card and relay glyphs.
+  to the shell layer.
 - Give each layer one render owner in each animation phase or backend.
   Retire the outgoing retained paint when switching owners, in the same
   state transition that enables the replacement. Stopping its updates is
@@ -122,12 +215,24 @@ read-only. Detail and shell overlays have pointer priority.
 - Treat outer keyboard or pointer focus as input eligibility, not view
   selection. Cancel held actions when focus leaves; resume only fresh
   input when it returns, without restarting Home.
-- Use the approved [fleet marker sheet](center-map-references/Mothership-fleet-markers-draft.png):
-  Mothership has a broad dual-engine hull and the default Node a narrower,
+- Mothership has a broad dual-engine hull and named Nodes have a narrower,
   taller-proportioned single-engine hull. Both are viewed from above (the
   hull may turn toward its travel direction while roaming) and
   use angular cyan steel lines and dark filled planes without an idle ring
-  or glow. Their proportions stay distinct at each supported output scale. A selected Node
+  or glow. **Hulls** (owner-approved 2026-11-29, Sentinel and Cutter in the
+  [Ship hull preview](ship-hull-preview.html)): military-realism plating
+  with a chamfered armour band inside the outline, raised and recessed deck
+  plates whose edges are lit from starboard-forward (fixed to the hull),
+  panel seams, seeded surface detail and engine bells with dark throats.
+  Mothership is the Sentinel command ship, drawn at 2× the Node scale: a slim
+  spine with the command block and bridge forward, a recessed sensor array
+  amidships, a sensor mast, one static forward turret and two drives on
+  outrigger nacelles. Nodes are the Cutter: one bell, ribbed radiator flanks
+  and a bridge amidships. The hull edge is 1.1 logical px. No window
+  lights. **Thrust** is the approved exception for engines: a steady cone
+  with a white-hot core behind each nozzle whose length follows cruise
+  speed; it is gone when the ship is stopped, selected or Motion Off, never
+  flickers and adds no hit target. Their proportions stay distinct at each supported output scale. A selected Node
   has a brighter label and a circular dashed ring. The dashes rotate clockwise
   while Home has focus and motion is enabled. They hold still when motion is
   paused, including during a relay. Custom Node SVGs keep their artwork and
@@ -285,8 +390,9 @@ state, so they appear on Home only.
   selected Node. Focus loss pauses the phase. Deselecting, leaving Home
   or starting a relay stops the dashed animation.
 - Animated Connect asks the WM to prepare without projecting the target or
-  changing focus. Draw the signal outward. The monitor returns and the line
-  becomes solid only after preparation is acknowledged. After it returns,
+  changing focus. Send a signal glyph with two arcs above a dot. After the
+  WM acknowledges preparation, send a monitor glyph back and draw the solid
+  route behind it. After it returns,
   retract the Home fleet around viewport center as the WM expands a
   centered clip over the real workspace. Do not capture the workspace or
   reconfigure clients for animation frames. Keep the wallpaper still; late clients join normally when they map.
@@ -341,11 +447,29 @@ use the direct path. Preview remains separate and read-only.
   returns to its owner and can damage only once per throw. Defeating the
   wave advances the counter. Q starts over after game over. Nothing is
   saved or sent to desktopd.
-- Use the [Space Ops draft](center-map-references/Mothership-Space-Ops-draft.png)
-  for the suited-animal silhouette, four-sided warnings, and aim cue. The
-  concept's right-side profile, arrows, and illustrated counters are not
-  game UI. The [Q/E draft](center-map-references/Mothership-Fleet-Arcade-QE-draft.png)
-  still owns the three-ship weapon roles.
-
+- Draw suited animal enemies in warm tones and the three player ships in
+  cyan. Mark aim with a reticle and use a violet pulse for plasma.
 
 See [Home fleet flow](../flows/show-center-map.md) for focus and view changes.
+
+## Native review
+
+Record the candidate, renderer, logical dimensions, output scale, wallpaper
+and motion setting. Check a full Home capture and a readable Detail crop
+against this contract. Use matched zoom for geometry comparisons.
+
+| Exercise | Expected result |
+| --- | --- |
+| Start on Home and return from a Node | One pair of 45° frame contours, wallpaper visible, 16 logical px above the dock. The first-entry radar hands off once. Return shows the settled fleet. |
+| Resize with several ships, including an unnumbered Node and a long name | Every ship stays inside the frame. The same hull and visible name select that Node at both 100% and 150%. |
+| Drag and scroll in empty space and over a hull | Neither gesture moves the view or repositions ships. A drag ending on a ship does not select it. |
+| Select, Connect and Disconnect | One opaque Detail card opens and the dashed route stops short of both hulls. Connect waits for the WM. Disconnect restores selection with Detail closed. |
+| Turn back an empty Node at 100% and 150% | The amber return arrow clears the empty-state label, crescent and rocket. Confirm and observe the dismiss motion: the ship jumps out at the nearest edge. Follow [F-MAP-7](../flows/show-center-map.md#f-map-7) for eligibility and recovery. |
+| Select a Bluetooth planet and use its actions | The card clears the planet and Home guide. Both actions wait for BlueZ. Outside a scan, disconnect removes the planet and closes its card. Forget starts on Cancel and removes the planet after confirmation from BlueZ. Check the [device flow](../flows/control-devices.md#f-dev-5) at 100% and 150%. |
+| Start and finish a Bluetooth or Wi-Fi scan | Connected markers remain. Disconnected paired planets and saved beacons appear during their radio's scan, leave when it ends, and clear any open card and keyboard focus. |
+| Pin windows in two Nodes, select a ship and resize | Tiles stay by their ships and clear of Detail, fleet labels, the guide and the frame. The small tile cuts are 45° and the amber pin stripes stay inset. Compare the full Home fleet and matching crops at 100% and 150%. Follow the [pin acceptance flow](../flows/pin-comms-window.md#f-pin-3). |
+| Hover, select and dock an unassigned window, then minimize it | Compare the full map and marker crops at 100% and 150%. Check the installed icon and fallback. With motion on the rim traces once per pointer entry, and Motion Off draws the static rim and selection marks. The window preview is read-only. The dashed line follows the pointer, snaps to the highlighted ship, and clears on release or cancel. The acknowledged drop sends the same icon into the ship. Minimize returns to Home and the window remains in its Node. |
+| Hold a window-marker drag over open space, then aim at a ship or its name | Eligible Nodes brighten and settle in about 150 ms. Their hull and label hit positions hold while local activity and the Void orbit continue. A full Node stays dim. The aimed Node shows its ring. Release, Escape and focus loss clear the cues and let the fleet resume. Repeat with Motion Off. |
+| Drop a marker into the Void | Check the text-free aperture, fixed drop area, warning corners and shudder at 100% and 150%. Only the grabbed window gets a close request. After unmap, its icon spirals fully into the center before the rim and orbit collapse in place. Check cancellation and Motion Off. See [F-HOME-4](../flows/use-home-inbox.md#f-home-4). |
+| Open Slash, Settings and arcade | Each owns its keys. Dismissal restores Home. The arcade keeps its own movement and aim within the playfield. |
+| Inspect activity and background blur | Live status, custom icons, motion settings, the relay and both radar backends follow the [visual invariants](#visual-invariants). Check actual frames for each effect under review. |

@@ -1,17 +1,17 @@
 ---
 name: mothership-shell-design
-description: Apply and review the Mothership shell design system for the bottom rail, controls, telemetry, Overview Map and Node cards. Use for shell mockups, Penpot edits, reference selection, and visual acceptance before native shell changes.
+description: Design and review the Mothership shell, including the bottom rail, controls, telemetry, Home fleet and Node cards. Use for concept previews and visual acceptance before native shell changes.
 ---
 
 # Mothership shell design
 
 1. Read the [canonical shell design system](../../../docs/software-knowledges/system/shell-design.md).
-   Use its semantic roles and component contracts. Separate measured board
-   values from rules that apply across viewports.
+   Use its semantic roles, component contracts and review checks. Read the
+   owning UI contract for the surface you are changing.
 2. For Center Map work, follow the [UI contract and visual invariants](../../../docs/software-knowledges/system/center-map-ui.md)
-   and open its linked original assets before judging actual build pixels.
-   Inspect the current full Overview and the affected detail. Work in context:
-   change only the authorized artifact and preserve surrounding layers.
+   and use its [native review checklist](../../../docs/software-knowledges/system/center-map-ui.md#native-review).
+   Inspect the full Home view and the affected Detail. Preserve surrounding
+   layers when exploring a change.
 3. Apply the shared chamfer recipe to shell corners in scope. At matched
    zoom, confirm a straight 45° cut (equal absolute x and y runs), small
    cuts sized by role, and one thin parallel inset seam or highlight with
@@ -23,7 +23,23 @@ description: Apply and review the Mothership shell design system for the bottom 
    gaps between matching straight and diagonal edges, not between boxes.
    Stop at each seam mouth; no wrapping or overhanging spur. Trim or bevel
    an exposed end inward rather than inventing a mating edge.
-5. Show the full render and matching detail crops. Report deviations,
-   mock-only states, and any reference or measurement you could not verify.
-   Get the owner's design approval before native work; visual review alone
-   does not authorize edits.
+5. For native review, show the full capture and matching detail crops.
+   Report deviations and any measurements you could not verify.
+
+## Concept previews
+
+Base new ideas on the current written rules and the current shell in context.
+Choose HTML/CSS for layout and controls, SVG for precise contours and icons,
+or Canvas for custom drawing and motion. Combine them as needed. Use a
+standalone HTML file or SVG that opens directly in a browser. Start with the
+smallest prototype that makes the design choice visible.
+
+Show the idea in the full shell viewport and provide a close-up when geometry
+or legibility needs review. Make the states under review interactive when the
+idea depends on input or motion. If the owner asks for alternatives, make each
+one previewable and ask which direction to carry forward. Identify sample data
+and simulated behavior.
+
+Share the rendered preview for owner approval before implementing a new or
+changed design in the native shell. Use native review to verify the implemented
+design, input and performance.

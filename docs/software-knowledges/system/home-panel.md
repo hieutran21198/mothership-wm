@@ -1,54 +1,64 @@
 # Home Panel
 
-One bottom-centered GTK panel on Home. It shares Mothership's
-existing shell window and is not a separate window manager, Node panel or
-application. The shell retains only the visible dock and open-control input
+One GTK dock with a bottom-centered display serves Home and the active
+[Node Panel](#node-panel). It shares Mothership's existing shell window and
+is not a separate window manager or application. The shell retains only the visible dock and open-control input
 regions; the rest of the desktop remains available to its current view.
 
 ## Geometry
 
-The Home dock defaults to **840 × 62 logical px**. The shared
-[shell sizing rule](shell-design.md#shell-sizing-and-mounted-modules)
-separates the base shell from mounted readouts. `home_panel.width`
-changes the rail width, not the button faces or their positions within the two wings. The centered telemetry tray fits the available span up to
-**600 logical px**; the extra width does not stretch the readouts. Fit the
-whole dock to the logical viewport with symmetric side clearance. Only when
-its two fixed wings cannot fit, compact every action equally. Do not clip a
-control to preserve a preferred width.
+The Panel sets the dock width from the logical output and the active view.
+Center the display on the output. Size each wing to its own controls, so
+the rail extends farther on the side with more buttons. Both modes use the
+same 62 logical px height, bottom anchor and housing. Leave at least 12
+logical px of output clearance on either side.
+
+Home fits a 492 logical px telemetry bay, including a 7 px inset at each
+side. The two fitted wings make the rail 736 logical px wide at full size.
+On a narrow output, reduce the bay before compacting the buttons, gaps and
+insets equally. Keep every control reachable.
 
 | Part | Normal-width recipe |
 | --- | --- |
-| Rail | One opaque graphite silhouette with paired, parallel thin strokes. Each cut has equal horizontal and vertical runs. Keep the positive end and seam gaps from the [shell design system](shell-design.md). |
-| Actions | Two equal wings: Reload on the left; Hangar, Systems, Lock and Notification Log on the right. Do not add a global Settings button. Every Home and Node dock button face is a fixed 44 × 36 logical px. Mirror the 13 px outer inset and use 8 px between buttons. Size both wings to hold the fuller side at that face size; panel width changes the tray, not the faces. Only when the output is too narrow for those wings, compact faces and gaps equally so every action stays reachable. Extra space stays toward the tray; the telemetry center never shifts. |
-| Readout | 51 px high, with a matched upper/lower edge and quiet ink. Use the same near-black blue base as the Node recess. Separate Health, CPU, RAM, NET, and time/date; the display does not acquire focus. |
+| Rail | The Node Panel silhouette: one opaque graphite outline with paired, parallel thin strokes that climbs from each wing into the raised center display with one 45° shoulder. Each cut has equal horizontal and vertical runs. Keep the positive end and seam gaps from the [shell design system](shell-design.md). |
+| Actions | Reload sits on the left. Systems, Lock and Notification Log sit on the right. Each button face is 44 × 36 logical px at full size. Leave 13 px at both ends of each wing and 8 px between its buttons. |
+| Readout | 51 px high, painted directly in the recessed display with no box of its own, at the same vertical offset as the Node telemetry. Quiet ink. Separate Health, CPU, RAM, NET, and time/date; the display does not acquire focus. |
 | Frame gap | The Home Panel anchor does not move. The Home fleet frame ends 16 logical px above the painted top of the panel, at every supported width. |
 
-Use accessible button labels. The [System Tray](../flows/use-system-tray.md) appears before
-the [Notification Log](../flows/show-notifications.md) bell when apps have
-registered tray items. The fleet frame stays aligned with the output when
+### Shared dock motion
+
+Entering or leaving a Node reshapes the shared dock. Over 260 ms with one
+ease-in-out curve, the rail, display edges and telemetry move between the
+two shapes around the fixed center of the display. The bottom anchor and painted top
+stay put. Wing faces hang from the outer edges and ride them. A face that
+changes sinks 8 px into the rail and fades during the first half; its
+replacement rises during the second half. The bell keeps the outer right
+slot in both modes and does not sink. Without a Node readout, telemetry
+fades in place during the first half. The Node preview lane, `+N`, launch
+offer, keyboard guide and telemetry layer appear only after the shape
+settles, and leave as soon as the dock starts back toward Home. Another
+switch reverses from the drawn state. A new output size, or disabled GTK
+animations, applies the shape immediately. Input follows the drawn dock.
+
+Use accessible button labels. The [System Tray](../flows/use-system-tray.md)
+opens from the [Home fleet frame](center-map-ui.md#system-tray). The fleet frame stays aligned with the output when
 the dock width changes. Dock controls and open overlays take input above it.
 
-### Node Hangar
+## Now Playing
 
-Keep telemetry centered in the dock recess. Do not show a second row of
-ships or a parking pocket in the dock. The Hangar button in the right
-wing reveals a mechanical 3×3 hangar above it with up to nine named
-Nodes. Empty bays use a subdued single edge and a short, muted amber-and-black
-diagonal strip in place of the occupied bay's blue landing line; no
-labels or actions, including when all nine bays are empty. Click a ship to
-play a short takeoff and Connect directly. Escape or the same button
-closes the Hangar. Do not open it
-outside Home or if its panel cannot fit.
+[Now Playing](../flows/control-media-playback.md) appears at the right end
+of the analog tray when an app has media. A wide Node displays the full
+player next to its window previews. The track control opens the expanded
+player in either view.
 
 ## Home Panel Settings
 
-Follow the [approved layout](home-panel-references/home-panel-settings.png).
-Center the double-chamfered popup above the live telemetry tray with a 16
-logical px gap. Match the painted tray width, including its 600 px cap;
-when the tray is narrower than the readable popup minimum, keep the
+Center the double-chamfered popup above the live telemetry with a 16
+logical px gap. Match the readout width. When the readout is narrower
+than the readable popup minimum, keep the
 form at that minimum, capped by the logical viewport. The contents may
 scroll on a short output while the footer remains available.
-The English form groups panel width, Keyboard guide, and Cursor size
+The English form groups Keyboard guide and Cursor size
 under Layout, and video playback under Wallpaper. Cursor size ranges
 from 16 to 64 logical px (default 24). Save updates the Mothership
 pointer immediately and keeps the value for the next session; Cancel
@@ -98,7 +108,7 @@ The controls require a local PulseAudio-compatible playback server
 
 Show a small, noninteractive key strip inside the fleet frame above the
 left side of the dock. Render only the **A**, **W**, **/**, **,**,
-**R**, **N**, **L** and **D** keycaps, without text captions. Omit **W** if Default Node is disabled. Wrap at
+**R**, **N**, **L** and **D** keycaps, without text captions. Wrap at
 narrow widths, and hide it when arcade, Settings, Slash, the Mission
 Log or Command Center is open. The guide is on by default. Save **Keyboard guide** under
 `home_panel.show_keyboard_guide`; Cancel leaves the old value. This setting
@@ -110,10 +120,9 @@ never changes the actual shortcuts or the guides in other views.
 | --- | --- |
 | Reload | Same explicit validation as Home **R**. No filesystem watcher. It is unavailable outside Home. |
 | Systems / `D` | Open the [Systems board](../flows/control-devices.md) for sound and Bluetooth devices. The button shows small struck marks while the default output or microphone is muted. |
-| Panel Settings | Use the contextual comma shortcut rather than a dock button. Preview width in logical px and set **Video wallpaper**. Cancel restores width and leaves video unchanged. Turning video off uses the bundled image and keeps the selected MP4 path. Fleet Settings opens from here. |
+| Panel Settings | Use the contextual comma shortcut. Turning **Video wallpaper** off uses the bundled image and keeps the selected MP4 path. Fleet Settings opens from here. |
 | Lock | Request lock for the shell's active local Wayland login, only when the same login can be validated. Report success only if logind acknowledges `LockedHint`. If it is not available or confirmed, say so; no in-app imitation. |
 | `,` | Toggles Panel Settings on focused Home. Editable fields keep the literal comma. |
-| `W` | Enter the internal [Default Node](../flows/use-home-inbox.md) from Home when enabled. |
 | `N` | Toggle the Notification Log on focused Home. Retain normal typing in Slash. |
 | `L` | Toggle the [Mission Log](../flows/review-mission-log.md) on focused Home. It and the Notification Log replace each other. |
 | `/` | Open the Slash palette on focused Home. It is not a global shortcut or a terminal. |
@@ -145,11 +154,11 @@ sampling the display.
 - `nodes launch <name>` starts the missing apps of that Node's
   [loadout](../flows/launch-node-loadout.md) without changing the view.
 - `nodes <number>` uses the same assignment as the Node shortcut keys on
-  Home and inside a Node. Slot 1 opens Default Node when enabled.
+  Home and inside a Node.
 - On Home, `nodes connect <name>` focuses an existing named Node. `nodes new
   <name>` creates a Node and leaves Home selected. `nodes delete <name>` and `nodes
   force-delete <name>` show confirmation before submission and report the
-  service result. Force delete moves open windows to Default Node.
+  service result. Force delete returns open windows to the Home map.
 - Use `notifications` to open the Notification Log and `screenshot` to open
   the capture tool. `settings`, `settings display` and
   `settings shortcuts` open the same panes as their Home controls without
@@ -177,9 +186,9 @@ the telemetry widget from samples, never use animation ticks for readings.
 
 ### Health
 
-The [approved visual](home-panel-references/home-health.png) puts an unmarked
-26 px ring with a glowing center before CPU. It fits the existing telemetry
-height. Hide the lamp if the telemetry area is narrower than 156 logical px.
+Put an unmarked 26 px ring with a glowing center before CPU. It fits the
+existing telemetry height. Hide the lamp if the telemetry area is narrower
+than 156 logical px.
 Slash opens above the tray; the lamp stays visible and keeps its state. Keep the wing positions and remaining readouts unchanged
 except for giving up horizontal space inside the telemetry tray.
 
@@ -200,38 +209,36 @@ are disabled.
 
 ## Visual review
 
-Open the original [840 px Home](home-panel-references/home-840.png),
-[960 px Map off/on](home-panel-references/home-960-map.png) and
-[slash concept](home-panel-references/home-slash.png). These original designs provide the dock geometry. For the current
-frame and controls use the [Home fleet contract](center-map-ui.md).
+Use the dock geometry above and the [Home fleet contract](center-map-ui.md)
+to review the dock in its full viewport.
 
-Compare the dock at 840 and 960 logical px and at 100% and 150% output
-scale. Measure the 16 logical px frame clearance and check each wing,
-button and telemetry center at compact widths. Capture slash
-under focus and test Escape, actual name selection and app typing. Verify width
-Cancel/Save, restart and Home R preserve unrelated config. Test lock handling
+Compare Home and Node on compact, standard and wide outputs at 100% and
+150% scale. Measure the 16 logical px frame clearance and check the fitted
+wings, button targets and display center. Toggle Node telemetry and change
+the window count. Verify the rail and buttons stay in place. Capture
+Slash under focus and test Escape, actual name selection and app typing.
+Verify Save, restart and Home R preserve unrelated config. Test lock handling
 with a fixture or explicitly approved login; do not lock a working desktop
 just for automated evidence.
 
 ## Node Panel
 
-Use the [approved three-zone concept](home-panel-references/node-panel.png)
-with the Home lower-gap correction. A selected named Node or active Default
-Node uses the same bottom anchor,
-rail height and width preference as Home. The left wing holds mechanical
-icon controls, the right wing holds the physical Volume and notification buttons,
-and a single [recessed display](home-panel-references/node-panel-recess.png) fills the center. The outer panel is
+A named Node or the active Default Node uses the same bottom anchor and
+rail height as Home. The left wing fits three mechanical controls. The
+right wing fits Volume and Notification Log. The centered bay grows with
+logical output width up to 792 logical px, with a target of 618 px or
+more when space permits. Its width stays fixed as the window count or
+Telemetry setting changes. The outer panel is
 mechanical hardware; the preview tray and controls inside it are one small
 analog screen. Use display ink and tint inside, not mechanical button depth. The outer double contour climbs from each wing directly
 into the raised center with one 45° shoulder; do not put a V-notch or
-independent tray outline at the join. Keep the 45° corner cuts. The
-[approved shadow detail](home-panel-references/node-panel-soft-recess.png)
-uses a soft, low-contrast shadow inside all four edges and around their
+independent tray outline at the join. Keep the 45° corner cuts. Use
+a soft, low-contrast shadow inside all four edges and around their
 chamfers. Use a near-black blue base for the recessed display. The upper
 shadow is only slightly stronger. Keep the bottom
 reflection faint and do not trace the cavity with an extra outline or
-move the existing outer seam. Home does not
-host this preview strip.
+move the existing outer seam. Home uses this housing for its telemetry
+display but does not host the preview strip.
 
 The compositor owns preview pixels. It uses only the active Node's mapped
 windows and their existing top-level buffers, without requesting new sizes
@@ -283,8 +290,7 @@ window title as an accessible name. Click a preview to focus it. Use
 W/A/S/D to move between cells or Enter to focus. Click outside or press
 Escape to dismiss without activating the underlying window.
 
-The [approved level projection](home-panel-references/node-alt-tab-projection.svg)
-belongs to Alt+Tab, not the `+N` grid. A quick swap does not start it.
+Use the level projection during held Alt+Tab. A quick swap does not start it.
 On further Tab presses while holding Alt, scroll the carousel only
 far enough to reveal the selection. Project a straight, read-only copy of
 the selected preview above the rail, including when its window already

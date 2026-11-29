@@ -13,8 +13,10 @@ static GtkWindow *command;
 static struct wl_registry *registry;
 static struct mothership_map_pointer_v1 *pointer;
 static gboolean fleet_enabled,aim_enabled;
+static gboolean panel_authenticated;
 static int fleet_margin,frost_margin;
 static gboolean video_frost;
+static int video_frost_tray=-1;
 static uint32_t pointer_name;
 static int node_x,node_y,node_w,node_h;
 static gboolean node_motion;
@@ -46,6 +48,32 @@ static void weapon_button(void *data,struct mothership_map_pointer_v1 *p,uint32_
 	(void)data;(void)p;
 	if(aim_enabled) panel_map_weapon(weapon==MOTHERSHIP_MAP_POINTER_V1_WEAPON_PLASMA,pressed!=0);
 }
+static void home_hover(void *data,struct mothership_map_pointer_v1 *p,uint32_t valid,wl_fixed_t x,wl_fixed_t y) {
+	(void)data;(void)p;
+	panel_home_hover(valid!=0,wl_fixed_to_double(x),wl_fixed_to_double(y));
+}
+
+void map_pointer_set_home_preview(uint64_t id,int x,int y,int w,int h) {
+	if(pointer && mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_SET_HOME_PREVIEW_SINCE_VERSION)
+		mothership_map_pointer_v1_set_home_preview(pointer,id>>32,(uint32_t)id,x,y,w,h);
+}
+
+gboolean map_pointer_home_close_available(void) {
+	return pointer && panel_authenticated &&
+		mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_CLOSE_HOME_WINDOW_SINCE_VERSION;
+}
+
+gboolean map_pointer_close_home_window(uint64_t id) {
+	if(!map_pointer_home_close_available()) return FALSE;
+	mothership_map_pointer_v1_close_home_window(pointer,id>>32,(uint32_t)id);
+	return TRUE;
+}
+
+static void home_window_closed(void *data,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo) {
+	(void)data;(void)p;
+	map_hud_home_window_closed(((uint64_t)hi<<32)|lo);
+}
+
 static void home_tap(void *data,struct mothership_map_pointer_v1 *p) {
 	(void)data;(void)p;panel_home_tap();
 }
@@ -204,24 +232,14 @@ static void scene_glass_available(void *data,struct mothership_map_pointer_v1 *p
 		if(glass[i].alpha) apply_scene_glass(i);
 }
 
+// Ignore group settings events from an older compositor.
 static void group_state(void *d,struct mothership_map_pointer_v1 *p,
 		uint32_t hi,uint32_t lo,uint32_t count,uint32_t hidden,int32_t sx,int32_t sy,int32_t gap) {
-	(void)d;(void)p;
-	panel_node_group_state(((uint64_t)hi<<32)|lo,count,hidden!=0,sx,sy,gap);
-}
-
-void panel_node_group_query(double x,double y) {
-	if(pointer && mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_GROUP_QUERY_SINCE_VERSION)
-		mothership_map_pointer_v1_group_query(pointer,wl_fixed_from_double(x),wl_fixed_from_double(y));
-}
-void panel_node_group_action(uint64_t id,unsigned action,int sx,int sy,int gap) {
-	if(pointer && mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_GROUP_ACTION_SINCE_VERSION)
-		mothership_map_pointer_v1_group_action(pointer,id>>32,(uint32_t)id,action,sx,sy,gap);
+	(void)d;(void)p;(void)hi;(void)lo;(void)count;(void)hidden;(void)sx;(void)sy;(void)gap;
 }
 
 static void group_settings_anchor(void *d,struct mothership_map_pointer_v1 *p,int32_t x,int32_t y) {
-	(void)d;(void)p;
-	panel_node_group_settings_anchor(x,y);
+	(void)d;(void)p;(void)x;(void)y;
 }
 
 static gboolean screenshot_supported(void) {
@@ -241,7 +259,10 @@ void map_pointer_screenshot_window(uint32_t hi,uint32_t lo) {
 }
 
 static void screenshot_available(void *d,struct mothership_map_pointer_v1 *p,uint32_t available) {
-	(void)d;(void)p;panel_screenshot_available(available!=0);
+	(void)d;(void)p;
+	// The existing response confirms the launcher's Panel PID and uid.
+	panel_authenticated=available!=0;
+	panel_screenshot_available(panel_authenticated);
 }
 
 static void screenshot_open(void *d,struct mothership_map_pointer_v1 *p) {
@@ -266,6 +287,17 @@ static void screenshot_problem(void *d,struct mothership_map_pointer_v1 *p,const
 	(void)d;(void)p;panel_screenshot_problem(message,terminal!=0);
 }
 
+void map_pointer_pip_home_cover(bool covered) {
+	if(pointer && mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_SET_PIP_HOME_COVER_SINCE_VERSION)
+		mothership_map_pointer_v1_set_pip_home_cover(pointer,covered);
+}
+
+static void pip_home_area(void *d,struct mothership_map_pointer_v1 *p,
+		int32_t x,int32_t y,int32_t w,int32_t h) {
+	(void)d;(void)p;
+	map_hud_pip_home_area(x,y,w,h);
+}
+
 static const struct mothership_map_pointer_v1_listener events={
 	.zoom=zoom,.click=click,.contact=contact,.aim=aim,.weapon_button=weapon_button,.home_tap=home_tap,.node_apps=node_apps,.node_settings=node_settings,
 	.window_count=window_count,.window_overflow=window_overflow,.picker_begin=picker_begin,.picker_row=picker_row,
@@ -281,7 +313,9 @@ static const struct mothership_map_pointer_v1_listener events={
 	.window_list_row=window_list_row,.window_list_end=window_list_end,.node_move=node_move,
 	.pin_state=legacy_pin_label,.pin_activate=pin_activate,.beam=beam,
 	.pin_stack_label=legacy_pin_label,.pin_stack_control=legacy_pin_control,.pin_stack_added=pin_stack_added,
-	.pin_map_window=pin_map_window,
+	.pin_map_window=pin_map_window,.home_hover=home_hover,
+	.home_window_closed=home_window_closed,
+	.pip_home_area=pip_home_area,.pip_focus_origin=pin_activate,
 };
 
 static void apply_aim(void) {
@@ -292,6 +326,8 @@ static void apply_aim(void) {
 static void apply_video_frost(void) {
 	if(pointer && mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_SET_VIDEO_FROST_SINCE_VERSION)
 		mothership_map_pointer_v1_set_video_frost(pointer,video_frost,frost_margin);
+	if(pointer && mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_SET_VIDEO_FROST_TRAY_SINCE_VERSION)
+		mothership_map_pointer_v1_set_video_frost_tray(pointer,video_frost_tray);
 }
 
 static void apply_scene_glass(unsigned slot) {
@@ -387,6 +423,7 @@ static void removed(void *data,struct wl_registry *r,uint32_t name) {
 		panel_map_aim(FALSE,0,0);
 		mothership_map_pointer_v1_destroy(pointer);
 		pointer=NULL;
+		panel_authenticated=FALSE;
 		glass_slots=0;
 		panel_screenshot_available(FALSE);
 		display_settings_available(FALSE);
@@ -424,5 +461,11 @@ void map_pointer_aim_enabled(gboolean enabled) {
 void map_pointer_video_frost(gboolean enabled,int margin) {
 	if(video_frost==enabled && frost_margin==margin) return;
 	video_frost=enabled;frost_margin=margin;
+	apply_video_frost();
+}
+
+void map_pointer_video_frost_tray(int corner) {
+	if(video_frost_tray==corner) return;
+	video_frost_tray=corner;
 	apply_video_frost();
 }

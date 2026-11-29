@@ -51,7 +51,7 @@ static void desktop_launch_pid(GDesktopAppInfo *app,GPid pid,gpointer data) {
 }
 
 gboolean app_catalog_launch_native(GDesktopAppInfo *app,const char *display,
-		const char *bus,const char *token,int *pid,GError **error) {
+		const char *bus,const char *token,const char *gtk_theme,int *pid,GError **error) {
 	// Launch Exec with GIO's desktop-entry argument handling. Do not ask
 	// an existing desktop's activation service to open the app for us.
 	if(!g_app_info_should_show(G_APP_INFO(app)) ||
@@ -68,6 +68,7 @@ gboolean app_catalog_launch_native(GDesktopAppInfo *app,const char *display,
 		"DESKTOP_STARTUP_ID","QT_QPA_PLATFORM","MOTHERSHIP_GRID_LAUNCH",NULL};
 	for(int i=0;unset[i];i++) g_app_launch_context_unsetenv(context,unset[i]);
 	if(*token)g_app_launch_context_setenv(context,"MOTHERSHIP_GRID_LAUNCH",token);
+	if(*gtk_theme)g_app_launch_context_setenv(context,"GTK_THEME",gtk_theme);
 	g_app_launch_context_setenv(context,"WAYLAND_DISPLAY",display);
 	g_app_launch_context_setenv(context,"GDK_BACKEND","wayland");
 	g_app_launch_context_setenv(context,"QT_QPA_PLATFORM","wayland");

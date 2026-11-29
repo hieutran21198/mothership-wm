@@ -7,6 +7,7 @@ Each criterion names the Flow scenario that demonstrates it.
 - [Open a nested Wayland compositor](boot-nested-wayland-compositor.md): complete
   for one client on COSMIC.
 - [Focus one of two nested windows](focus-nested-windows.md): complete for two nested windows on COSMIC.
+- [Type with Fcitx 5 in Wayland apps](use-fcitx-input-method.md) (draft).
 
 - [Switch the main view between Domains](focus-domain.md): design accepted for review.
 
@@ -17,6 +18,7 @@ Each criterion names the Flow scenario that demonstrates it.
 
 - [Launch Mothership Shell in COSMIC](launch-native-shell.md).
 - [Open a terminal or file manager from Command Center](open-native-apps.md).
+- [Use the analog theme in GTK applications](use-gtk-application-theme.md).
 - [Open and save files from an app](open-app-file-dialogs.md).
 - [Enter Nodes from Home and choose a layout](view-node-layouts.md).
 
@@ -42,6 +44,10 @@ Design approved 2026-11-27, awaiting native acceptance:
 Design approved 2026-11-28, implemented, awaiting native acceptance:
 
 - [Join Wi-Fi networks from the shell](control-wifi.md).
+
+- [Keep a picture-in-picture player visible](use-picture-in-picture.md).
+
+- [Control media playback from the Panel](control-media-playback.md).
 
 ## Template
 

@@ -57,6 +57,7 @@ not supported yet.
 
 - [apps/wm](apps/wm/README.md): compositor and window policy.
 - [apps/panel](apps/panel/README.md): GTK4 shell surface and command palette.
+- [Mothership Analog](themes/Mothership-Analog/README.md), an optional theme for GTK4 applications.
 - [services/desktopd](services/desktopd/README.md): live Domain assignments and view selection.
 - [services/flow](services/flow/README.md): flow membership and command routing.
 - [docs/architecture](docs/architecture/README.md): system boundaries and first milestones.

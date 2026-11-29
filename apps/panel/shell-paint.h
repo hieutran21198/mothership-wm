@@ -3,7 +3,7 @@
 
 #include <gtk/gtk.h>
 #include <math.h>
-#include "../../internal/wayland/map-frame.h"
+#include "../../internal/wayland/map-tray-frame.h"
 
 GtkWindow *paint_only_layer(const char *name, const char *title,
 	GtkDrawingAreaDrawFunc draw, GtkWidget **canvas);
@@ -40,36 +40,67 @@ static inline struct map_wallpaper_fit map_screen_wallpaper(double w,double h,
 	return (struct map_wallpaper_fit){(w-ww)*.5,(h-hh)*.5,ww,hh};
 }
 
-static inline void map_frame_outline(cairo_t *cr, double x, double y, double w, double h, double inset) {
+static inline void map_frame_outline_tray(cairo_t *cr,double x,double y,double w,double h,double inset,
+		enum map_tray_corner corner) {
 	double l = x + .5 + inset, t = y + .5 + inset;
 	double r = x + w - .5 - inset, b = y + h - .5 - inset;
+	double right_top=t;
 	double cut = map_frame_cut_at(inset);
+	int tray=corner==MAP_TRAY_HIDDEN?0:map_tray_width((struct map_frame_box){x,y,w,h});
 	cairo_new_path(cr);
+	cairo_save(cr);
+	if(tray && map_tray_left(corner)) {
+		cairo_translate(cr,2*x+w,0);
+		cairo_scale(cr,-1,1);
+	}
+	if(tray && map_tray_bottom(corner)) {
+		cairo_translate(cr,0,2*y+h);
+		cairo_scale(cr,1,-1);
+	}
 	cairo_move_to(cr, l + cut, t);
-	cairo_line_to(cr, r - cut, t);
-	cairo_line_to(cr, r, t + cut);
+	if(tray) {
+		// The diagonal is parallel to the strip's inboard edge. Its
+		// intercept moves by the same perpendicular inset as the rim.
+		double start=x+map_tray_shoulder((struct map_frame_box){x,y,w,h})+.5-inset*(G_SQRT2-1);
+		cairo_line_to(cr,start,t);
+		cairo_line_to(cr,start+MAP_TRAY_DEPTH,t+MAP_TRAY_DEPTH);
+		right_top+=MAP_TRAY_DEPTH;
+	}
+	cairo_line_to(cr, r - cut, right_top);
+	cairo_line_to(cr, r, right_top + cut);
 	cairo_line_to(cr, r, b - cut);
 	cairo_line_to(cr, r - cut, b);
 	cairo_line_to(cr, l + cut, b);
 	cairo_line_to(cr, l, b - cut);
 	cairo_line_to(cr, l, t + cut);
 	cairo_close_path(cr);
+	cairo_restore(cr);
 }
 
-static inline void map_frame_strokes(cairo_t *cr,double x,double y,double w,double h,const GdkRGBA *outer) {
+static inline void map_frame_outline(cairo_t *cr,double x,double y,double w,double h,double inset) {
+	map_frame_outline_tray(cr,x,y,w,h,inset,MAP_TRAY_HIDDEN);
+}
+
+static inline void map_frame_strokes_tray(cairo_t *cr,double x,double y,double w,double h,
+		const GdkRGBA *outer,enum map_tray_corner corner) {
 	const GdkRGBA inner=map_frame_inner_color(outer);
-	map_frame_outline(cr,x,y,w,h,MAP_PERIMETER_INSET);
+	map_frame_outline_tray(cr,x,y,w,h,MAP_PERIMETER_INSET,corner);
 	cairo_set_source_rgba(cr,outer->red,outer->green,outer->blue,outer->alpha);
 	cairo_set_line_width(cr,MAP_PERIMETER_WIDTH);
 	cairo_stroke(cr);
-	map_frame_outline(cr,x,y,w,h,MAP_INNER_INSET);
+	map_frame_outline_tray(cr,x,y,w,h,MAP_INNER_INSET,corner);
 	cairo_set_source_rgba(cr,inner.red,inner.green,inner.blue,inner.alpha);
 	cairo_set_line_width(cr,MAP_INNER_WIDTH);
 	cairo_stroke(cr);
 }
 
+static inline void map_frame_strokes(cairo_t *cr,double x,double y,double w,double h,const GdkRGBA *outer) {
+	map_frame_strokes_tray(cr,x,y,w,h,outer,MAP_TRAY_HIDDEN);
+}
+
 GtkWidget *wallpaper_clock(void);
 void wallpaper_update_frost(gboolean enabled, int outer_margin);
+void wallpaper_tray_corner(enum map_tray_corner);
 
 void wallpaper_add_guide(GtkWidget *guide);
 

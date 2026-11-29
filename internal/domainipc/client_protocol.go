@@ -34,6 +34,8 @@ const (
 	NodeLoadoutEvent    = "node.loadout"
 )
 
+const NodeWindowCapacity = 8
+
 type Request struct {
 	ID     uint64          `json:"id"`
 	Method string          `json:"method"`
@@ -140,6 +142,7 @@ type AssignBody struct {
 	Session  string `json:"session"`
 	WindowID uint64 `json:"window_id"`
 	Domain   string `json:"domain"`
+	FromHome bool   `json:"from_home,omitempty"`
 }
 
 // WindowRef names one live window in the current WM session.
@@ -157,11 +160,12 @@ type Selection struct {
 }
 
 type Window struct {
-	ID     uint64 `json:"id"`
-	Domain string `json:"domain,omitempty"`
-	Mapped bool   `json:"mapped"`
-	AppID  string `json:"app_id,omitempty"`
-	PID    int    `json:"pid,omitempty"`
+	ID         uint64 `json:"id"`
+	Domain     string `json:"domain,omitempty"`
+	Mapped     bool   `json:"mapped"`
+	AppID      string `json:"app_id,omitempty"`
+	PID        int    `json:"pid,omitempty"`
+	HomeMarker bool   `json:"home_marker,omitempty"`
 }
 
 type Snapshot struct {

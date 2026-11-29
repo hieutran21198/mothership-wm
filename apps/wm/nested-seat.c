@@ -15,6 +15,7 @@
 #include <wlr/backend.h>
 #include <wlr/backend/session.h>
 #include <wlr/interfaces/wlr_keyboard.h>
+#include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_seat.h>
@@ -431,7 +432,7 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
 		return;
 	}
 	if (hit.handle != NULL && button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_PRESSED) {
-		if (seat->panel_focus != NULL && !hit.pin) {
+		if (seat->panel_focus != NULL && !hit.pin && !hit.pip) {
 			isolate_keys(seat);
 			seat->panel_focus = NULL;
 		}
@@ -489,8 +490,25 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
 		}
 	}
 	// A moving window can change surface-local coordinates under a still pointer.
-	if(hit.toplevel) wlr_seat_pointer_notify_motion(seat->child,time,hit.x,hit.y);
+	if(hit.toplevel || hit.pip) wlr_seat_pointer_notify_motion(seat->child,time,hit.x,hit.y);
 	wlr_seat_pointer_notify_button(seat->child, time, button, state);
+}
+
+bool nested_seat_pip_grab(struct nested_seat *seat,struct wlr_surface *surface,
+		struct wl_resource *resource,uint32_t serial,bool resize) {
+	if(!seat || seat->moving || !seat->pointer_inside || !seat->buttons_held[BTN_LEFT]) return false;
+	struct wlr_seat_client *client=wlr_seat_client_from_resource(resource);
+	struct wlr_surface *focused=seat->child->pointer_state.focused_surface;
+	if(!client || client->seat!=seat->child || !focused ||
+			wlr_surface_get_root_surface(focused)!=surface ||
+			!wlr_seat_validate_pointer_grab_serial(seat->child,focused,serial)) return false;
+	wlr_seat_pointer_end_grab(seat->child);
+	wlr_seat_pointer_clear_focus(seat->child);
+	seat->child->pointer_state.button_count=0;
+	seat->child->pointer_state.grab_serial=0;
+	seat->start_move(seat->data,(struct nested_hit){.pip=true,.resize=resize},seat->x,seat->y);
+	seat->moving=true;
+	return true;
 }
 
 static void flush_axis(struct nested_seat *seat,unsigned orientation) {
@@ -501,7 +519,7 @@ static void flush_axis(struct nested_seat *seat,unsigned orientation) {
 	if(hit.surface && !seat->screenshot_panel && seat->strip_scroll(seat->data,hit.surface,seat->x,seat->y,e.delta,
 			seat->axis_source==WL_POINTER_AXIS_SOURCE_WHEEL ||
 			seat->axis_source==WL_POINTER_AXIS_SOURCE_WHEEL_TILT)) return;
-	if (!hit.surface && seat->flow_scroll(seat->data,seat->x,seat->y,orientation,e.delta)) return;
+	if (!hit.surface && !hit.pip && seat->flow_scroll(seat->data,seat->x,seat->y,orientation,e.delta)) return;
 	if (hit.surface)
 		wlr_seat_pointer_notify_axis(seat->child,e.time,orientation,e.delta,e.discrete,
 			seat->axis_source,WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);

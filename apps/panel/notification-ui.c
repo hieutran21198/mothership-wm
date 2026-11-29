@@ -14,6 +14,7 @@ extern void panelRefreshNotificationLog(void);
 extern int panelClearNotificationLog(char *);
 extern void panelMarkNotificationRead(guint);
 extern int panelDeleteNotification(guint);
+extern void panelActivateNotification(guint);
 
 static GtkWidget *log_pane,*toast,*dismiss_toast;
 static GtkWidget *group_list,*combo,*log_actions,*last_group,*empty,*mark_all;
@@ -22,7 +23,7 @@ static GtkWidget *log_keys;
 static GtkWidget *toast_source,*toast_title,*toast_body;
 static char *toast_node;
 static void (*on_region)(void);
-static guint toast_timer;
+static guint toast_timer,toast_id,toast_press_id;
 static gboolean repopulating;
 static GtkStringList *filter_names;
 static GPtrArray *filter_ids;
@@ -35,7 +36,12 @@ static GHashTable *expanded_rows;
 static guint restore_id,next_focus_id;
 static gboolean restore_row_focus;
 static unsigned held_actions;
-enum { TOAST_INSET=24, TOAST_WIDTH=336, TOAST_HEIGHT=104, TOAST_CLOSE_RIGHT=17, TOAST_CLOSE_TOP=14 };
+enum { TOAST_INSET=24, TOAST_WIDTH=336, TOAST_HEIGHT=104, TOAST_CLOSE_RIGHT=17, TOAST_CLOSE_TOP=14,
+	TOAST_TOP_INSET=8, TOAST_DIALOG_GAP=8 };
+static int toast_bell,toast_dock_gap;
+static GdkRectangle toast_bounds;
+static GtkWidget *(*toast_dialog)(void);
+static void (*toast_moved)(void);
 
 static GtkWidget *label(const char *v,const char *cls) {
 	GtkWidget *w=gtk_label_new(v);
@@ -82,6 +88,22 @@ static GtkWidget *cross(void) {
 }
 static void close_log_clicked(GtkButton *b,gpointer unused) {(void)b;(void)unused;notice_log_close();}
 static void close_toast_clicked(GtkButton *b,gpointer unused) {(void)b;(void)unused;notice_toast_close();}
+static void toast_pressed(GtkGestureClick *click,int count,double x,double y,gpointer unused) {
+	(void)click;(void)count;(void)x;(void)y;(void)unused;
+	toast_press_id=toast_id;
+}
+static void toast_stopped(GtkGestureClick *click,gpointer unused) {
+	(void)click;(void)unused;
+	toast_press_id=0;
+}
+static void toast_released(GtkGestureClick *click,int count,double x,double y,gpointer unused) {
+	(void)click;(void)count;(void)unused;
+	guint id=toast_press_id;
+	toast_press_id=0;
+	if(!id || id!=toast_id || !gtk_widget_contains(toast,x,y)) return;
+	notice_toast_close();
+	panelActivateNotification(id);
+}
 static const char *selected_scope(void) {
 	if(locked_source) return locked_source;
 	guint index=gtk_drop_down_get_selected(GTK_DROP_DOWN(combo));
@@ -349,17 +371,79 @@ void notice_init(GtkOverlay *root,void (*region)(void)) {
 		"Enter marks it as read. Shift plus Enter marks all in this view as read. "
 		"Shift plus Backspace deletes all in this view. Q, N or Escape closes the notification log.",-1);
 	notice_log_begin();notice_log_end();
+}
 
+static gboolean position_toast(GtkOverlay *root,GtkWidget *child,GdkRectangle *allocation,gpointer data) {
+	(void)data;
+	if(child==dismiss_toast) {
+		GtkRequisition size;
+		gtk_widget_get_preferred_size(child,NULL,&size);
+		*allocation=(GdkRectangle){
+			toast_bounds.x+MAX(0,toast_bounds.width-TOAST_CLOSE_RIGHT-size.width),
+			toast_bounds.y+TOAST_CLOSE_TOP,size.width,size.height};
+		return TRUE;
+	}
+	if(child!=toast) return FALSE;
+
+	// The root allocates the dock and dialogs before these two overlays.
+	// Read the dialog bounds here so the toast follows the same layout pass.
+	int w=gtk_widget_get_width(GTK_WIDGET(root));
+	int h=gtk_widget_get_height(GTK_WIDGET(root));
+	int inset=MIN(TOAST_INSET,MAX(0,(w-1)/2));
+	int width=MIN(TOAST_WIDTH,MAX(1,w-2*inset));
+	int max_left=MAX(inset,w-inset-width);
+	int left=CLAMP(toast_bell-width/2,inset,max_left);
+	int top=MAX(0,h-toast_dock_gap-TOAST_HEIGHT);
+	graphene_rect_t dock_bounds=GRAPHENE_RECT_INIT(left-TOAST_DIALOG_GAP,top-TOAST_DIALOG_GAP,
+		width+2*TOAST_DIALOG_GAP,TOAST_HEIGHT+2*TOAST_DIALOG_GAP);
+	graphene_rect_t dialog_bounds,overlap;
+	GtkWidget *dialog=toast_dialog();
+	if(dialog && gtk_widget_get_mapped(dialog) &&
+		gtk_widget_compute_bounds(dialog,GTK_WIDGET(root),&dialog_bounds) &&
+		graphene_rect_intersection(&dock_bounds,&dialog_bounds,&overlap)) {
+		int dialog_top=(int)floorf(dialog_bounds.origin.y);
+		int above=dialog_top-TOAST_DIALOG_GAP-TOAST_HEIGHT;
+		if(above>=TOAST_TOP_INSET) {
+			int center=(int)(dialog_bounds.origin.x+dialog_bounds.size.width/2);
+			left=CLAMP(center-width/2,inset,max_left);
+			top=above;
+		} else {
+			int before=(int)floorf(dialog_bounds.origin.x)-TOAST_DIALOG_GAP-width;
+			int after=(int)ceilf(dialog_bounds.origin.x+dialog_bounds.size.width)+TOAST_DIALOG_GAP;
+			// Keep the toast eligible for layout until it expires, even when
+			// the current viewport has no room to paint it with clearance.
+			if(before>=inset && (after>max_left || left-before<=after-left)) left=before;
+			else if(after<=max_left) left=after;
+			else left=w;
+			top=CLAMP(dialog_top,0,top);
+		}
+	}
+	*allocation=(GdkRectangle){left,top,width,TOAST_HEIGHT};
+	if(!gdk_rectangle_equal(&toast_bounds,allocation)) {
+		toast_bounds=*allocation;
+		toast_moved();
+	}
+	return TRUE;
+}
+
+void notice_toast_init(GtkOverlay *root,GtkWidget *(*dialog)(void),void (*moved)(void)) {
+	toast_dialog=dialog;
+	toast_moved=moved;
+	GtkWidget *body;
 	toast=overlay_content(&body);
 	gtk_widget_add_css_class(toast,"notification-toast");
 	gtk_overlay_set_measure_overlay(GTK_OVERLAY(toast),body,FALSE);
 	gtk_widget_set_overflow(toast,GTK_OVERFLOW_HIDDEN);
-	gtk_widget_set_size_request(toast,TOAST_WIDTH,TOAST_HEIGHT);
-	gtk_widget_set_halign(toast,GTK_ALIGN_END);gtk_widget_set_valign(toast,GTK_ALIGN_START);
-	gtk_widget_set_margin_top(toast,TOAST_INSET);gtk_widget_set_margin_end(toast,TOAST_INSET);
-	gtk_widget_set_can_target(toast,FALSE);
+	gtk_widget_set_cursor_from_name(toast,"pointer");
+	GtkGesture *click=gtk_gesture_click_new();
+	gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click),GDK_BUTTON_PRIMARY);
+	g_signal_connect(click,"pressed",G_CALLBACK(toast_pressed),NULL);
+	g_signal_connect(click,"stopped",G_CALLBACK(toast_stopped),NULL);
+	g_signal_connect(click,"released",G_CALLBACK(toast_released),NULL);
+	gtk_widget_add_controller(toast,GTK_EVENT_CONTROLLER(click));
 	gtk_overlay_add_overlay(root,toast);
-	row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,9);
+	gtk_overlay_set_clip_overlay(root,toast,TRUE);
+	GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,9);
 	gtk_box_append(GTK_BOX(body),row);
 	GtkWidget *icon=gtk_image_new_from_icon_name("preferences-system-notifications-symbolic");
 	gtk_image_set_pixel_size(GTK_IMAGE(icon),21);
@@ -374,15 +458,12 @@ void notice_init(GtkOverlay *root,void (*region)(void)) {
 	dismiss_toast=cross();
 	gtk_widget_add_css_class(dismiss_toast,"notification-toast-dismiss");
 	gtk_widget_set_focusable(dismiss_toast,FALSE);
-	gtk_widget_set_halign(dismiss_toast,GTK_ALIGN_END);
-	gtk_widget_set_valign(dismiss_toast,GTK_ALIGN_START);
-	gtk_widget_set_margin_end(dismiss_toast,TOAST_INSET+TOAST_CLOSE_RIGHT);
-	gtk_widget_set_margin_top(dismiss_toast,TOAST_INSET+TOAST_CLOSE_TOP);
 	g_signal_connect(dismiss_toast,"clicked",G_CALLBACK(close_toast_clicked),NULL);
-	// The visual toast is pass-through. GTK must be able to pick the
-	// dismiss button independently, not through the non-targetable toast.
+	// Keep dismiss above the toast so its click never activates the body.
 	gtk_overlay_add_overlay(root,dismiss_toast);
+	gtk_overlay_set_clip_overlay(root,dismiss_toast,TRUE);
 	gtk_widget_set_visible(dismiss_toast,FALSE);
+	g_signal_connect(root,"get-child-position",G_CALLBACK(position_toast),NULL);
 }
 GtkWidget *notice_log_widget(void) { return log_pane; }
 // Open is the logical state; the pane may still be painting its exit fade.
@@ -429,7 +510,16 @@ static void animate_log(gboolean instant) {
 	log_tick=gtk_widget_add_tick_callback(log_pane,log_fade_frame,NULL,NULL);
 }
 void notice_unread_count(int count) { home_dock_notice_count(count); }
-GtkWidget *notice_close_target(void) { return dismiss_toast && gtk_widget_get_visible(dismiss_toast)?dismiss_toast:NULL; }
+static gboolean toast_on_screen(void) {
+	return toast && gtk_widget_get_visible(toast) &&
+		toast_bounds.x<gtk_widget_get_width(gtk_widget_get_parent(toast));
+}
+GtkWidget *notice_toast_target(void) {
+	return toast_id && toast_on_screen()?toast:NULL;
+}
+GtkWidget *notice_close_target(void) {
+	return toast_on_screen()?dismiss_toast:NULL;
+}
 void notice_layout(int w,int h,int bell,int gap) {
 	if(!log_pane) return;
 	int width=MIN(510,MAX(1,w-48));
@@ -437,17 +527,18 @@ void notice_layout(int w,int h,int bell,int gap) {
 	gtk_widget_set_size_request(log_pane,width,CLAMP(h-gap-24,100,448));
 	gtk_widget_set_margin_start(log_pane,CLAMP(bell-width/2,24,MAX(24,w-24-width)));
 	gtk_widget_set_margin_bottom(log_pane,gap);
-	gtk_widget_set_size_request(toast,MIN(TOAST_WIDTH,MAX(1,w-2*TOAST_INSET)),TOAST_HEIGHT);
-}
-void notice_log_toggle_for(const char *source,const char *name) {
-	if(notice_log_close()) return;
-	// A Node log is already scoped to its origin. Only Home offers
-	// scope selection; the shared model still drives read and clear.
-	const gboolean scoped=source && *source;
-	if(scoped) {
-		locked_source=g_strdup(source);
-		locked_label=g_strdup(name);
+	if(bell!=toast_bell || gap!=toast_dock_gap) {
+		toast_bell=bell;
+		toast_dock_gap=gap;
+		if(toast && gtk_widget_get_visible(toast)) gtk_widget_queue_allocate(gtk_widget_get_parent(toast));
 	}
+}
+static void notice_log_open_for(const char *source,const char *name,guint id) {
+	const gboolean scoped=source && *source;
+	g_free(locked_source);
+	g_free(locked_label);
+	locked_source=scoped?g_strdup(source):NULL;
+	locked_label=scoped?g_strdup(name):NULL;
 	gtk_widget_set_visible(combo,!scoped);
 	gtk_widget_set_halign(log_actions,scoped?GTK_ALIGN_END:GTK_ALIGN_FILL);
 	if(!gtk_widget_get_visible(log_pane)) gtk_widget_set_opacity(log_pane,0.);
@@ -455,10 +546,18 @@ void notice_log_toggle_for(const char *source,const char *name) {
 	gtk_widget_set_sensitive(log_pane,TRUE);
 	gtk_widget_set_visible(log_pane,TRUE);
 	opening_log=TRUE;
+	next_focus_id=id;
 	panelRefreshNotificationLog();
+	next_focus_id=0;
 	opening_log=FALSE;
 	home_dock_notice_open(TRUE);on_region();
 	animate_log(FALSE);
+}
+void notice_log_toggle_for(const char *source,const char *name) {
+	if(!notice_log_close()) notice_log_open_for(source,name,0);
+}
+void notice_log_open_entry(const char *source,const char *name,guint id) {
+	notice_log_open_for(source,name,id);
 }
 void notice_log_toggle(void) {notice_log_toggle_for(NULL,NULL);}
 int notice_source_unread(const char *source) {
@@ -481,6 +580,7 @@ gboolean notice_log_dismiss(gboolean instant) {
 	held_actions=0;
 	// The exit is paint only: release keyboard and pointer routing now.
 	gtk_widget_set_sensitive(log_pane,FALSE);
+	gtk_widget_queue_allocate(gtk_widget_get_parent(log_pane));
 	home_dock_notice_open(FALSE);on_region();
 	animate_log(instant);
 	return TRUE;
@@ -632,6 +732,7 @@ void notice_log_end(void) {
 void notice_toast_close(void) {
 	if(!toast || !gtk_widget_get_visible(toast)) return;
 	g_clear_handle_id(&toast_timer,g_source_remove);
+	toast_id=toast_press_id=0;
 	gtk_widget_set_visible(dismiss_toast,FALSE);
 	gtk_widget_set_visible(toast,FALSE);g_clear_pointer(&toast_node,g_free);on_region();
 }
@@ -639,7 +740,9 @@ static gboolean toast_expire(gpointer unused) {(void)unused;toast_timer=0;notice
 void notice_context(const char *node,int mode) {
 	if(toast_node && (mode==2 || (mode==0 && !g_str_equal(toast_node,node)))) notice_toast_close();
 }
-void notice_show(const char *node,const char *source,const char *app,const char *title,const char *body) {
+void notice_show(guint id,const char *node,const char *source,const char *app,const char *title,const char *body) {
+	toast_id=id;
+	gtk_widget_set_can_target(toast,id!=0);
 	g_free(toast_node);toast_node=g_strdup(node);
 	g_autofree char *by=g_strdup_printf("%s · %s",source,app);
 	toast_text(toast_source,by);

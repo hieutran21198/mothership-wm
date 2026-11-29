@@ -16,7 +16,7 @@ owns preview placement and appearance.
 ### F-PIN-1
 
 Open windows in two named Nodes and Inbox, including a window with changing
-content. Pin a subset, then return to Home. Only pinned windows have tiles.
+content. Pin a subset, then return to Home. Only pinned windows have pin tiles. Home window markers follow the [docking flow](use-home-inbox.md).
 Each tile appears beside the current source ship. Toggle Default Node off
 and verify that Mothership only serves as the route origin. Enable it and
 verify that the Inbox pins return. Compare app configure sizes and frame

@@ -31,13 +31,13 @@ type controller struct {
 }
 
 type view struct {
-	title, message, node, mode        string
-	domains, emptyDomains             []string
-	windows                           []windowRow
-	profiles                          []profileRow
-	mappedWindows                     []mappedWindow
-	enabled, home, ready, defaultNode bool
-	connectFailed, preparedRelay      uint64
+	title, message, node, mode, session string
+	domains, emptyDomains               []string
+	windows                             []windowRow
+	profiles                            []profileRow
+	mappedWindows                       []mappedWindow
+	enabled, home, ready, defaultNode   bool
+	connectFailed, preparedRelay        uint64
 	// Loadout offer for the current named Node; zero when it has none.
 	loadoutMissing, loadoutTotal int
 	loadoutRunning               bool
@@ -59,8 +59,8 @@ func (c *controller) rerender() {
 
 type windowRow struct{ key, label string }
 type mappedWindow struct {
-	id   uint64
-	node string
+	id          uint64
+	node, appID string
 }
 
 type profileRow struct {
@@ -154,6 +154,7 @@ func (c *controller) render() {
 	}
 	v.defaultNode = c.online && s.WMReady && s.Selection.State == "acknowledged" && s.Selection.View == "home_node"
 	if c.online {
+		v.session = s.Session
 		v.domains = append([]string(nil), s.Domains...)
 		v.profiles = profileRows(s)
 		for _, row := range v.profiles {
@@ -163,7 +164,7 @@ func (c *controller) render() {
 		}
 		for _, w := range s.Windows {
 			if v.ready && w.Mapped {
-				v.mappedWindows = append(v.mappedWindows, mappedWindow{id: w.ID, node: w.Domain})
+				v.mappedWindows = append(v.mappedWindows, mappedWindow{id: w.ID, node: w.Domain, appID: w.AppID})
 			}
 			target := w.Domain
 			if target == "" {

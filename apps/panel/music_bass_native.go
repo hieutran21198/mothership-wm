@@ -49,6 +49,13 @@ func syncBass(ctx context.Context, want map[string]uint32) {
 // runBass monitors one sink input at 8 kHz mono and posts a frame per hop.
 // Without parec or the stream, the zone keeps its procedural beat.
 func runBass(ctx context.Context, name string, index uint32) {
+	analyzer := newBassAnalyzer()
+	readAudioMonitor(ctx, index, bassHop, func(hop []float32) {
+		postBass(name, analyzer.frame(hop))
+	})
+}
+
+func readAudioMonitor(ctx context.Context, index uint32, size int, samples func([]float32)) {
 	cmd := exec.CommandContext(ctx, "parec", "--monitor-stream="+strconv.FormatUint(uint64(index), 10),
 		"--raw", "--format=float32le", "--rate="+strconv.Itoa(bassRate), "--channels=1", "--latency-msec=20")
 	out, err := cmd.StdoutPipe()
@@ -56,10 +63,9 @@ func runBass(ctx context.Context, name string, index uint32) {
 		return
 	}
 	defer func() { _ = cmd.Wait() }()
-	read := bufio.NewReaderSize(out, bassHop*4*4)
-	raw := make([]byte, bassHop*4)
-	hop := make([]float32, bassHop)
-	analyzer := newBassAnalyzer()
+	read := bufio.NewReaderSize(out, size*4*4)
+	raw := make([]byte, size*4)
+	hop := make([]float32, size)
 	for {
 		if _, err := io.ReadFull(read, raw); err != nil {
 			return
@@ -67,7 +73,7 @@ func runBass(ctx context.Context, name string, index uint32) {
 		for i := range hop {
 			hop[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
 		}
-		postBass(name, analyzer.frame(hop))
+		samples(hop)
 	}
 }
 

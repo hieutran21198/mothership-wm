@@ -19,35 +19,13 @@ import (
 	"mothership-wm/internal/userconfig"
 )
 
-const (
-	defaultHomeWidth = 840
-	minHomeWidth     = 520
-	maxHomeWidth     = 1440
-)
-
-func loadHomeWidth(doc userconfig.Object, warn func(string, ...any)) int {
-	obj, err := doc.Child("home_panel")
-	width := defaultHomeWidth
-	if err == nil && obj["width"] != nil {
-		// Pointer distinguishes a legitimate JSON integer from null.
-		var value *int
-		if err = json.Unmarshal(obj["width"], &value); err == nil {
-			if value == nil || *value < minHomeWidth || *value > maxHomeWidth {
-				err = fmt.Errorf("expected an integer %d–%d", minHomeWidth, maxHomeWidth)
-			} else {
-				width = *value
-			}
-		}
-	}
-	if err != nil {
-		warn("home_panel.width: %v", err)
-	}
-	return width
-}
-
 func loadHomeGuide(doc userconfig.Object, warn func(string, ...any)) bool {
 	obj, err := doc.Child("home_panel")
-	if err != nil || obj["show_keyboard_guide"] == nil {
+	if err != nil {
+		warn("home_panel: %v", err)
+		return true
+	}
+	if obj["show_keyboard_guide"] == nil {
 		return true
 	}
 	var value *bool
@@ -60,27 +38,12 @@ func loadHomeGuide(doc userconfig.Object, warn func(string, ...any)) bool {
 
 // A first save also migrates existing legacy Map preferences
 // so that creating the canonical file does not discard the current Map.
-func (p *panelPreferences) saveHomeWidth(path string, width int) error {
-	return p.saveHomeSettings(path, width, nil, nil)
-}
-
-func (p *panelPreferences) saveHomeSettings(path string, width int, video, guide *bool) error {
-	return p.saveHomeAndToastSettings(path, width, video, guide, nil)
-}
-
-func (p *panelPreferences) saveHomeAndToastSettings(path string, width int, video, guide *bool, mode *int) error {
-	return p.saveHomePreferences(path, width, video, guide, mode, nil)
-}
-
-func (p *panelPreferences) saveHomePreferences(path string, width int, video, guide *bool, mode, cursor *int) error {
+func (p *panelPreferences) saveHomePreferences(path string, video, guide *bool, mode, cursor *int) error {
 	if cursor != nil && !userconfig.ValidCursorSize(*cursor) {
 		return fmt.Errorf("invalid cursor size")
 	}
 	if mode != nil && (*mode < 0 || *mode >= len(toastNames)) {
 		return fmt.Errorf("invalid toast mode")
-	}
-	if width < minHomeWidth || width > maxHomeWidth {
-		return fmt.Errorf("expected width %d–%d", minHomeWidth, maxHomeWidth)
 	}
 	doc, exists, err := userconfig.Read(path)
 	if err != nil {
@@ -102,12 +65,6 @@ func (p *panelPreferences) saveHomePreferences(path string, width int, video, gu
 		}
 	}
 	homeChanged := false
-	if _, present := obj["width"]; width != p.homeWidth || present {
-		if err := obj.Set("width", width); err != nil {
-			return err
-		}
-		homeChanged = true
-	}
 	if guide != nil && *guide != p.homeGuide {
 		if err := obj.Set("show_keyboard_guide", *guide); err != nil {
 			return err
@@ -149,7 +106,7 @@ func (p *panelPreferences) saveHomePreferences(path string, width int, video, gu
 	if err := userconfig.Write(path, doc); err != nil {
 		return err
 	}
-	p.homeWidth, p.usedLegacy = width, false
+	p.usedLegacy = false
 	if cursor != nil {
 		p.cursorSize = *cursor
 	}

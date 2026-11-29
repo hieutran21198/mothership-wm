@@ -17,3 +17,11 @@ do
         wayland-scanner private-code < "$xml"
     } > "parent-$name-protocol.c"
 done
+
+# wlroots supplies xdg-shell. This role's events and requests are ours.
+xml=../../internal/wayland/xx-pip-v1.xml
+wayland-scanner server-header "$xml" generated-pip.h
+{
+    printf '//go:build linux && cgo && wlroots\n\n'
+    wayland-scanner private-code < "$xml"
+} > generated-pip.c

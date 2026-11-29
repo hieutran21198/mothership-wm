@@ -58,7 +58,7 @@ func panelPinActivate(id C.uint64_t) {
 	active.mu.Unlock()
 	active.submitCommand(domainipc.FocusWindowMethod, domainipc.WindowRef{Session: session, WindowID: uint64(id)}, 0, func(err error) {
 		if err = windowCommandError(err); err != nil {
-			c := C.CString("Could not open the pinned window: " + err.Error())
+			c := C.CString("Could not open the window: " + err.Error())
 			C.panel_home_notice(c)
 			C.free(unsafe.Pointer(c))
 		}

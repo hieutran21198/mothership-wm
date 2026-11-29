@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="31">
+  <interface name="mothership_map_pointer_v1" version="35">
     <description summary="nested Home fleet and shell input">
       Route primary-button sequences inside the focused Home frame to the
       shell. Coordinates are logical and local to the viewport. Arcade can
@@ -192,11 +192,11 @@
       <description summary="open scoped Slash from a Node shortcut"/>
     </event>
     <request name="group_query" since="21">
-      <description summary="get group layout for the pointed-at tray thumbnail"/>
+      <description summary="retired group layout query">Retained for wire compatibility.</description>
       <arg name="x" type="fixed"/><arg name="y" type="fixed"/>
     </request>
     <request name="group_action" since="21">
-      <description summary="apply group layout or a single group action"/>
+      <description summary="retired group menu request">Retained for wire compatibility.</description>
       <arg name="hi" type="uint"/><arg name="lo" type="uint"/>
       <arg name="action" type="uint" enum="group_command"/>
       <arg name="split_x" type="int"/><arg name="split_y" type="int"/><arg name="gap" type="int"/>
@@ -206,13 +206,13 @@
       <entry name="restore" value="2"/><entry name="ungroup" value="3"/>
     </enum>
     <event name="group_state" since="21">
-      <description summary="group settings snapshot scoped to the active node"/>
+      <description summary="retired group settings snapshot">Retained for wire compatibility.</description>
       <arg name="hi" type="uint"/><arg name="lo" type="uint"/>
       <arg name="count" type="uint"/><arg name="hidden" type="uint"/>
       <arg name="split_x" type="int"/><arg name="split_y" type="int"/><arg name="gap" type="int"/>
     </event>
     <event name="group_settings_anchor" since="22">
-      <description summary="anchor Group Settings to the shared frame's Layout control"/>
+      <description summary="retired group settings anchor">Retained for wire compatibility.</description>
       <arg name="x" type="int"/><arg name="y" type="int"/>
     </event>
     <event name="node_notifications" since="23">
@@ -365,6 +365,57 @@
         The compositor owns preview buffers and hit tests the tiles.
       </description>
       <arg name="tiles" type="array"/>
+    </request>
+    <event name="home_hover" since="32">
+      <description summary="passive pointer position on uncovered Home fleet space"/>
+      <arg name="valid" type="uint"/>
+      <arg name="x" type="fixed"/><arg name="y" type="fixed"/>
+    </event>
+    <request name="set_home_preview" since="32">
+      <description summary="place a read-only Home marker preview">
+        The watched shell names one mapped window and a logical box inside
+        the frame. A zero window ID clears the preview. Buffer ownership
+        remains in the compositor and the preview has no input target.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="x" type="int"/><arg name="y" type="int"/>
+      <arg name="width" type="int"/><arg name="height" type="int"/>
+    </request>
+    <request name="close_home_window" since="33">
+      <description summary="request the normal close of an unassigned Home window">
+        Only the authenticated Panel can request close. The window must
+        still be mapped and unassigned, with Home fleet input active.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+    </request>
+    <event name="home_window_closed" since="33">
+      <description summary="the most recent Home close target has unmapped"/>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+    </event>
+    <event name="pip_home_area" since="34">
+      <description summary="reserve play window space inside the Home map">
+        Logical footprint of the compositor's player on Home. A zero width
+        clears the reservation. The shell fits its fleet above this footprint.
+      </description>
+      <arg name="x" type="int"/><arg name="y" type="int"/>
+      <arg name="width" type="int"/><arg name="height" type="int"/>
+    </event>
+    <request name="set_pip_home_cover" since="34">
+      <description summary="give Home Detail priority over an overlapping player"/>
+      <arg name="covered" type="uint"/>
+    </request>
+    <event name="pip_focus_origin" since="34">
+      <description summary="activate the origin window">
+        The shell focuses the supplied session window through desktopd.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+    </event>
+    <request name="set_video_frost_tray" since="35">
+      <description summary="clip video frost to the Home frame recess">
+        The watched shell sends -1 for a plain frame, 0 for top right,
+        1 for top left, 2 for bottom right, or 3 for bottom left.
+      </description>
+      <arg name="corner" type="int"/>
     </request>
   </interface>
 </protocol>

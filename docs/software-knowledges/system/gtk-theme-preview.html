@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mothership GTK theme preview</title>
+  <style>
+    @font-face {
+      font-family: Chakra;
+      src: url("../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-Medium.ttf") format("truetype");
+      font-weight: 400 500;
+    }
+    @font-face {
+      font-family: Chakra;
+      src: url("../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-SemiBold.ttf") format("truetype");
+      font-weight: 600 700;
+    }
+    @font-face {
+      font-family: Black Ops;
+      src: url("../../../internal/shellfonts/fonts/black-ops-one/BlackOpsOne-Regular.ttf") format("truetype");
+    }
+
+    :root {
+      --wallpaper: url("../../../apps/panel/assets/mothership-frost-ring.png");
+      --ink: #edf5fb;
+      --muted-ink: #aec3cf;
+      --signal: #8ddeea;
+      --focus-ink: #e1faff;
+      --warning-ink: #ffbf8e;
+      --metal: #192126;
+      --metal-rim: #708087;
+      --glass: rgb(9 25 38 / .93);
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: default; }
+
+    .review {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+      margin-block: 4px 10px;
+      color: var(--foreground, #233045);
+      font: 500 13px/1.4 var(--font-sans, system-ui);
+    }
+    .review button {
+      border: 1px solid var(--border, #a8b4c0);
+      border-radius: 6px;
+      padding: 6px 10px;
+      background: var(--card, #f6f8fa);
+      color: inherit;
+    }
+    .review button:hover { background: var(--secondary, #e5edf4); }
+    .review button[aria-pressed="true"] {
+      border-color: var(--foreground, #233045);
+      box-shadow: inset 0 0 0 1px currentColor;
+    }
+    .review button:disabled { opacity: .55; }
+    .review button:focus-visible {
+      outline: 2px solid var(--ring, #467caa);
+      outline-offset: 2px;
+    }
+    .review .zoom { margin-inline-start: auto; }
+
+    .scene {
+      position: relative;
+      isolation: isolate;
+      display: flex;
+      align-items: end;
+      justify-content: center;
+      min-height: clamp(425px, 73vw, 535px);
+      padding: 100px 36px 65px;
+      background: #0a1524 var(--wallpaper) center / cover no-repeat;
+      color-scheme: dark;
+      color: var(--ink);
+      font: 500 14px/1.25 Chakra, system-ui, sans-serif;
+      overflow: clip;
+    }
+    .scene[data-view="fleet"] {
+      align-items: start;
+      justify-content: end;
+      min-height: 570px;
+      padding-block-start: 32px;
+    }
+    .scene.is-frosted::before {
+      position: absolute;
+      content: "";
+      z-index: -2;
+      inset: 14px var(--map-inset) 64px;
+      clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px,
+        100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%,
+        0 calc(100% - 14px), 0 14px);
+      backdrop-filter: blur(6px);
+    }
+    .scene[data-view].is-closeup { justify-content: center; min-height: 0; padding: 20px 12px; font-size: 16px; }
+    .scene.is-closeup .context, .scene.is-closeup .readout { visibility: hidden; }
+    .is-closeup .panel { --panel-width: 520px; }
+    .is-closeup .control, .is-closeup .value { min-height: 34px; }
+    .context { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+    .readout {
+      position: absolute;
+      inset-inline-start: 50%;
+      bottom: 21px;
+      translate: -50%;
+      display: flex;
+      gap: 13px;
+      white-space: nowrap;
+      color: #c7e0e8;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      pointer-events: none;
+    }
+    .readout span { color: #8faebc; }
+    .fps { position: absolute; inset: 22px auto auto 29px; padding: 4px 7px; background: #0b202d; }
+
+    .panel {
+      --cut: 13px;
+      position: relative;
+      isolation: isolate;
+      width: min(100%, var(--panel-width, 455px));
+      color: var(--ink);
+      margin: 0;
+      padding: 16px 18px 14px;
+    }
+    .panel::before, .panel::after {
+      position: absolute;
+      content: "";
+      inset: 0;
+      z-index: -1;
+      clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut),
+        100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%,
+        0 calc(100% - var(--cut)), 0 var(--cut));
+    }
+    .panel::before { background: linear-gradient(170deg, #849398, #455259 42%, #657780); }
+    .panel::after {
+      --cut: 12.3px;
+      inset: 1.2px;
+      background: linear-gradient(180deg, #2a353a, var(--metal) 19%, #151c21);
+    }
+    .analog { --cut: 12px; --panel-width: 410px; }
+    .analog::before {
+      background: #7eb1c2;
+      clip-path: polygon(evenodd, 12px 0, calc(100% - 12px) 0, 100% 12px,
+        100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%,
+        0 calc(100% - 12px), 0 12px, 12px 0, 12.4px 1px,
+        1px 12.4px, 1px calc(100% - 12.4px), 12.4px calc(100% - 1px),
+        calc(100% - 12.4px) calc(100% - 1px), calc(100% - 1px) calc(100% - 12.4px),
+        calc(100% - 1px) 12.4px, calc(100% - 12.4px) 1px, 12.4px 1px);
+    }
+    .analog::after { --cut: 11.4px; background: var(--glass); }
+    .panel-head, .actions { display: flex; align-items: center; gap: 7px; }
+    .panel-head { padding-bottom: 9px; border-bottom: 1px solid #42545d; }
+    .panel h2 {
+      flex: 1;
+      margin: 0;
+      font: 400 clamp(16px, 3.15vw, 20px)/1.12 "Black Ops", Chakra, sans-serif;
+      letter-spacing: .015em;
+    }
+    .panel h3 {
+      margin: 0;
+      padding-top: 10px;
+      color: #a6c1cd;
+      font-size: 11px;
+      text-transform: uppercase;
+      font-weight: 600;
+      letter-spacing: .11em;
+    }
+    .panel .row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      column-gap: 8px;
+      min-height: 35px;
+      margin-top: 2px;
+    }
+    .row + h3 { border-top: 1px solid #354750; margin-top: 7px; }
+    .panel .hint { color: var(--muted-ink); margin: 2px 0 6px; font-size: 12px; }
+    .panel .error { color: var(--warning-ink); }
+    .actions { margin-top: 10px; padding-top: 9px; border-top: 1px solid #42545d; }
+    .actions :first-child { margin-inline-end: auto; }
+    .choices, .stepper, .color-field { display: flex; align-items: center; gap: 4px; }
+    .toast-choices { margin-top: 4px; }
+    .choices label { position: relative; cursor: pointer; }
+    .choices input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+    }
+    .choices label > span { display: inline-flex; align-items: center; justify-content: center; }
+    .choices .check { display: inline-block; margin-inline-end: 3px; opacity: 0; }
+
+    .control {
+      --cut: 5px;
+      position: relative;
+      isolation: isolate;
+      min-width: 30px;
+      min-height: 30px;
+      padding: 4px 9px;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      text-align: center;
+      font-weight: 600;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+    .control::before, .control::after {
+      position: absolute;
+      content: "";
+      z-index: -1;
+      inset: 0;
+      clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut),
+        100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%,
+        0 calc(100% - var(--cut)), 0 var(--cut));
+    }
+    .control:focus-visible { outline: 0; }
+    .control:disabled { opacity: .45; }
+    .control .label { display: inline-block; }
+    .choices input:checked + .control .check { opacity: 1; }
+
+    .mechanical .control::before { background: linear-gradient(#6b8089, #36464f 68%, #64727a); }
+    .mechanical .control::after {
+      --cut: 4.4px;
+      inset: 1px;
+      background: linear-gradient(#2b3b43, #1f2d34 85%, #131c21 85%);
+    }
+    .mechanical .control:hover:not(:disabled)::before { background: linear-gradient(#b1c7d1, #526975 75%, #697d86); }
+    .mechanical .control .label { transition: translate 105ms ease-out; }
+    .mechanical .control:active:not(:disabled) .label, .mechanical label:active .label {
+      translate: 0 1px;
+      transition-duration: 60ms;
+    }
+    .mechanical :is(.primary, input:checked + .control)::before { background: var(--signal); }
+    .mechanical :is(.primary, input:checked + .control):hover::before { background: #b7f2fa; }
+    .mechanical :is(.primary, input:checked + .control)::after { background: linear-gradient(#304d57, #233840); }
+    .mechanical .control:active:not(:disabled)::after, .mechanical label:active .control::after {
+      background: linear-gradient(#142027, #1d2f38);
+    }
+    .mechanical :is(.control:focus-visible, input:focus-visible + .control)::after {
+      box-shadow: inset 0 0 0 2px var(--focus-ink);
+    }
+
+    .analog .control::before { background: rgb(19 51 65 / .45); }
+    .analog :is(.primary, input:checked + .control)::before { background: #153d4c; }
+    .analog .control:hover:not(:disabled)::before { background: #1b3e4d; }
+    .analog .control:active:not(:disabled)::before { background: #27576a; }
+    .analog .control::after {
+      inset: 1px;
+      background: var(--signal);
+      clip-path: polygon(evenodd, 4px 0, calc(100% - 4px) 0, 100% 4px,
+        100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px),
+        0 4px, 4px 0, 4.4px 1px, 1px 4.4px, 1px calc(100% - 4.4px),
+        4.4px calc(100% - 1px), calc(100% - 4.4px) calc(100% - 1px),
+        calc(100% - 1px) calc(100% - 4.4px), calc(100% - 1px) 4.4px,
+        calc(100% - 4.4px) 1px, 4.4px 1px);
+      mask: linear-gradient(#000 0 0) top left / 9px 9px,
+        linear-gradient(#000 0 0) top right / 9px 9px,
+        linear-gradient(#000 0 0) bottom left / 9px 9px,
+        linear-gradient(#000 0 0) bottom right / 9px 9px;
+      mask-repeat: no-repeat;
+      opacity: 0;
+    }
+    .analog .control:hover:not(:disabled)::after { opacity: .85; }
+    .analog :is(.control:focus-visible, input:focus-visible + .control) {
+      color: var(--focus-ink);
+      text-shadow: 0 0 7px #79e6f3;
+    }
+    .analog :is(.control:focus-visible, input:focus-visible + .control)::after {
+      opacity: 1;
+      background: var(--focus-ink);
+    }
+
+    .value {
+      min-width: 0;
+      min-height: 30px;
+      padding: 3px 5px;
+      border: 0;
+      border-block-end: 1px solid #68828e;
+      border-radius: 0;
+      background: #111c22;
+      color: var(--ink);
+      caret-color: var(--signal);
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+    }
+    .value[type="number"] { width: 4.25ch; appearance: textfield; }
+    .value::-webkit-inner-spin-button, .value::-webkit-outer-spin-button { appearance: none; margin: 0; }
+    .analog .value { background: #071c29; }
+    .value:focus-visible { outline: 1px solid var(--focus-ink); outline-offset: -1px; }
+    .value[aria-invalid="true"] { border-color: var(--warning-ink); }
+    .units { color: var(--muted-ink); font-size: 12px; }
+    .hex { width: 11ch; text-align: left; }
+    .swatch { width: 12px; height: 12px; border: 1px solid #8ba3ae; background: var(--map-edge); }
+
+    @media (max-width: 525px) {
+      .scene { padding: 80px 14px 62px; }
+      .scene[data-view="fleet"] { justify-content: center; padding-block-start: 86px; }
+      .panel { padding-inline: 14px; }
+    }
+    @media (max-width: 350px) {
+      .control { padding-inline: 6px; }
+      .scene { font-size: 13px; }
+      .readout { gap: 7px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .mechanical .control .label { transition: none; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <nav class="review" aria-label="Theme preview">
+    <button type="button" data-open="home" aria-pressed="true">Home Panel</button>
+    <button type="button" data-open="fleet" aria-pressed="false">Fleet Settings</button>
+    <button type="button" class="zoom" aria-pressed="false">Close-up</button>
+  </nav>
+
+  <section class="scene" aria-label="Simulated Mothership Home session" data-view="home">
+    <canvas class="context" aria-hidden="true"></canvas>
+    <div class="readout" aria-hidden="true"><span>CPU <b>04%</b></span><span>RAM <b>7.8 / 16 GiB</b></span><span>NET <b>↓ 2.4 Mb/s</b></span></div>
+    <div class="fps" aria-hidden="true" hidden>Render 60 FPS</div>
+
+    <form class="panel mechanical" data-panel="home" aria-labelledby="home-title">
+      <header class="panel-head">
+        <h2 id="home-title">Home Panel Settings</h2>
+        <button type="button" class="control" data-cancel aria-label="Close Home Panel Settings"><span class="label">Esc</span></button>
+      </header>
+
+      <h3>Layout</h3>
+      <div class="row">
+        <label for="width">Panel width</label>
+        <div class="stepper" data-stepper>
+          <button type="button" class="control" data-step="-1" aria-label="Decrease panel width"><span class="label">−</span></button>
+          <input class="value" type="number" id="width" name="width" min="520" max="1440" step="1" value="840" required>
+          <span class="units" aria-hidden="true">px</span>
+          <button type="button" class="control" data-step="1" aria-label="Increase panel width"><span class="label">+</span></button>
+        </div>
+      </div>
+      <div class="row">
+        <span id="guide-label">Keyboard guide</span>
+        <div class="choices" role="radiogroup" aria-labelledby="guide-label">
+          <label><input type="radio" name="guide" value="off"><span class="control"><span class="label"><span class="check" aria-hidden="true">✓</span>Off</span></span></label>
+          <label><input type="radio" name="guide" value="on" checked><span class="control"><span class="label"><span class="check" aria-hidden="true">✓</span>On</span></span></label>
+        </div>
+      </div>
+      <div class="row">
+        <label for="cursor">Cursor size</label>
+        <div class="stepper" data-stepper>
+          <button type="button" class="control" data-step="-1" aria-label="Decrease cursor size"><span class="label">−</span></button>
+          <input class="value" type="number" id="cursor" name="cursor" min="16" max="64" step="4" value="24" required>
+          <span class="units" aria-hidden="true">px</span>
+          <button type="button" class="control" data-step="1" aria-label="Increase cursor size"><span class="label">+</span></button>
+        </div>
+      </div>
+
+      <h3>Wallpaper</h3>
+      <div class="row">
+        <span id="video-label">Video wallpaper</span>
+        <div class="choices" role="radiogroup" aria-labelledby="video-label">
+          <label><input type="radio" name="video" value="off" checked><span class="control"><span class="label"><span class="check" aria-hidden="true">✓</span>Off</span></span></label>
+          <label><input type="radio" name="video" value="on"><span class="control"><span class="label"><span class="check" aria-hidden="true">✓</span>On</span></span></label>
+        </div>
+      </div>
+      <p class="hint">4K video can increase GPU load.</p>
+      <h3 id="toasts-label">Show toasts</h3>
+      <div class="choices toast-choices" role="radiogroup" aria-labelledby="toasts-label">
+        <label><input type="radio" name="toasts" value="current" checked><span class="control"><span class="label"><span class="check" aria-hidden="true">✓</span>Current Node</span></span></label>
+        <label><input type="radio" name="toasts" value="all"><span class="control"><span class="label"><span class="check" aria-hidden="true">✓</span>All Nodes</span></span></label>
+        <label><input type="radio" name="toasts" value="off"><span class="control"><span class="label"><span class="check" aria-hidden="true">✓</span>Off</span></span></label>
+      </div>
+      <footer class="actions">
+        <button type="button" class="control" data-open="fleet" data-in-panel><span class="label">Fleet Settings ↗</span></button>
+        <button type="button" class="control" data-cancel><span class="label">Cancel</span></button>
+        <button type="submit" class="control primary"><span class="label">Save</span></button>
+      </footer>
+    </form>
+
+    <form class="panel analog" data-panel="fleet" aria-labelledby="fleet-title" hidden>
+      <header class="panel-head">
+        <h2 id="fleet-title">Fleet Settings</h2>
+        <button type="button" class="control" data-cancel aria-label="Close Fleet Settings">Esc</button>
+      </header>
+
+      <h3>Fleet</h3>
+      <div class="row">
+        <span id="motion-label">Motion</span>
+        <div class="choices" role="radiogroup" aria-labelledby="motion-label">
+          <label><input type="radio" name="motion" value="off"><span class="control"><span class="check" aria-hidden="true">✓</span>Off</span></label>
+          <label><input type="radio" name="motion" value="on" checked><span class="control"><span class="check" aria-hidden="true">✓</span>On</span></label>
+        </div>
+      </div>
+      <h3>Display</h3>
+      <div class="row">
+        <span id="glass-label">Glass</span>
+        <div class="choices" role="radiogroup" aria-labelledby="glass-label">
+          <label><input type="radio" name="glass" value="clear" checked><span class="control"><span class="check" aria-hidden="true">✓</span>Clear</span></label>
+          <label><input type="radio" name="glass" value="frosted"><span class="control"><span class="check" aria-hidden="true">✓</span>Frosted</span></label>
+        </div>
+      </div>
+      <p class="hint">Frosted glass increases GPU load with video wallpaper.</p>
+      <div class="row">
+        <label for="margin">Outer margin</label>
+        <div class="stepper" data-stepper>
+          <button type="button" class="control" data-step="-1" aria-label="Decrease outer margin">−</button>
+          <input class="value" type="number" id="margin" name="margin" min="0" max="96" step="1" value="24" required>
+          <span class="units" aria-hidden="true">px</span>
+          <button type="button" class="control" data-step="1" aria-label="Increase outer margin">+</button>
+        </div>
+      </div>
+      <div class="row">
+        <label for="padding">Inner padding</label>
+        <div class="stepper" data-stepper>
+          <button type="button" class="control" data-step="-1" aria-label="Decrease inner padding">−</button>
+          <input class="value" type="number" id="padding" name="padding" min="0" max="64" step="1" value="12" required>
+          <span class="units" aria-hidden="true">px</span>
+          <button type="button" class="control" data-step="1" aria-label="Increase inner padding">+</button>
+        </div>
+      </div>
+      <div class="row">
+        <label for="border">Border color</label>
+        <div class="color-field">
+          <span class="swatch" aria-hidden="true"></span>
+          <input class="value hex" type="text" id="border" name="border" maxlength="9" pattern="#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?" value="#7895A5" required spellcheck="false" aria-describedby="hex-error" autocomplete="off">
+        </div>
+      </div>
+      <p class="hint error" id="hex-error" hidden>Enter #RRGGBB or #RRGGBBAA.</p>
+      <div class="row">
+        <span id="fps-label">Render FPS</span>
+        <div class="choices" role="radiogroup" aria-labelledby="fps-label">
+          <label><input type="radio" name="fps" value="off" checked><span class="control"><span class="check" aria-hidden="true">✓</span>Off</span></label>
+          <label><input type="radio" name="fps" value="on"><span class="control"><span class="check" aria-hidden="true">✓</span>On</span></label>
+        </div>
+      </div>
+      <footer class="actions">
+        <button type="button" class="control" data-reset>Reset</button>
+        <button type="button" class="control" data-cancel>Cancel</button>
+        <button type="submit" class="control primary">Save</button>
+      </footer>
+    </form>
+  </section>
+</main>
+<script>
+  const scene = document.querySelector(".scene");
+  const canvas = document.querySelector(".context");
+  const context = canvas.getContext("2d");
+  const panels = Object.fromEntries([...document.forms].map(form => [form.dataset.panel, form]));
+  const previewButtons = [...document.querySelectorAll(".review [data-open]")];
+  const zoom = document.querySelector(".zoom");
+  const snapshot = form => Object.fromEntries(new FormData(form));
+  const saved = { home: snapshot(panels.home), fleet: snapshot(panels.fleet) };
+  const border = panels.fleet.elements.border;
+  const borderError = document.querySelector("#hex-error");
+  const fps = document.querySelector(".fps");
+  let mapColor = saved.fleet.border;
+  let current = "home";
+
+  function restore(form, values) {
+    for (const [name, value] of Object.entries(values)) form.elements[name].value = value;
+  }
+
+  function installSteppers() {
+    for (const stepper of document.querySelectorAll("[data-stepper]")) {
+      const input = stepper.querySelector("input");
+      for (const button of stepper.querySelectorAll("[data-step]")) {
+        const direction = Number(button.dataset.step);
+        button.addEventListener("click", () => {
+          if (direction < 0) input.stepDown();
+          else input.stepUp();
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      }
+    }
+  }
+
+  function update() {
+    for (const stepper of document.querySelectorAll("[data-stepper]")) {
+      const input = stepper.querySelector("input");
+      const value = input.valueAsNumber;
+      stepper.querySelector('[data-step="-1"]').disabled = value <= Number(input.min);
+      stepper.querySelector('[data-step="1"]').disabled = value >= Number(input.max);
+    }
+    if (border.validity.valid) mapColor = border.value;
+    borderError.hidden = border.validity.valid;
+    border.setAttribute("aria-invalid", String(!border.validity.valid));
+    scene.style.setProperty("--map-edge", mapColor);
+    fps.hidden = panels.fleet.elements.fps.value !== "on" || zoom.getAttribute("aria-pressed") === "true";
+    drawContext();
+  }
+
+  function switchPanel(next, focusPanel) {
+    if (current) restore(panels[current], saved[current]);
+    current = next;
+    scene.dataset.view = current || "home";
+    for (const [name, panel] of Object.entries(panels)) panel.hidden = name !== current;
+    for (const button of previewButtons) button.setAttribute("aria-pressed", String(button.dataset.open === current));
+    if (!current) {
+      scene.classList.remove("is-closeup");
+      zoom.setAttribute("aria-pressed", "false");
+    }
+    zoom.disabled = !current;
+    update();
+    if (current && focusPanel) panels[current].querySelector("input").focus({ preventScroll: true });
+  }
+
+  function closePanel() {
+    const previous = current;
+    switchPanel(null, false);
+    previewButtons.find(button => button.dataset.open === previous).focus({ preventScroll: true });
+  }
+
+  function trace(points, fill, stroke) {
+    context.beginPath();
+    for (const [index, point] of points.entries()) {
+      if (index === 0) context.moveTo(...point);
+      else context.lineTo(...point);
+    }
+    context.closePath();
+    if (fill) {
+      context.fillStyle = fill;
+      context.fill();
+    }
+    if (stroke) {
+      context.strokeStyle = stroke;
+      context.stroke();
+    }
+  }
+
+  function octagon(x, y, w, h, cut) {
+    return [[x+cut,y], [x+w-cut,y], [x+w,y+cut], [x+w,y+h-cut],
+      [x+w-cut,y+h], [x+cut,y+h], [x,y+h-cut], [x,y+cut]];
+  }
+
+  function drawContext() {
+    const {width, height} = scene.getBoundingClientRect();
+    const scale = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    context.setTransform(scale, 0, 0, scale, 0, 0);
+    const center = width / 2;
+    const widthValue = panels.home.elements.width.valueAsNumber;
+    const trayHalf = Math.min(137, center - 36);
+    const baselineWidth = Number.isFinite(widthValue) ? widthValue : Number(saved.home.width);
+    const railHalf = Math.min(center - 4, Math.max(trayHalf + 23, baselineWidth * .32));
+    const railTop = height - 30;
+    const railBottom = height - 6;
+    const trayTop = height - 48;
+    const map = panels.fleet.elements;
+    const frameMargin = Number.isFinite(map.margin.valueAsNumber) ? map.margin.valueAsNumber : Number(saved.fleet.margin);
+    const framePadding = Number.isFinite(map.padding.valueAsNumber) ? map.padding.valueAsNumber : Number(saved.fleet.padding);
+    const inset = Math.min(width * .2, 9 + frameMargin / 5);
+    const frosted = map.glass.value === "frosted";
+    scene.style.setProperty("--map-inset", `${inset}px`);
+    scene.classList.toggle("is-frosted", frosted);
+    const left = center - railHalf;
+    const right = center + railHalf;
+    const rail = [[left+7,railTop],[center-trayHalf-18,railTop],[center-trayHalf-11,railTop+7],
+      [center+trayHalf+11,railTop+7],[center+trayHalf+18,railTop],[right-7,railTop],
+      [right,railTop+7],[right,railBottom-7],[right-7,railBottom],[left+7,railBottom],
+      [left,railBottom-7],[left,railTop+7]];
+    const glass = frosted ? "rgba(38,76,98,.38)" : "rgba(8,23,37,.19)";
+    const mapBottom = trayTop - 16;
+    trace(octagon(inset, 14, width - 2 * inset, mapBottom - 14, 14), glass, mapColor);
+    trace(octagon(inset + 5, 19, width - 2 * inset - 10, mapBottom - 24, 11), null, "#64889988");
+
+    const markerY = 46 + framePadding / 3;
+    const shipPositions = [
+      [width * .10 + inset / 2, markerY + 18, "Mothership"],
+      [width * .44, markerY + 6, "02 Dev"],
+      [width * .66, markerY + 30, "03 Research"]
+    ];
+    for (const [x, y, name] of shipPositions) {
+      trace([[x,y-6],[x+6,y+5],[x,y+3],[x-6,y+5]], "#143645", "#9bd7df");
+      context.font = '11px "Black Ops", Chakra, sans-serif';
+      context.fillStyle = "#d9edf5";
+      context.shadowColor = "#020810";
+      context.shadowBlur = 5;
+      context.fillText(name, x + 10, y + 4);
+      context.shadowBlur = 0;
+    }
+
+    trace(rail, "#212b31", "#73909d");
+    trace(octagon(center-trayHalf, trayTop, 2 * trayHalf, railBottom-trayTop-4, 8), "#101e27", "#718794");
+    trace(octagon(center-trayHalf+5, trayTop+5, 2 * trayHalf-10, railBottom-trayTop-14, 5), "#0c1821", "#3f606e");
+    for (const rawX of [left+13,left+34,right-54,right-33]) {
+      if (rawX + 16 > center-trayHalf && rawX < center+trayHalf) continue;
+      trace(octagon(rawX, railTop+4, 16, 15, 3), "#162831", "#526c77");
+      context.fillStyle = "#91b4c0";
+      context.fillRect(rawX+6, railTop+10, 4, 3);
+    }
+
+    if (!current && panels.home.elements.guide.value === "on") {
+      const keys = ["A", "W", "/", ",", "R", "N", "L", "D"];
+      context.font = "11px Chakra, sans-serif";
+      for (const [index, key] of keys.entries()) {
+        const x = inset + 13 + index * 19;
+        trace(octagon(x, mapBottom-27, 16, 16, 2), "#12242c", "#6f8993");
+        context.fillStyle = "#cde2e9";
+        context.fillText(key, x + 5, mapBottom - 15);
+      }
+    }
+  }
+
+  for (const button of document.querySelectorAll("[data-open]")) {
+    button.addEventListener("click", () => switchPanel(button.dataset.open, button.hasAttribute("data-in-panel")));
+  }
+  for (const button of document.querySelectorAll("[data-cancel]")) button.addEventListener("click", closePanel);
+
+  for (const [name, panel] of Object.entries(panels)) {
+    panel.addEventListener("input", update);
+    panel.addEventListener("submit", event => {
+      event.preventDefault();
+      saved[name] = snapshot(panel);
+      closePanel();
+    });
+  }
+
+  panels.fleet.querySelector("[data-reset]").addEventListener("click", () => {
+    panels.fleet.reset();
+    update();
+  });
+  zoom.addEventListener("click", () => {
+    const enabled = scene.classList.toggle("is-closeup");
+    zoom.setAttribute("aria-pressed", String(enabled));
+    update();
+  });
+  scene.addEventListener("keydown", event => {
+    if (event.key === "Escape" && current) {
+      event.preventDefault();
+      closePanel();
+    }
+  });
+
+  installSteppers();
+  new ResizeObserver(drawContext).observe(scene);
+  document.fonts.ready.then(drawContext);
+  update();
+</script>
+</body>
+</html>

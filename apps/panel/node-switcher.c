@@ -126,9 +126,9 @@ static void ship(cairo_t *cr, double x, gboolean selected, gboolean current) {
 	cairo_save(cr);
 	cairo_translate(cr,x,25);
 	cairo_scale(cr,1.15,1.15);
-	cairo_move_to(cr,fleet_node[0].x,fleet_node[0].y);
-	for (size_t i = 1; i < FLEET_COUNT(fleet_node); ++i)
-		cairo_line_to(cr,fleet_node[i].x,fleet_node[i].y);
+	cairo_move_to(cr,fleet_node_glyph[0].x,fleet_node_glyph[0].y);
+	for (size_t i = 1; i < FLEET_COUNT(fleet_node_glyph); ++i)
+		cairo_line_to(cr,fleet_node_glyph[i].x,fleet_node_glyph[i].y);
 	cairo_close_path(cr);
 	cairo_set_source_rgba(cr,.13,.27,.34,alpha);
 	cairo_fill_preserve(cr);

@@ -22,7 +22,7 @@ world outside the viewport, grid or minimap.
 ### F-MAP-3
 
 Open Home Panel Settings with comma and open fleet appearance settings.
-Preview the border, spacing or glass and cancel. Reopen, change a value
+Preview the border, spacing or background and cancel. Reopen, change a value
 and save. Save patches only changed keys in the
 [user configuration](../../../apps/panel/CENTER_MAP.md#user-configuration).
 R on focused Home reloads valid external edits. Stored Node identities,
@@ -30,8 +30,7 @@ shortcut numbers, wallpaper preferences and icon overrides survive the change.
 
 ### F-MAP-4
 
-Drag or scroll between ships. Neither moves a ship. W enters Default
-Node when enabled, and slash accepts typed commands.
+Drag or scroll between ships. Neither moves a ship. Slash accepts typed commands.
 Overlays own their keys and dismiss clicks. Returning from an overlay
 resumes ship interactions on Home. Keys typed in an app go to that app.
 
@@ -42,15 +41,32 @@ Mothership. A blank click or Escape clears selection. Enter or the card's
 Connect action requests the existing workspace handoff. Wait for WM
 acknowledgement before showing the workspace. A rejected preparation
 leaves the user on Home. Number keys use the existing assigned slots.
-Click Mothership for Default Node detail and Inbox membership when enabled.
+Find unassigned windows by their [independent Home markers](use-home-inbox.md).
 
 ### F-MAP-6
 
 With motion enabled, watch focused Home. Mothership and every named ship
 cruise independently across the frame without covering each other's names,
 and turn toward their travel direction. Select a ship: it and Mothership
-brake to a stop while Detail is open. Create a Node: it launches from
-Mothership with an ease-out and joins the fleet. Delete a Node: it flies
-back into Mothership and disappears. Unfocus Home and the fleet freezes;
+brake to a stop while Detail is open. Create a Node: it jumps in at the
+nearest top, left or right edge as Mothership sends a comms pulse, and
+glides to a free spot. Delete a Node: it is dismissed, flies to the nearest
+edge and jumps out. Unfocus Home and the fleet freezes;
 turn Motion Off and every ship returns to its slot. See
 [Roaming fleet](../system/center-map-ui.md#roaming-fleet).
+
+### F-MAP-7
+
+Select an empty named Node and choose **Turn back** in Detail. Panel opens
+a modal confirmation over the map, names the Node, and states that the
+Node and any saved loadout will be deleted. Cancel receives initial focus.
+
+Cancel or press Escape and verify the Node remains. Reopen the confirmation
+and choose **Delete Node**. Panel uses [normal Delete](use-command-center.md#delete-a-node)
+and closes the confirmation on success. The updated catalog removes the
+ship through the dismiss motion. If a live window joins before
+desktopd checks membership, show the service error and keep the Node.
+
+Verify that Mothership, the Default Node, and a named Node with a mapped
+or temporarily unmapped window offer no Turn back action. When WM membership
+is unavailable, the action is hidden.

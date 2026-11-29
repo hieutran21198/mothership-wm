@@ -4,8 +4,6 @@
 #include <math.h>
 #include <string.h>
 
-#define DRIFT_RELEASE_S 1.6
-#define DRIFT_RETURN_S 1.25
 // Personal space added around each painted box, and the push it earns.
 #define DRIFT_MARGIN 18.0
 #define DRIFT_PUSH 2.4
@@ -13,6 +11,7 @@
 #define DRIFT_ACCEL 10.0
 #define DRIFT_BRAKE 42.0
 #define DRIFT_TURN 2.6
+#define DRIFT_GRAB_BRAKE .15
 enum { DRIFT_CANDIDATES=16 };
 
 struct ship {
@@ -21,7 +20,11 @@ struct ship {
 	double x,y,vx,vy,heading;
 	double tx,ty,speed,leg; // waypoint, leg cruise speed and seconds left
 	double boost;           // music multiplier on the cruise, 1 for none
-	double t,fx,fy;         // release/return progress and return start
+	double t;               // summon/dismiss progress
+	double effect_age;      // seconds of local effects since the jump started
+	double ax,ay,cx,cy;     // summon/dismiss path start and bend; ends at tx,ty
+	double edx,edy;         // inward direction at the jump edge
+	gboolean jump;          // summoned from the edge (not recalled mid-dismiss)
 	struct map_drift_box box;
 };
 
@@ -29,6 +32,7 @@ static GPtrArray *ships;
 static GRand *rng;
 static struct map_drift_area last_area;
 static gboolean have_area;
+static double grab_brake_left=DRIFT_GRAB_BRAKE;
 
 static void ship_free(gpointer data) {
 	struct ship *s=data;
@@ -58,6 +62,7 @@ static struct ship *add(const char *name) {
 void map_drift_clear(void) {
 	if(ships) g_ptr_array_set_size(ships,0);
 	have_area=FALSE;
+	grab_brake_left=DRIFT_GRAB_BRAKE;
 }
 
 gboolean map_drift_known(const char *name) { return find(name)!=NULL; }
@@ -70,25 +75,30 @@ void map_drift_place(const char *name,double x,double y) {
 	s->tx=s->ty=NAN;s->leg=0;
 }
 
-// A Node launches from Mothership's live position.
+// A new Node is summoned: it jumps in at an edge once the next step knows
+// the area and its free spot. A Node recreated while it is still leaving
+// turns back from where it is, without a second jump.
 void map_drift_release(const char *name) {
 	struct ship *s=find(name);
 	if(s && s->phase!=DRIFT_RETURN) return;
+	gboolean recall=s!=NULL;
 	if(!s) s=add(name);
-	struct ship *mother=find("");
 	s->phase=DRIFT_RELEASE;
-	s->t=0;
+	s->t=s->effect_age=0;
 	s->vx=s->vy=0;
 	s->tx=s->ty=NAN;
-	if(mother) {s->x=mother->x;s->y=mother->y;}
+	s->jump=!recall;
+	s->ax=s->x;s->ay=s->y;
 }
 
+// A deleted Node is dismissed toward the nearest edge, chosen on the next step.
 void map_drift_return(const char *name) {
 	struct ship *s=find(name);
 	if(!s || !*name || s->phase==DRIFT_RETURN) return;
 	s->phase=DRIFT_RETURN;
-	s->t=0;
-	s->fx=s->x;s->fy=s->y;
+	s->t=s->effect_age=0;
+	s->ax=s->x;s->ay=s->y;
+	s->tx=s->ty=NAN;
 }
 
 void map_drift_set_box(const char *name,struct map_drift_box box) {
@@ -101,23 +111,39 @@ void map_drift_set_boost(const char *name,double boost) {
 }
 
 static double ease_out(double t) { t=1-CLAMP(t,0,1); return 1-t*t*t; }
-static double ease_in_out(double t) {
-	t=CLAMP(t,0,1);
-	return t<.5?4*t*t*t:1-pow(-2*t+2,3)/2;
+struct map_drift_return_frame map_drift_return_frame(double progress) {
+	progress=CLAMP(progress,0,1);
+	double travel=progress<.5?4*progress*progress*progress:1-pow(-2*progress+2,3)/2;
+	return (struct map_drift_return_frame){travel,1-.62*travel,1-CLAMP((progress-.72)/.28,0,1)};
 }
 
 gboolean map_drift_pose(const char *name,struct map_drift_pose *pose) {
 	struct ship *s=find(name);
 	if(!s) return FALSE;
-	*pose=(struct map_drift_pose){s->x,s->y,s->heading,1,1,1,hypot(s->vx,s->vy),s->t,s->phase};
+	*pose=(struct map_drift_pose){s->x,s->y,s->heading,1,1,1,hypot(s->vx,s->vy),s->t,s->phase,
+		.streak=-1,.pulse=-1};
+	gboolean placed=!isnan(s->tx);
 	if(s->phase==DRIFT_RELEASE) {
-		pose->scale=.35+.65*ease_out(s->t);
-		pose->alpha=CLAMP(s->t*5,0,1);
-		pose->label_alpha=CLAMP((s->t-.5)/.5,0,1);
+		double sec=s->t*MAP_DRIFT_SUMMON_SECONDS;
+		pose->alpha=!s->jump?1:placed?CLAMP(sec/(.06*MAP_DRIFT_SUMMON_SECONDS),0,1):0;
+		pose->label_alpha=CLAMP((s->t-.8)/.2,0,1);
+		pose->thrust=1-.8*s->t;
+		if(placed && s->jump && s->effect_age<MAP_DRIFT_STREAK_SECONDS) {
+			pose->streak=s->effect_age/MAP_DRIFT_STREAK_SECONDS;
+			pose->edge_x=s->ax;pose->edge_y=s->ay;pose->edge_dx=s->edx;pose->edge_dy=s->edy;
+		}
+		if(placed && s->effect_age<MAP_DRIFT_PULSE_SECONDS) pose->pulse=s->effect_age/MAP_DRIFT_PULSE_SECONDS;
 	} else if(s->phase==DRIFT_RETURN) {
-		pose->scale=1-.62*ease_in_out(s->t);
-		pose->alpha=1-CLAMP((s->t-.72)/.28,0,1);
-		pose->label_alpha=1-CLAMP(s->t/.3,0,1);
+		double sec=s->t*(MAP_DRIFT_DISMISS_SECONDS+MAP_DRIFT_STREAK_SECONDS);
+		double u=MIN(1,sec/MAP_DRIFT_DISMISS_SECONDS);
+		pose->label_alpha=1-CLAMP(sec/(.35*MAP_DRIFT_DISMISS_SECONDS),0,1);
+		pose->alpha=u>=1?0:u>.94?(1-u)/.06:1;
+		pose->thrust=.3+.7*u;
+		if(placed && u>=1) {
+			pose->streak=(sec-MAP_DRIFT_DISMISS_SECONDS)/MAP_DRIFT_STREAK_SECONDS;
+			pose->edge_x=s->tx;pose->edge_y=s->ty;pose->edge_dx=s->edx;pose->edge_dy=s->edy;
+		}
+		if(placed && s->effect_age<MAP_DRIFT_PULSE_SECONDS) pose->pulse=s->effect_age/MAP_DRIFT_PULSE_SECONDS;
 	}
 	return TRUE;
 }
@@ -196,7 +222,8 @@ static void remap(struct map_drift_area a) {
 	for(guint i=0;i<ships->len;i++) {
 		struct ship *s=g_ptr_array_index(ships,i);
 		s->x=a.x+(s->x-last_area.x)*sx;s->y=a.y+(s->y-last_area.y)*sy;
-		s->fx=a.x+(s->fx-last_area.x)*sx;s->fy=a.y+(s->fy-last_area.y)*sy;
+		s->ax=a.x+(s->ax-last_area.x)*sx;s->ay=a.y+(s->ay-last_area.y)*sy;
+		s->cx=a.x+(s->cx-last_area.x)*sx;s->cy=a.y+(s->cy-last_area.y)*sy;
 		if(!isnan(s->tx)) {s->tx=a.x+(s->tx-last_area.x)*sx;s->ty=a.y+(s->ty-last_area.y)*sy;}
 	}
 }
@@ -238,30 +265,117 @@ static void cruise(struct ship *s,struct map_drift_area a,double dt,double speed
 	if(hypot(s->vx,s->vy)>2*speed_scale) turn_to(s,s->vx,s->vy,dt);
 }
 
+static double bez(double a,double b,double c,double t) { return (1-t)*(1-t)*a+2*(1-t)*t*b+t*t*c; }
+static double bez_slope(double a,double b,double c,double t) { return 2*(1-t)*(b-a)+2*t*(c-b); }
+
+// Jump point just outside the roam area on its nearest top, left or right
+// edge (never the bottom: the dock and Home guide sit there).
+static void nearest_edge(struct map_drift_area a,double x,double y,double *ex,double *ey,double *dx,double *dy) {
+	double left=x-a.x,right=a.x+a.width-x,top=y-a.y;
+	if(top<=left && top<=right) {*ex=x;*ey=a.y-4;*dx=0;*dy=1;}
+	else if(left<=right) {*ex=a.x-4;*ey=y;*dx=1;*dy=0;}
+	else {*ex=a.x+a.width+4;*ey=y;*dx=-1;*dy=0;}
+}
+
+// Positive distance from a point to the nearest cruising ship's painted box.
+static double clearance(const struct ship *self,double x,double y) {
+	double m=INFINITY;
+	for(guint i=0;i<ships->len;i++) {
+		const struct ship *o=g_ptr_array_index(ships,i);
+		if(o==self || o->phase!=DRIFT_CRUISE) continue;
+		struct rect r=box_at(o,o->x,o->y,0);
+		m=MIN(m,MAX(MAX(r.l-x,x-r.r),MAX(r.t-y,y-r.b)));
+	}
+	return m;
+}
+
+// Bend the path around the fleet: of a few control points, keep the one
+// whose curve stays furthest from other ships, preferring a straight path.
+static void bend_around(struct ship *s) {
+	double mx=(s->ax+s->tx)*.5,my=(s->ay+s->ty)*.5,len=MAX(1,hypot(s->tx-s->ax,s->ty-s->ay));
+	double nx=-(s->ty-s->ay)/len,ny=(s->tx-s->ax)/len,best=-INFINITY;
+	const double bends[]={0,-.2,.2,-.4,.4};
+	s->cx=mx;s->cy=my;
+	for(unsigned k=0;k<G_N_ELEMENTS(bends);k++) {
+		double cx=mx+nx*len*bends[k],cy=my+ny*len*bends[k],m=INFINITY;
+		for(int i=1;i<10;i++) {
+			double t=i/10.;
+			m=MIN(m,clearance(s,bez(s->ax,cx,s->tx,t),bez(s->ay,cy,s->ty,t)));
+		}
+		double score=MIN(m,50)-fabs(bends[k])*25;
+		if(score>best) {best=score;s->cx=cx;s->cy=cy;}
+	}
+}
+
 void map_drift_step(struct map_drift_area area,double dt,double speed_scale,
-		const char *held,const struct map_drift_area *avoid,guint avoid_count) {
+		const char *held,gboolean window_grab,const struct map_drift_area *avoid,guint avoid_count) {
 	if(!ships || dt<=0) return;
 	if(have_area && (area.x!=last_area.x || area.y!=last_area.y ||
 			area.width!=last_area.width || area.height!=last_area.height)) remap(area);
 	last_area=area;have_area=TRUE;
-	struct ship *mother=find("");
-	double mx=mother?mother->x:area.x+area.width*.5,my=mother?mother->y:area.y+area.height*.5;
+	if(!window_grab) grab_brake_left=DRIFT_GRAB_BRAKE;
+	double brake_dt=MIN(dt,grab_brake_left);
+	double brake_scale=grab_brake_left>0?1-brake_dt/grab_brake_left:0;
 	for(guint i=0;i<ships->len;) {
 		struct ship *s=g_ptr_array_index(ships,i);
+		// Keep each ship at its current pose. Jump trails and comms pulses
+		// that already started have their own clock.
+		if(window_grab && s->phase==DRIFT_CRUISE) {
+			if(brake_dt>0) {
+				double x0,x1,y0,y1;
+				bounds(s,area,&x0,&x1,&y0,&y1);
+				double travel=brake_dt*(1+brake_scale)*.5;
+				s->x=CLAMP(s->x+s->vx*travel,x0,x1);
+				s->y=CLAMP(s->y+s->vy*travel,y0,y1);
+			}
+			s->vx*=brake_scale;
+			s->vy*=brake_scale;
+			i++;
+			continue;
+		}
+		if(window_grab && (s->phase==DRIFT_RELEASE ||
+				(s->phase==DRIFT_RETURN && s->t*(MAP_DRIFT_DISMISS_SECONDS+MAP_DRIFT_STREAK_SECONDS)<MAP_DRIFT_DISMISS_SECONDS))) {
+			if(!isnan(s->tx)) s->effect_age+=dt;
+			s->vx=s->vy=0;
+			i++;
+			continue;
+		}
+		if(s->phase!=DRIFT_CRUISE) s->effect_age+=dt;
 		if(s->phase==DRIFT_RELEASE) {
-			if(isnan(s->tx)) pick_target(s,area,speed_scale,avoid,avoid_count);
-			s->t=MIN(1,s->t+dt/DRIFT_RELEASE_S);
-			double k=ease_out(s->t),rest=1-s->t;
-			s->x=mx+(s->tx-mx)*k;s->y=my+(s->ty-my)*k;
-			// Derivative of the ease-out, so cruising picks up the same velocity.
-			s->vx=(s->tx-mx)*3*rest*rest/DRIFT_RELEASE_S;s->vy=(s->ty-my)*3*rest*rest/DRIFT_RELEASE_S;
-			s->heading=atan2(s->tx-mx,-(s->ty-my));
+			// Summon: jump in at the edge nearest the free spot, then glide
+			// there fast and slowing (cubic ease-out).
+			if(isnan(s->tx)) {
+				pick_target(s,area,speed_scale,avoid,avoid_count);
+				if(s->jump) {
+					nearest_edge(area,s->tx,s->ty,&s->ax,&s->ay,&s->edx,&s->edy);
+					s->x=s->ax;s->y=s->ay;
+				} else {s->ax=s->x;s->ay=s->y;}
+				bend_around(s);
+				s->heading=atan2(s->cx-s->ax,-(s->cy-s->ay));
+			}
+			s->t=MIN(1,s->t+dt/MAP_DRIFT_SUMMON_SECONDS);
+			double k=ease_out(s->t),rest=1-s->t,rate=3*rest*rest/MAP_DRIFT_SUMMON_SECONDS;
+			double gx=bez_slope(s->ax,s->cx,s->tx,k),gy=bez_slope(s->ay,s->cy,s->ty,k);
+			s->x=bez(s->ax,s->cx,s->tx,k);s->y=bez(s->ay,s->cy,s->ty,k);
+			// Velocity follows the eased path, so cruising picks it up.
+			s->vx=gx*rate;s->vy=gy*rate;
+			if(hypot(gx,gy)>.5) s->heading=atan2(gx,-gy);
 			if(s->t>=1) {s->phase=DRIFT_CRUISE;s->t=0;s->leg=0;}
 		} else if(s->phase==DRIFT_RETURN) {
-			s->t=MIN(1,s->t+dt/DRIFT_RETURN_S);
-			double k=ease_in_out(s->t);
-			turn_to(s,mx-s->x,my-s->y,dt*2);
-			s->x=s->fx+(mx-s->fx)*k;s->y=s->fy+(my-s->fy)*k;
+			// Dismiss: turn to the nearest edge, speed up (cubic ease-in), jump
+			// out, then hold invisible while the streak fades.
+			if(isnan(s->tx)) {
+				nearest_edge(area,s->ax,s->ay,&s->tx,&s->ty,&s->edx,&s->edy);
+				bend_around(s);
+			}
+			double total=MAP_DRIFT_DISMISS_SECONDS+MAP_DRIFT_STREAK_SECONDS;
+			s->t=MIN(1,s->t+dt/total);
+			double u=MIN(1,s->t*total/MAP_DRIFT_DISMISS_SECONDS),k=u*u*u;
+			double gx=bez_slope(s->ax,s->cx,s->tx,k),gy=bez_slope(s->ay,s->cy,s->ty,k);
+			double nx=bez(s->ax,s->cx,s->tx,k),ny=bez(s->ay,s->cy,s->ty,k);
+			s->vx=(nx-s->x)/dt;s->vy=(ny-s->y)/dt;
+			s->x=nx;s->y=ny;
+			turn_to(s,gx,gy,dt*3);
 			if(s->t>=1) {g_ptr_array_remove_index(ships,i);continue;}
 		} else {
 			gboolean hold=held && (g_strcmp0(s->name,held)==0 || !*s->name);
@@ -269,4 +383,5 @@ void map_drift_step(struct map_drift_area area,double dt,double speed_scale,
 		}
 		i++;
 	}
+	if(window_grab) grab_brake_left-=brake_dt;
 }

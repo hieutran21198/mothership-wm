@@ -195,8 +195,8 @@ static void glyph(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
 		home_apps_glyph(cr);
 	} else if(kind==MODULE_NODES || kind==RESULT_NODE || kind==RESULT_DELETE || kind==RESULT_FORCE || kind==RESULT_LAUNCH) {
 		cairo_scale(cr,.79,.79);
-		cairo_move_to(cr,fleet_node[0].x,fleet_node[0].y);
-		for(unsigned i=1;i<FLEET_COUNT(fleet_node);i++) cairo_line_to(cr,fleet_node[i].x,fleet_node[i].y);
+		cairo_move_to(cr,fleet_node_glyph[0].x,fleet_node_glyph[0].y);
+		for(unsigned i=1;i<FLEET_COUNT(fleet_node_glyph);i++) cairo_line_to(cr,fleet_node_glyph[i].x,fleet_node_glyph[i].y);
 		cairo_close_path(cr);cairo_move_to(cr,0,-4);cairo_line_to(cr,0,3);
 	} else if(kind==MODULE_WINDOWS) {
 		cairo_rectangle(cr,-7,-4,10,8);
@@ -463,7 +463,7 @@ static void refresh(void) {
 		hint=delete_status;
 	} else if(delete_confirmation) {
 		prompt=g_strdup_printf(delete_force?
-			"Force delete %s? Its windows move to Default Node and stay open. Press Enter to confirm or Esc to cancel.":
+			"Force delete %s? Its windows return to the Home map and stay open. Press Enter to confirm or Esc to cancel.":
 			"Delete %s? Press Enter to confirm or Esc to cancel.",delete_confirmation);
 		hint=prompt;
 	} else if(take_token(&query,"apps")) {

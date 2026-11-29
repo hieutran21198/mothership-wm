@@ -41,10 +41,45 @@ owns the preview layer, image buffers and tile hit tests. It reuses the
 tray's thumbnail path and draws above the fleet background and below
 foreground overlays. UI frames and pointer data stay on the Wayland path.
 
-Frosted caches a bounded downsample of the wallpaper in the GPU context,
+For [Home window markers](../software-knowledges/flows/use-home-inbox.md),
+Panel owns the frame-relative slots, hit testing and transfer animation.
+Protocol version 32 adds passive Home hover and one read-only preview box.
+The WM reuses its thumbnail layer and the existing client buffer for the
+preview. desktopd receives only assignment and focus commands with the
+session Window ID and destination. It publishes the minimize-to-Home designation on
+the window snapshot and update stream. Panel resolves icons for mapped
+unassigned windows from their application IDs using the installed desktop
+catalog and GTK icon theme. The static markers retain their paint while an
+independent overlay draws the drag line, target ring and acknowledged
+flight. The line uses GTK's existing frame scheduling and reuses the fleet
+positions for targeting. Its paint is invalidated only when the visible
+drag geometry changes.
+
+For the [Void drop](../software-knowledges/flows/use-home-inbox.md#f-home-4),
+protocol version 33 lets the authenticated Panel request a normal close by
+Window ID. The WM checks the active Home fleet and the live unassigned
+toplevel, then reports unmap of the requested window. Panel draws the
+target and runs the icon flight on its existing aim layer. Window
+membership and removal continue through the desktopd stream.
+
+The [picture-in-picture player](../software-knowledges/flows/use-picture-in-picture.md)
+is a live client surface in a WM scene branch above the fleet and below the
+shell overlays. The project-local wlroots patch lets the experimental
+`xx_pip_v1` role use the normal xdg-surface configure, map and unmap
+lifecycle. For PiP only, an already-sent configure permits the early
+GTK buffer observed in Firefox. Other xdg roles still require their usual
+acknowledgement. The native player stays outside the Node catalog and focus
+cycle. Private Wayland v34 sends a settled Home footprint to the Panel.
+Panel fits its fleet and markers above it, and reports when Detail must
+cover it. A Return to source event carries only the origin Window ID
+to the existing desktopd focus path. The app can name the origin explicitly.
+If it leaves the origin out, the WM uses the focused or only mapped
+toplevel on the same Wayland connection.
+
+Blurred caches a bounded downsample of the wallpaper in the GPU context,
 aligned with Clear and clipped to the same outline. It never samples apps,
 icons or text and does not rerun on movement. If GLES is unavailable, use
-Clear with the normal frame; no dynamic CPU blur or second renderer.
+unblurred wallpaper with the normal frame; no dynamic CPU blur or second renderer.
 
 Fleet arcade uses the same frame above the dock. Its chamfered field is one immutable texture at
 the actual device scale, rebuilt on arcade entry or a changed allocation
