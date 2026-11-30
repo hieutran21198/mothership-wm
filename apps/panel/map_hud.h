@@ -4,6 +4,8 @@
 #include "../../internal/wayland/map-tray-frame.h"
 
 enum { MAP_ANIMATION_OFF, MAP_ANIMATION_ON };
+enum { MAP_BACKGROUND_TRANSPARENT, MAP_BACKGROUND_BLUR, MAP_BACKGROUND_COLOR };
+enum { MAP_SHIPS_DOCKED, MAP_SHIPS_FREELY };
 
 void map_hud_init(void);
 gboolean map_hud_arcade_active(void);
@@ -45,7 +47,8 @@ void map_hud_click(double x,double y,void (*connect)(const char *));
 void map_hud_set_turn_back_handler(void (*activate)(const char *));
 void map_hud_set_stealth_handler(void (*toggle)(const char *));
 void map_hud_configure(const char *, const char *);
-void map_hud_set_spacing(const char *, int outer, int inner, gboolean frosted);
+void map_hud_set_preferences(int outer,int inner,int background,const char *color,int size,int mode,int max_fps);
+gboolean map_hud_animation_frame(GdkFrameClock *);
 int map_hud_set_font(const char *, double);
 void *map_hud_icons_new(void);
 void map_hud_icons_free(void *);
@@ -68,6 +71,10 @@ void map_hud_set_comms(const char *lines);
 // Live levels for one music Node, 0..1: sub-bass, the strength of a kick
 // that just started (0 for none) and 16 bands from 50 Hz to 3.2 kHz.
 void map_hud_music_levels(const char *name,double sub,double kick,const double *bands);
+// Nodes whose app needs attention (a System Tray item in NeedsAttention owned
+// by exactly one Node). names is NULL-terminated and replaces the whole set;
+// NULL clears it. See the HUD language in center-map-ui.md.
+void map_hud_node_attention(const char *const *names);
 void map_hud_notice_received(const char *);
 
 #endif

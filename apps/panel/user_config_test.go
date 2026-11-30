@@ -42,7 +42,7 @@ func TestUserConfigPathSparseAndExplicitValues(t *testing.T) {
 		"wallpaper":{"mode":"contain"}
 	}`)
 	p := loadPanelPreferences(panelConfigPaths{path, legacy, theme, wall}, strictPreferenceWarnings(t))
-	if p.usedLegacy || p.settings.Animation != 0 || p.settings.InnerPadding != 0 || p.settings.Frosted || p.settings.ShowFPS ||
+	if p.usedLegacy || p.settings.Animation != 0 || p.settings.InnerPadding != 0 || p.settings.Background != "transparent" || p.settings.ShowFPS ||
 		p.settings.OuterMargin != defaultMapMargin || p.settings.PanSpeedOverride != 150 ||
 		p.theme.FontFamily != "Monospace" || p.theme.PanSpeed != 135 ||
 		p.theme.Icons["Dev"] != "dev.svg" || p.iconSource != theme ||
@@ -102,12 +102,13 @@ func TestUserConfigFirstSaveRetainsExistingPreferences(t *testing.T) {
 
 func TestMapSavePatchesOnlyItsChangedKeys(t *testing.T) {
 	path := userconfig.Path(t.TempDir())
-	putPreferenceFixture(t, path, `{"center_map":{"icons":{"Dev":"icon.svg"},"font_size":19,"frosted":true,"show_fps":true},"wallpaper":{"path":"scene.png"},"future_module":{"meaning":7}}`)
+	putPreferenceFixture(t, path, `{"center_map":{"icons":{"Dev":"icon.svg"},"font_size":19,"frosted":true,"show_fps":true,"border_color":"#ff00ff"},"wallpaper":{"path":"scene.png"},"future_module":{"meaning":7}}`)
 	p := loadPanelPreferences(panelConfigPaths{user: path}, strictPreferenceWarnings(t))
 	// A separate editor changes the document after this running Panel read it.
-	putPreferenceFixture(t, path, `{"center_map":{"icons":{"Dev":"icon.svg"},"font_size":22,"frosted":true,"show_fps":true},"wallpaper":{"path":"scene.png"},"future_module":{"meaning":7}}`)
+	putPreferenceFixture(t, path, `{"center_map":{"icons":{"Dev":"icon.svg"},"font_size":22,"frosted":true,"show_fps":true,"border_color":"#ff00ff"},"wallpaper":{"path":"scene.png"},"future_module":{"meaning":7}}`)
 	wanted := p.settings
-	wanted.Frosted, wanted.ShowFPS = false, false
+	wanted.Background, wanted.BackgroundColor, wanted.ShowFPS = "color", "#25364B", false
+	wanted.ShipMode, wanted.FleetSize, wanted.MaxFPS = "docked", 120, 30
 	if err := p.saveMap(path, wanted); err != nil {
 		t.Fatal(err)
 	}
@@ -117,14 +118,14 @@ func TestMapSavePatchesOnlyItsChangedKeys(t *testing.T) {
 	}
 	center, _ := doc.Child("center_map")
 	extra, _ := doc.Child("future_module")
-	for _, name := range []string{"frosted", "show_fps"} {
-		if string(center[name]) != "false" {
-			t.Fatalf("explicit false did not persist: %s=%s", name, center[name])
-		}
+	if string(center["background"]) != `"color"` || string(center["frosted"]) != "true" ||
+		string(center["show_fps"]) != "false" {
+		t.Fatalf("background compatibility or Show FPS lost: %v", center)
 	}
 	next := loadPanelPreferences(panelConfigPaths{user: path}, strictPreferenceWarnings(t))
-	if next.theme.FontSize != 22 || next.theme.Icons["Dev"] != "icon.svg" || next.iconSource != path ||
-		next.wallpaper.Path != "scene.png" || next.wallpaperSource != path || string(extra["meaning"]) != "7" || len(center) != 4 {
+	if next.settings != wanted || next.theme.BorderColor != defaultMapTheme().BorderColor ||
+		string(center["border_color"]) != `"#ff00ff"` || next.theme.FontSize != 22 || next.theme.Icons["Dev"] != "icon.svg" || next.iconSource != path ||
+		next.wallpaper.Path != "scene.png" || next.wallpaperSource != path || string(extra["meaning"]) != "7" || len(center) != 10 {
 		t.Fatalf("Save overwrote unrelated keys: %+v / %v", next, doc)
 	}
 }

@@ -169,7 +169,8 @@ func soundArgs(op int, name string, value int) ([]string, bool) {
 }
 
 // deviceEvent reports whether a `pactl subscribe` line changes devices or
-// defaults. Stream events (sink-input, source-output) are ignored.
+// defaults. Stream events (sink-input, source-output) are ignored here;
+// captureEvent picks out the source-output events for the privacy lamp.
 func deviceEvent(line string) bool {
 	for _, kind := range []string{" on sink #", " on source #", " on server", " on card #"} {
 		if strings.Contains(line, kind) {

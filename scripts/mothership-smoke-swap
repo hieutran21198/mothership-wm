@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Headless Panel swap smoke: start a candidate session with no parent,
+# replace its Panel with the same candidate, then roll back from a Panel
+# that exits at start. It never uses the caller's session sockets.
+set -eu
+[ "$#" -eq 1 ] && [ -n "$1" ] || { echo 'Usage: mothership-smoke-swap CANDIDATE_DIR' >&2; exit 2; }
+candidate="$(realpath -e -- "$1")"
+[ -f "$candidate/.mothership-candidate" ] || { echo 'Use a completed candidate.' >&2; exit 1; }
+test_root="$(mktemp -d)"
+pid=
+cleanup() {
+  if [ -n "$pid" ]; then
+    kill -TERM "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  rm -rf -- "$test_root"
+}
+trap cleanup EXIT
+fail() {
+  cat "$test_root/stdout" "$test_root/stderr" >&2
+  echo "Headless Panel swap smoke failed: $*" >&2
+  exit 1
+}
+mkdir -m 0700 "$test_root"/{home,run,config,state}
+private=(env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u MOTHERSHIP_SESSION
+  HOME="$test_root/home" XDG_RUNTIME_DIR="$test_root/run"
+  XDG_CONFIG_HOME="$test_root/config" XDG_STATE_HOME="$test_root/state"
+  WLR_RENDERER=pixman GSK_RENDERER=cairo MOTHERSHIP_NATIVE_TEST_HEADLESS=1)
+# The launcher child whose executable is $1.
+part() {
+  local d
+  for d in /proc/[0-9]*; do
+    [ "$(readlink "$d/exe" 2>/dev/null)" = "$1" ] || continue
+    [ "$(awk '{print $4}' "$d/stat" 2>/dev/null)" = "$pid" ] && { basename "$d"; return; }
+  done
+}
+"${private[@]}" "$candidate/mothership" --native >"$test_root/stdout" 2>"$test_root/stderr" &
+pid=$!
+socket=
+for ((i=0; i<150; i++)); do
+  socket="$(sed -n 's/^MOTHERSHIP_WAYLAND=//p' "$test_root/stdout")"
+  if [[ "$socket" == "$test_root/run/"* ]] && [ -S "$socket" ]; then break; fi
+  if ! kill -0 "$pid" 2>/dev/null; then break; fi
+  sleep 0.1
+done
+[[ "$socket" == "$test_root/run/"* ]] && [ -S "$socket" ] || fail 'no shell readiness'
+session="$(dirname -- "$socket")"
+[ -S "$session/mothership-session.sock" ] || fail 'no Panel replacement socket'
+wm="$(part "$candidate/mothership-wm")"
+desktopd="$(part "$candidate/mothership-desktopd")"
+panel="$(part "$candidate/mothership-command-center")"
+[ -n "$wm" ] && [ -n "$desktopd" ] && [ -n "$panel" ] || fail 'session parts not found'
+
+"${private[@]}" MOTHERSHIP_SESSION="$session" "$candidate/mothership" replace-panel "$candidate" >"$test_root/swap" 2>&1 ||
+  { cat "$test_root/swap" >&2; fail 'swap to the same candidate'; }
+grep -qx "Panel replaced: $candidate" "$test_root/swap" || fail 'swap result'
+grep -qx "MOTHERSHIP_PANEL_BUILD=$candidate" "$test_root/stdout" || fail 'no MOTHERSHIP_PANEL_BUILD line'
+swapped="$(part "$candidate/mothership-command-center")"
+[ -n "$swapped" ] && [ "$swapped" != "$panel" ] || fail 'the Panel was not replaced'
+[ "$(part "$candidate/mothership-wm")" = "$wm" ] && [ "$(part "$candidate/mothership-desktopd")" = "$desktopd" ] ||
+  fail 'WM or desktopd restarted'
+! kill -0 "$panel" 2>/dev/null || fail 'the previous Panel is still running'
+! grep -q 'did not stop in time' "$test_root/stderr" || fail 'the previous Panel ignored the handoff stop'
+
+broken="$test_root/broken"
+mkdir -m 0700 "$broken"
+touch "$broken/.mothership-candidate"
+ln -s "$candidate/mothership" "$broken/mothership"
+printf '#!/bin/sh\nexit 3\n' >"$broken/mothership-command-center"
+chmod 0700 "$broken/mothership-command-center"
+if "${private[@]}" MOTHERSHIP_SESSION="$session" "$broken/mothership" replace-panel "$broken" >"$test_root/rollback" 2>&1; then
+  fail 'a Panel that exits at start was accepted'
+fi
+grep -q "rolled_back: exited 3; running Panel: $candidate" "$test_root/rollback" ||
+  { cat "$test_root/rollback" >&2; fail 'rollback result'; }
+restored="$(part "$candidate/mothership-command-center")"
+[ -n "$restored" ] && [ "$restored" != "$swapped" ] || fail 'the previous Panel did not return'
+[ "$(part "$candidate/mothership-wm")" = "$wm" ] && [ "$(part "$candidate/mothership-desktopd")" = "$desktopd" ] ||
+  fail 'WM or desktopd restarted during rollback'
+
+kill -TERM "$pid"
+wait "$pid" || fail 'session stop'
+pid=
+[ ! -e "$session" ] || fail 'session runtime left behind'
+printf 'Headless Panel swap smoke passed; nested and physical TTY acceptance are still required.\n'

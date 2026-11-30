@@ -117,8 +117,11 @@ window ID in memory for toast activation. A replacement keeps that target.
 
 ## Home fleet feedback
 
-On entering Home, after any opening radar, one short lavender pulse
-per newly notifying visible Node travels toward Mothership. The head is
+On entering Home, after any opening radar, one short solid-cyan pulse
+per newly notifying visible Node travels toward Mothership (owner-approved
+2026-11-30; it was lavender). The head is
 brighter than its fading, gently bent tail. A tiny ring at Mothership fades
-on arrival; the Node badge remains until read. Send only one packet at a
+on arrival; the count in the Node's unread compartment then rolls up and
+flashes once, and the compartment remains until read (see the
+[HUD language](../system/center-map-ui.md#hud-language)). Send only one packet at a
 time. Keep the ship positions and route color fixed. Deliver each new arrival once. With motion off, show only the badge.

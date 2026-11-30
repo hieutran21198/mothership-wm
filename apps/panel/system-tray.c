@@ -26,6 +26,12 @@ static gint64 attention_start;
 static guint attention_tick;
 static guint action_serial;
 static GArray *parents;
+// Item ID to registering process (0 when desktopd could not tell). An ID
+// never changes process, so only unseen IDs are asked for again.
+static GHashTable *item_pids;
+static gboolean pids_fetching,pids_again;
+
+extern void panelTrayAttention(int *pids,int count);
 
 static void render(void);
 static void focus_first(void);
@@ -509,11 +515,72 @@ static void render(void) {
 	position();
 }
 
+// Report the processes of items in NeedsAttention; the Go side maps them to
+// Nodes with the Node Volume ownership rule.
+static void publish_attention(void) {
+	g_autoptr(GArray) pids=g_array_new(FALSE,FALSE,sizeof(int));
+	gsize count=entries?g_variant_n_children(entries):0;
+	for(gsize i=0;i<count;i++) {
+		g_autoptr(GVariant) row=g_variant_get_child_value(entries,i);
+		const char *id,*level;
+		g_variant_get_child(row,0,"&s",&id);
+		g_variant_get_child(row,3,"&s",&level);
+		int pid=GPOINTER_TO_INT(g_hash_table_lookup(item_pids,id));
+		if(pid>1 && g_str_equal(level,"NeedsAttention"))g_array_append_val(pids,pid);
+	}
+	panelTrayAttention((int *)pids->data,(int)pids->len);
+}
+
+static void fetch_pids(void);
+static void got_pids(GObject *b,GAsyncResult *result,gpointer data) {
+	(void)data;
+	g_autoptr(GVariant) reply=g_dbus_connection_call_finish(G_DBUS_CONNECTION(b),result,NULL);
+	pids_fetching=FALSE;
+	if(!bus || G_DBUS_CONNECTION(b)!=bus)return;
+	g_hash_table_remove_all(item_pids);
+	gsize count=entries?g_variant_n_children(entries):0;
+	for(gsize i=0;i<count;i++) {
+		g_autoptr(GVariant) row=g_variant_get_child_value(entries,i);
+		char *id;
+		g_variant_get_child(row,0,"s",&id);
+		g_hash_table_insert(item_pids,id,GINT_TO_POINTER(0));
+	}
+	if(reply) {
+		g_autoptr(GVariant) list=g_variant_get_child_value(reply,0);
+		GVariantIter iter;
+		const char *id;guint32 pid;
+		g_variant_iter_init(&iter,list);
+		while(g_variant_iter_next(&iter,"(&su)",&id,&pid))
+			if(pid<=G_MAXINT && g_hash_table_contains(item_pids,id))
+				g_hash_table_insert(item_pids,g_strdup(id),GINT_TO_POINTER((int)pid));
+	}
+	publish_attention();
+	if(pids_again){pids_again=FALSE;fetch_pids();}
+}
+static void fetch_pids(void) {
+	if(!bus)return;
+	if(pids_fetching){pids_again=TRUE;return;}
+	pids_fetching=TRUE;
+	request("GetItemProcesses",NULL,G_VARIANT_TYPE("(a(su))"),got_pids,NULL);
+}
+static void track_attention(void) {
+	gsize count=entries?g_variant_n_children(entries):0;
+	for(gsize i=0;i<count;i++) {
+		g_autoptr(GVariant) row=g_variant_get_child_value(entries,i);
+		const char *id;
+		g_variant_get_child(row,0,"&s",&id);
+		if(!g_hash_table_contains(item_pids,id)){fetch_pids();break;}
+	}
+	publish_attention();
+}
+
 static void refresh(void);
 static void apply_items(GVariant *next) {
 	if(entries && next && g_variant_equal(entries,next))return;
 	g_autoptr(GVariant) previous=g_steal_pointer(&entries);
 	entries=next?g_variant_ref(next):NULL;
+	if(!entries)g_hash_table_remove_all(item_pids);
+	track_attention();
 	render_strip(previous);
 	if(!system_tray_has_items() && system_tray_close())return;
 	render();updated();
@@ -590,6 +657,7 @@ static void init_map_button(GtkOverlay *root) {
 void system_tray_init(GtkOverlay *root,void (*fn)(void)) {
 	updated=fn;
 	parents=g_array_new(FALSE,FALSE,sizeof(int));
+	item_pids=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
 	init_map_button(root);
 	pane=gtk_overlay_new();
 	gtk_widget_set_halign(pane,GTK_ALIGN_START);

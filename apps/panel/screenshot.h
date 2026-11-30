@@ -10,6 +10,7 @@ gboolean screenshot_visible(void);
 gboolean panel_screenshot_enabled(void);
 gboolean screenshot_key(guint, GdkModifierType);
 void screenshot_open_from_menu(void);
+gboolean screenshot_open_mode(const char *);
 void panel_screenshot_available(gboolean);
 void panel_screenshot_open(void);
 void panel_screenshot_target(uint32_t, uint32_t, int, int, int, int, const char *);

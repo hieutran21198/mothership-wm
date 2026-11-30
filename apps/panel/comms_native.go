@@ -22,6 +22,15 @@ import (
 // commsWatch carries the latest Map visibility; only the newest matters.
 var commsWatch = make(chan bool, 1)
 
+var commsChanges = make(chan struct{}, 1)
+
+func refreshComms() {
+	select {
+	case commsChanges <- struct{}{}:
+	default:
+	}
+}
+
 //export panelCommsWatch
 func panelCommsWatch(on C.int) {
 	for {
@@ -58,17 +67,9 @@ func postComms(nodes map[string]shipAudio) {
 	})
 }
 
-// runComms subscribes to playback changes only while the Map is open, so
-// comms status costs nothing when it is closed.
+// runComms samples playback and window membership changes while the Map is open.
 func runComms(ctx context.Context, c *controller, appBus string) {
 	var stop context.CancelFunc
-	events := make(chan struct{}, 1)
-	signal := func() {
-		select {
-		case events <- struct{}{}:
-		default:
-		}
-	}
 	defer func() {
 		if stop != nil {
 			stop()
@@ -82,19 +83,20 @@ func runComms(ctx context.Context, c *controller, appBus string) {
 			if on && stop == nil {
 				watch, cancel := context.WithCancel(ctx)
 				stop = cancel
-				go subscribeAudio(watch, signal)
-				signal()
+				go subscribeAudio(watch, refreshComms)
+				refreshComms()
 			} else if !on && stop != nil {
 				stop()
 				stop = nil
 				postComms(nil)
 				syncBass(ctx, nil)
 			}
-		case <-events:
+		case <-commsChanges:
 			if stop == nil {
 				continue
 			}
-			// Coalesce a burst of stream events into one sample.
+			// A window move can change stream ownership without a PulseAudio event.
+			// Coalesce both kinds of updates into one sample.
 			select {
 			case <-time.After(150 * time.Millisecond):
 			case <-ctx.Done():

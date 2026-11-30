@@ -46,6 +46,36 @@ func TestNotificationOriginUsesOnlyUnambiguousLiveNodeAndWindow(t *testing.T) {
 	}
 }
 
+func TestNoticeAttentionMarksOnlyOneResolvedWindow(t *testing.T) {
+	state := domainipc.Snapshot{WMReady: true, Session: "test-session", Windows: []domainipc.Window{
+		{ID: 1, PID: 42, Domain: "Ops", Mapped: true},
+		{ID: 2, PID: 42, Domain: "Ops", Mapped: true},
+		{ID: 5, PID: 51, Domain: "Ops", Mapped: true},
+		{ID: 6, PID: 61, Mapped: true},
+	}}
+	for _, c := range []struct {
+		pid  int
+		want uint64
+	}{
+		{51, 5}, // A single-window app marks its window.
+		{61, 6}, // So does a Default Node window.
+		{42, 0}, // Two windows: ambiguous.
+		{99, 0}, // Unresolvable sender: From the Void.
+	} {
+		source, window := notificationOrigin(state, c.pid)
+		if got := noticeAttentionWindow(source, window); got != c.want {
+			t.Errorf("pid %d: got %d, want %d", c.pid, got, c.want)
+		}
+	}
+	// Mothership notices carry an explicit source and never a window.
+	if got := noticeAttentionWindow(noticeHome, domainipc.WindowRef{Session: "test-session", WindowID: 5}); got != 0 {
+		t.Fatal(got)
+	}
+	if got := noticeAttentionWindow("Ops", domainipc.WindowRef{}); got != 0 {
+		t.Fatal(got)
+	}
+}
+
 func TestToastRouting(t *testing.T) {
 	for _, c := range []struct {
 		mode          int

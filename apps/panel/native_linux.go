@@ -9,7 +9,6 @@ package main
 #include "native.h"
 #include "map_hud.h"
 #include "app-grid.h"
-#include "slash-ui.h"
 #include "shortcut-settings.h"
 #include "system-tray.h"
 #include "media-bus.h"
@@ -18,13 +17,13 @@ import "C"
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -43,6 +42,14 @@ var preferencePaths panelConfigPaths
 var preferences panelPreferences
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--open-url" {
+		if err := openSessionURL(os.Getenv("XDG_RUNTIME_DIR"), os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, "Mothership browser:", err)
+		}
+		// The request was handled locally. In particular, Python's BROWSER
+		// handling must not retry a failed request with the desktop browser.
+		return
+	}
 	nested := flag.String("nested", "", "distinct child Wayland socket reported by Mothership")
 	flag.Parse()
 	path, err := domainipc.Path(os.Getenv("XDG_RUNTIME_DIR"))
@@ -91,16 +98,27 @@ func main() {
 	renderNotificationLog()
 	C.panel_set_video_enabled(cBool(preferences.wallpaper.allowsVideo()))
 	C.panel_set_default_node_enabled(0)
+	if os.Getenv("MOTHERSHIP_PANEL_REPLACEMENT") == "1" {
+		C.panel_skip_home_intro()
+	}
+	_ = os.Unsetenv("MOTHERSHIP_PANEL_REPLACEMENT")
 
 	silentMarker = filepath.Join(filepath.Dir(path), "mothership-silent-audio")
 	pushSilentState()
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	// SIGTERM stops the Panel and the apps it launched. SIGUSR1 is the
+	// launcher's handoff stop for a Panel replacement: release the Panel
+	// and leave the apps running; the launcher adopts them.
+	appCtx, stopApps := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	ctx, cancel := signal.NotifyContext(appCtx, syscall.SIGUSR1)
 	loadoutOffer = loadoutOfferFor
 	missionSelectionChanged = missionSelection
-	active = &controller{ctx: ctx, path: path, show: showNative, showSwitch: showNativeNodeSwitch}
+	active = &controller{
+		ctx: ctx, path: path, show: showNative, showSwitch: showNativeNodeSwitch,
+		windowCatalogChanged: refreshComms, membershipChanged: nodeAttentionMembership,
+	}
 	checkSilentMarker()
 	apps = &appLauncher{
-		ctx: ctx, display: filepath.Join(filepath.Dir(path), socket),
+		ctx: appCtx, display: filepath.Join(filepath.Dir(path), socket),
 		gtkTheme: clientGTKTheme, savedGTKTheme: savedGTKTheme, report: active.report,
 	}
 	address, shared := os.LookupEnv(appbus.AddressEnv)
@@ -130,6 +148,15 @@ func main() {
 			defer C.system_tray_disconnect()
 		}
 	}
+	stopBrowserOpener := func() {}
+	if stop, err := serveSessionURLs(ctx, filepath.Dir(path), active.openTerminalURL); err == nil {
+		stopBrowserOpener = stop
+		if executable, err := os.Executable(); err == nil {
+			apps.browserOpener = "'" + strings.ReplaceAll(executable, "'", "'\\''") + "' --open-url %s"
+		}
+	} else {
+		configWarning("browser opener: %v", err)
+	}
 	go active.run()
 	panelShortcutRequest(-1, 0, 0, 0, 0)
 	volumeDone := make(chan struct{})
@@ -137,13 +164,19 @@ func main() {
 	go sampleHome(ctx)
 	go runComms(ctx, active, apps.bus)
 	go runSystems(ctx)
+	go runPrivacy(ctx)
 	go func() {
 		<-ctx.Done()
 		C.panel_quit()
 	}()
 	C.panel_run()
+	handoff := ctx.Err() != nil && appCtx.Err() == nil
 	cancel()
-	apps.owned.Wait()
+	stopBrowserOpener()
+	if !handoff {
+		stopApps()
+		apps.owned.Wait()
+	}
 	<-volumeDone
 }
 
@@ -312,17 +345,9 @@ func configureMap(p panelPreferences, icons unsafe.Pointer) {
 		defer C.free(unsafe.Pointer(cs[i]))
 	}
 	C.map_hud_configure(cs[0], cs[1])
-	settings := p.settings
-	border := C.CString(settings.BorderColor)
-	var frosted, showFPS C.int
-	if settings.Frosted {
-		frosted = 1
-	}
-	if settings.ShowFPS {
-		showFPS = 1
-	}
-	C.panel_set_map_settings(border, C.int(settings.OuterMargin), C.int(settings.InnerPadding), frosted, C.int(settings.Animation), showFPS, C.int(mapTrayCornerIndex(settings.TrayCorner)), maxMapMargin, maxMapPadding, cs[1], defaultMapMargin, defaultMapPadding)
-	C.free(unsafe.Pointer(border))
+	settings := nativeMapSettings(p.settings)
+	defaults := nativeMapSettings(defaultMapSettings())
+	C.panel_set_map_settings(&settings, &defaults, maxMapMargin, maxMapPadding, minFleetSize, maxFleetSize)
 	family := C.CString(theme.FontFamily)
 	if C.map_hud_set_font(family, C.double(theme.FontSize)) == 0 {
 		warn("font family %q is not available; using Mothership shell font", theme.FontFamily)
@@ -400,12 +425,43 @@ func panelReloadConfig() C.int {
 	return 1
 }
 
-//export panelSaveMapSettings
-func panelSaveMapSettings(border *C.char, outer, inner, frosted, animation, showFPS, trayCorner C.int) *C.char {
-	if trayCorner < 0 || int(trayCorner) >= len(mapTrayCorners) {
-		return C.CString("Invalid System Tray position.")
+func nativeMapSettings(settings mapSettings) C.struct_panel_map_settings {
+	var native C.struct_panel_map_settings
+	native.outer = C.int(settings.OuterMargin)
+	native.inner = C.int(settings.InnerPadding)
+	native.background = C.int(slices.Index(mapBackgrounds[:], settings.Background))
+	native.animation = C.int(settings.Animation)
+	if settings.ShowFPS {
+		native.show_fps = 1
 	}
-	settings := mapSettings{BorderColor: C.GoString(border), OuterMargin: int(outer), InnerPadding: int(inner), Frosted: frosted != 0, Animation: int(animation), ShowFPS: showFPS != 0, TrayCorner: mapTrayCorners[trayCorner], PanSpeedOverride: preferences.settings.PanSpeedOverride}
+	native.tray_corner = C.int(mapTrayCornerIndex(settings.TrayCorner))
+	native.fleet_size = C.int(settings.FleetSize)
+	native.ship_mode = C.int(slices.Index(mapShipModes[:], settings.ShipMode))
+	native.max_fps = C.int(settings.MaxFPS)
+	for i := range settings.BackgroundColor {
+		native.background_color[i] = C.char(settings.BackgroundColor[i])
+	}
+	return native
+}
+
+//export panelSaveMapSettings
+func panelSaveMapSettings(native *C.struct_panel_map_settings) *C.char {
+	if native.tray_corner < 0 || int(native.tray_corner) >= len(mapTrayCorners) ||
+		native.background < 0 || int(native.background) >= len(mapBackgrounds) ||
+		native.ship_mode < 0 || int(native.ship_mode) >= len(mapShipModes) {
+		return C.CString("Invalid Fleet Settings selection.")
+	}
+	settings := preferences.settings
+	settings.OuterMargin = int(native.outer)
+	settings.InnerPadding = int(native.inner)
+	settings.Background = mapBackgrounds[native.background]
+	settings.BackgroundColor = C.GoString(&native.background_color[0])
+	settings.Animation = int(native.animation)
+	settings.ShowFPS = native.show_fps != 0
+	settings.TrayCorner = mapTrayCorners[native.tray_corner]
+	settings.FleetSize = int(native.fleet_size)
+	settings.ShipMode = mapShipModes[native.ship_mode]
+	settings.MaxFPS = int(native.max_fps)
 	if err := preferences.saveMap(preferencePaths.user, settings); err != nil {
 		return C.CString("Could not save settings: " + err.Error())
 	}
@@ -420,29 +476,6 @@ func panelSaveNodePreferences(show, telemetry, zoom, hover C.int) *C.char {
 	return nil
 }
 
-//export panelSlashEnterNode
-func panelSlashEnterNode(name *C.char, create C.int, request C.uint64_t) {
-	node := C.GoString(name)
-	finish := func(err error) {
-		if err == nil {
-			C.slash_ui_command_done(C.guint64(request))
-			return
-		}
-		text := C.CString(err.Error())
-		C.slash_ui_node_error(C.guint64(request), text)
-		C.free(unsafe.Pointer(text))
-	}
-	if create != 0 {
-		active.submitCommand(domainipc.CreateMethod, domainipc.CreateBody{Domain: node}, 0, finish)
-		return
-	}
-	if node == "" {
-		finish(errors.New("Choose a named Node."))
-		return
-	}
-	active.submitCommand(domainipc.FocusMethod, domainipc.DomainBody{Domain: node}, 0, finish)
-}
-
 //export panelSlashWindowRows
 func panelSlashWindowRows(text *C.char, includeDefault C.int) *C.char {
 	if active == nil {
@@ -452,41 +485,23 @@ func panelSlashWindowRows(text *C.char, includeDefault C.int) *C.char {
 	return C.CString(encodeWindowSearch(rows))
 }
 
-//export panelSlashFocusWindow
-func panelSlashFocusWindow(id C.uint64_t, request C.uint64_t) {
-	active.mu.Lock()
-	session := active.state.Session
-	active.mu.Unlock()
-	ref := domainipc.WindowRef{Session: session, WindowID: uint64(id)}
-	active.submitCommand(domainipc.FocusWindowMethod, ref, 0, func(err error) {
-		if err = windowCommandError(err); err == nil {
-			C.slash_ui_command_done(C.guint64(request))
-			return
-		}
-		text := C.CString(err.Error())
-		C.slash_ui_node_error(C.guint64(request), text)
-		C.free(unsafe.Pointer(text))
-	})
-}
-
 // panelMoveWindow assigns one window to a named Node, or returns it to
 // Inbox for an empty name. It does not change the current view.
 //
 //export panelMoveWindow
 func panelMoveWindow(name *C.char, id C.uint64_t) {
 	node := C.GoString(name)
-	active.mu.Lock()
-	session := active.state.Session
-	active.mu.Unlock()
-	method, body := domainipc.UnassignMethod, any(domainipc.WindowRef{Session: session, WindowID: uint64(id)})
+	command, args := "windows home", []string{strconv.FormatUint(uint64(id), 10)}
 	target := "Home"
 	if node != "" {
-		method, target = domainipc.AssignMethod, node
-		body = domainipc.AssignBody{Session: session, WindowID: uint64(id), Domain: node}
+		command, target = "windows move", node
+		args = append([]string{node}, args...)
 	}
-	active.submitCommand(method, body, 0, func(err error) {
-		if err = windowCommandError(err); err != nil {
-			systemNotice("Window not moved", fmt.Sprintf("Could not move the window to %s: %v", target, err))
+	submitPanelCommand(command, args, func(err error) {
+		if err != nil {
+			onGTK(func() {
+				systemNotice("Window not moved", fmt.Sprintf("Could not move the window to %s: %v", target, err))
+			})
 		}
 	})
 }
@@ -511,39 +526,30 @@ func panelDockHomeWindow(target *C.char, id C.uint64_t) {
 	active.mu.Lock()
 	session := active.state.Session
 	active.mu.Unlock()
-	active.submitCommand(domainipc.AssignMethod, domainipc.AssignBody{
-		Session: session, WindowID: uint64(id), Domain: node, FromHome: true,
-	}, 0, func(err error) {
+	ref := domainipc.WindowRef{Session: session, WindowID: uint64(id)}
+	movePanelWindow(ref, node, true, func(err error) {
 		onGTK(func() {
 			C.map_hud_window_docked(id, cBool(err == nil))
 			if err != nil {
-				message := C.CString("Could not dock the window: " + windowCommandError(err).Error())
-				C.panel_home_notice(message)
-				C.free(unsafe.Pointer(message))
+				panelNotice("Could not dock the window: " + err.Error())
 			}
 		})
 	})
 }
 
 //export panelDeleteNode
-func panelDeleteNode(name *C.char, force, turnBack C.int) {
-	node := C.GoString(name)
-	active.submitCommand(domainipc.DeleteMethod, domainipc.DeleteBody{Domain: node, Force: force != 0}, 0, func(err error) {
-		message := "Deleted " + node + "."
-		if err != nil {
-			message = err.Error()
-		}
-		c := C.CString(message)
-		if turnBack == 0 {
-			C.slash_ui_delete_result(c)
-		} else if err != nil {
-			C.panel_turn_back_result(c)
-		} else {
-			C.panel_turn_back_result(nil)
-		}
+func panelDeleteNode(name *C.char, force, _ C.int) {
+	command := "nodes delete"
+	if force != 0 {
+		command = "nodes force-delete"
+	}
+	submitPanelCommand(command, []string{C.GoString(name)}, func(err error) {
 		if err == nil {
-			C.panel_home_notice(c)
+			C.panel_turn_back_result(nil)
+			return
 		}
+		c := C.CString(err.Error())
+		C.panel_turn_back_result(c)
 		C.free(unsafe.Pointer(c))
 	})
 }
@@ -553,36 +559,49 @@ func panelAction(op C.int, a, b *C.char) {
 	name, key := C.GoString(a), C.GoString(b)
 	switch op {
 	case 1:
-		active.submit(domainipc.CreateMethod, domainipc.DomainBody{Domain: strings.TrimSpace(name)})
+		submitPanelCommand("nodes new", []string{strings.TrimSpace(name)}, reportFormCommandError)
 	case 2:
 		session, raw, _ := strings.Cut(key, ":")
 		id, err := strconv.ParseUint(raw, 10, 64)
-		if err == nil {
-			active.submit(domainipc.AssignMethod, domainipc.AssignBody{Session: session, WindowID: id, Domain: name})
+		if err == nil && name != "" {
+			// Command Center's row carries the session it came from. Keep
+			// that reference instead of reinterpreting the ID after a restart.
+			movePanelWindow(domainipc.WindowRef{Session: session, WindowID: id}, name, false, nil)
 		}
 	case 3:
-		active.submit(domainipc.FocusMethod, domainipc.DomainBody{Domain: name})
+		submitPanelCommand("nodes connect", []string{name}, reportFormCommandError)
 	case 4:
-		active.submit(domainipc.HomeMethod, domainipc.Empty{})
+		submitPanelCommand("home", nil, reportFormCommandError)
 	case C.int(openTerminal), C.int(openFiles):
-		_ = apps.start(appAction(op))
+		command := "terminal"
+		if op == C.int(openFiles) {
+			command = "files"
+		}
+		submitPanelCommand(command, nil, reportFormCommandError)
 	case 8, 9, 10:
 		modes := []string{domainipc.Stack, domainipc.Float, domainipc.Flow}
-		active.submit(domainipc.LayoutMethod, domainipc.LayoutBody{Domain: name, Mode: modes[int(op)-8]})
+		layoutPanelNode(name, modes[int(op)-8], false, nil)
 	case 17:
-		mode := domainipc.Flow
-		if key == domainipc.Stage {
-			mode = domainipc.Stage
+		if key == domainipc.Flow {
+			key = "restore-flow"
 		}
-		active.submit(domainipc.LayoutMethod, domainipc.LayoutBody{Domain: name, Mode: mode, RestoreFlow: mode == domainipc.Flow})
+		submitPanelCommand("node layout", []string{key}, reportFormCommandError)
 	case 11:
-		active.submit(domainipc.NextMethod, domainipc.DomainBody{Domain: name})
+		submitPanelCommand("node next", nil, reportFormCommandError)
 	case 12:
 		relay, _ := strconv.ParseUint(key, 10, 64)
-		active.connect(name, relay)
+		active.connect(name, relay, nil)
 	case 15:
 		relay, _ := strconv.ParseUint(key, 10, 64)
 		active.reveal(relay)
+	}
+}
+
+// The command's asynchronous completion can run while the controller
+// holds its lock. Schedule form validation feedback on GTK before reporting.
+func reportFormCommandError(err error) {
+	if err != nil {
+		onGTK(func() { active.report(err.Error()) })
 	}
 }
 
@@ -590,8 +609,10 @@ func sampleHome(ctx context.Context) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	var sampler homeSampler
+	var history readoutHistory
 	for {
 		out := sampler.sample(time.Now())
+		history.push(out.cpuPct, out.used, out.total)
 		buf := make([]C.int, len(out.cores))
 		for i, v := range out.cores {
 			buf[i] = C.int(v)
@@ -609,6 +630,7 @@ func sampleHome(ctx context.Context) {
 			C.double(out.rx), C.double(out.tx), known, C.int(out.health), C.int(out.healthCPU), clock, date)
 		C.free(unsafe.Pointer(clock))
 		C.free(unsafe.Pointer(date))
+		postReadout(&history, out.now)
 		select {
 		case <-ctx.Done():
 			return
@@ -649,30 +671,6 @@ func panelSaveHomeSettings(video, guide, toast, cursor C.int) *C.char {
 	return nil
 }
 
-var systemBusy [2]atomic.Bool
-
-//export panelSystemAction
-func panelSystemAction(op C.int) {
-	i := int(op)
-	if i < 0 || i >= len(systemBusy) || active == nil || (i == 1 && os.Getenv("MOTHERSHIP_NATIVE_SESSION") == "1") || !systemBusy[i].CompareAndSwap(false, true) {
-		return
-	}
-	go func() {
-		defer systemBusy[i].Store(false)
-		ctx, cancel := context.WithTimeout(active.ctx, 2500*time.Millisecond)
-		defer cancel()
-		var message string
-		if i == 0 {
-			message = audioStatus(ctx, runHomeCommand)
-		} else {
-			message = lockHost(ctx, os.Getenv("XDG_SESSION_ID"), os.Getuid(), runHomeCommand)
-		}
-		c := C.CString(message)
-		C.panel_home_notice(c)
-		C.free(unsafe.Pointer(c))
-	}()
-}
-
 //export panelGridAppSupported
 func panelGridAppSupported(id, executable *C.char, dbus C.int) C.int {
 	_, ok := gridLaunchAction(C.GoString(id), filepath.Base(C.GoString(executable)), dbus != 0)
@@ -684,15 +682,10 @@ func panelGridAppSupported(id, executable *C.char, dbus C.int) C.int {
 
 var braveLaunchPending atomic.Bool
 
-//export panelLaunchGridApp
-func panelLaunchGridApp(info *C.GDesktopAppInfo, id, executable *C.char, dbus C.int) *C.char {
+func launchDestination() (node, session string) {
 	active.mu.Lock()
-	node, session := active.state.Selection.Domain, active.state.Session
-	active.mu.Unlock()
-	if err := launchGridEntry(info, C.GoString(id), C.GoString(executable), dbus != 0, node, session, nil); err != "" {
-		return C.CString(err)
-	}
-	return nil
+	defer active.mu.Unlock()
+	return active.state.Selection.Domain, active.state.Session
 }
 
 // launchGridEntry starts one desktop entry for node ("" for Home) with the
@@ -730,40 +723,52 @@ func launchGridEntry(info *C.GDesktopAppInfo, key, executable string, dbus bool,
 	}
 	var pid int
 	var err error
-	var token string
-	if node != "" && !brave {
-		token = newGridLaunchToken()
+	token := newGridLaunchToken()
+	profile := braveProfile(apps.display, nativeSession(os.Environ()))
+	owns := func(candidate int) bool {
+		if brave {
+			return ownsBraveProfile("/proc", candidate, profile)
+		}
+		return (pid > 0 && candidate == pid) || ownsGridLaunch("/proc", candidate, token)
 	}
+	// A fast client may map before Start returns its PID. Serialize that
+	// first placement decision with registration of the explicit launch.
+	pending := &active.launches
+	pending.Lock()
 	if ok {
 		pid, err = apps.startTracked(action, node != "", token)
 	} else {
 		pid, err = launchNativeDesktopApp(info, token)
 	}
 	if err != nil {
+		pending.Unlock()
 		if brave {
 			braveLaunchPending.Store(false)
 		}
 		return err.Error()
 	}
-	if brave {
-		profile := braveProfile(apps.display, nativeSession(os.Environ()))
-		go func() {
-			defer braveLaunchPending.Store(false)
-			attachGridWindow(active, session, node, 12*time.Second, func(w []domainipc.Window) uint64 {
-				return braveLaunchWindow(w, after, func(pid int) bool { return ownsBraveProfile("/proc", pid, profile) })
-			}, attached)
+	request := &pendingLaunch{session: session, node: node, after: after, owns: owns}
+	if pending.requests == nil {
+		pending.requests = make(map[*pendingLaunch]struct{})
+	}
+	pending.requests[request] = struct{}{}
+	pending.Unlock()
+	go func() {
+		defer func() {
+			pending.Lock()
+			delete(pending.requests, request)
+			pending.Unlock()
+			if brave {
+				braveLaunchPending.Store(false)
+			}
 		}()
-	} else if node != "" {
-		go attachGridWindow(active, session, node, 12*time.Second, func(windows []domainipc.Window) uint64 {
-			return gridLaunchWindow(windows, after, func(candidate int) bool {
-				return (pid > 0 && candidate == pid) || ownsGridLaunch("/proc", candidate, token)
-			})
+		attachGridWindow(active, session, node, 12*time.Second, func(windows []domainipc.Window) uint64 {
+			if brave {
+				return braveLaunchWindow(windows, after, node, owns)
+			}
+			return gridLaunchWindow(windows, after, node, owns)
 		}, attached)
-	} else {
-		done(false)
-	}
-	if node == "" {
-	}
+	}()
 	return ""
 }
 
@@ -787,7 +792,7 @@ func launchNativeDesktopApp(info *C.GDesktopAppInfo, token string) (int, error) 
 }
 
 // Launch against the originally selected Node, never against the later seat
-// focus. A process that cannot be tied to the request stays in Inbox.
+// focus.
 func attachGridWindow(c *controller, session, node string, timeout time.Duration, match func([]domainipc.Window) uint64, done func(uint64, bool)) {
 	ctx, cancel := context.WithTimeout(c.ctx, timeout)
 	defer cancel()
@@ -824,7 +829,7 @@ func attachGridWindow(c *controller, session, node string, timeout time.Duration
 				return
 			}
 			_, _, closeConn, err := connection(ctx, c.path, domainipc.AssignMethod, 1, domainipc.AssignBody{
-				Session: session, WindowID: id, Domain: node,
+				Session: session, WindowID: id, Domain: node, IfUnassigned: true,
 			})
 			closeConn()
 			if err != nil {

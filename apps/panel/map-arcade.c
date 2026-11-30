@@ -1,6 +1,7 @@
 //go:build linux && cgo && panel
 
 #include "map-arcade.h"
+#include "map_hud.h"
 #include "shell-type.h"
 #include "../../internal/wayland/map-frame.h"
 #include <math.h>
@@ -78,8 +79,9 @@ static gboolean tick(GtkWidget *w,GdkFrameClock *clock,gpointer data) {
 			for(unsigned i=0;i<ENEMIES;++i)
 				g->impacts[i].remaining=fmax(0,g->impacts[i].remaining-dt);
 		}
-		if(wave!=g->wave || score!=g->score || hull!=g->hull) stats(a);
-		gtk_widget_queue_draw(w);
+		gboolean stats_changed=wave!=g->wave || score!=g->score || hull!=g->hull;
+		if(stats_changed) stats(a);
+		if(stats_changed || map_hud_animation_frame(clock)) gtk_widget_queue_draw(w);
 	}
 	a->time=now;
 	if(a->g.hull || a->g.damage>0) return G_SOURCE_CONTINUE;

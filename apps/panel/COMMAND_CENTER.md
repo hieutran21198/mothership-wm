@@ -12,8 +12,8 @@ When the managed WM reports its child socket, use the same runtime directory
 and run `bin/mothership-command-center --nested YOUR_CHILD_SOCKET`. Do not
 replace your parent `WAYLAND_DISPLAY` in that terminal. The Center is a
 singleton inside Mothership, not an app in Home. The old Command Center icon is not shown on the [Home Panel](../../docs/software-knowledges/system/home-panel.md). Press Escape to close it.
-On Home, **/** opens a focused Node search; Enter uses an exact or
-unique-prefix match, and Escape closes it without leaving Home.
+On Home, **/** opens Slash. In a Node, use **Win + /**. Escape closes
+Slash and returns keyboard focus to the current view.
 On Home, drag an [unassigned window marker](../../docs/software-knowledges/flows/use-home-inbox.md)
 onto a named ship to assign it. Connect to that Node to open it. Tap
 **Meta** without another key to return to Home.
@@ -52,22 +52,28 @@ env -u WAYLAND_SOCKET -u DISPLAY WAYLAND_DISPLAY=YOUR_PRINTED_PATH YOUR_TEST_APP
 Do not export the child's socket to the host session. The launch command
 does not open apps automatically.
 
-### Create a Node from Slash
+### Use Slash
 
-At Home, enter `nodes new <name>` in Slash and press Enter. The new Node
-appears in the fleet while Home stays selected.
+Enter `help` to browse commands available in the current view. Type
+`help windows` to filter the list. Use **Up** and **Down** to select a
+row, **Tab** or click to complete it, and **Enter** to submit. Backspace
+in an empty entry removes the last completed term.
 
-Use `nodes <number>` to switch from Home or from another Node. The number
-matches the displayed Node shortcut.
+| Example | Action |
+| --- | --- |
+| `nodes new Review` | Create a Node and stay on Home. |
+| `nodes rename Dev Backend` | Rename a Node on Home. Tab completes the old name. |
+| `nodes delete Review` | Confirm deletion of an empty inactive Node. Use `nodes force-delete Review` to keep its windows open on Home. |
+| `nodes 2` | Connect to the Node assigned shortcut 2. |
+| `windows browser` | Find a window by title or app, then focus the selected result. |
+| `windows move Review` | Choose a window to move to Review. The current view stays selected. |
+| `windows close` | Ask the focused app in the current Node to close. Add a window search or ID to choose a different member of that Node. |
+| `node layout stage` | Switch the current Node to Stage. Use `node layout restore-flow` to restore its previous Flow layout. |
+| `screenshot window` | Open snipping in Window mode. Click the target and use the existing copy or save controls. |
 
-### Delete a Node from Slash
+The app catalog uses the active Node at launch. A window launched from
+Home appears as an unassigned marker. Brave opens a new window in the
+private nested profile while its existing windows keep their assignments.
 
-At Home, enter `/ nodes delete <name>` to remove an empty Node or
-`/ nodes force-delete <name>` to return its windows to the Home map.
-Enter on the named result displays a confirmation; press Enter again to
-confirm or Esc to cancel. Tab only completes. Both actions require that
-the Node is no longer active. See the [deletion rules](../../docs/software-knowledges/artifacts/domain.md#delete-a-named-node).
-
-Slash opens a new Brave window in the Node that was selected at launch.
-Brave reuses its private nested profile, so existing Brave windows stay in
-their own Nodes. A Brave window launched from Home appears as an unassigned marker.
+See the [Command Center flow](../../docs/software-knowledges/flows/use-command-center.md)
+and the [rename and deletion rules](../../docs/software-knowledges/artifacts/domain.md#rename-a-named-node).

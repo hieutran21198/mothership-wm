@@ -12,6 +12,7 @@ const (
 
 	WMChanged          = "wm.changed"
 	DomainCreated      = "domain.created"
+	DomainRenamed      = domainipc.DomainRenamedEvent
 	DomainDeleted      = domainipc.DomainDeletedEvent
 	WindowUpdated      = "window.updated"
 	WindowClosed       = "window.closed"

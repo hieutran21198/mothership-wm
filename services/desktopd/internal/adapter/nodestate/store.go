@@ -23,6 +23,9 @@ func Open(stateHome, home string) (Store, []domain.Node, error) {
 		return Store{}, nil, errors.New("state home must be absolute")
 	}
 	s := Store{dir: filepath.Join(stateHome, "mothership-wm", "nodes")}
+	if err := s.finishRename(); err != nil {
+		return Store{}, nil, fmt.Errorf("recover Node rename: %w", err)
+	}
 	var nodes []domain.Node
 	legacy := make(map[string]bool)
 	var seen [domain.ShortcutSlots + 1]bool
@@ -100,6 +103,9 @@ func (s Store) Delete(n domain.Node) error {
 	if !domain.ValidName(n.Name) {
 		return errors.New("invalid Node name")
 	}
+	if err := s.finishRename(); err != nil {
+		return err
+	}
 	if err := os.Remove(s.loadoutPath(n.Name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -107,6 +113,13 @@ func (s Store) Delete(n domain.Node) error {
 }
 
 func (s Store) Save(n domain.Node) error {
+	if err := s.finishRename(); err != nil {
+		return err
+	}
+	return s.saveRecord(n)
+}
+
+func (s Store) saveRecord(n domain.Node) error {
 	if !domain.ValidName(n.Name) {
 		return errors.New("invalid Node name")
 	}
@@ -133,6 +146,9 @@ type loadoutRecord struct {
 func (s Store) SaveLoadout(name string, entries []string) error {
 	if !domain.ValidName(name) || !domain.ValidLoadout(entries) {
 		return errors.New("invalid loadout")
+	}
+	if err := s.finishRename(); err != nil {
+		return err
 	}
 	if len(entries) == 0 {
 		if err := os.Remove(s.loadoutPath(name)); err != nil && !errors.Is(err, os.ErrNotExist) {

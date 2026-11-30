@@ -217,6 +217,16 @@ func notificationOrigin(s domainipc.Snapshot, pid int) (string, domainipc.Window
 	return source, window
 }
 
+// noticeAttentionWindow names the one window an app notice may mark for
+// attention, or 0. From the Void, Mothership sources and senders without
+// exactly one mapped window mark nothing. The WM ignores a focused window.
+func noticeAttentionWindow(source string, window domainipc.WindowRef) uint64 {
+	if source == noticeVoid || source == noticeHome || window.Session == "" {
+		return 0
+	}
+	return window.WindowID
+}
+
 func noticeText(s string, limit int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if len(s) <= limit {

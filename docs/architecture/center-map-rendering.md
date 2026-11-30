@@ -18,8 +18,21 @@ settled Home frame and feeds it each ship's painted box. One frame-clock
 tick on the ship layer advances it and invalidates the ship, Mothership,
 route, music-zone and Detail layers; pinned tile rectangles follow through
 the existing deduplicated pin layout request. The tick stops whenever the
-route is paused, so an idle unfocused Home does not repaint. Motion Off
-drops the drift state and paints the slots.
+route is paused. Docked retains the live poses, advances only the settling
+turn and thrust fade, then removes the fleet tick. Switching back resumes
+from the retained positions. Geometry changes refit those same poses against
+their current painted bounds. Freely with Motion Off paints the slots.
+
+Hull plating is static in hull space. Panel rasterizes it once per hull
+and pixel density at twice the device scale, and GSK rotates that texture
+with linear filtering each frame. Thrust, the hull edge, rings and other
+state effects stay live Cairo above and below it, so the opaque edge covers
+the resampled rim. A hull box that reaches the frame's chamfers or tray band
+keeps the single clipped Cairo paint. Custom icons and Arcade are unchanged.
+
+Map animation callbacks share the same cap decision per GDK frame clock.
+Use elapsed time across sampled frames to retain animation speeds and
+durations. Pointer, layout, and state-change updates stay immediate.
 
 With motion enabled, the first Home presentation draws the frame and a
 single radar sweep before revealing the fleet. The paint-only Wayland
@@ -76,10 +89,11 @@ to the existing desktopd focus path. The app can name the origin explicitly.
 If it leaves the origin out, the WM uses the focused or only mapped
 toplevel on the same Wayland connection.
 
-Blurred caches a bounded downsample of the wallpaper in the GPU context,
-aligned with Clear and clipped to the same outline. It never samples apps,
-icons or text and does not rerun on movement. If GLES is unavailable, use
-unblurred wallpaper with the normal frame; no dynamic CPU blur or second renderer.
+Blur caches a bounded downsample of the wallpaper in the GPU context,
+aligned with Transparent and clipped to the same outline. Blur samples
+only the wallpaper. If GLES is unavailable, use unblurred wallpaper with
+the normal frame. Color paints an opaque fill on the retained frame layer.
+Both Transparent and Color disable wallpaper blur.
 
 Fleet arcade uses the same frame above the dock. Its chamfered field is one immutable texture at
 the actual device scale, rebuilt on arcade entry or a changed allocation

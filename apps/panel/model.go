@@ -20,9 +20,12 @@ type controller struct {
 	path                                      string
 	show                                      func(view)
 	showSwitch                                func(*nodeSwitchView)
+	windowCatalogChanged                      func()
+	membershipChanged                         func()
 	nodeSwitch                                nodeSwitch
 	mu                                        sync.Mutex
 	state                                     domainipc.Snapshot
+	launches                                  pendingLaunches
 	online                                    bool
 	pending                                   bool
 	message                                   string
@@ -180,6 +183,14 @@ func (c *controller) render() {
 	c.show(v)
 }
 
+// notifyMembership runs membershipChanged after any change that can alter
+// which Node a window belongs to, including a new snapshot and going offline.
+func (c *controller) notifyMembership() {
+	if c.membershipChanged != nil {
+		c.membershipChanged()
+	}
+}
+
 func (c *controller) run() {
 	for c.ctx.Err() == nil {
 		err := c.subscribe()
@@ -194,6 +205,7 @@ func (c *controller) run() {
 		}
 		c.render()
 		c.mu.Unlock()
+		c.notifyMembership()
 		select {
 		case <-time.After(time.Second):
 		case <-c.ctx.Done():
@@ -249,6 +261,7 @@ func (c *controller) subscribe() error {
 	c.state, c.online, c.message = s, true, "Connected"
 	c.render()
 	c.mu.Unlock()
+	c.notifyMembership()
 	for {
 		packet, err := domainipc.Read(conn)
 		if err != nil {
@@ -259,13 +272,47 @@ func (c *controller) subscribe() error {
 			return err
 		}
 		c.mu.Lock()
+		windowCount := len(c.state.Windows)
 		err = reduce(&c.state, e)
+		s := c.state
 		if err == nil {
+			if e.Event == domainipc.DomainRenamedEvent {
+				v, _ := domainipc.Decode[domainipc.RenameBody](e.Body)
+				if i := slices.Index(c.nodeSwitch.recent, v.Domain); i >= 0 {
+					c.nodeSwitch.recent[i] = v.Name
+				}
+			}
 			c.render()
 		}
 		c.mu.Unlock()
 		if err != nil {
 			return err
+		}
+		if c.windowCatalogChanged != nil && (e.Event == "window.updated" || e.Event == "window.closed" || e.Event == domainipc.DomainRenamedEvent) {
+			c.windowCatalogChanged()
+		}
+		switch e.Event {
+		case "window.updated", "window.closed", "wm.changed", domainipc.DomainRenamedEvent, domainipc.DomainDeletedEvent:
+			c.notifyMembership()
+		}
+		if len(s.Windows) <= windowCount || e.Event != "window.updated" || !s.WMReady || s.Selection.State != "acknowledged" {
+			continue
+		}
+		// Only catalog insertion describes a new independent toplevel. Later
+		// maps of the same ID and subscription snapshots keep their placement.
+		w, _ := domainipc.Decode[domainipc.Window](e.Body) // validated by reduce
+		if w.Domain != "" || w.LaunchToken != "" {
+			continue
+		}
+		node := spawnedWindowNode(s, w.PID, procAudioParent)
+		if node == "" || c.launches.hasOtherDestination(s.Session, w.ID, w.PID, node) {
+			continue
+		}
+		placement := domainipc.AssignBody{Session: s.Session, WindowID: w.ID, Domain: node, IfUnassigned: true}
+		_, _, closeRequest, err := connection(c.ctx, c.path, domainipc.AssignMethod, 1, placement)
+		closeRequest()
+		if err != nil {
+			c.report(err.Error())
 		}
 	}
 }
@@ -279,16 +326,20 @@ func (c *controller) report(message string) {
 	}
 }
 
-func (c *controller) submit(method string, body any) {
-	c.submitCommand(method, body, 0, nil)
+func (c *controller) connect(name string, relay uint64, finish func(error)) {
+	method, body := nodeSelectionRequest(name, relay)
+	c.submitCommand(method, body, relay, finish)
 }
 
-func (c *controller) connect(name string, relay uint64) {
-	method := domainipc.FocusMethod
-	if relay != 0 {
-		method = domainipc.PrepareFocusMethod
+func nodeSelectionRequest(name string, relay uint64) (string, any) {
+	if name == "" {
+		return domainipc.DefaultNodeMethod, domainipc.Empty{}
 	}
-	c.submitCommand(method, domainipc.DomainBody{Domain: name}, relay, nil)
+	body := domainipc.DomainBody{Domain: name}
+	if relay != 0 {
+		return domainipc.PrepareFocusMethod, body
+	}
+	return domainipc.FocusMethod, body
 }
 
 func (c *controller) reveal(relay uint64) {
@@ -385,6 +436,28 @@ func reduce(s *domainipc.Snapshot, e domainipc.Event) error {
 		s.Domains = append(s.Domains, v.Domain)
 		s.NodeProfiles = append(s.NodeProfiles, v)
 		sort.Strings(s.Domains)
+	case domainipc.DomainRenamedEvent:
+		v, err := domainipc.Decode[domainipc.RenameBody](e.Body)
+		if err != nil {
+			return err
+		}
+		i := slices.Index(s.Domains, v.Domain)
+		if i < 0 || v.Name == "" || slices.Contains(s.Domains, v.Name) {
+			return errors.New("inconsistent Node rename")
+		}
+		s.Domains[i] = v.Name
+		sort.Strings(s.Domains)
+		for i := range s.NodeProfiles {
+			if s.NodeProfiles[i].Domain == v.Domain {
+				s.NodeProfiles[i].Domain = v.Name
+				break
+			}
+		}
+		for i := range s.Windows {
+			if s.Windows[i].Domain == v.Domain {
+				s.Windows[i].Domain = v.Name
+			}
+		}
 	case domainipc.DomainDeletedEvent:
 		v, err := domainipc.Decode[domainipc.DomainBody](e.Body)
 		if err != nil {

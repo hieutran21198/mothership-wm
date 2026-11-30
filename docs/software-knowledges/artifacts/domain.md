@@ -10,7 +10,7 @@ Domain does not own seats.
 | Rule | Invariant or allowed change |
 | --- | --- |
 | DOM-1 | An explicit mapping assigns one live `(WM session, Window ID)` to one Domain. Reassigning removes the old membership. App ID, PID and title do not imply ownership. A Domain may be empty. A named Node allows up to eight live members, including temporarily unmapped windows. |
-| DOM-2 | Destroy or session end removes old refs. Unmap changes visibility, not membership. Reopening creates a new unassigned ref. Old-session and closed IDs cannot be assigned. |
+| DOM-2 | Destroy or session end removes old refs. Unmap changes visibility, not membership. Reopening creates a new ref subject to [launch placement](../system/app-launch.md). Old-session and closed IDs cannot be assigned. |
 | DOM-3 | `FocusDomain` names an existing Domain and resolves its members. Only WM applies the visible set and determines the eligible keyboard target. Membership grants no authority to send input. |
 
 Only Node name, optional plain-text description, creation time, latest
@@ -55,6 +55,16 @@ membership and minimize behavior last for the live window's lifetime.
 | DOM-7 | Successful deletion removes the durable Node record and its loadout, frees its optional shortcut slot without renumbering other Nodes, and preserves existing notification history. |
 
 See [Delete a Node](../flows/use-command-center.md#delete-a-node).
+
+## Rename a named Node
+
+On acknowledged Home, rename one user-created Node to an unused name that
+follows the same rules as creation. Keep the description, timestamps,
+shortcut, loadout, live Window IDs and assignments, and session layout.
+The rename does not enter the Node. Historical records and manually
+configured name-based preferences continue to refer to their recorded name.
+
+See [Rename a Node](../flows/use-command-center.md#rename-a-node).
 
 ## Local client contract
 

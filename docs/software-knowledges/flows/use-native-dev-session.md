@@ -44,8 +44,11 @@ Updating the candidate selection does not restart a session.
 Save work and log out and in to apply a changed WM or desktopd. Use
 `task mothership:rollback` to choose the previous build before logging in.
 If the Dev build cannot start, choose COSMIC or use TTY to roll back.
-Keep both candidate directories. Panel-only replacement without logout
-is a separate change; V1 has no live replacement command.
+Keep both candidate directories. To change only the Panel without
+logging out, run `task mothership:swap-panel CANDIDATE=/absolute/candidate`
+from a terminal in the session; see [Replace the Panel live](replace-panel-live.md).
+It needs a session started by a launcher that supports replacement and
+does not change the login selection.
 
 ## Change one native display
 

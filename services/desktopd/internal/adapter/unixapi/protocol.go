@@ -79,6 +79,17 @@ func (d *desktop) request(ctx context.Context, c *net.UnixConn, packet string) {
 			return
 		}
 		sendSuccess(c, req.ID)
+	case domainipc.RenameMethod:
+		b, err := domainipc.Decode[domainipc.RenameBody](req.Body)
+		if err != nil || !domain.ValidName(b.Domain) || !domain.ValidName(b.Name) {
+			badBody()
+			return
+		}
+		if err := d.renameNode(b.Domain, b.Name); err != nil {
+			sendCommandError(c, req.ID, err)
+			return
+		}
+		sendSuccess(c, req.ID)
 	case domainipc.MissionsGetMethod:
 		b, err := domainipc.Decode[domainipc.MissionDayBody](req.Body)
 		if err != nil {
@@ -207,6 +218,17 @@ func (d *desktop) request(ctx context.Context, c *net.UnixConn, packet string) {
 			return
 		}
 		sendSuccess(c, req.ID)
+	case domainipc.TrackLaunchMethod:
+		b, err := domainipc.Decode[domainipc.TrackLaunchBody](req.Body)
+		if err != nil || !validSession(b.Session) || !validSession(b.Token) {
+			badBody()
+			return
+		}
+		if err := d.trackLaunch(b); err != nil {
+			sendCommandError(c, req.ID, err)
+			return
+		}
+		sendSuccess(c, req.ID)
 	case domainipc.AssignMethod:
 		b, err := domainipc.Decode[domainipc.AssignBody](req.Body)
 		if err != nil || !validSession(b.Session) || b.WindowID == 0 || !validWord(b.Domain) {
@@ -267,7 +289,7 @@ func selectionWire(s app.Selection) domainipc.Selection {
 }
 
 func windowWire(w domain.Window) domainipc.Window {
-	return domainipc.Window{ID: w.ID, Mapped: w.Mapped, Domain: w.Domain, AppID: w.AppID, PID: w.PID, HomeMarker: w.HomeMarker}
+	return domainipc.Window{ID: w.ID, Mapped: w.Mapped, Domain: w.Domain, AppID: w.AppID, PID: w.PID, HomeMarker: w.HomeMarker, LaunchToken: w.LaunchToken}
 }
 
 func nodeWire(n domain.Node) domainipc.NodeProfile {
@@ -301,6 +323,8 @@ func eventWire(u app.Update) domainipc.Event {
 		body = domainipc.WMChangedBody{WMReady: u.WMReady, Session: u.Session, Selection: selectionWire(u.Selection)}
 	case app.DomainCreated:
 		body = nodeWire(u.Node)
+	case app.DomainRenamed:
+		body = domainipc.RenameBody{Domain: u.Domain, Name: u.Node.Name}
 	case app.DomainDeleted:
 		body = domainipc.DomainBody{Domain: u.Domain}
 	case app.WindowUpdated:

@@ -113,8 +113,9 @@ active Node. Use `flow-horizontal` or `flow` for horizontal or automatic.
 If COSMIC handles Alt+Tab before the nested output can see it, use **Next
 window** from Command Center or `bin/mothership-desktopd next Dev`.
 
-Win + top-row 1–9 routes to the displayed Node shortcut while the nested
-output has keyboard focus. COSMIC also binds these chords to workspaces.
+Meta + 1 returns to Home and Meta + 2–9 routes to the displayed Node shortcut
+while the nested output has keyboard focus. COSMIC also binds these chords
+to workspaces.
 A chord reserved by the parent cannot reach the nested WM; the nested
 session does not change host key bindings.
 

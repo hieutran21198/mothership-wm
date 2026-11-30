@@ -32,6 +32,7 @@
 static const char xml[]="<node>" WATCH_XML(KDE_WATCH) WATCH_XML(FDO_WATCH)
 	"<interface name='" DESK "'>"
 	"<method name='GetItems'><arg type='a(ssssbiiay)' direction='out'/></method>"
+	"<method name='GetItemProcesses'><arg type='a(su)' direction='out'/></method>"
 	"<method name='Open'><arg type='s' direction='in'/><arg type='b' direction='in'/>"
 	"<arg type='i' direction='in'/><arg type='i' direction='in'/><arg type='b' direction='out'/></method>"
 	"<method name='GetMenu'><arg type='s' direction='in'/><arg type='i' direction='in'/>"
@@ -45,6 +46,7 @@ struct item {
 	char *id,*owner,*service,*path,*iface,*title,*icon,*status,*menu;
 	gboolean menu_only,ready,reading,changed;
 	int w,h;
+	guint32 pid; // Registering connection's process; 0 when the bus cannot tell.
 	GVariant *pixels;
 };
 
@@ -185,6 +187,16 @@ static void fetch(struct item *i,gboolean fallback) {
 		G_DBUS_CALL_FLAGS_NO_AUTO_START,TIMEOUT,NULL,item_read,query);
 }
 
+// The bus daemon reports the registering connection's process once. Unique
+// names are never reused, so the value is fixed for the item's lifetime.
+static guint32 sender_pid(const char *sender) {
+	g_autoptr(GVariant) reply=g_dbus_connection_call_sync(bus,DBUS,DBUS_PATH,DBUS,"GetConnectionUnixProcessID",
+		g_variant_new("(s)",sender),G_VARIANT_TYPE("(u)"),G_DBUS_CALL_FLAGS_NONE,TIMEOUT,NULL,NULL);
+	guint32 pid=0;
+	if(reply)g_variant_get(reply,"(u)",&pid);
+	return pid;
+}
+
 static void register_item(const char *sender,const char *arg,GDBusMethodInvocation *call) {
 	const char *service=sender,*path=arg;
 	g_autofree char *id=NULL,*registered=NULL;
@@ -211,6 +223,7 @@ static void register_item(const char *sender,const char *arg,GDBusMethodInvocati
 	}
 	i=g_new0(struct item,1);i->id=g_steal_pointer(&id);i->owner=g_strdup(sender);
 	i->service=g_strdup(service);i->path=g_strdup(path);
+	i->pid=sender_pid(sender);
 	g_ptr_array_add(items,i);
 	registered=g_strconcat(i->service,i->path,NULL);
 	watcher_signal("StatusNotifierItemRegistered",registered);
@@ -341,6 +354,16 @@ static void call_method(GDBusConnection *b,const char *sender,const char *path,c
 				i->w,i->h,i->pixels?g_variant_ref(i->pixels):g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE,NULL,0,1));
 		}
 		g_dbus_method_invocation_return_value(call,g_variant_new("(a(ssssbiiay))",&rows));
+		return;
+	}
+	if(g_str_equal(method,"GetItemProcesses")){
+		GVariantBuilder rows;
+		g_variant_builder_init(&rows,G_VARIANT_TYPE("a(su)"));
+		for(guint n=0;n<items->len;n++){
+			struct item *i=g_ptr_array_index(items,n);
+			if(i->ready && i->pid)g_variant_builder_add(&rows,"(su)",i->id,i->pid);
+		}
+		g_dbus_method_invocation_return_value(call,g_variant_new("(a(su))",&rows));
 		return;
 	}
 	const char *id;

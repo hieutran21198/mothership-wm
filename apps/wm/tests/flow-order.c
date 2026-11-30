@@ -55,7 +55,27 @@ static void neighbor_distance(void) {
 	assert(flow_group_neighbor(staggered, 3, 0, false, 1) == 1);
 }
 
+static void strip_departures(void) {
+	const uint64_t before[] = {11, 12, 13, 14};
+	int from[NODE_WINDOWS];
+	const uint64_t middle[] = {11, 13, 14};
+	assert(flow_order_departure(before, 4, middle, 3, from));
+	assert(from[0] == 0 && from[1] == 2 && from[2] == 3);
+	const uint64_t ends[] = {12, 13};
+	assert(flow_order_departure(before, 4, ends, 2, from));
+	assert(from[0] == 1 && from[1] == 2);
+	const uint64_t swapped[] = {13, 12};
+	assert(!flow_order_departure(before, 4, swapped, 2, from));
+	const uint64_t arrived[] = {11, 15};
+	assert(!flow_order_departure(before, 4, arrived, 2, from));
+	const uint64_t unpainted[] = {11, 0, 13};
+	assert(!flow_order_departure(unpainted, 3, (const uint64_t[]){0, 13}, 2, from));
+	assert(!flow_order_departure(before, 4, before, 4, from));
+	assert(!flow_order_departure(before, 4, middle, 0, from));
+}
+
 int main(void) {
+	strip_departures();
 	strip_neighbors();
 	group_neighbors();
 	neighbor_distance();

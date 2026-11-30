@@ -24,8 +24,9 @@ func TestMain(m *testing.M) {
 			fmt.Println("DESKTOPD_READY")
 		case "mothership-wm":
 			fmt.Println("WAYLAND_DISPLAY=wayland-0")
+			go fakeWM()
 		case "mothership-command-center":
-			os.Exit(23)
+			fakePanel(ctx)
 		}
 		<-ctx.Done()
 		os.Exit(0)

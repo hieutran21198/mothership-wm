@@ -9,7 +9,9 @@ Notification Log and the Node app list.
    take ownership on the parent desktop's bus.
 2. An application registers an item. desktopd reads its properties and
    publishes the tray state. Item signals and bus-name loss update that
-   state; desktopd does not scan processes.
+   state; desktopd does not scan processes. It asks the bus once for the
+   registering process, so the Panel can mark the owning Node as
+   [needing attention](../system/center-map-ui.md#hud-language).
 3. On Home the Panel mounts the tray in the [fleet frame](../system/center-map-ui.md#system-tray)
    when at least one item is registered and the strip fits. Click the strip
    to open it. Escape, an outside click or changing view dismisses it.

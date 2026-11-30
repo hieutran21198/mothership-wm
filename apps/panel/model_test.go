@@ -63,6 +63,25 @@ func TestMapVisibilityEventLeavesSelectionAlone(t *testing.T) {
 	}
 }
 
+func TestRenameEventUpdatesCatalogAndMembersTogether(t *testing.T) {
+	home := domainipc.Selection{State: "acknowledged", View: "home"}
+	s := domainipc.Snapshot{
+		Domains:      []string{"Dev", "Other"},
+		NodeProfiles: []domainipc.NodeProfile{{Domain: "Dev", Shortcut: 2, Loadout: []string{"app.desktop"}}},
+		Windows:      []domainipc.Window{{ID: 1, Domain: "Dev", Mapped: true}, {ID: 2, Domain: "Dev"}, {ID: 3}},
+		Selection:    home,
+	}
+	e := domainipc.Event{Revision: 1, Event: domainipc.DomainRenamedEvent, Body: []byte(`{"domain":"Dev","name":"Platform"}`)}
+	if err := reduce(&s, e); err != nil {
+		t.Fatal(err)
+	}
+	if s.Domains[0] != "Other" || s.Domains[1] != "Platform" || s.Selection != home ||
+		s.NodeProfiles[0].Domain != "Platform" || s.NodeProfiles[0].Shortcut != 2 || len(s.NodeProfiles[0].Loadout) != 1 ||
+		s.Windows[0].ID != 1 || s.Windows[0].Domain != "Platform" || s.Windows[1].Domain != "Platform" || s.Windows[2].Domain != "" {
+		t.Fatalf("inconsistent renamed snapshot: %+v", s)
+	}
+}
+
 func TestProfileEmptyRequiresAuthoritativeWindowMembership(t *testing.T) {
 	var got view
 	c := controller{online: true, show: func(v view) { got = v }}
@@ -146,7 +165,7 @@ func TestRelayRejectionKeepsConfirmedHomeAndIdentifiesRequest(t *testing.T) {
 		state: domainipc.Snapshot{WMReady: true, Selection: domainipc.Selection{State: "acknowledged", View: "home"}},
 		show:  func(got view) { v = got },
 	}
-	c.connect("Dev", 18)
+	c.connect("Dev", 18, nil)
 	if v.connectFailed != 18 || !v.ready || !v.home || v.node != "" {
 		t.Fatalf("a stale action changed confirmed Home state or lacked its error token: %+v", v)
 	}

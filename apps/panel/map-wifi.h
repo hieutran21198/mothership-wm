@@ -4,7 +4,8 @@
 #include "map-devices.h"
 
 // Wi-Fi on the Home map: a green sonar while the Panel's own scan runs, a
-// beacon per named network at a random free spot, the channel ruler, the
+// beacon per named network at a random free spot with a green glass tag
+// (lock, SSID, ×N, signal bars), the channel ruler, the
 // relay satellite that carries a connection out and the relay beacon of the
 // connected network. The state comes from the Panel's NetworkManager watch.
 // Wi-Fi motion runs at 0.35x the first draft. The clock advances only
@@ -26,8 +27,8 @@ void map_wifi_settle(void);
 gboolean map_wifi_visible(void);
 // Something moves every frame: a ping, a fade, the satellite, a ring.
 gboolean map_wifi_animating(void);
-// Seconds until a still frame changes (a band light blinks or traffic is
-// due a sample), or a negative value. Only with motion.
+// Seconds until a still frame changes (traffic is due a sample or scan
+// beacons fade), or a negative value. Beacon lights hold still. Only with motion.
 double map_wifi_wake(void);
 // Seconds left before scan beacons fade, or a negative value. The clock
 // does not run with Motion Off, so the HUD ends the wait with map_wifi_expire.

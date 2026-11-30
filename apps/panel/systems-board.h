@@ -13,6 +13,8 @@ void systems_board_set_opener(void (*opener)(enum systems_module));
 GtkWidget *systems_board_widget(void);
 // Open and owning input; false while the close animation runs.
 gboolean systems_board_visible(void);
+// The module shown, or last shown while closed.
+enum systems_module systems_board_module(void);
 void systems_board_open(enum systems_module module);
 gboolean systems_board_close(void);
 void systems_board_layout(int width,int height,int anchor_x,int bottom);
@@ -27,7 +29,11 @@ gboolean systems_board_bounds(double *x,double *y,double *w,double *h);
 // The board's 20-unit device glyphs, shared with the Home map.
 void systems_glyph_path(cairo_t *cr,const char *glyph);
 const char *systems_bt_glyph(const char *icon);
-void systems_board_toggle_mute(void);
+gboolean systems_board_toggle_sound_mute(gboolean input);
+gboolean systems_board_set_volume(gboolean input,int percent);
 // Thread-safe: sound state from the Panel's pactl watcher.
 void systems_board_sound_post(const char *);
+// GTK thread: the privacy lamp's note beside Input ("In use by …"), or
+// why the capture watch cannot run; empty clears it.
+void systems_board_capture(const char *);
 #endif

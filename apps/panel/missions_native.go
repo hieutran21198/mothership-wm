@@ -65,16 +65,25 @@ func panelMissionLoad(offset C.int) {
 
 //export panelMissionClear
 func panelMissionClear() {
-	go func() {
-		ctx, cancel := context.WithTimeout(active.ctx, 2*time.Second)
-		defer cancel()
-		_, _, done, err := connection(ctx, active.path, domainipc.MissionsClearMethod, 1, domainipc.Empty{})
-		done()
+	submitPanelCommand("missions clear", nil, func(err error) {
 		if err != nil {
 			missionStatus("Could not clear history: " + err.Error())
 			return
 		}
 		missionStatus("History cleared.")
+	})
+}
+
+func clearMissionHistory(finish func(error)) {
+	go func() {
+		ctx, cancel := context.WithTimeout(active.ctx, 2*time.Second)
+		defer cancel()
+		_, _, done, err := connection(ctx, active.path, domainipc.MissionsClearMethod, 1, domainipc.Empty{})
+		done()
+		finish(err)
+		if err != nil {
+			return
+		}
 		loadMissionDay(int(missionOffset.Load()))
 		refreshMissionToday()
 	}()

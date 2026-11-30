@@ -56,9 +56,40 @@ void analog_button_paint(cairo_t *cr,double x,double y,double w,double h,GtkStat
 	cairo_restore(cr);
 }
 
+// Attention: a solid amber 45° corner filling the face's top-right, cut by
+// the face chamfer, and an optional amber band crossing the face once.
+// sweep runs from 0 to 1; a negative value paints only the corner.
+void analog_button_attention(cairo_t *cr,double w,double h,gboolean corner,double sweep) {
+	if(w<10 || h<10) return;
+	double cut=CLAMP(MIN(w,h)*.13,2.,5.),inset=2.5;
+	double x=inset,y=inset,bw=w-2*inset,bh=h-2*inset;
+	double size=MAX(cut+3,round(.3*MIN(bw,bh)));
+	cairo_save(cr);
+	contour(cr,x,y,bw,bh,cut);
+	cairo_clip(cr);
+	if(sweep>=0 && sweep<1) {
+		double band=MAX(3.,bw/4),head=x-band+(bw+band)*sweep;
+		source(cr,0xf7b057,.42*4*sweep*(1-sweep));
+		cairo_rectangle(cr,head,y,band,bh);
+		cairo_fill(cr);
+	}
+	if(corner) {
+		cairo_move_to(cr,x+bw-size,y);
+		cairo_line_to(cr,x+bw,y);
+		cairo_line_to(cr,x+bw,y+size);
+		cairo_close_path(cr);
+		source(cr,0xf7b057,1.);
+		cairo_fill(cr);
+	}
+	cairo_restore(cr);
+}
+
 static void paint(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
 	(void)area;
-	analog_button_paint(cr,0,0,w,h,gtk_widget_get_state_flags(data));
+	GtkStateFlags state=gtk_widget_get_state_flags(data);
+	if(g_object_get_data(G_OBJECT(data),"analog-bare") && !(state&(GTK_STATE_FLAG_PRELIGHT|
+		GTK_STATE_FLAG_ACTIVE|GTK_STATE_FLAG_CHECKED|GTK_STATE_FLAG_FOCUS_VISIBLE)))return;
+	analog_button_paint(cr,0,0,w,h,state);
 }
 static void paint_changed(GtkWidget *button,GtkStateFlags old,gpointer area) {
 	(void)button;(void)old;
@@ -99,6 +130,11 @@ void analog_button_style(GtkWidget *button,int pad_x,int pad_y) {
 	g_object_unref(content);
 	gtk_button_set_child(GTK_BUTTON(button),overlay);
 	g_signal_connect_object(button,"state-flags-changed",G_CALLBACK(paint_changed),area,0);
+}
+
+void analog_button_bare(GtkWidget *button) {
+	g_object_set_data(G_OBJECT(button),"analog-bare",GINT_TO_POINTER(1));
+	gtk_widget_queue_draw(button);
 }
 
 void analog_button_on(GtkWidget *button,gboolean on) {

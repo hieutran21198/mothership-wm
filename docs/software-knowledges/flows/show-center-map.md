@@ -16,14 +16,17 @@ Create several named Nodes, including one without a number key. Resize the
 output in both directions. Panel places Mothership and the named ships inside
 the current frame and uses the same live positions for labels, routes,
 effects and click targets. [Pinned previews](pin-comms-window.md) reflow relative
-to their ships. The wallpaper remains visible between ships. There is no
+to their ships. In Transparent and Blur, the wallpaper remains visible between ships. There is no
 world outside the viewport, grid or minimap.
 
 ### F-MAP-3
 
-Open Home Panel Settings with comma and open fleet appearance settings.
-Preview the border, spacing or background and cancel. Reopen, change a value
-and save. Save patches only changed keys in the
+Open Home Panel Settings with comma and choose Fleet Settings. Preview the
+Fleet size slider and each background. In Color, enter a solid color and
+check that the frame strokes keep their theme color. Set Max FPS to 15 while
+the fleet is moving and check the animation cadence. Cancel and verify that
+the saved appearance and cap return. Reopen, set a value and save.
+Save patches only changed keys in the
 [user configuration](../../../apps/panel/CENTER_MAP.md#user-configuration).
 R on focused Home reloads valid external edits. Stored Node identities,
 shortcut numbers, wallpaper preferences and icon overrides survive the change.
@@ -45,14 +48,17 @@ Find unassigned windows by their [independent Home markers](use-home-inbox.md).
 
 ### F-MAP-6
 
-With motion enabled, watch focused Home. Mothership and every named ship
+In Freely mode with motion enabled, watch focused Home. Mothership and every named ship
 cruise independently across the frame without covering each other's names,
 and turn toward their travel direction. Select a ship: it and Mothership
 brake to a stop while Detail is open. Create a Node: it jumps in at the
 nearest top, left or right edge as Mothership sends a comms pulse, and
 glides to a free spot. Delete a Node: it is dismissed, flies to the nearest
-edge and jumps out. Unfocus Home and the fleet freezes;
-turn Motion Off and every ship returns to its slot. See
+edge and jumps out. Unfocus Home and the fleet freezes. Set Ship mode to Docked while ships are
+moving, then verify the hulls straighten and the thrust fades at the last
+positions. Switch to Freely and verify departure from those positions.
+With Freely selected, turn Motion Off and verify that ships return to their
+slots. See
 [Roaming fleet](../system/center-map-ui.md#roaming-fleet).
 
 ### F-MAP-7
@@ -64,7 +70,7 @@ Node and any saved loadout will be deleted. Cancel receives initial focus.
 Cancel or press Escape and verify the Node remains. Reopen the confirmation
 and choose **Delete Node**. Panel uses [normal Delete](use-command-center.md#delete-a-node)
 and closes the confirmation on success. The updated catalog removes the
-ship through the dismiss motion. If a live window joins before
+ship, with the dismiss motion in Freely mode when motion is enabled. If a live window joins before
 desktopd checks membership, show the service error and keep the Node.
 
 Verify that Mothership, the Default Node, and a named Node with a mapped

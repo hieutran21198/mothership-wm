@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"slices"
 
 	"mothership-wm/internal/domainipc"
 )
@@ -14,16 +15,23 @@ const (
 	maxMapMargin        = 96
 	maxMapPadding       = 64
 	defaultMapAnimation = 1
+	minFleetSize        = 50
+	defaultFleetSize    = 130
+	maxFleetSize        = 150
+	defaultMapColor     = "#172531"
 	minMapPanSpeed      = 50
 	defaultMapPanSpeed  = 100
 	maxMapPanSpeed      = 200
 )
 
 type mapSettings struct {
-	BorderColor      string `json:"border_color"`
 	OuterMargin      int    `json:"outer_margin"`
 	InnerPadding     int    `json:"inner_padding"`
-	Frosted          bool   `json:"frosted"`
+	Background       string `json:"background"`
+	BackgroundColor  string `json:"background_color"`
+	FleetSize        int    `json:"fleet_size_percent"`
+	ShipMode         string `json:"ship_mode"`
+	MaxFPS           int    `json:"max_fps"`
 	Animation        int    `json:"animation"`
 	ShowFPS          bool   `json:"show_fps,omitempty"`
 	PanSpeedOverride int    `json:"pan_speed_percent,omitempty"`
@@ -42,8 +50,17 @@ func mapTrayCornerIndex(corner string) int {
 	return -1
 }
 
-func defaultMapSettings(border string) mapSettings {
-	return mapSettings{BorderColor: border, OuterMargin: defaultMapMargin, InnerPadding: defaultMapPadding, Frosted: true, Animation: defaultMapAnimation, TrayCorner: mapTrayCorners[0]}
+// Order matches the native background and ship-mode controls.
+var mapBackgrounds = [...]string{"transparent", "blur", "color"}
+var mapShipModes = [...]string{"docked", "freely"}
+var mapFPSChoices = [...]int{0, 15, 30, 60, 120}
+
+func defaultMapSettings() mapSettings {
+	return mapSettings{
+		OuterMargin: defaultMapMargin, InnerPadding: defaultMapPadding,
+		Background: "blur", BackgroundColor: defaultMapColor, FleetSize: defaultFleetSize,
+		ShipMode: "freely", Animation: defaultMapAnimation, TrayCorner: mapTrayCorners[0],
+	}
 }
 
 func loadMapSettings(path string, base mapSettings) (mapSettings, error) {
@@ -62,14 +79,19 @@ func loadMapSettings(path string, base mapSettings) (mapSettings, error) {
 }
 
 type rawMapSettings struct {
-	BorderColor  *string         `json:"border_color"`
-	OuterMargin  *int            `json:"outer_margin"`
-	InnerPadding *int            `json:"inner_padding"`
-	Frosted      *bool           `json:"frosted"`
-	Animation    json.RawMessage `json:"animation"`
-	ShowFPS      json.RawMessage `json:"show_fps"`
-	PanSpeed     json.RawMessage `json:"pan_speed_percent"`
-	TrayCorner   json.RawMessage `json:"tray_corner"`
+	LegacyBorderColor json.RawMessage `json:"border_color"` // Accepted when reading older files.
+	OuterMargin       *int            `json:"outer_margin"`
+	InnerPadding      *int            `json:"inner_padding"`
+	Frosted           *bool           `json:"frosted"`
+	Background        json.RawMessage `json:"background"`
+	BackgroundColor   json.RawMessage `json:"background_color"`
+	FleetSize         json.RawMessage `json:"fleet_size_percent"`
+	ShipMode          json.RawMessage `json:"ship_mode"`
+	MaxFPS            json.RawMessage `json:"max_fps"`
+	Animation         json.RawMessage `json:"animation"`
+	ShowFPS           json.RawMessage `json:"show_fps"`
+	PanSpeed          json.RawMessage `json:"pan_speed_percent"`
+	TrayCorner        json.RawMessage `json:"tray_corner"`
 }
 
 func mapTrayCorner(raw json.RawMessage) string {
@@ -81,9 +103,6 @@ func mapTrayCorner(raw json.RawMessage) string {
 }
 
 func applyMapSettings(base mapSettings, raw rawMapSettings) mapSettings {
-	if raw.BorderColor != nil && mapBorderColor.MatchString(*raw.BorderColor) {
-		base.BorderColor = *raw.BorderColor
-	}
 	if raw.OuterMargin != nil && *raw.OuterMargin >= 0 && *raw.OuterMargin <= maxMapMargin {
 		base.OuterMargin = *raw.OuterMargin
 	}
@@ -91,8 +110,16 @@ func applyMapSettings(base mapSettings, raw rawMapSettings) mapSettings {
 		base.InnerPadding = *raw.InnerPadding
 	}
 	if raw.Frosted != nil {
-		base.Frosted = *raw.Frosted
+		base.Background = "transparent"
+		if *raw.Frosted {
+			base.Background = "blur"
+		}
 	}
+	applyMapValue(&base.Background, raw.Background, validMapBackground)
+	applyMapValue(&base.BackgroundColor, raw.BackgroundColor, mapColor.MatchString)
+	applyMapValue(&base.FleetSize, raw.FleetSize, validFleetSize)
+	applyMapValue(&base.ShipMode, raw.ShipMode, validMapShipMode)
+	applyMapValue(&base.MaxFPS, raw.MaxFPS, validMapMaxFPS)
 	var animation *int
 	if json.Unmarshal(raw.Animation, &animation) == nil && animation != nil && validMapAnimation(*animation) {
 		base.Animation = *animation
@@ -111,9 +138,11 @@ func applyMapSettings(base mapSettings, raw rawMapSettings) mapSettings {
 }
 
 func warnInvalidMapSettings(raw rawMapSettings, warn func(string, ...any)) {
-	if raw.BorderColor != nil && !mapBorderColor.MatchString(*raw.BorderColor) {
-		warn("center_map.border_color must be #RRGGBB or #RRGGBBAA")
-	}
+	warnMapValue(raw.Background, validMapBackground, warn, "center_map.background must be transparent, blur or color")
+	warnMapValue(raw.BackgroundColor, mapColor.MatchString, warn, "center_map.background_color must be #RRGGBB")
+	warnMapValue(raw.FleetSize, validFleetSize, warn, "center_map.fleet_size_percent must be an integer from 50 through 150")
+	warnMapValue(raw.ShipMode, validMapShipMode, warn, "center_map.ship_mode must be docked or freely")
+	warnMapValue(raw.MaxFPS, validMapMaxFPS, warn, "center_map.max_fps must be 0, 15, 30, 60 or 120")
 	if raw.OuterMargin != nil && (*raw.OuterMargin < 0 || *raw.OuterMargin > maxMapMargin) {
 		warn("center_map.outer_margin must be 0 through %d", maxMapMargin)
 	}
@@ -140,6 +169,27 @@ func warnInvalidMapSettings(raw rawMapSettings, warn func(string, ...any)) {
 	}
 }
 
+func applyMapValue[T any](dst *T, raw json.RawMessage, valid func(T) bool) bool {
+	var value *T
+	if json.Unmarshal(raw, &value) != nil || value == nil || !valid(*value) {
+		return false
+	}
+	*dst = *value
+	return true
+}
+
+func warnMapValue[T any](raw json.RawMessage, valid func(T) bool, warn func(string, ...any), message string) {
+	var value T
+	if len(raw) > 0 && string(raw) != "null" && !applyMapValue(&value, raw, valid) {
+		warn("%s", message)
+	}
+}
+
+func validMapBackground(value string) bool { return slices.Contains(mapBackgrounds[:], value) }
+func validMapShipMode(value string) bool   { return slices.Contains(mapShipModes[:], value) }
+func validMapMaxFPS(value int) bool        { return slices.Contains(mapFPSChoices[:], value) }
+func validFleetSize(value int) bool        { return value >= minFleetSize && value <= maxFleetSize }
+
 func validMapPanSpeed(v int) bool { return v >= minMapPanSpeed && v <= maxMapPanSpeed }
 
 func mapPanSpeed(raw json.RawMessage) (int, bool) {
@@ -153,7 +203,8 @@ func mapPanSpeed(raw json.RawMessage) (int, bool) {
 func validMapAnimation(value int) bool { return value >= 0 && value <= 2 }
 
 func validateMapSettings(settings mapSettings) error {
-	if !mapBorderColor.MatchString(settings.BorderColor) ||
+	if !validMapBackground(settings.Background) || !mapColor.MatchString(settings.BackgroundColor) ||
+		!validFleetSize(settings.FleetSize) || !validMapShipMode(settings.ShipMode) || !validMapMaxFPS(settings.MaxFPS) ||
 		settings.OuterMargin < 0 || settings.OuterMargin > maxMapMargin ||
 		settings.InnerPadding < 0 || settings.InnerPadding > maxMapPadding ||
 		!validMapAnimation(settings.Animation) ||

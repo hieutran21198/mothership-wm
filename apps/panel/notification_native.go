@@ -7,6 +7,7 @@ package main
 #include "native.h"
 #include "map_hud.h"
 int notice_connect_bus(const char *);
+int map_pointer_mark_window_attention(uint64_t);
 void notice_disconnect_bus(void);
 */
 import "C"
@@ -181,7 +182,7 @@ func panelActivateNotification(id C.guint) {
 		return
 	}
 	C.panel_prepare_notice_focus()
-	active.submitCommand(domainipc.FocusWindowMethod, n.window, 0, func(err error) {
+	focusPanelWindow(n.window, func(err error) {
 		if err != nil {
 			onGTK(func() { openNotificationEntry(n.id) })
 		}
@@ -193,17 +194,26 @@ func panelRefreshNotificationLog() { renderNotificationLog() }
 
 //export panelMarkNotificationsRead
 func panelMarkNotificationsRead(source *C.char) {
-	panelNotices.markRead(C.GoString(source))
+	markNotificationsRead(C.GoString(source))
+
+}
+
+func markNotificationsRead(source string) {
+	panelNotices.markRead(source)
 	renderNotificationLog()
 }
 
 //export panelClearNotificationLog
 func panelClearNotificationLog(source *C.char) C.int {
-	if err := panelNotices.clear(C.GoString(source)); err != nil {
-		return 0
+	return cBool(clearNotifications(C.GoString(source)) == nil)
+}
+
+func clearNotifications(source string) error {
+	if err := panelNotices.clear(source); err != nil {
+		return fmt.Errorf("Could not clear notifications. History was kept: %w", err)
 	}
 	renderNotificationLog()
-	return 1
+	return nil
 }
 
 //export panelMarkNotificationRead
@@ -233,6 +243,9 @@ func panelAppNotification(id C.uint, pid C.int, name, title, body *C.char) {
 	source, window := notificationOrigin(s, int(pid))
 	receiveNotification(notification{BusID: uint32(id), Source: source, App: C.GoString(name),
 		Title: C.GoString(title), Body: C.GoString(body), window: window}, s)
+	if target := noticeAttentionWindow(source, window); target != 0 {
+		C.map_pointer_mark_window_attention(C.uint64_t(target))
+	}
 }
 
 //export panelAppNotificationEnded

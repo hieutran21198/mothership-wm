@@ -21,11 +21,17 @@ static inline void overlay_unfold_advance(struct overlay_unfold *motion, gint64 
 	motion->progress=t>=1. ? motion->target : motion->from+(motion->target-motion->from)*t;
 }
 
-static inline void overlay_unfold_clip(GtkSnapshot *snapshot, GtkWidget *widget, double anchor, double progress) {
-	int width=gtk_widget_get_width(widget), height=gtk_widget_get_height(widget);
+static inline void overlay_unfold_clip_bounds(GtkSnapshot *snapshot, const graphene_rect_t *bounds,
+		double anchor, double progress) {
+	double width=bounds->size.width;
 	double span=progress*(2.-progress);
-	double left=CLAMP(anchor,0.,width)*(1.-span);
-	gtk_snapshot_push_clip(snapshot,&GRAPHENE_RECT_INIT(left,0,width*span,height));
+	double left=bounds->origin.x+CLAMP(anchor,0.,width)*(1.-span);
+	gtk_snapshot_push_clip(snapshot,&GRAPHENE_RECT_INIT(left,bounds->origin.y,width*span,bounds->size.height));
+}
+
+static inline void overlay_unfold_clip(GtkSnapshot *snapshot, GtkWidget *widget, double anchor, double progress) {
+	graphene_rect_t bounds=GRAPHENE_RECT_INIT(0,0,gtk_widget_get_width(widget),gtk_widget_get_height(widget));
+	overlay_unfold_clip_bounds(snapshot,&bounds,anchor,progress);
 }
 
 #endif

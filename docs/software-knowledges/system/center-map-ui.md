@@ -3,21 +3,89 @@
 Home shows the fleet as soon as desktopd acknowledges Home. Keep the outer
 frame over the wallpaper, with its painted bottom 16 logical px above the
 [Home dock](home-panel.md). The frame has two thin parallel 45° contours
-with a 5 logical px inset to the inner steel edge. Clear and Blurred both
-show the session wallpaper. Blurred is the default and uses the wallpaper
-without a glass tint. The interior has no grid or minimap.
+with a 5 logical px inset to the inner steel edge. The shell theme supplies
+both strokes. Transparent shows the session wallpaper, Blur softens the
+wallpaper and adds the HUD scrim (see [HUD language](#hud-language)), and
+Color fills the interior with a solid user-selected color.
+Blur is the default. The map backdrop has no glass tint, grid or minimap.
+
+## HUD language
+
+Owner-approved 2026-11-30 in the [Home map system preview](home-map-system-preview.html),
+option B of the [Music spectrum preview](music-spectrum-preview.html) and the
+[Home entity events preview](home-entity-events-preview.html). Where earlier
+previews disagree on labels, badges, colors or idle motion, these rules win.
+
+- **Backdrop:** Blur also lays a light dark scrim (about 26%) and a vignette
+  that darkens the frame edges (to about 55%) and the lower band (about 50%),
+  so the HUD reads over a detailed wallpaper. Transparent and Color are
+  unchanged.
+- **Glass tags:** every map name sits in one glass tag: dark glass about 80%
+  opaque, a 1 logical px contour, 5 px 45° cuts at top-left and bottom-right,
+  24 px tall with 7 px side padding, 9 px after the marker's painted reach and
+  centred on it. Ship names use the Map font at 15 px; device, network and
+  bubble names use the shell font at 12 px semibold. The contour carries the
+  entity's color: steel cyan for ships (brighter when hovered or selected),
+  purple for Bluetooth, green for Wi-Fi, amber while it needs attention.
+  Secondary facts sit in joined compartments at the right end, each behind a
+  1 px seam: unread count, attention mark, battery level, signal bars,
+  offline mark. The whole tag is the name's hit target. The active Node (the
+  most recently connected) shows a bright 2.5 px bar inside the tag's left
+  edge instead of amber.
+- **Color roles:** steel cyan for the fleet, routes, selection and commands;
+  solid bright cyan for something to read (the unread compartment and the
+  notice pulse); amber only for attention and warnings; green for Wi-Fi;
+  purple for Bluetooth; crimson for the Void.
+- **Motion tiers:** ambient motion is roaming and thrust only. States are drawn
+  still: selection ring, route dashes, comms arcs, cloak, planets and beacons.
+  Events play once and settle: packets, notice pulses, burst rings, music
+  kicks, jumps, sonar while a scan runs and the entity events below. Nothing
+  circles or loops on an idle map; the Void and the Wi-Fi connect relay move
+  only during their own gesture or connection.
+- **Entity events.** Motion Off shows each end state at once.
+  - *Appear and leave:* tags and cards unfold from the tag's left edge (about
+    220 ms, cubic ease-out) and fold back (about 180 ms).
+  - *Arrival:* anything delivered to an entity (a window, a command, a
+    connection) ends in the command packet's closing ring (about 320 ms).
+  - *Information change:* only its compartment moves. The unread count rolls
+    up (240 ms) and the compartment flashes once (500 ms); a new compartment
+    unfolds (180 ms); signal bars step (250 ms); a battery arc runs to its
+    new level (600 ms on connect, 400 ms on change).
+  - *Attention:* one amber sweep crosses the tag (700 ms); the amber contour
+    and a `!` compartment then hold until the state clears.
+  - *Ship hover:* one cyan trace runs once around the tag contour (480 ms)
+    and the hull edge and tag brighten while hovered.
+  - *Select:* thrust fades as the ship brakes and two short RCS puffs leave
+    the bow (350 ms); the dashed ring draws in clockwise from the top
+    (260 ms); the route draws out from Mothership (300 ms); Detail then
+    unfolds from the tag, width first and then height (220 ms). Clearing the
+    selection folds Detail (160 ms), erases the ring (200 ms) and the route
+    (150 ms).
+  - *Window docked:* after the approved fly-in, the closing ring and one hull
+    edge flash (450 ms).
+  - *Needs attention:* a System Tray item in NeedsAttention whose process
+    belongs to exactly one Node's live members, by the
+    [Node Volume](home-panel.md#node-volume) ownership rule. An item that
+    resolves to no single Node marks none.
+  - *Planet:* connecting fades the planet in (300 ms), runs its battery arc
+    from empty and then sends the landing pulse. Crossing to 20% or less turns
+    the arc and compartment amber and sends one amber ring out (900 ms).
+  - *Wi-Fi:* losing internet dims the relay core, turns its rim and tag
+    contour amber and unfolds a `!` compartment (300 ms); recovery reverses it.
+  - *Window marker:* a new marker grows from 70% (260 ms) and traces its
+    contour once; a closed one shrinks to 60% and fades (200 ms).
 
 Fit Mothership, every named ship and its label inside the current frame.
-Reserve space for the Home keyboard guide. With Motion Off each ship keeps
-its slot, and adding or removing a ship keeps the relative order of the
-others. Resize recalculates ship centers, route endpoints, labels, Detail
+Reserve space for the Home keyboard guide. In Freely mode with Motion Off,
+ships use slots, and adding or removing a ship keeps the relative order of
+the others. Resize recalculates ship centers, route endpoints, labels, Detail
 placement and hit targets in logical coordinates. A long label can use an
 ellipsis in a crowded slot. Detail shows the full Node name on one or two
 lines. Dragging, scrolling and pressing M never move ships or the view.
 
 ### Roaming fleet
 
-Owner-approved 2026-11-28. With motion enabled, once the opening radar has
+Owner-approved 2026-11-28. In Freely mode with motion enabled, once the opening radar has
 revealed the fleet, Mothership and every named ship cruise independently
 between random waypoints across the whole frame. They start from their
 slots, keep their hull, label, badge and pinned-preview row clear of each
@@ -41,8 +109,8 @@ still keeps clear of the others and brakes when selected.
   nearest top, left or right edge of the roam area, never the bottom where
   the dock and Home guide sit. It glides to a free spot fast then slowing
   (about 1.9 s, cubic ease-out), bending its path around other ships, and
-  its name fades in over the last fifth.
-- A deleted Node is dismissed: its name fades over the first third, then it
+  its tag unfolds over the last fifth.
+- A deleted Node is dismissed: its tag folds over the first third, then it
   turns to the nearest top, left or right edge, speeds up (about 1.7 s,
   cubic ease-in) and jumps out. It takes no clicks on the way out.
 - Each jump leaves one streak at the jump point, reaching out past the
@@ -52,8 +120,14 @@ still keeps clear of the others and brakes when selected.
   over 0.9 s. Neither repeats and neither takes clicks.
 - A change made away from Home, or while Home is paused, plays on the next
   focused Home. Focus loss, overlays that pause the route, the radar, Arcade
-  and an occluded output freeze the fleet in place. Motion Off returns every
-  ship to its slot at once, with no jump, streak or pulse.
+  and an occluded output freeze the fleet in place. In Freely mode, Motion
+  Off returns the ships to their slots at once, with no jump, streak or pulse.
+- Switching from Freely to Docked holds each live ship at its last painted
+  position. Its heading eases to bow-up and its engine thrust fades over
+  about 450 ms. Switching back starts at those same positions and eases
+  into cruising. With motion disabled the mode change settles immediately.
+  A new Node in Docked mode appears in a free spot and a deleted Node
+  disappears. Other Home effects still follow Motion.
 
 Click a hull or its label to select it, open Detail and draw the named
 Node's dashed route to Mothership. Escape or a blank click clears the
@@ -61,9 +135,18 @@ selection. Dragging across a ship cancels the click. Shell popups and the
 dock take pointer priority over the map.
 
 Open **Fleet Settings** from **Home Panel Settings** (comma). Keep the
-chamfered settings panel and reachable footer. Changes to the border,
-spacing, background and motion preview on Home. Reset previews defaults, Cancel
-or Escape rolls back, and Save writes the chosen values.
+chamfered settings panel and reachable footer. Fleet groups Ship mode, Fleet
+size and Motion. Display groups Max FPS, Background, its conditional color
+field and Show Render FPS. Frame groups spacing and System Tray position.
+The single Fleet size slider scales both hull types and their attached effects
+from 50% to 150%, fitted to the available frame. Selection and docking rings,
+music fans, comms arcs, jump effects, relay packets and
+ship transponder marks use that same fitted scale. Flight and animation
+timing, the map-wide sonar sweep, tags and ship name font follow their own rules.
+Fleet size defaults to 130%. Mothership's hull is drawn at 1.5 times the
+named ship's hull scale. Max FPS defaults to Display
+refresh, with caps of 15, 30, 60 and 120. Changes preview on Home. Reset
+previews defaults, Cancel or Escape rolls back, and Save writes the values.
 
 - Show the real Node name, optional description, Running time and Last active
   when available, and icons for identifiable mapped member apps in one opaque
@@ -189,7 +272,7 @@ count for the additional pins, where it fits. A ship without eligible pins
 has no row.
 
 Give each tile a dark analog frame with one thin cool contour, small
-45° cuts and short inset amber stripes. Fit the live window image inside
+45° cuts and short inset steel-cyan stripes. Fit the live window image inside
 the tile at its source aspect ratio. A short click opens the pinned window
 through the [pin flow](../flows/pin-comms-window.md). The image itself stays
 read-only. Detail and shell overlays have pointer priority.
@@ -224,7 +307,7 @@ See the [approved interaction](pip-preview.html) and
   with a chamfered armour band inside the outline, raised and recessed deck
   plates whose edges are lit from starboard-forward (fixed to the hull),
   panel seams, seeded surface detail and engine bells with dark throats.
-  Mothership is the Sentinel command ship, drawn at 2× the Node scale: a slim
+  Mothership is the larger Sentinel command ship: a slim
   spine with the command block and bridge forward, a recessed sensor array
   amidships, a sensor mast, one static forward turret and two drives on
   outrigger nacelles. Nodes are the Cutter: one bell, ribbed radiator flanks
@@ -233,42 +316,43 @@ See the [approved interaction](pip-preview.html) and
   with a white-hot core behind each nozzle whose length follows cruise
   speed; it is gone when the ship is stopped, selected or Motion Off, never
   flickers and adds no hit target. Their proportions stay distinct at each supported output scale. A selected Node
-  has a brighter label and a circular dashed ring. The dashes rotate clockwise
-  while Home has focus and motion is enabled. They hold still when motion is
-  paused, including during a relay. Custom Node SVGs keep their artwork and
+  has a brighter tag contour and a circular dashed ring that holds still once
+  drawn (see [HUD language](#hud-language)). Custom Node SVGs keep their artwork and
   scaling inside the same ring. Check
   actual painted contours and retain idle contrast over light and dark wallpaper.
-- **Unread badge** (owner-approved 2026-11-28, option A in the
-  [Unread badge preview](notification-badge-preview.html)): a 15 logical
-  px chamfered tag 6 px after the name, centred on the name's cap height.
-  It has 3 px 45° cuts at top-left and bottom-right, a 1 px lavender
-  `#B39DFF` edge on dark violet glass and an 11 px semibold shell-font count
-  (above 99 reads 99+). It fits the label's 34 px badge reserve and adds
-  no glow, motion or hit target.
+- **Unread compartment** (owner-approved 2026-11-30; replaces the separate
+  lavender badge of the [Unread badge preview](notification-badge-preview.html)):
+  a joined compartment at the right end of the ship's tag, at least 22 logical
+  px wide, filled solid bright cyan behind a pale seam, with a dark 12 px
+  semibold shell-font count (above 99 reads 99+). It adds no glow or separate
+  hit target; it changes only by the information-change events.
 - Two activity states are approved in addition to idle, unread and
   selected (see the [Fleet Ops preview, scene 1](fleet-ops-preview.html)
   and [Show ship status](../flows/show-ship-status.md)). **Comms**: three
-  short arcs ahead of the bow while a member app plays audio; static with
-  Motion Off, struck through when the Node is muted. **Cloaked**: Silent
+  short still arcs ahead of the bow while a member app plays audio, struck
+  through when the Node is muted. **Cloaked**: Silent
   running dashes the hull outline and draws the planes at about 50%
   opacity. Neither adds an idle ring or glow, hit target or size change.
-  Labels, the unread badge and the selection ring keep full contrast.
+  Tags, the unread compartment and the selection ring keep full contrast.
   A custom Node SVG is painted at half opacity when cloaked. A change
   made away from Home arrives as a cyan command packet from
   Mothership on return to Home; see
   [Show ship status](../flows/show-ship-status.md). Both states are
   implemented.
-- **Music** (owner-approved 2026-11-27; redesigned 2026-11-28, see the
-  [Music bass preview](music-bass-preview.html) at maximum intensity)
+- **Music** (owner-approved 2026-11-27; redesigned 2026-11-30 as option B of
+  the [Music spectrum preview](music-spectrum-preview.html), replacing the
+  zone of the [Music bass preview](music-bass-preview.html))
   replaces comms arcs for music streams; calls and other audio keep the
   arcs. It is the one approved exception to “no ring, glow or size
-  change”: a fixed 52 logical px circular zone at 1× with a faint tint, an
-  engine plume that follows the track's sub-bass, one circular wave per
-  kick and a 32-tick VU halo that turns with the hull. It is limited to music,
-  paints under every ship, label, route and badge, keeps 3 px clear of
-  its own Node's name, adds no hit target and never moves the marker,
-  label or route endpoints. Waves move only with motion; muted is still
-  and struck. Details are in [Show ship status](../flows/show-ship-status.md#f-ship-4).
+  change”: a 13-bar spectrum fan behind the stern (bass in the middle,
+  treble at both sides, spread ±60°) that turns with the hull, an engine
+  plume that follows the track's sub-bass, and one thin circular wave per
+  kick. There is no zone tint, dashed edge, echo or tick halo. It is limited
+  to music, paints under every ship, tag, route and compartment, keeps 3 px
+  clear of its own Node's tag, adds no hit target and never moves the
+  marker, tag or route endpoints. Bars and waves move only with motion;
+  muted shows no fan and a struck plume-less stern. Details are in
+  [Show ship status](../flows/show-ship-status.md#f-ship-4).
 - **Bluetooth devices** are the second approved exception (owner-approved
   2026-11-28, see [Bluetooth on the map](#bluetooth-devices)).
 - **Wi-Fi networks** are the third (owner-approved 2026-11-28, awaiting
@@ -298,27 +382,28 @@ Devices are machine state, so they appear on Home only.
 
 - **Sonar scan:** only while the Panel's own discovery runs. Every 2.4 s
   a thin ring leaves Mothership and runs across the whole frame at
-  360 logical px/s, fading with distance; four transponder ticks circle the
-  hull. Rings are drawn as GPU borders, never as a frame-sized Cairo
+  360 logical px/s, fading with distance; four still transponder ticks mark
+  the hull. Rings are drawn as GPU borders, never as a frame-sized Cairo
   surface, and take precedence over any Mothership music effect
   (Mothership has no Music zone today).
 - **Nearby bubbles:** a bubble pops up at a random free spot when a sonar
   ring reaches it, and stays still. Named bubbles carry the class
-  glyph and name; unnamed ones are small and empty. They burst when the
+  glyph and a purple tag with the name; unnamed ones are small and empty. They burst when the
   scan ends.
 - **Planets:** connected paired devices stay visible on Home. Show
   disconnected paired devices during Mothership's Bluetooth scan and
   dismiss their cards when their planets leave. Each planet has an 18 logical
   px radius at 1×, a
   tilted orbit ring for the battery level (amber at 20% or less), its
-  glyph and name. A connected planet is alive: surface spots drift across
-  the disc (8 s a turn) and a small moon circles on a wider tilted orbit
-  (5.5 s a turn), hidden behind the disc on the far half. Every 3 s a
-  pulse runs between it and Mothership on a dotted link that shows only
-  while the pulse runs, fading in and out. A landing pulse kicks the
+  glyph and a purple tag with the name and a battery compartment. A
+  connected planet holds still (owner-approved 2026-11-30: no turning
+  surface and no moon). A pulse runs between it and Mothership on a dotted
+  link that shows only while the pulse runs, fading in and out, and only on
+  a real event: connecting, a battery level change, or the device becoming
+  the default audio output. A landing pulse kicks the
   planet about 8% larger on a damped spring, wobbles its ring and sends a
   small wave out; sending one back squeezes it slightly. On disconnect the
-  pulses end. During a scan the planet stops turning and its moon fades.
+  pulses end.
   Outside a scan the planet leaves the map. Dotted, never dashed, so the link does
   not read as the selected route.
 - Rings, bubbles, planets and links paint under every ship, label, route
@@ -367,8 +452,8 @@ state, so they appear on Home only.
   transponder ticks a little wider than Bluetooth's so both can run together.
 - **Beacons:** each named network is a small diamond at a random free spot
   (the same placement rules as Bluetooth bubbles, also clear of the channel
-  ruler), with a lock, SSID, signal bars and ×N access points; its light blinks
-  at its band's rate. A saved network appears dim as soon as the scan lists
+  ruler), with a still light and a green tag holding the lock, SSID (ellipsized
+  past 150 logical px), ×N access points and a signal-bar compartment. A saved network appears dim as soon as the scan lists
   it and brightens when a ring reaches it. Disconnected saved networks
   leave when the sonar ends and their cards close. Unsaved networks appear
   when a ring reaches them and can remain for 30 s after the scan. Hidden
@@ -386,9 +471,8 @@ state, so they appear on Home only.
 
 - Mothership occupies the fleet's first slot and supplies the origin of
   every route. The dashed line and both relay glyphs use the same endpoints
-  as the painted ships. With motion enabled the dashes move toward the
-  selected Node. Focus loss pauses the phase. Deselecting, leaving Home
-  or starting a relay stops the dashed animation.
+  as the painted ships. The dashes hold still; selecting draws the route out
+  from Mothership and clearing erases it (see [HUD language](#hud-language)).
 - Animated Connect asks the WM to prepare without projecting the target or
   changing focus. Send a signal glyph with two arcs above a dot. After the
   WM acknowledges preparation, send a monitor glyph back and draw the solid
@@ -401,18 +485,18 @@ state, so they appear on Home only.
 - Switching directly from Node A to B uses the same acknowledgement.
   A rejected switch leaves A selected. If WM fails to acknowledge or
   disconnects, the result is unknown; do not render B as connected.
-- Key 1 is reserved for Default Node, represented by the Mothership marker. Named
-  Node keys 2–9 match their labels. The key is the saved named-Node slot
+- Named Node keys 2–9 match their labels. The key is the saved named-Node slot
   plus one; saved records do not change. Named Nodes beyond the first
   eight shortcut slots remain available on Home and in the command
   palette. Deleting another Node does not shift assigned keys.
-- On focused Home, unmodified top-row keys use these same numbers. Empty
+- On focused Home, unmodified top-row keys 2–9 use these same numbers. Empty
   slots do nothing. Unmodified numbers in applications and editable shell fields remain ordinary input.
-- In a focused Mothership session, Win + top-row 1–9 jumps to the same
-  numbered Node from Home or an app. A missing slot (including
-  Win+1 when Default Node is disabled) keeps the view and focus unchanged and records a System notification for the
-  current view. Its toast follows the notification settings. An outer
-  compositor can reserve the chord before it reaches Mothership.
+- In a focused Mothership session, [Meta + 1 returns to Home](../flows/use-home-inbox.md#f-home-3).
+  **Meta + 2–9** jumps to the numbered Node from Home or an app. With
+  function keys selected, **Meta + F1** also returns to Home and
+  **Meta + F2–F9** jumps to Nodes. A missing Node slot keeps the view and
+  focus and records a System notification. Its toast follows the notification
+  settings. An outer compositor can reserve a chord before it reaches Mothership.
 
 The outbound signal takes about 150 ms, then waits without redrawing if
 preparation is late. The monitor returns in about 180 ms. The WM
@@ -467,9 +551,11 @@ against this contract. Use matched zoom for geometry comparisons.
 | Turn back an empty Node at 100% and 150% | The amber return arrow clears the empty-state label, crescent and rocket. Confirm and observe the dismiss motion: the ship jumps out at the nearest edge. Follow [F-MAP-7](../flows/show-center-map.md#f-map-7) for eligibility and recovery. |
 | Select a Bluetooth planet and use its actions | The card clears the planet and Home guide. Both actions wait for BlueZ. Outside a scan, disconnect removes the planet and closes its card. Forget starts on Cancel and removes the planet after confirmation from BlueZ. Check the [device flow](../flows/control-devices.md#f-dev-5) at 100% and 150%. |
 | Start and finish a Bluetooth or Wi-Fi scan | Connected markers remain. Disconnected paired planets and saved beacons appear during their radio's scan, leave when it ends, and clear any open card and keyboard focus. |
-| Pin windows in two Nodes, select a ship and resize | Tiles stay by their ships and clear of Detail, fleet labels, the guide and the frame. The small tile cuts are 45° and the amber pin stripes stay inset. Compare the full Home fleet and matching crops at 100% and 150%. Follow the [pin acceptance flow](../flows/pin-comms-window.md#f-pin-3). |
+| Pin windows in two Nodes, select a ship and resize | Tiles stay by their ships and clear of Detail, fleet labels, the guide and the frame. The small tile cuts are 45° and the steel-cyan pin stripes stay inset. Compare the full Home fleet and matching crops at 100% and 150%. Follow the [pin acceptance flow](../flows/pin-comms-window.md#f-pin-3). |
 | Hover, select and dock an unassigned window, then minimize it | Compare the full map and marker crops at 100% and 150%. Check the installed icon and fallback. With motion on the rim traces once per pointer entry, and Motion Off draws the static rim and selection marks. The window preview is read-only. The dashed line follows the pointer, snaps to the highlighted ship, and clears on release or cancel. The acknowledged drop sends the same icon into the ship. Minimize returns to Home and the window remains in its Node. |
 | Hold a window-marker drag over open space, then aim at a ship or its name | Eligible Nodes brighten and settle in about 150 ms. Their hull and label hit positions hold while local activity and the Void orbit continue. A full Node stays dim. The aimed Node shows its ring. Release, Escape and focus loss clear the cues and let the fleet resume. Repeat with Motion Off. |
 | Drop a marker into the Void | Check the text-free aperture, fixed drop area, warning corners and shudder at 100% and 150%. Only the grabbed window gets a close request. After unmap, its icon spirals fully into the center before the rim and orbit collapse in place. Check cancellation and Motion Off. See [F-HOME-4](../flows/use-home-inbox.md#f-home-4). |
 | Open Slash, Settings and arcade | Each owns its keys. Dismissal restores Home. The arcade keeps its own movement and aim within the playfield. |
+| Exercise Fleet Settings at 100% and 150% output scale | Slide Fleet size from 50% to 150% and verify attached rings and effects follow the hulls. Check the label hit targets and route clearance at both ends of the slider. Toggle Docked and Freely while moving and verify the same anchors throughout settling and departure. Check Transparent, Blur and Color, a 15 FPS cap while roaming, and Save, Reset and Cancel. |
+| Exercise the HUD language at 100% and 150% over the bundled wallpaper, Blur and Color | Every name is a tag with the approved cuts and compartments. Hover, select and clear a ship; dock a window; deliver a notice; raise and clear a tray attention item owned by one Node; connect a headset and drop its battery below 20%; lose and regain internet; open and close a window. Each event plays once and settles, nothing loops on the idle map, and Motion Off shows each end state at once. Compare against the [entity events preview](home-entity-events-preview.html). |
 | Inspect activity and background blur | Live status, custom icons, motion settings, the relay and both radar backends follow the [visual invariants](#visual-invariants). Check actual frames for each effect under review. |

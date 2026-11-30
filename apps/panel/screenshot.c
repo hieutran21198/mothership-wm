@@ -41,6 +41,7 @@ static struct target *hovered, *selected;
 static int logical_width, logical_height;
 static gboolean available, pending, active;
 static enum capture_mode mode;
+static enum capture_mode opening_mode;
 static enum export_action waiting;
 static GCancellable *export_cancel;
 static struct rectangle area, initial_area;
@@ -706,22 +707,32 @@ void panel_screenshot_available(gboolean supported) {
     if (!supported && (active || pending)) finish(FALSE);
 }
 
-static void open_capture(gboolean invoking_menu) {
-    if (!available || !surface || active || pending) return;
+static gboolean open_capture(gboolean invoking_menu, enum capture_mode initial) {
+    if (!available || !surface || active || pending) return FALSE;
+    opening_mode = initial;
     pending = TRUE;
     map_hud_pin_covered(TRUE);
     if (invoking_menu) prepare_session(TRUE);
     g_weak_ref_set(&previous_focus, gtk_window_get_focus(owner));
     gtk_widget_add_tick_callback(GTK_WIDGET(owner), wait_for_paint, NULL, NULL);
     gtk_widget_queue_draw(GTK_WIDGET(owner));
+    return TRUE;
 }
 
 void panel_screenshot_open(void) {
-    open_capture(FALSE);
+    open_capture(FALSE, CAPTURE_AREA);
 }
 
 void screenshot_open_from_menu(void) {
-    open_capture(TRUE);
+    open_capture(TRUE, CAPTURE_AREA);
+}
+
+gboolean screenshot_open_mode(const char *name) {
+    if (!name || !*name || strcmp(name, "area") == 0)
+        return open_capture(TRUE, CAPTURE_AREA);
+    if (strcmp(name, "window") == 0) return open_capture(TRUE, CAPTURE_WINDOW);
+    if (strcmp(name, "display") == 0) return open_capture(TRUE, CAPTURE_DISPLAY);
+    return FALSE;
 }
 
 void panel_screenshot_target(uint32_t hi, uint32_t lo, int x, int y, int width, int height, const char *title) {
@@ -785,8 +796,10 @@ void panel_screenshot_frame(int fd, int width, int height, int stride, int logic
     prepare_session(FALSE);
     area = (struct rectangle){0};
     gtk_widget_set_visible(surface, TRUE);
-    set_mode(CAPTURE_AREA);
-    gtk_widget_grab_focus(modes[CAPTURE_AREA]);
+    gboolean missing_target = opening_mode == CAPTURE_WINDOW && targets->len == 0;
+    set_mode(missing_target ? CAPTURE_AREA : opening_mode);
+    if (missing_target) set_message("No windows available to capture", TRUE);
+    gtk_widget_grab_focus(modes[mode]);
     update_region();
 }
 

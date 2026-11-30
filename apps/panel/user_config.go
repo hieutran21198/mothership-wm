@@ -45,7 +45,7 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 	// but are never written to the user's preferences.
 	theme := loadMapTheme(paths.theme, warn)
 	wall := loadWallpaperConfig(paths.wallpaper, warn)
-	base := defaultMapSettings(theme.BorderColor)
+	base := defaultMapSettings()
 	p := panelPreferences{
 		theme: theme, settings: base, wallpaper: wall, iconSource: paths.theme,
 		wallpaperSource: paths.wallpaper, settingsBase: base, cursorSize: userconfig.CursorSizeDefault, homeGuide: true, nodeGuide: true, nodePreviewZoom: defaultPreviewZoom, nodeHoverZoom: defaultHoverZoom, defaultNode: true,
@@ -126,6 +126,7 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 			// The user's camera speed is an override, not the theme speed
 			// that the existing Reset button returns to.
 			style.PanSpeed = nil
+			style.BorderColor = nil // The shell theme owns the fleet bezel.
 			p.theme = applyMapTheme(theme, style, warn)
 			if style.Icons != nil {
 				p.iconSource = paths.user
@@ -174,10 +175,13 @@ func patchMapSettings(dst userconfig.Object, before, after mapSettings) error {
 		key           string
 		before, after any
 	}{
-		{"border_color", before.BorderColor, after.BorderColor},
 		{"outer_margin", before.OuterMargin, after.OuterMargin},
 		{"inner_padding", before.InnerPadding, after.InnerPadding},
-		{"frosted", before.Frosted, after.Frosted},
+		{"background", before.Background, after.Background},
+		{"background_color", before.BackgroundColor, after.BackgroundColor},
+		{"fleet_size_percent", before.FleetSize, after.FleetSize},
+		{"ship_mode", before.ShipMode, after.ShipMode},
+		{"max_fps", before.MaxFPS, after.MaxFPS},
 		{"animation", before.Animation, after.Animation},
 		{"show_fps", before.ShowFPS, after.ShowFPS},
 		{"pan_speed_percent", before.PanSpeedOverride, after.PanSpeedOverride},

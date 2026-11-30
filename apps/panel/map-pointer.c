@@ -69,6 +69,60 @@ gboolean map_pointer_close_home_window(uint64_t id) {
 	return TRUE;
 }
 
+// Card actions: the WM resolves the card and names one window; the shell
+// answers with that window ID only.
+static gboolean card_actions_available(void) {
+	return pointer && mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_CARD_MENU_SINCE_VERSION;
+}
+gboolean map_pointer_card_menu(uint64_t id) {
+	if(!card_actions_available()) return FALSE;
+	mothership_map_pointer_v1_card_menu(pointer,id>>32,(uint32_t)id);
+	return TRUE;
+}
+gboolean map_pointer_close_node_window(uint64_t id) {
+	if(!card_actions_available() || !panel_authenticated || !id) return FALSE;
+	mothership_map_pointer_v1_close_node_window(pointer,id>>32,(uint32_t)id);
+	return TRUE;
+}
+gboolean map_pointer_set_window_pin(uint64_t id,gboolean pinned) {
+	if(!card_actions_available() || !id) return FALSE;
+	mothership_map_pointer_v1_set_window_pin(pointer,id>>32,(uint32_t)id,pinned!=FALSE);
+	return TRUE;
+}
+// Attention marks: the WM holds the flags and names windows by ID; the shell
+// only asks it to mark a notification's one window and to hold marks still.
+static gboolean attention_quiet;
+static gboolean attention_available(void) {
+	return pointer && mothership_map_pointer_v1_get_version(pointer)>=
+		MOTHERSHIP_MAP_POINTER_V1_MARK_WINDOW_ATTENTION_SINCE_VERSION;
+}
+gboolean map_pointer_mark_window_attention(uint64_t id) {
+	if(!attention_available() || !panel_authenticated || !id) return FALSE;
+	mothership_map_pointer_v1_mark_window_attention(pointer,id>>32,(uint32_t)id);
+	return TRUE;
+}
+static void apply_attention_quiet(void) {
+	if(attention_available()) mothership_map_pointer_v1_set_attention_quiet(pointer,attention_quiet);
+}
+void map_pointer_attention_quiet(gboolean quiet) {
+	if(attention_quiet==!!quiet) return;
+	attention_quiet=!!quiet;
+	apply_attention_quiet();
+}
+static void window_attention(void *data,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo,uint32_t marked) {
+	(void)data;(void)p;
+	panel_window_attention(((uint64_t)hi<<32)|lo,marked!=0);
+}
+static void window_overflow_attention(void *data,struct mothership_map_pointer_v1 *p,uint32_t count,uint32_t pulse) {
+	(void)data;(void)p;
+	panel_window_overflow_attention(count,pulse!=0);
+}
+static void strip_card_menu(void *data,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo,
+		int32_t x,int32_t y,int32_t w,int32_t h,uint32_t pinned,const char *title,const char *app) {
+	(void)data;(void)p;
+	panel_card_menu(((uint64_t)hi<<32)|lo,x,y,w,h,pinned!=0,title,app);
+}
+
 static void home_window_closed(void *data,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo) {
 	(void)data;(void)p;
 	map_hud_home_window_closed(((uint64_t)hi<<32)|lo);
@@ -161,6 +215,41 @@ gboolean panel_request_window_list(uint32_t serial) {
 	mothership_map_pointer_v1_window_list(pointer,serial);
 	return TRUE;
 }
+
+gboolean panel_window_actions_available(void) {
+	return pointer && panel_authenticated && mothership_map_pointer_v1_get_version(pointer)>=
+		MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_SINCE_VERSION;
+}
+
+gboolean panel_request_window_action(uint32_t serial,uint64_t id,const char *action) {
+	if(!panel_window_actions_available() || !serial || !action) return FALSE;
+	const struct {const char *name; uint32_t kind;} actions[]={
+		{"close",MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_CLOSE},
+		{"minimize",MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_MINIMIZE},
+		{"maximize",MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_TOGGLE_MAXIMIZE},
+		{"float",MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_TOGGLE_FLOAT},
+		{"pin",MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_PIN},
+		{"unpin",MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_UNPIN},
+		{"left",MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_REORDER_LEFT},
+		{"right",MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_REORDER_RIGHT},
+		{"up",MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_REORDER_UP},
+		{"down",MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_REORDER_DOWN},
+		{"restore",MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_RESTORE},
+		{"minimize-group",MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_MINIMIZE_GROUP},
+	};
+	for(size_t i=0;i<G_N_ELEMENTS(actions);i++) {
+		if(strcmp(action,actions[i].name)!=0) continue;
+		mothership_map_pointer_v1_window_action(pointer,serial,id>>32,(uint32_t)id,actions[i].kind);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+extern void panelWindowActionResult(uint32_t serial,uint32_t status);
+static void window_action_result(void *d,struct mothership_map_pointer_v1 *p,uint32_t serial,uint32_t status) {
+	(void)d;(void)p;panelWindowActionResult(serial,status);
+}
+
 static void node_switch_step(void *d,struct mothership_map_pointer_v1 *p,int32_t direction) {
 	(void)d;(void)p;panel_node_switch_step(direction);
 }
@@ -185,9 +274,11 @@ static void picker_highlight(void *d,struct mothership_map_pointer_v1 *p,uint32_
 static void picker_end(void *d,struct mothership_map_pointer_v1 *p,uint32_t serial) {
 	(void)d;(void)p;panel_picker_end(serial);
 }
-void panel_request_window_picker(void) {
-	if(pointer && mothership_map_pointer_v1_get_version(pointer)>=13)
-		mothership_map_pointer_v1_window_picker(pointer);
+gboolean panel_request_window_picker(void) {
+	if(!pointer || mothership_map_pointer_v1_get_version(pointer)<MOTHERSHIP_MAP_POINTER_V1_WINDOW_PREVIEW_SINCE_VERSION)
+		return FALSE;
+	mothership_map_pointer_v1_window_picker(pointer);
+	return TRUE;
 }
 void panel_pick_window(uint32_t serial,uint64_t id) {
 	if(pointer && mothership_map_pointer_v1_get_version(pointer)>=11)
@@ -316,6 +407,9 @@ static const struct mothership_map_pointer_v1_listener events={
 	.pin_map_window=pin_map_window,.home_hover=home_hover,
 	.home_window_closed=home_window_closed,
 	.pip_home_area=pip_home_area,.pip_focus_origin=pin_activate,
+	.strip_card_menu=strip_card_menu,
+	.window_attention=window_attention,.window_overflow_attention=window_overflow_attention,
+	.window_action_result=window_action_result,
 };
 
 static void apply_aim(void) {
@@ -398,6 +492,7 @@ static void watch(void) {
 	apply_picker_scale();
 	apply_strip_hover_scale();
 	apply_cursor_size();
+	apply_attention_quiet();
 }
 
 static void command_mapped(GtkWidget *widget,gpointer data) {
@@ -428,8 +523,10 @@ static void removed(void *data,struct wl_registry *r,uint32_t name) {
 		panel_screenshot_available(FALSE);
 		display_settings_available(FALSE);
 		panel_picker_end(0);
+		panel_card_menu(0,0,0,0,0,FALSE,"","");
 		panel_node_switch_finish(0);
 		panel_window_count(0);
+		panel_window_attention_reset();
 		sent_tile_count=0;
 		map_hud_pin_reset();
 	}

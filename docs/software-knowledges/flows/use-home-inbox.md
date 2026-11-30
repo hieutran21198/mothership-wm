@@ -11,7 +11,7 @@ owns marker appearance and placement.
 | Preview | Panel → WM | Hover or select a marker to show the existing application buffer. A short click on an unassigned marker selects it for docking. |
 | Dock | Panel → desktopd → WM | Drag to a named ship or select that ship after selecting the marker. The service validates the exact live window and destination. On acknowledgement, the icon flies into the ship and disappears. With motion off, remove it immediately. Leave Home selected. |
 | Open | Panel → desktopd → WM | Connect to the named Node and open its window. Restore a minimized window through the Node’s Preview Tray or [window search](search-windows.md#connect-to-a-window). |
-| Minimize | WM → Panel → desktopd → WM | Minimizing a docked window returns to Home. The live window retains its Node assignment and geometry. Bare **Meta** also returns to Home. |
+| Return | WM → Panel → desktopd → WM | Press **Meta + 1** or bare **Meta** to select Home and keep the windows in their Nodes. Minimizing a docked window also returns to Home and keeps its assignment and geometry. |
 
 ### F-HOME-1
 
@@ -41,6 +41,10 @@ Enter Dev and type in the assigned window. Minimize it and check Home returns
 with Dev still owning the window. Reopen it in Dev and verify its contents
 and keyboard input. A whole-group minimize follows the existing Node group
 behavior.
+
+Press **Meta + 1** with the window focused. Home opens and Dev still owns
+the window. Press it again on Home and verify there is no view change or
+missing-slot notice. Repeat with function keys selected for numbered shortcuts.
 
 ### F-HOME-4
 

@@ -3,6 +3,7 @@
 #include "node-switcher.h"
 #include <math.h>
 #include "map-fleet.h"
+#include "overlay-unfold.h"
 #include "shell-paint.h"
 #include "shell-type.h"
 
@@ -20,6 +21,8 @@ typedef struct {
 	GtkWidget parent;
 	GskRenderNode *strip;
 	int width, height;
+	struct overlay_unfold unfold;
+	guint unfold_tick;
 } SwitcherCanvas;
 
 typedef struct { GtkWidgetClass parent_class; } SwitcherCanvasClass;
@@ -337,10 +340,11 @@ static void snapshot_beam(GtkSnapshot *snapshot, struct strip_geometry g) {
 
 static void switcher_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot) {
 	SwitcherCanvas *self = (SwitcherCanvas *)widget;
+	if (self->unfold.progress <= 0.) return;
 	int w = gtk_widget_get_width(widget), h = gtk_widget_get_height(widget);
 	struct strip_geometry g;
 	if (!strip_geometry(w,h,&g)) return;
-	// Retain the strip while the beam moves over the same selection.
+	// Reuse the strip during motion and while the beam moves over the same tile.
 	if (!self->strip || self->width != w || self->height != h) {
 		g_clear_pointer(&self->strip,gsk_render_node_unref);
 		graphene_rect_t bounds = GRAPHENE_RECT_INIT(g.ox,g.oy,g.width*g.scale,g.height*g.scale);
@@ -351,7 +355,14 @@ static void switcher_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot) {
 		self->width = w;
 		self->height = h;
 	}
+	const gboolean clipped = self->unfold.progress < 1.;
+	if (clipped) {
+		graphene_rect_t bounds;
+		gsk_render_node_get_bounds(self->strip,&bounds);
+		overlay_unfold_clip_bounds(snapshot,&bounds,bounds.size.width / 2.,self->unfold.progress);
+	}
 	gtk_snapshot_append_node(snapshot,self->strip);
+	if (clipped) gtk_snapshot_pop(snapshot);
 	if (beam) snapshot_beam(snapshot,g);
 }
 
@@ -379,6 +390,45 @@ static void clear_nodes(void) {
 	node_count = 0;
 }
 
+static void finish_close(SwitcherCanvas *self) {
+	gtk_widget_set_visible(GTK_WIDGET(layer),FALSE);
+	g_clear_pointer(&self->strip,gsk_render_node_unref);
+	clear_nodes();
+	beam = FALSE;
+}
+
+static gboolean switcher_animations(GtkWidget *widget) {
+	gboolean enabled = TRUE;
+	g_object_get(gtk_widget_get_settings(widget),"gtk-enable-animations",&enabled,NULL);
+	return enabled;
+}
+
+static gboolean unfold_frame(GtkWidget *widget, GdkFrameClock *clock, gpointer data) {
+	(void)data;
+	SwitcherCanvas *self = (SwitcherCanvas *)widget;
+	overlay_unfold_advance(&self->unfold,gdk_frame_clock_get_frame_time(clock),switcher_animations(widget));
+	gtk_widget_queue_draw(widget);
+	if (self->unfold.progress != self->unfold.target) return G_SOURCE_CONTINUE;
+	self->unfold_tick = 0;
+	if (!self->unfold.target) finish_close(self);
+	return G_SOURCE_REMOVE;
+}
+
+static void set_switcher_open(gboolean open) {
+	GtkWidget *widget = GTK_WIDGET(canvas);
+	if (canvas->unfold.target != open) overlay_unfold_start(&canvas->unfold,open);
+	if (!beam && canvas->unfold.progress != canvas->unfold.target &&
+			(open || gtk_widget_get_mapped(widget)) && switcher_animations(widget)) {
+		if (!canvas->unfold_tick)
+			canvas->unfold_tick = gtk_widget_add_tick_callback(widget,unfold_frame,NULL,NULL);
+		return;
+	}
+	if (canvas->unfold_tick) gtk_widget_remove_tick_callback(widget,canvas->unfold_tick);
+	canvas->unfold_tick = 0;
+	canvas->unfold.progress = canvas->unfold.target;
+	if (!open) finish_close(canvas);
+}
+
 void node_switcher_show(const char *const *names, const char *const *descriptions,
 		const int *counts, size_t length, size_t current, size_t selected) {
 	if (selected >= length && !beam) {
@@ -402,21 +452,18 @@ void node_switcher_show(const char *const *names, const char *const *description
 		g_object_add_weak_pointer(G_OBJECT(layer),(gpointer *)&layer);
 	}
 	g_clear_pointer(&canvas->strip,gsk_render_node_unref);
-	gtk_widget_queue_draw(GTK_WIDGET(canvas));
 	gtk_widget_set_visible(GTK_WIDGET(layer),TRUE);
+	set_switcher_open(TRUE);
+	gtk_widget_queue_draw(GTK_WIDGET(canvas));
 }
 
 bool node_switcher_visible(void) {
-	return layer && gtk_widget_get_visible(GTK_WIDGET(layer));
+	// Keyboard navigation can resume while the paint-only strip folds away.
+	return layer && canvas->unfold.target;
 }
 
 void node_switcher_hide(void) {
-	if (layer) {
-		gtk_widget_set_visible(GTK_WIDGET(layer),FALSE);
-		g_clear_pointer(&canvas->strip,gsk_render_node_unref);
-	}
-	clear_nodes();
-	beam = FALSE;
+	if (node_switcher_visible()) set_switcher_open(FALSE);
 }
 
 void node_switcher_beam(const char *const *names, const char *const *descriptions,

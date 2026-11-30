@@ -25,6 +25,20 @@ import (
 // The GTK thread owns replacement of the active player subscriptions.
 var cancelMediaMonitor, cancelMediaArtwork context.CancelFunc
 
+//export panelMediaProcessInNode
+func panelMediaProcessInNode(pid C.int, scope *C.char) C.int {
+	if active == nil || pid <= 1 {
+		return 0
+	}
+	s := audioSelection(active)
+	node := audioNodeSelected(s)
+	if !s.WMReady || node == "" || node != C.GoString(scope) {
+		return 0
+	}
+	_, owner := audioOwnerForProcess(audioOwners(s.Windows), int(pid), procAudioParent)
+	return cBool(owner == node)
+}
+
 //export panelMediaMonitor
 func panelMediaMonitor(pid C.int, generation C.uint) {
 	if cancelMediaMonitor != nil {
@@ -53,7 +67,7 @@ func runMediaMonitor(ctx context.Context, pid int, generation C.uint) {
 	var observed audioKey
 	type reading struct {
 		stream uint64
-		bands  [mediaBands]float64
+		levels [mediaLevels]float64
 	}
 	var streamVersion atomic.Uint64
 	var latest atomic.Pointer[reading]
@@ -63,18 +77,29 @@ func runMediaMonitor(ctx context.Context, pid int, generation C.uint) {
 			capture()
 		}
 	}()
-	post := func(version uint64, frame [mediaBands]float64) {
+	post := func(version uint64, frame [mediaLevels]float64) {
 		if version != streamVersion.Load() {
 			return
 		}
-		latest.Store(&reading{stream: version, bands: frame})
+		// GTK reads only the newest frame, so keep the strongest kick that
+		// arrived since its last read.
+		next := &reading{stream: version, levels: frame}
+		for {
+			old := latest.Load()
+			if old != nil && old.stream == version {
+				next.levels[mediaKick] = max(frame[mediaKick], old.levels[mediaKick])
+			}
+			if latest.CompareAndSwap(old, next) {
+				break
+			}
+		}
 		if !queued.CompareAndSwap(false, true) {
 			return
 		}
 		onGTK(func() {
 			queued.Store(false)
 			if data := latest.Swap(nil); data != nil && data.stream == streamVersion.Load() && ctx.Err() == nil {
-				C.media_player_levels(generation, (*C.double)(unsafe.Pointer(&data.bands[0])))
+				C.media_player_levels(generation, (*C.double)(unsafe.Pointer(&data.levels[0])))
 			}
 		})
 	}
@@ -101,7 +126,7 @@ func runMediaMonitor(ctx context.Context, pid int, generation C.uint) {
 		go func() {
 			defer close(done)
 			a := newMediaAnalyzer()
-			readAudioMonitor(child, key.Index, 256, func(samples []float32) {
+			readAudioMonitor(child, key.Index, bassHop, func(samples []float32) {
 				if child.Err() == nil {
 					post(version, a.frame(samples))
 				}

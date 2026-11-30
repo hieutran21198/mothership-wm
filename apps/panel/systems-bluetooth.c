@@ -288,16 +288,17 @@ static void power_done(GObject *source,GAsyncResult *result,gpointer data) {
 	else if(adapter_path) g_hash_table_remove(errors,adapter_path);
 	changed_soon();
 }
-void bt_set_power(gboolean on) {
-	if(!adapter_path || powering || state==BT_BLOCKED) return;
+gboolean bt_set_power(gboolean on) {
+	if(!adapter_path || powering || state==BT_BLOCKED) return FALSE;
+	GDBusConnection *c=bus();
+	if(!c) return FALSE;
 	if(!on) bt_scan(FALSE);
 	powering=TRUE;
-	GDBusConnection *c=bus();
-	if(!c) {powering=FALSE;return;}
 	g_dbus_connection_call(c,BLUEZ,adapter_path,"org.freedesktop.DBus.Properties","Set",
 		g_variant_new("(ssv)",ADAPTER,"Powered",g_variant_new_boolean(on)),NULL,G_DBUS_CALL_FLAGS_NO_AUTO_START,
 		5000,cancel,power_done,GINT_TO_POINTER(on));
 	changed_soon();
+	return TRUE;
 }
 
 static gboolean scan_expired(gpointer unused) {(void)unused;scan_timer=0;bt_scan(FALSE);return G_SOURCE_REMOVE;}

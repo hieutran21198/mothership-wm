@@ -62,8 +62,9 @@ func postSound(text string) {
 }
 
 // runSystems keeps the Systems button's mute marks and the board's sound
-// rows current. One `pactl subscribe` reacts to device and default changes
-// only; stream events are ignored, so playback costs nothing here.
+// rows current. One `pactl subscribe` reacts to device and default changes;
+// playback stream events are ignored, so playback costs nothing here.
+// Capture (source-output) events go to the privacy lamp.
 func runSystems(ctx context.Context) {
 	if _, err := exec.LookPath("pactl"); err != nil {
 		postSound(soundPost(nil, nil, soundUnavailable))
@@ -160,6 +161,7 @@ func superviseSoundEvents(ctx context.Context, signal func()) {
 		started := time.Now()
 		subscribeDevices(ctx, signal)
 		signal()
+		privacyMicChanged()
 		if time.Since(started) > time.Minute {
 			wait = time.Second
 		}
@@ -180,8 +182,12 @@ func subscribeDevices(ctx context.Context, signal func()) {
 	}
 	scan := bufio.NewScanner(out)
 	for scan.Scan() {
-		if deviceEvent(scan.Text()) {
+		line := scan.Text()
+		if deviceEvent(line) {
 			signal()
+		}
+		if captureEvent(line) {
+			privacyMicChanged()
 		}
 	}
 	_ = cmd.Wait()

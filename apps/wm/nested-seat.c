@@ -1,6 +1,7 @@
 //go:build linux && cgo && wlroots
 
 #include "nested-seat.h"
+#include "input-method.h"
 #include "render-debug.h"
 #include "generated-map-pointer.h"
 
@@ -64,6 +65,9 @@ struct nested_seat {
 	bool (*move_window)(void *,struct wlr_surface *,uint32_t);
 	void (*activity)(void *);
 	bool (*pin_window)(void *,struct wlr_surface *);
+	nested_card_button card_button;
+	uint32_t card_pressed;
+	void (*focus_target)(void *,struct wlr_surface *);
 	bool (*render_capture)(void *);
 	bool (*screenshot_open)(void *);
 	void (*screenshot_abort)(void *);
@@ -93,7 +97,7 @@ struct nested_seat {
 	struct wl_list local_inputs;
 	struct xkb_state *local_xkb;
 	void (*local_logout)(void *);
-
+	struct input_method_relay *input_method;
 };
 
 static const struct wlr_keyboard_impl keyboard_impl = { .name = "nested-wayland" };
@@ -125,10 +129,19 @@ void nested_seat_cancel_map_pointer(struct nested_seat *seat) {
 		MOTHERSHIP_MAP_POINTER_V1_CONTACT_PHASE_CANCEL);
 }
 
+// Fcitx's virtual keyboard may hold the seat after it forwarded a key with
+// a different keymap; physical delivery takes the seat back.
+static void own_keyboard(struct nested_seat *seat) {
+	if (seat->has_keymap && wlr_seat_get_keyboard(seat->child) != &seat->keyboard)
+		wlr_seat_set_keyboard(seat->child, &seat->keyboard);
+}
+
 static void keyboard_focus(struct nested_seat *seat) {
 	struct wlr_keyboard *kb = &seat->keyboard;
 	struct wlr_surface *target = keyboard_target(seat);
+	if (seat->focus_target && target) seat->focus_target(seat->data, target);
 	if (seat->keyboard_inside && seat->has_keymap && target != NULL) {
+		own_keyboard(seat);
 		wlr_seat_keyboard_notify_enter(seat->child, target,
 			kb->keycodes, kb->num_keycodes, &kb->modifiers);
 	} else {
@@ -303,6 +316,10 @@ void nested_seat_switch(struct nested_seat *seat, struct wlr_surface *target) {
 	pointer_focus(seat);
 }
 
+struct wlr_surface *nested_seat_selected_surface(const struct nested_seat *seat) {
+	return seat ? seat->selected : NULL;
+}
+
 void nested_seat_forget(struct nested_seat *seat, struct wlr_surface *gone,
 		struct wlr_surface *fallback) {
 	if (seat == NULL) {
@@ -336,6 +353,7 @@ static void pointer_leave(void *data, struct wl_pointer *pointer, uint32_t seria
 	struct nested_seat *seat = data;
 	if (surface == seat->output) {
 		seat->pointer_inside = false;
+		seat->card_pressed = 0;
 		nested_seat_cancel_map_pointer(seat);
 		if (seat->moving) {
 			seat->update_move(seat->data, MOVE_CANCEL, seat->x, seat->y);
@@ -430,6 +448,22 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
 	   seat->map_weapon(seat->data,weapon,true)) {
 		seat->arcade_buttons|=weapon;
 		return;
+	}
+	// A middle or secondary click on a lane card acts on release over the
+	// same card. Neither press nor release reaches the shell surface.
+	if ((button == BTN_MIDDLE || button == BTN_RIGHT) && seat->card_button) {
+		if (seat->card_pressed == button && state == WL_POINTER_BUTTON_STATE_RELEASED) {
+			seat->card_pressed = 0;
+			seat->card_button(seat->data, button, false, hit, seat->x, seat->y);
+			return;
+		}
+		// A blocked or off-surface release left the old sequence open.
+		if (seat->card_pressed == button) seat->card_pressed = 0;
+		if (!was_held && !seat->card_pressed && state == WL_POINTER_BUTTON_STATE_PRESSED &&
+				hit.tray && hit.handle && seat->card_button(seat->data, button, true, hit, seat->x, seat->y)) {
+			seat->card_pressed = button;
+			return;
+		}
 	}
 	if (hit.handle != NULL && button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_PRESSED) {
 		if (seat->panel_focus != NULL && !hit.pin && !hit.pip) {
@@ -675,6 +709,21 @@ void nested_seat_activity_bind(struct nested_seat *seat,void (*activity)(void *)
 void nested_seat_pin_bind(struct nested_seat *seat,bool (*pin)(void *,struct wlr_surface *)) {
 	if(seat) seat->pin_window=pin;
 }
+void nested_seat_card_bind(struct nested_seat *seat,nested_card_button card) {
+	if(seat) seat->card_button=card;
+}
+void nested_seat_focus_bind(struct nested_seat *seat,void (*target)(void *,struct wlr_surface *)) {
+	if(seat) seat->focus_target=target;
+}
+void nested_seat_input_method_bind(struct nested_seat *seat,struct input_method_relay *relay) {
+	if(seat) seat->input_method=relay;
+}
+struct wlr_seat *nested_seat_wlr_seat(struct nested_seat *seat) {
+	return seat?seat->child:NULL;
+}
+struct wlr_keyboard *nested_seat_keyboard(struct nested_seat *seat) {
+	return seat?&seat->keyboard:NULL;
+}
 // Exactly one Meta key and this key, nothing else, no latched modifiers.
 static bool meta_alone_chord(const struct nested_seat *seat,uint32_t key) {
 	if(seat->keys_held[KEY_LEFTMETA]==seat->keys_held[KEY_RIGHTMETA] || seat->keyboard.modifiers.latched)
@@ -783,10 +832,15 @@ static bool node_switch_key(struct nested_seat *seat, uint32_t key, bool was_hel
 	return true;
 }
 
+// Keys reach here after the shell's shortcuts. An active input-method
+// grab takes them before the focused client.
 static void forward_key(struct nested_seat *seat,uint32_t time,uint32_t key,uint32_t state) {
 	struct wlr_keyboard_key_event e={.time_msec=time,.keycode=key,.state=state};
 	wlr_keyboard_notify_key(&seat->keyboard,&e);
-	wlr_seat_keyboard_notify_key(seat->child,time,key,state);
+	if (!input_method_relay_key(seat->input_method,time,key,state)) {
+		own_keyboard(seat);
+		wlr_seat_keyboard_notify_key(seat->child,time,key,state);
+	}
 	if (seat->child->keyboard_state.focused_surface) render_debug_activity(seat->render_debug,RENDER_KEY);
 }
 
@@ -881,23 +935,29 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 		seat->blocked_count++;
 		return;
 	}
+	// Top-row 1 keeps its Home actions when the function row is selected.
+	uint32_t node_slot=0;
+	if(key==KEY_1) node_slot=1;
+	else if(key>=seat->node_first_key && key<=seat->node_first_key+8)
+		node_slot=key-seat->node_first_key+1;
 	// Meta+Shift with a Node number moves the focused app window there.
-	bool move_number=key>=seat->node_first_key && key<=seat->node_first_key+8;
-	if(move_number && seat->move_window && seat->keys_held[key] && !was_held &&
+	if(node_slot && seat->move_window && seat->keys_held[key] && !was_held &&
 			meta_shift_chord(seat,key) && seat->selected && !seat->panel_focus &&
 			!seat->moving && !seat->cycle_active && !seat->blocked_count &&
 			seat->child->keyboard_state.focused_surface==seat->selected &&
-			seat->move_window(seat->data,seat->selected,key-seat->node_first_key+1)) {
+			seat->move_window(seat->data,seat->selected,node_slot)) {
 		seat->keys_blocked[key]=true;
 		seat->blocked_count++;
 		return;
 	}
 	// A Node jump is shell-wide. Close only an app that has keyboard
 	// focus; a panel overlay must not close the remembered app beneath it.
-	bool node_number=key>=seat->node_first_key && key<=seat->node_first_key+8;
 	bool node_notifications=node_scope && key==KEY_N;
-	bool node_panel_key=node_notifications || key==seat->settings_key || key==KEY_SLASH;
-	if((key==seat->close_key || node_number || node_panel_key) && seat->keys_held[key] && !was_held &&
+	// Meta+M opens the focused window's card menu unless M is rebound.
+	bool card_menu=node_scope && key==KEY_M && key!=seat->close_key && key!=seat->settings_key &&
+		!seat->panel_focus && seat->selected;
+	bool node_panel_key=node_notifications || card_menu || key==seat->settings_key || key==KEY_SLASH;
+	if((key==seat->close_key || node_slot || node_panel_key) && seat->keys_held[key] && !was_held &&
 			(seat->keys_held[KEY_LEFTMETA]!=seat->keys_held[KEY_RIGHTMETA])) {
 		bool alone=true;
 		for(uint32_t k=0;k<=KEY_MAX;k++)
@@ -906,11 +966,11 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 			bool handled=false;
 			if(key==seat->close_key && !node_notifications) handled=!seat->blocked_count && !seat->panel_focus && seat->selected &&
 				seat->close_window && seat->close_window(seat->data,seat->selected);
-			else if(node_number)handled=seat->node_number && seat->node_number(seat->data,key-seat->node_first_key+1);
+			else if(node_slot)handled=seat->node_number && seat->node_number(seat->data,node_slot);
 			else if(node_scope && !seat->blocked_count) {
 				// Use the existing action identifiers regardless of the bound key.
 				struct wlr_surface *panel=seat->node_panel_key(seat->data,
-					node_notifications?KEY_N:key==KEY_SLASH?KEY_SLASH:KEY_COMMA);
+					node_notifications?KEY_N:card_menu?KEY_M:key==KEY_SLASH?KEY_SLASH:KEY_COMMA);
 				if(panel && panel==keyboard_target(seat)) {
 					// In an empty Default Node the panel already has focus.
 					// Do not send leave/enter on the same surface: a GTK
@@ -983,7 +1043,8 @@ static void keyboard_modifiers(void *data, struct wl_keyboard *keys, uint32_t se
 			depressed = latched = 0;
 		}
 		wlr_keyboard_notify_modifiers(&seat->keyboard, depressed, latched, locked, group);
-		if (seat->keyboard_inside) {
+		if (seat->keyboard_inside && !input_method_relay_modifiers(seat->input_method)) {
+			own_keyboard(seat);
 			wlr_seat_keyboard_notify_modifiers(seat->child, &seat->keyboard.modifiers);
 		}
 	}

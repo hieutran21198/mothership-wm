@@ -56,4 +56,18 @@ static inline int flow_group_neighbor(const struct rect *tiles, int count,
 	return target;
 }
 
+// True when the strip after a change is the strip before it with only
+// some windows removed, in the same order. from[i] is each remaining
+// window's earlier slot.
+static inline bool flow_order_departure(const uint64_t *before, int before_count,
+		const uint64_t *after, int after_count, int *from) {
+	if (after_count <= 0 || after_count >= before_count || before_count > NODE_WINDOWS) return false;
+	for (int i = 0, j = 0; i < after_count; i++, j++) {
+		while (j < before_count && before[j] != after[i]) j++;
+		if (j == before_count || !after[i]) return false;
+		from[i] = j;
+	}
+	return true;
+}
+
 #endif

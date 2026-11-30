@@ -38,6 +38,7 @@
 #include <wlr/util/edges.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/types/wlr_xdg_foreign_v1.h>
 #include <wlr/types/wlr_xdg_foreign_v2.h>
 #include <wlr/types/wlr_xdg_decoration_v1.h>
@@ -64,6 +65,9 @@ enum { WINDOW_CHROME_GROUP_MINIMIZE=100,
 #include "owned-preview.h"
 #include "screenshot-capture.h"
 #include "pip-shell.h"
+#include "window-attention.h"
+#include "panel-identity.h"
+#include "input-method.h"
 
 enum control_phase {
 	STARTING,
@@ -174,22 +178,33 @@ struct nested {
 	struct wlr_scene_tree *node_switcher_tree;
 	struct wlr_box node_strip;
 	struct {
-		struct wlr_scene_rect *background,*ring,*placeholder,*focus_marks[9];
+		struct wlr_scene_rect *background,*ring,*placeholder,*focus_marks[9],*pin_mark[4];
+		struct wlr_scene_rect *attention[ATTENTION_ROWS],*attention_sweep;
 		struct wlr_scene_buffer *image;
 		uint64_t id;
 		int painted_left,painted_right,painted_top,painted_height;
 		struct wlr_box painted, reorder_from;
 		double lift, lift_from, lift_to;
 		double focus_ink,focus_from,focus_to;
-		int64_t lift_start_ms,focus_start_ms;
+		double attention_ink,attention_from,attention_to;
+		int64_t lift_start_ms,focus_start_ms,attention_start_ms;
 	} preview[NODE_WINDOWS];
 	uint64_t strip_hover;
+	// The shell's open card menu keeps its card lifted; a card press waits
+	// for its release over the same card.
+	uint64_t card_menu_id;
+	bool card_menu_lift;
+	struct { uint64_t id; double x, y; } card_press;
 	double strip_cursor_y;
 	double return_cursor_x;
 	uint64_t return_hover;
 	bool return_previews_shown;
 	double strip_offset;
-	int last_window_count,last_window_overflow;
+	int last_window_count,last_window_overflow,last_overflow_attention;
+	// Attention marks: start order for replay, Panel quiet while the
+	// current Node runs silent, and a pending +N pulse.
+	uint64_t attention_order;
+	bool attention_quiet,attention_overflow_pulse;
 	uint64_t picker_mark_id;
 	uint64_t cycle_ids[NODE_WINDOWS],picker_ids[NODE_WINDOWS];
 	int cycle_count,picker_count;
@@ -197,6 +212,7 @@ struct nested {
 	struct wlr_scene_tree *picker_tree;
 	struct wlr_box picker_tiles[NODE_WINDOWS];
 	struct wlr_scene_buffer *picker_preview[NODE_WINDOWS];
+	struct wlr_scene_rect *picker_attention[NODE_WINDOWS][ATTENTION_ROWS];
 	struct wlr_scene_tree *picker_focus_tree;
 	struct wlr_scene_rect *picker_focus_face,*picker_focus_marks[9];
 	struct wlr_scene_buffer *picker_focus_image[FLOW_GROUP_MAX];
@@ -218,6 +234,7 @@ struct nested {
 		struct wl_event_source *pid_source;
 		int pid_fd;
 		pid_t panel_pid;
+		struct panel_identity identity;
 		struct wl_resource *resource;
 		bool opening, pending, active;
 		uint64_t window, targets[NODE_WINDOWS];
@@ -236,14 +253,19 @@ struct nested {
 	} scene_glass[SCENE_GLASS_COUNT];
 	int fleet_margin;
 	struct wl_listener new_panel;
+	struct wlr_xdg_activation_v1 *activation;
+	struct wl_listener request_activate;
 	struct nested_seat *seat;
+	// Fcitx text input; its candidate popups sit above every other layer.
+	struct input_method_relay *input_method;
+	struct wlr_scene_tree *input_method_tree;
 	struct xdg_view *slots[NODE_WINDOWS], *drag, *focused;
 	int flow_offset, flow_low, flow_high;
 	int flow_slide_from, flow_slide_to, flow_slide_duration;
 	int64_t flow_slide_start;
 	bool flow_sliding;
 	struct {
-		bool active;
+		bool active, strip_only;
 		int64_t start;
 		double remaining, flow_from, strip_from;
 	} reorder;
@@ -376,6 +398,11 @@ struct xdg_view {
 	int reorder_x, reorder_y;
 	bool mapped, assigned, home_marker, minimized, focus_on_show;
 	bool catalogued, dialog;
+	char launch_token[33];
+	// Nonzero while the window asks for attention: its start order. The
+	// arrival sweep of its card started at attention_pulse (ms), or 0.
+	uint64_t attention;
+	int64_t attention_pulse;
 	struct xdg_view *dialog_parent;
 	struct wl_list dialog_link;
 	int slot;
@@ -617,9 +644,15 @@ static void panel_unmap(struct wl_listener *listener, void *data) {
 	}
 }
 
+static void map_pointer_detach(struct nested *);
+
 static void panel_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct shell_panel *panel = wl_container_of(listener, panel, destroy);
+	struct nested *wm = panel->wm;
+	// A Panel that closes its surface before its map pointer (a handoff)
+	// must not leave card menu, attention or picker state for the next one.
+	bool watched = !panel->paint_only && wm->map_pointer;
 	if (!panel->paint_only) {
 		if (panel == panel->wm->panel) screenshot_reset(panel->wm);
 		nested_seat_cancel_node_switch(panel->wm->seat);
@@ -644,6 +677,7 @@ static void panel_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&panel->destroy.link);
 	wl_list_remove(&panel->new_popup.link);
 	free(panel);
+	if (watched) map_pointer_detach(wm);
 }
 
 static void on_new_panel(struct wl_listener *listener, void *data) {
@@ -913,15 +947,28 @@ static bool preview_on_panel(struct nested *wm,struct xdg_view *view) {
 	return node_strip_active(wm) && i>=0 && i<wm->visible_count && wm->preview[i].id==view->id &&
 		wm->preview[i].painted_right>wm->preview[i].painted_left;
 }
+static bool attention_ready(const struct nested *wm) {
+	return wm->map_pointer && wl_resource_get_version(wm->map_pointer)>=
+		MOTHERSHIP_MAP_POINTER_V1_WINDOW_ATTENTION_SINCE_VERSION;
+}
 static void notify_window_overflow(struct nested *wm) {
 	if(!wm->map_pointer || wl_resource_get_version(wm->map_pointer)<12) return;
-	int hidden=0;
+	int hidden=0,marked=0;
 	if(picker_scope(wm))
 		for(int i=0;i<wm->visible_count;i++)
-			if(wm->slots[i] && !preview_on_panel(wm,wm->slots[i])) hidden++;
+			if(wm->slots[i] && !preview_on_panel(wm,wm->slots[i])) {
+				hidden++;
+				if(wm->slots[i]->attention) marked++;
+			}
 	if(hidden!=wm->last_window_overflow) {
 		wm->last_window_overflow=hidden;
 		mothership_map_pointer_v1_send_window_overflow(wm->map_pointer,hidden);
+	}
+	bool pulse=wm->attention_overflow_pulse && marked>0;
+	wm->attention_overflow_pulse=false;
+	if(attention_ready(wm) && (marked!=wm->last_overflow_attention || pulse)) {
+		wm->last_overflow_attention=marked;
+		mothership_map_pointer_v1_send_window_overflow_attention(wm->map_pointer,marked,pulse);
 	}
 }
 enum { STRIP_PITCH=SHELL_PREVIEW_PITCH, STRIP_LIFT_RESERVE=30, STRIP_HOVER_GROW=7, STRIP_HOVER_SPREAD=9 };
@@ -1222,8 +1269,93 @@ static int preview_mix(int from,int to,double progress) {
 	return from+(int)round((to-from)*progress);
 }
 
+static bool card_menu_ready(const struct nested *wm) {
+	return wm->map_pointer && wl_resource_get_version(wm->map_pointer)>=
+		MOTHERSHIP_MAP_POINTER_V1_STRIP_CARD_MENU_SINCE_VERSION;
+}
+
+// Open the shell's window actions menu for one card, or dismiss it with
+// NULL. Only the window ID, a resting box and its labels leave the WM.
+static void card_menu_send(struct nested *wm,struct xdg_view *view) {
+	if(!card_menu_ready(wm)) {wm->card_menu_id=0;wm->card_menu_lift=false;return;}
+	if(!view) {
+		if(!wm->card_menu_id) return;
+		wm->card_menu_id=0;
+		wm->card_menu_lift=false;
+		mothership_map_pointer_v1_send_strip_card_menu(wm->map_pointer,0,0,0,0,0,0,0,"","");
+		if(wm->output) wlr_output_schedule_frame(wm->output);
+		return;
+	}
+	struct wlr_box box={0};
+	for(int i=0;i<wm->picker_count;i++) if(wm->picker_ids[i]==view->id) box=wm->picker_tiles[i];
+	wm->card_menu_lift=box.width<=0 && preview_on_panel(wm,view);
+	if(box.width<=0) box=strip_rest_tile(wm,view,fmin(wm->strip_offset,strip_limit(wm)));
+	wm->card_menu_id=view->id;
+	mothership_map_pointer_v1_send_strip_card_menu(wm->map_pointer,view->id>>32,(uint32_t)view->id,
+		box.x,box.y,box.width,box.height,!wl_list_empty(&view->pin_link),
+		view->toplevel->title?view->toplevel->title:"",
+		view->toplevel->app_id?view->toplevel->app_id:"");
+	if(wm->output) wlr_output_schedule_frame(wm->output);
+}
+
+// The menu's window unmapped or left the active Node.
+static void card_menu_check(struct nested *wm) {
+	if(!wm->card_menu_id) return;
+	struct xdg_view *v=find_view(wm,wm->card_menu_id);
+	if(!v || !v->mapped || v->slot<0 || !picker_scope(wm)) card_menu_send(wm,NULL);
+}
+
+// A pinned card carries a small cyan 45° diamond in its lower-left corner:
+// rows of 7, 5, 3 and 1 px stacked about one center.
+static void strip_pin_mark(struct wlr_scene_rect *mark[4],const struct wlr_box *lane,
+		int x,int y,int w,int h,bool pinned) {
+	bool fits=pinned && w>=16 && h>=14;
+	for(int i=0;i<4;i++) {
+		if(!fits) {wlr_scene_node_set_enabled(&mark[i]->node,false);continue;}
+		strip_rect(mark[i],lane,x+6-(3-i),y+h-6-i,2*(3-i)+1,2*i+1);
+	}
+}
+
+// A marked card holds a solid amber 45° corner in its top-right; a new mark
+// first sends one amber band across the card. Both clip with the card at
+// the lane edges. Returns whether the sweep still needs frames.
+static const float attention_amber[3]={.97f,.69f,.34f};
+static void attention_ink(struct wlr_scene_rect *r,double alpha) {
+	const float ink[4]={attention_amber[0]*alpha,attention_amber[1]*alpha,attention_amber[2]*alpha,alpha};
+	wlr_scene_rect_set_color(r,ink);
+}
+static void attention_corner_paint(struct wlr_scene_rect *mark[ATTENTION_ROWS],const struct wlr_box *lane,
+		int x,int y,int w,int h,double alpha) {
+	struct attention_row rows[ATTENTION_ROWS];
+	int count=alpha>0?attention_corner(x,y,w,h,rows):0;
+	for(int i=0;i<ATTENTION_ROWS;i++) {
+		if(i>=count) {wlr_scene_node_set_enabled(&mark[i]->node,false);continue;}
+		attention_ink(mark[i],alpha);
+		strip_rect(mark[i],lane,rows[i].x,rows[i].y,rows[i].width,rows[i].height);
+	}
+}
+static bool strip_attention(struct nested *wm,int slot,struct xdg_view *v,int64_t ms,
+		int x,int y,int w,int h) {
+	__typeof__(wm->preview[0]) *p=&wm->preview[slot];
+	const struct wlr_box *lane=&wm->node_strip;
+	attention_corner_paint(p->attention,lane,x,y,w,h,p->attention_ink);
+	int left=0,right=0;
+	double ink=0;
+	bool sweeping=v->attention && v->attention_pulse && wm->strip_motion &&
+		attention_sweep(x,w,ms-v->attention_pulse,&left,&right,&ink);
+	if(!sweeping) v->attention_pulse=0;
+	if(!sweeping || right<=left) {
+		wlr_scene_node_set_enabled(&p->attention_sweep->node,false);
+		return sweeping;
+	}
+	attention_ink(p->attention_sweep,.42*ink);
+	strip_rect(p->attention_sweep,lane,left,y,right-left,h);
+	return true;
+}
+
 static void strip_draw(struct nested *wm,struct timespec now) {
 	notify_window_count(wm);
+	card_menu_check(wm);
 	if(!node_strip_active(wm)) {strip_clear(wm);notify_window_overflow(wm);return;}
 	int64_t ms=now.tv_sec*1000LL+now.tv_nsec/1000000;
 	picker_rail_frame(wm,ms);
@@ -1231,8 +1363,9 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 	int count=wm->visible_count,pitch=STRIP_PITCH,start=strip_origin(wm);
 	bool compact=strip_has_group(wm);
 	int hot=-10;
+	uint64_t hover=wm->card_menu_id && wm->card_menu_lift?wm->card_menu_id:wm->strip_hover;
 	if(!wm->stage_flight_count && !wm->group_grab.source)
-		for(int i=0;i<count;i++) if(wm->slots[i]->id==wm->strip_hover) {hot=i;break;}
+		for(int i=0;i<count;i++) if(wm->slots[i]->id==hover) {hot=i;break;}
 	bool moving=false;
 	double spread[NODE_WINDOWS]={0};
 	const double zoom=strip_hover_scale(wm),lift_spread=strip_hover_spread(wm);
@@ -1248,6 +1381,9 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			p->lift_start_ms=ms;
 			p->focus_ink=p->focus_from=p->focus_to=focus;
 			p->focus_start_ms=ms;
+			// Entering a Node shows existing marks steady, without fading in.
+			p->attention_ink=p->attention_from=p->attention_to=wm->slots[i]->attention!=0;
+			p->attention_start_ms=ms;
 		}
 		bool hovered=hot==i;
 		if(compact && hot>=0 && wm->slots[i]->group_id &&
@@ -1276,6 +1412,19 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			double eased=t*t*(3-2*t);
 			p->focus_ink=p->focus_from+(p->focus_to-p->focus_from)*eased;
 			moving|=t<1 && p->focus_from!=p->focus_to;
+		}
+		// A cleared mark fades with the focus-marker crossfade.
+		double marked=wm->slots[i]->attention!=0;
+		if(!wm->strip_motion) p->attention_ink=p->attention_from=p->attention_to=marked;
+		else {
+			if(p->attention_to!=marked) {
+				p->attention_from=p->attention_ink;
+				p->attention_to=marked;
+				p->attention_start_ms=ms;
+			}
+			double t=fmin(1,(ms-p->attention_start_ms)/(double)ATTENTION_FADE_MS);
+			p->attention_ink=p->attention_from+(p->attention_to-p->attention_from)*t*t*(3-2*t);
+			moving|=t<1 && p->attention_from!=p->attention_to;
 		}
 		// Increase the center distances faster than the width grows,
 		// so the visible gap increases in proportion to both neighbors.
@@ -1383,6 +1532,8 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			if(p->image->buffer)wlr_scene_buffer_set_buffer(p->image,NULL);
 			strip_rect(p->placeholder,lane,x+w/2-3,y+h/2-2,6,4);
 		}
+		strip_pin_mark(p->pin_mark,lane,x,y,w,h,!wl_list_empty(&v->pin_link));
+		moving|=strip_attention(wm,i,v,ms,x,y,w,h);
 	}
 	notify_window_overflow(wm);
 	if(moving) wlr_output_schedule_frame(wm->output);
@@ -1405,6 +1556,7 @@ static void picker_draw(struct nested *wm) {
 			surface->current.width<=0 || surface->current.height<=0 || preview_on_panel(wm,v)) {
 			wlr_scene_node_set_enabled(&image->node,false);
 			if(image->buffer) wlr_scene_buffer_set_buffer(image,NULL);
+			attention_corner_paint(wm->picker_attention[i],box,0,0,0,0,0);
 			continue;
 		}
 		double ratio=(double)surface->current.width/surface->current.height;
@@ -1412,6 +1564,9 @@ static void picker_draw(struct nested *wm) {
 		int h=(int)fmax(1,fmin(box->height,box->width/ratio));
 		strip_image(image,v,box,
 			box->x+(box->width-w)/2,box->y+(box->height-h)/2,w,h);
+		// The grid shows a hidden window's mark steady on its tile.
+		attention_corner_paint(wm->picker_attention[i],box,
+			box->x+(box->width-w)/2,box->y+(box->height-h)/2,w,h,v->attention?1:0);
 	}
 }
 
@@ -1961,6 +2116,63 @@ static struct xdg_view *dialog_owner(struct xdg_view *view) {
 	return view && view->mapped ? view : NULL;
 }
 
+// --- Window attention ----------------------------------------------------
+// One flag per live window, beside focus and mapping. A request never moves
+// focus; keyboard focus by any path clears the flag, unmap removes it. Only
+// the window ID and state reach the shell.
+static void attention_send(struct nested *wm,const struct xdg_view *view) {
+	if(attention_ready(wm))
+		mothership_map_pointer_v1_send_window_attention(wm->map_pointer,view->id>>32,(uint32_t)view->id,view->attention!=0);
+}
+
+static void attention_mark(struct nested *wm,struct xdg_view *view) {
+	view=dialog_owner(view);
+	if(!view || view->attention || view==wm->focused || wm->cleaning) return;
+	view->attention=++wm->attention_order;
+	bool in_lane=view->slot>=0 && picker_scope(wm) && node_strip_active(wm);
+	enum attention_pulse pulse=attention_pulse_for(in_lane,preview_on_panel(wm,view),
+		wm->strip_motion,wm->attention_quiet);
+	view->attention_pulse=pulse==ATTENTION_PULSE_CARD?group_ms():0;
+	if(pulse==ATTENTION_PULSE_OVERFLOW) wm->attention_overflow_pulse=true;
+	attention_send(wm,view);
+	if(wm->output) wlr_output_schedule_frame(wm->output);
+}
+
+static void attention_clear(struct nested *wm,struct xdg_view *view) {
+	if(!view->attention) return;
+	view->attention=0;
+	view->attention_pulse=0;
+	if(wm->cleaning) return;
+	attention_send(wm,view);
+	if(wm->output) wlr_output_schedule_frame(wm->output);
+}
+
+// The seat gave this surface keyboard focus.
+static void attention_focus(void *data,struct wlr_surface *surface) {
+	struct nested *wm=data;
+	struct xdg_view *view;
+	wl_list_for_each(view,&wm->views,link) {
+		if(view->toplevel->base->surface!=surface) continue;
+		struct xdg_view *owner=dialog_owner(view);
+		if(owner) attention_clear(wm,owner);
+		return;
+	}
+}
+
+// A watching shell receives the current marks oldest first.
+static void attention_replay(struct nested *wm) {
+	wm->last_overflow_attention=-1;
+	if(!attention_ready(wm)) return;
+	for(uint64_t after=0;;) {
+		struct xdg_view *next=NULL,*view;
+		wl_list_for_each(view,&wm->views,link)
+			if(view->attention>after && (!next || view->attention<next->attention)) next=view;
+		if(!next) return;
+		attention_send(wm,next);
+		after=next->attention;
+	}
+}
+
 static bool place_dialogs(struct nested *wm) {
 	if (wm->cleaning || wl_list_empty(&wm->dialogs)) return false;
 	int width=wm->parent_window.width;
@@ -2023,6 +2235,9 @@ static struct nested_hit hit_view(void *data, double x, double y) {
 	if (wm->cleaning || wm->output == NULL) {
 		return hit;
 	}
+	// A candidate popup takes pointer input but never focus.
+	hit.surface = input_method_relay_popup_at(wm->input_method, x, y, &hit.x, &hit.y);
+	if (hit.surface) return hit;
 	// Wallpaper, HUD and the Node switcher are paint-only. Never hit-test their trees, even
 	// before a client can commit its empty Wayland input region.
 	struct wlr_scene_node *node = wlr_scene_node_at(&wm->shell_tree->node,
@@ -2478,20 +2693,28 @@ static void screenshot_pid_cleanup(struct nested *wm) {
 	}
 }
 
+// The launcher keeps this pipe open and sends a new line when it replaces
+// the Panel. Only the latest Panel passes authenticated_panel.
 static int screenshot_read_pid(int fd, uint32_t mask, void *data) {
 	(void)mask;
 	struct nested *wm = data;
-	char value[32];
+	char value[64];
 	ssize_t n;
-	do n = read(fd, value, sizeof(value) - 1); while (n < 0 && errno == EINTR);
+	do n = read(fd, value, sizeof(value)); while (n < 0 && errno == EINTR);
 	if (n < 0 && errno == EAGAIN) return 0;
 	if (n > 0) {
-		value[n] = '\0';
-		char *end;
-		long pid = strtol(value, &end, 10);
-		if (pid > 0 && pid <= INT_MAX && end == value + n - 1 && *end == '\n')
+		pid_t pid = panel_identity_feed(&wm->screenshot.identity, value, (size_t)n);
+		if (pid > 0) {
 			wm->screenshot.panel_pid = pid;
+			screenshot_auth_result(wm);
+		}
+		if (wm->screenshot.identity.input_method_changed) {
+			wm->screenshot.identity.input_method_changed = false;
+			input_method_relay_authorize(wm->input_method, wm->screenshot.identity.input_method);
+		}
+		return 0;
 	}
+	// The launcher closed the pipe; keep the last Panel it named.
 	screenshot_pid_cleanup(wm);
 	screenshot_auth_result(wm);
 	return 0;
@@ -2512,6 +2735,33 @@ static void screenshot_watch_pid(struct nested *wm, struct wl_event_loop *loop) 
 	if (!wm->screenshot.pid_source) screenshot_pid_cleanup(wm);
 }
 
+// Fcitx may bind its globals before the launcher's line is read.
+static void input_method_refresh(void *data) {
+	struct nested *wm = data;
+	if (wm->screenshot.pid_source) screenshot_read_pid(wm->screenshot.pid_fd, 0, wm);
+}
+
+// A focused app window's or the Panel's surface origin in layout px. Live
+// windows are never scaled, so the caret maps one to one.
+static bool input_method_place_surface(void *data, struct wlr_surface *surface,
+		int *x, int *y, struct wlr_box *output) {
+	struct nested *wm = data;
+	if (!wm->output || wm->cleaning) return false;
+	*output = (struct wlr_box){0, 0, wm->parent_window.width, wm->parent_window.height};
+	struct wlr_xdg_surface *xdg = wlr_xdg_surface_try_from_wlr_surface(surface);
+	if (xdg && xdg->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL && xdg->data) {
+		// The popup tree starts at the window geometry.
+		struct wlr_scene_tree *popups = xdg->data;
+		if (!wlr_scene_node_coords(&popups->node, x, y)) return false;
+		*x -= xdg->geometry.x;
+		*y -= xdg->geometry.y;
+		return true;
+	}
+	if (wm->panel && wm->panel->layer->surface == surface)
+		return wlr_scene_node_coords(&wm->panel->scene->tree->node, x, y);
+	return false;
+}
+
 static void screenshot_auth(struct wl_client *client, struct wl_resource *resource) {
 	(void)client;
 	struct nested *wm = wl_resource_get_user_data(resource);
@@ -2520,7 +2770,8 @@ static void screenshot_auth(struct wl_client *client, struct wl_resource *resour
 		return;
 	}
 	wm->screenshot.resource = resource;
-	if (!wm->screenshot.pid_source) screenshot_auth_result(wm);
+	// A replacement Panel may ask before its PID line has been read.
+	if (!wm->screenshot.pid_source || screenshot_allowed(wm, resource)) screenshot_auth_result(wm);
 }
 
 static void screenshot_begin(struct wl_client *client, struct wl_resource *resource) {
@@ -2670,6 +2921,7 @@ static void map_pointer_watch(struct wl_client *client, struct wl_resource *reso
 	if (!wm->map_pointer && wm->panel && wm->panel->layer->surface->resource==surface) {
 		wm->map_pointer=resource;
 		pin_replay(wm);
+		attention_replay(wm);
 		pip_home_event(wm);
 		if(wm->focused) place_view(wm->focused);
 		wm->last_window_count=wm->last_window_overflow=-1;
@@ -2907,6 +3159,13 @@ static void map_pointer_close_home_window(struct wl_client *client,struct wl_res
 	request_window_close(view);
 }
 
+static void map_pointer_card_menu(struct wl_client *,struct wl_resource *,uint32_t,uint32_t);
+static void map_pointer_close_node_window(struct wl_client *,struct wl_resource *,uint32_t,uint32_t);
+static void map_pointer_set_window_pin(struct wl_client *,struct wl_resource *,uint32_t,uint32_t,uint32_t);
+static void map_pointer_mark_window_attention(struct wl_client *,struct wl_resource *,uint32_t,uint32_t);
+static void map_pointer_set_attention_quiet(struct wl_client *,struct wl_resource *,uint32_t);
+static void map_pointer_window_action(struct wl_client *,struct wl_resource *,uint32_t,uint32_t,uint32_t,uint32_t);
+
 static void map_pointer_group_action(struct wl_client *,struct wl_resource *,
 	uint32_t,uint32_t,uint32_t,int32_t,int32_t,int32_t);
 static void set_pip_home_cover(struct wl_client *client,struct wl_resource *res,uint32_t covered) {
@@ -2941,7 +3200,43 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.window_list=map_pointer_window_list,
 	.set_pin_map_layout=map_pointer_set_pin_layout,.set_home_preview=map_pointer_set_home_preview,
 	.close_home_window=map_pointer_close_home_window,.set_pip_home_cover=set_pip_home_cover,
+	.card_menu=map_pointer_card_menu,.close_node_window=map_pointer_close_node_window,
+	.set_window_pin=map_pointer_set_window_pin,
+	.mark_window_attention=map_pointer_mark_window_attention,
+	.set_attention_quiet=map_pointer_set_attention_quiet,
+	.window_action=map_pointer_window_action,
 };
+
+// Reset the Panel-only state the map pointer carried. A replacement Panel
+// gets pins, attention marks and counts again from map_pointer_watch.
+static void map_pointer_detach(struct nested *wm) {
+	wm->pip_home_covered=false;
+	wm->home_close_id=0;
+	wm->card_menu_id=0;
+	wm->card_menu_lift=false;
+	wm->attention_quiet=wm->attention_overflow_pulse=false;
+	pin_reset_layout(wm);
+	nested_seat_cancel_node_switch(wm->seat);
+	bool glass_was_active=false;
+	for(unsigned i=0;i<SCENE_GLASS_COUNT;i++) {
+		glass_was_active|=wm->scene_glass[i].alpha>0;
+		wm->scene_glass[i].alpha=0;
+	}
+	if(glass_was_active && wm->output) wlr_output_schedule_frame(wm->output);
+	wm->display_request.pending=false;
+	wm->picker_count=wm->cycle_count=0;
+	wm->picker_keyboard=false;
+	picker_focus_clear(wm);
+	picker_draw(wm);
+	wm->video_frost_requested=false;
+	wm->video_frost_tray=MAP_TRAY_HIDDEN;
+	wm->node_strip=(struct wlr_box){0};
+	strip_clear(wm);
+	video_frost_hide(wm->video_frost);
+	wm->map_aim_enabled=wm->map_aim_valid=false;
+	wm->fleet_input_enabled=false;
+	nested_seat_cancel_map_pointer(wm->seat);
+}
 
 static void map_pointer_gone(struct wl_resource *resource) {
 	struct nested *wm=wl_resource_get_user_data(resource);
@@ -2951,29 +3246,7 @@ static void map_pointer_gone(struct wl_resource *resource) {
 	}
 	if(wm->map_pointer==resource) {
 		wm->map_pointer=NULL;
-		wm->pip_home_covered=false;
-		wm->home_close_id=0;
-		pin_reset_layout(wm);
-		nested_seat_cancel_node_switch(wm->seat);
-		bool glass_was_active=false;
-		for(unsigned i=0;i<SCENE_GLASS_COUNT;i++) {
-			glass_was_active|=wm->scene_glass[i].alpha>0;
-			wm->scene_glass[i].alpha=0;
-		}
-		if(glass_was_active && wm->output) wlr_output_schedule_frame(wm->output);
-		wm->display_request.pending=false;
-		wm->picker_count=wm->cycle_count=0;
-		wm->picker_keyboard=false;
-		picker_focus_clear(wm);
-		picker_draw(wm);
-		wm->video_frost_requested=false;
-		wm->video_frost_tray=MAP_TRAY_HIDDEN;
-		wm->node_strip=(struct wlr_box){0};
-		strip_clear(wm);
-		video_frost_hide(wm->video_frost);
-		wm->map_aim_enabled=wm->map_aim_valid=false;
-		wm->fleet_input_enabled=false;
-		nested_seat_cancel_map_pointer(wm->seat);
+		map_pointer_detach(wm);
 	}
 }
 
@@ -3387,11 +3660,11 @@ static void pin_forget(struct nested *wm,struct xdg_view *view) {
 	if(wm->output) wlr_output_schedule_frame(wm->output);
 }
 
-static bool pin_toggle(void *data,struct wlr_surface *surface) {
-	struct nested *wm=data;
-	struct xdg_view *view=wm->focused;
-	if(!view || view->toplevel->base->surface!=surface || !node_view(wm) || !pin_ready(wm)) return false;
-	if(!wl_list_empty(&view->pin_link)) {
+// Meta+P and the card menu share these rules: membership, the one-time
+// addition notice and the frame stripes follow the window, not focus.
+static bool pin_set(struct nested *wm,struct xdg_view *view,bool pinned) {
+	if(pinned==!wl_list_empty(&view->pin_link)) return false;
+	if(!pinned) {
 		pin_forget(wm,view);
 	} else {
 		wl_list_insert(&wm->pin.windows,&view->pin_link);
@@ -3402,6 +3675,95 @@ static bool pin_toggle(void *data,struct wlr_surface *surface) {
 	}
 	place_view(view);
 	wlr_output_schedule_frame(wm->output);
+	return true;
+}
+
+static bool pin_toggle(void *data,struct wlr_surface *surface) {
+	struct nested *wm=data;
+	struct xdg_view *view=wm->focused;
+	if(!view || view->toplevel->base->surface!=surface || !node_view(wm) || !pin_ready(wm)) return false;
+	pin_set(wm,view,wl_list_empty(&view->pin_link));
+	return true;
+}
+
+// --- Card actions on the Node preview lane ----------------------------
+// The WM resolves the card; the shell's menu names a window ID back.
+static struct xdg_view *card_menu_view(struct nested *wm,uint32_t hi,uint32_t lo) {
+	uint64_t id=((uint64_t)hi<<32)|lo;
+	struct xdg_view *view=id?find_view(wm,id):NULL;
+	if(!view || !view->mapped || view->dialog || view->slot<0 || !picker_scope(wm)) return NULL;
+	return view;
+}
+
+static void map_pointer_card_menu(struct wl_client *client,struct wl_resource *resource,
+		uint32_t hi,uint32_t lo) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(wm->map_pointer!=resource) return;
+	if(!hi && !lo) {
+		if(!wm->card_menu_id) return;
+		wm->card_menu_id=0;
+		wm->card_menu_lift=false;
+		if(wm->output) wlr_output_schedule_frame(wm->output);
+		return;
+	}
+	struct xdg_view *view=card_menu_view(wm,hi,lo);
+	if(view && !wm->picker_keyboard && node_strip_active(wm)) card_menu_send(wm,view);
+}
+
+static void map_pointer_close_node_window(struct wl_client *client,struct wl_resource *resource,
+		uint32_t hi,uint32_t lo) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!authenticated_panel(wm,resource)) return;
+	struct xdg_view *view=card_menu_view(wm,hi,lo);
+	if(view) request_window_close(view);
+}
+
+static void map_pointer_set_window_pin(struct wl_client *client,struct wl_resource *resource,
+		uint32_t hi,uint32_t lo,uint32_t pinned) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(wm->map_pointer!=resource || !pin_ready(wm) || !node_view(wm)) return;
+	struct xdg_view *view=card_menu_view(wm,hi,lo);
+	if(view) pin_set(wm,view,pinned!=0);
+}
+
+// The Panel resolved one app notification to exactly this window.
+static void map_pointer_mark_window_attention(struct wl_client *client,struct wl_resource *resource,
+		uint32_t hi,uint32_t lo) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!authenticated_panel(wm,resource)) return;
+	uint64_t id=((uint64_t)hi<<32)|lo;
+	struct xdg_view *view=id?find_view(wm,id):NULL;
+	if(view && view->mapped) attention_mark(wm,view);
+}
+
+static void map_pointer_set_attention_quiet(struct wl_client *client,struct wl_resource *resource,uint32_t quiet) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(wm->map_pointer==resource) wm->attention_quiet=quiet!=0;
+}
+
+// Middle and secondary clicks on a lane card: the seat reports the press
+// and release; only a still release over the same card acts.
+static bool card_button(void *data,uint32_t button,bool pressed,struct nested_hit hit,double x,double y) {
+	struct nested *wm=data;
+	struct xdg_view *view=hit.tray?hit.handle:NULL;
+	if(pressed) {
+		if(!view || !view->mapped || (button==BTN_RIGHT && !card_menu_ready(wm))) return false;
+		wm->card_press.id=view->id;
+		wm->card_press.x=x;
+		wm->card_press.y=y;
+		return true;
+	}
+	uint64_t id=wm->card_press.id;
+	bool still=fabs(x-wm->card_press.x)<6 && fabs(y-wm->card_press.y)<6;
+	wm->card_press.id=0;
+	if(!view || view->id!=id || !still || !view->mapped || view->slot<0) return true;
+	if(button==BTN_MIDDLE) request_window_close(view);
+	else card_menu_send(wm,view);
 	return true;
 }
 
@@ -3793,7 +4155,7 @@ static unsigned decorate_frames(struct nested *wm) {
 		struct rect r=is_stage(wm)?stage_bounds(wm):view->flow_unit;
 		if(is_flow(wm)) {
 			int offset=wm->flow_offset;
-			if(wm->reorder.active)
+			if(wm->reorder.active && !wm->reorder.strip_only)
 				offset+=(int)round((wm->reorder.flow_from-offset)*wm->reorder.remaining);
 			if(flow_vertical(wm->layout,output.width,output.height))r.y+=offset;
 			else r.x+=offset;
@@ -4094,6 +4456,42 @@ static void project_ordered_view(struct xdg_view *slots[NODE_WINDOWS],int *count
 	slots[i]=view;
 }
 
+// When windows leave the active Node, the remaining lane cards slide into
+// place on the reorder ease instead of jumping. Each preview tile keeps the
+// state of its own window, as in a swap.
+struct strip_departure { uint64_t ids[NODE_WINDOWS]; int count; };
+static struct strip_departure strip_departure_begin(struct nested *wm) {
+	struct strip_departure d={0};
+	if(!wm->strip_motion || !node_strip_active(wm) || wm->reorder.active) return d;
+	for(int i=0;i<wm->visible_count;i++) d.ids[i]=wm->preview[i].id;
+	d.count=wm->visible_count;
+	return d;
+}
+static void strip_departure_finish(struct nested *wm,const struct strip_departure *d) {
+	int count=wm->visible_count,from[NODE_WINDOWS];
+	uint64_t ids[NODE_WINDOWS];
+	for(int i=0;i<count;i++) ids[i]=wm->slots[i]->id;
+	if(!node_strip_active(wm) || !flow_order_departure(d->ids,d->count,ids,count,from)) return;
+	__typeof__(wm->preview[0]) next[NODE_WINDOWS];
+	bool used[NODE_WINDOWS]={0};
+	for(int i=0;i<count;i++) {
+		next[i]=wm->preview[from[i]];
+		used[from[i]]=true;
+	}
+	for(int i=0,k=count;i<NODE_WINDOWS;i++) if(!used[i]) next[k++]=wm->preview[i];
+	memcpy(wm->preview,next,sizeof(next));
+	for(int i=0;i<NODE_WINDOWS;i++)
+		wlr_scene_node_raise_to_top(&wm->preview[i].ring->node.parent->node);
+	for(int i=0;i<count;i++) {
+		wm->preview[i].reorder_from=wm->preview[i].painted;
+		wm->slots[i]->reorder_x=wm->slots[i]->reorder_y=0;
+	}
+	wm->reorder=(__typeof__(wm->reorder)){
+		.active=true,.strip_only=true,.start=-1,.remaining=1,.flow_from=wm->flow_offset,.strip_from=wm->strip_offset,
+	};
+	if(wm->output) wlr_output_schedule_frame(wm->output);
+}
+
 static void project_home(struct nested *wm,bool recenter) {
 	if(!wm->default_node_active) { clear_slots(wm); return; }
 	struct xdg_view *next[NODE_WINDOWS]={0},*view,*previous=wm->focused;
@@ -4109,6 +4507,7 @@ static void project_home(struct nested *wm,bool recenter) {
 		if(recenter) present_node(wm,true,0);
 		return;
 	}
+	struct strip_departure departure=strip_departure_begin(wm);
 	clear_slots(wm);
 	wm->visible_count=count;
 	for(int i=0;i<count;++i) {
@@ -4121,6 +4520,7 @@ static void project_home(struct nested *wm,bool recenter) {
 			break;
 		}
 	present_node(wm,recenter,previous && previous->slot<0?group:0);
+	strip_departure_finish(wm,&departure);
 }
 
 static void refresh_home(struct nested *wm) {
@@ -4228,6 +4628,7 @@ static void reset_node_geometry(struct xdg_view *view) {
 static void project_named(struct nested *wm, const struct domain_member members[NODE_WINDOWS],bool recenter) {
 	struct xdg_view *previous=wm->focused;
 	uint64_t group=previous?previous->group_id:0;
+	struct strip_departure departure=strip_departure_begin(wm);
 	clear_slots(wm);
 	if (members != wm->members) {
 		memcpy(wm->members, members, sizeof(wm->members));
@@ -4250,6 +4651,7 @@ static void project_named(struct nested *wm, const struct domain_member members[
 	}
 	for(int i=0;i<wm->visible_count;i++) wm->slots[i]->slot=i;
 	present_node(wm,recenter,previous && previous->slot<0?group:0);
+	strip_departure_finish(wm,&departure);
 }
 
 // Rank one requested window first before a view is projected, so the
@@ -4785,23 +5187,31 @@ static void request_window_close(struct xdg_view *view) {
 	wlr_xdg_toplevel_send_close(view->toplevel);
 }
 
+static bool close_active_dialog(struct nested *wm,struct wlr_surface *surface) {
+	struct wlr_surface *target=dialog_keyboard_target(wm,surface);
+	if(target==surface) return false;
+	wlr_xdg_toplevel_send_close(wlr_xdg_toplevel_try_from_wlr_surface(target));
+	return true;
+}
+
+static struct xdg_view *projected_view_for_surface(struct nested *wm,struct wlr_surface *surface) {
+	if(!surface || !surface->mapped) return NULL;
+	for(int i=0;i<wm->visible_count;i++) {
+		struct xdg_view *view=wm->slots[i];
+		if(view && view->toplevel->base->surface==surface) return view;
+	}
+	return NULL;
+}
+
 static bool close_focused_window(void *data,struct wlr_surface *surface) {
 	struct nested *wm=data;
 	if(wm->revealing || (wm->panel && wm->panel->wants_keyboard) || wm->picker_keyboard ||
 		(!wm->default_node_active && (!wm->domain_active || wm->home_active))) return false;
-	struct wlr_surface *target=dialog_keyboard_target(wm,surface);
-	if (target!=surface) {
-		wlr_xdg_toplevel_send_close(wlr_xdg_toplevel_try_from_wlr_surface(target));
-		return true;
-	}
-	for(int i=0;i<wm->visible_count;i++) {
-		struct xdg_view *view=wm->slots[i];
-		if(view && view->toplevel->base->surface==surface && surface->mapped) {
-			request_window_close(view);
-			return true;
-		}
-	}
-	return false;
+	if(close_active_dialog(wm,surface)) return true;
+	struct xdg_view *view=projected_view_for_surface(wm,surface);
+	if(!view) return false;
+	request_window_close(view);
+	return true;
 }
 
 static struct xdg_view *reorder_neighbor(struct nested *wm,struct xdg_view *view,
@@ -4853,7 +5263,7 @@ static void swap_flow_views(struct nested *wm,struct xdg_view *view,struct xdg_v
 	for(int i=0;i<wm->visible_count;i++) from[i]=wm->slots[i]->placement;
 	double flow_from=wm->flow_offset, strip_from=wm->strip_offset;
 	if(wm->reorder.active) {
-		flow_from+=(wm->reorder.flow_from-flow_from)*wm->reorder.remaining;
+		if(!wm->reorder.strip_only) flow_from+=(wm->reorder.flow_from-flow_from)*wm->reorder.remaining;
 		strip_from+=(wm->reorder.strip_from-strip_from)*wm->reorder.remaining;
 	}
 	int a=view->slot,b=neighbor->slot;
@@ -4902,18 +5312,27 @@ static void swap_flow_views(struct nested *wm,struct xdg_view *view,struct xdg_v
 	wlr_output_schedule_frame(wm->output);
 }
 
+static enum mothership_map_pointer_v1_window_action_status reorder_view(struct nested *wm,
+		struct xdg_view *view,bool vertical,int direction) {
+	if(!wm->output || !group_visible(view) || wm->drag || wm->group_grab.source ||
+		wm->group_join.id || wm->maximize.view || wm->mode_slide_view)
+		return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_UNAVAILABLE;
+	for(int i=0;i<FLOW_GROUP_MAX;i++) if(wm->tray_flight[i].id)
+		return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_UNAVAILABLE;
+	struct xdg_view *neighbor=reorder_neighbor(wm,view,vertical,direction);
+	if(!neighbor) return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_NO_CHANGE;
+	swap_flow_views(wm,view,neighbor);
+	return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_APPLIED;
+}
+
 static bool reorder_focused_window(void *data,struct wlr_surface *surface,uint32_t key) {
 	struct nested *wm=data;
 	struct xdg_view *view=wm->focused;
 	if(!picker_scope(wm) || !is_flow(wm) || !view || view->toplevel->base->surface!=surface ||
 		(wm->panel && wm->panel->wants_keyboard) || wm->picker_count || wm->picker_keyboard) return false;
-	if(!wm->output || !group_visible(view) || wm->drag || wm->group_grab.source ||
-		wm->group_join.id || wm->maximize.view || wm->mode_slide_view) return true;
-	for(int i=0;i<FLOW_GROUP_MAX;i++) if(wm->tray_flight[i].id) return true;
 	bool vertical=key==KEY_UP || key==KEY_DOWN;
 	int direction=key==KEY_UP || key==KEY_LEFT?-1:1;
-	struct xdg_view *neighbor=reorder_neighbor(wm,view,vertical,direction);
-	if(neighbor) swap_flow_views(wm,view,neighbor);
+	reorder_view(wm,view,vertical,direction);
 	return true;
 }
 
@@ -4944,15 +5363,15 @@ static void map_pointer_window_list(struct wl_client *client,struct wl_resource 
 	mothership_map_pointer_v1_send_window_list_end(resource,serial);
 }
 
-static void request_view_minimize(struct xdg_view *,bool);
-static void set_view_maximized(struct xdg_view *v,bool maximized) {
+static bool request_view_minimize(struct xdg_view *,bool);
+static bool set_view_maximized(struct xdg_view *v,bool maximized) {
 	struct nested *wm=v->wm;
 	if(wm->cleaning || wm->revealing || (!is_flow(wm) && !is_stage(wm)) || v->slot<0 ||
 			!v->mapped || v->minimized ||
-			(!v->frame->node.enabled && wm->maximize.view!=v)) return;
+			(!v->frame->node.enabled && wm->maximize.view!=v)) return false;
 	struct xdg_view *group[FLOW_GROUP_MAX];
 	if(group_members(wm,v,group,true)>=2) {
-		if(v->group_maximized==maximized)return;
+		if(v->group_maximized==maximized)return false;
 		resize_cancel(wm);
 		flow_reorder_finish(wm);
 		tray_flights_clear(wm);
@@ -4964,9 +5383,9 @@ static void set_view_maximized(struct xdg_view *v,bool maximized) {
 		if(is_stage(wm))present_stage(wm);
 		nested_seat_switch(wm->seat,surface);
 		wlr_output_schedule_frame(wm->output);
-		return;
+		return true;
 	}
-	if(!is_flow(wm) || v->maximized==maximized)return;
+	if(!is_flow(wm) || v->maximized==maximized)return false;
 	v->group_maximized=false;
 
 	if(wm->maximize.view!=v) {
@@ -4990,6 +5409,25 @@ static void set_view_maximized(struct xdg_view *v,bool maximized) {
 	}
 	wlr_output_schedule_frame(wm->output);
 	nested_seat_switch(wm->seat,surface);
+	return true;
+}
+
+static bool toggle_view_float(struct nested *wm,struct xdg_view *view) {
+	if(!is_flow(wm) || view->maximized) return false;
+	struct xdg_view *group[FLOW_GROUP_MAX];
+	if(group_members(wm,view,group,true)>=2) return false;
+	struct rect previous=view->placement;
+	mode_slide_finish(wm);
+	view->flowed_out=!view->flowed_out;
+	if(view->flowed_out && !view->floating.width)
+		view->floating=float_rect(view->placement,wm->parent_window.width,wm->parent_window.height);
+	arrange_flow(wm,view->flowed_out?NULL:view);
+	struct wlr_surface *surface=view->toplevel->base->surface;
+	remember_focus(wm,surface);
+	wm->flow_sliding=false;
+	mode_slide_begin(wm,view,previous);
+	nested_seat_switch(wm->seat,surface);
+	return true;
 }
 
 static void activate_chrome(void *data,struct nested_hit hit) {
@@ -5010,21 +5448,79 @@ static void activate_chrome(void *data,struct nested_hit hit) {
 	if(hit.chrome_action==WINDOW_CHROME_MINIMIZE) {request_view_minimize(v,false);return;}
 	if(hit.chrome_action==WINDOW_CHROME_MAXIMIZE) {set_view_maximized(v,!v->configured_maximized);return;}
 
-	bool slide=hit.chrome_action==WINDOW_CHROME_FLOAT && is_flow(wm) && !v->maximized;
-	struct rect previous=v->placement;
-	if(slide) {
-		mode_slide_finish(wm);
-		v->flowed_out=!v->flowed_out;
-		if(v->flowed_out && !v->floating.width)
-			v->floating=float_rect(v->placement,wm->parent_window.width,wm->parent_window.height);
-		arrange_flow(wm,v->flowed_out?NULL:v);
-	}
+	if(hit.chrome_action==WINDOW_CHROME_FLOAT && toggle_view_float(wm,v)) return;
 	remember_focus(wm,hit.toplevel);
-	if(slide) {
-		wm->flow_sliding=false;
-		mode_slide_begin(wm,v,previous);
-	}
 	nested_seat_switch(wm->seat,hit.toplevel);
+}
+
+static enum mothership_map_pointer_v1_window_action_status apply_window_action(
+		struct nested *wm,uint64_t id,uint32_t action) {
+	// The Panel may own keyboard focus while Slash or the card menu is
+	// open. Resolve the app in the settled projection, independent of that grab.
+	if(wm->cleaning || !wm->output || !picker_scope(wm) || wm->screenshot.opening ||
+			wm->screenshot.pending || wm->screenshot.active || wm->drag || wm->resize.view ||
+			wm->resize.divider!=GROUP_DIVIDER_NONE || wm->group_grab.source || wm->pin.grabbed_id)
+		return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_UNAVAILABLE;
+	struct xdg_view *view=id?find_view(wm,id):
+		projected_view_for_surface(wm,nested_seat_selected_surface(wm->seat));
+	if(!view || !view->mapped || view->dialog || view->slot<0)
+		return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_STALE_TARGET;
+	bool changed;
+	switch(action) {
+	case MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_CLOSE:
+		if(id || !close_active_dialog(wm,view->toplevel->base->surface))
+			request_window_close(view);
+		break;
+	case MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_MINIMIZE:
+	case MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_MINIMIZE_GROUP:
+		if(view->minimized) return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_NO_CHANGE;
+		if(!request_view_minimize(view,action==MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_MINIMIZE_GROUP))
+			return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_UNAVAILABLE;
+		break;
+	case MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_RESTORE:
+		if(!view->minimized) return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_NO_CHANGE;
+		strip_focus_view(wm,view);
+		break;
+	case MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_TOGGLE_MAXIMIZE:
+		if(!set_view_maximized(view,!view->configured_maximized))
+			return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_UNAVAILABLE;
+		break;
+	case MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_TOGGLE_FLOAT:
+		if(view->minimized || !view->frame->node.enabled || !toggle_view_float(wm,view))
+			return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_UNAVAILABLE;
+		break;
+	case MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_PIN:
+	case MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_UNPIN:
+		if(!pin_ready(wm)) return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_UNAVAILABLE;
+		changed=pin_set(wm,view,action==MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_PIN);
+		if(!changed) return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_NO_CHANGE;
+		break;
+	case MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_REORDER_LEFT:
+	case MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_REORDER_RIGHT:
+	case MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_REORDER_UP:
+	case MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_REORDER_DOWN:
+		if(!is_flow(wm) || wm->picker_count || wm->picker_keyboard)
+			return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_UNAVAILABLE;
+		return reorder_view(wm,view,
+			action==MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_REORDER_UP ||
+				action==MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_REORDER_DOWN,
+			action==MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_REORDER_UP ||
+				action==MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_REORDER_LEFT ? -1 : 1);
+	default:
+		return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_UNAVAILABLE;
+	}
+	return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_APPLIED;
+}
+
+static void map_pointer_window_action(struct wl_client *client,struct wl_resource *resource,
+		uint32_t serial,uint32_t hi,uint32_t lo,uint32_t action) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!serial) return;
+	uint64_t id=((uint64_t)hi<<32)|lo;
+	enum mothership_map_pointer_v1_window_action_status status=authenticated_panel(wm,resource)?
+		apply_window_action(wm,id,action):MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_UNAVAILABLE;
+	mothership_map_pointer_v1_send_window_action_result(resource,serial,status);
 }
 
 static struct wlr_surface *node_panel_key(void *data,uint32_t key) {
@@ -5040,6 +5536,12 @@ static struct wlr_surface *node_panel_key(void *data,uint32_t key) {
 		else if(key==KEY_N &&
 			wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_NODE_NOTIFICATIONS_SINCE_VERSION)
 			mothership_map_pointer_v1_send_node_notifications(wm->map_pointer);
+		else if(key==KEY_M) {
+			struct xdg_view *view=wm->focused;
+			if(!card_menu_ready(wm) || !view || !view->mapped || view->slot<0 ||
+					wm->picker_count || wm->picker_keyboard || !node_strip_active(wm)) return NULL;
+			card_menu_send(wm,view);
+		}
 		else if(key==KEY_SLASH &&
 			wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_NODE_SLASH_SINCE_VERSION)
 			mothership_map_pointer_v1_send_node_slash(wm->map_pointer);
@@ -5098,6 +5600,46 @@ static void select_projection(struct nested *wm) {
 	refresh_blank_shell(wm);
 }
 
+struct tracked_launch {
+	uint64_t after;
+	struct wl_listener destroy;
+};
+
+static void launch_token_destroyed(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct tracked_launch *launch = wl_container_of(listener, launch, destroy);
+	wl_list_remove(&listener->link);
+	free(launch);
+}
+
+// A tracked launch token keeps its catalogue behavior. Any other valid
+// request marks the window for attention; focus never moves.
+static void on_launch_activation(struct wl_listener *listener, void *data) {
+	struct nested *wm = wl_container_of(listener, wm, request_activate);
+	struct wlr_xdg_activation_v1_request_activate_event *event = data;
+	const struct tracked_launch *launch = event->token->data;
+	struct wlr_xdg_toplevel *toplevel = wlr_xdg_toplevel_try_from_wlr_surface(event->surface);
+	if (!launch) {
+		struct xdg_view *view;
+		if (toplevel) wl_list_for_each(view, &wm->views, link) {
+			if (view->toplevel != toplevel) continue;
+			if (view->mapped) attention_mark(wm, view);
+			break;
+		}
+		return;
+	}
+	if (!toplevel || !toplevel->app_id ||
+			(strcmp(toplevel->app_id, "brave-browser") && strcmp(toplevel->app_id, "brave") &&
+			strcmp(toplevel->app_id, "com.brave.Browser"))) return;
+	struct xdg_view *view;
+	wl_list_for_each(view, &wm->views, link) {
+		if (view->toplevel != toplevel || view->id <= launch->after || view->catalogued) continue;
+		snprintf(view->launch_token, sizeof(view->launch_token), "%s",
+			wlr_xdg_activation_token_v1_get_name(event->token));
+		break;
+	}
+}
+
 static int on_domain_fd(int fd, uint32_t mask, void *data) {
 	struct nested *wm = data;
 	if (!(mask & WL_EVENT_READABLE)) {
@@ -5122,6 +5664,28 @@ static int on_domain_fd(int fd, uint32_t mask, void *data) {
 	uint64_t serial = domain_number(strtok_r(NULL, " ", &tail));
 	if (serial == 0) {
 		domain_disconnect(wm);
+		return 0;
+	}
+	if (strcmp(op, "track_launch") == 0 && wm->activation) {
+		const char *name = strtok_r(NULL, " ", &tail);
+		if (!name || strlen(name) != 32 || strspn(name, "0123456789abcdefABCDEF") != 32 ||
+				strtok_r(NULL, " ", &tail)) {
+			domain_disconnect(wm);
+			return 0;
+		}
+		struct tracked_launch *launch = calloc(1, sizeof(*launch));
+		struct wlr_xdg_activation_token_v1 *token = launch ?
+			wlr_xdg_activation_v1_add_token(wm->activation, name) : NULL;
+		if (!token) {
+			free(launch);
+			domain_disconnect(wm);
+			return 0;
+		}
+		launch->after = wm->next_window_id;
+		launch->destroy.notify = launch_token_destroyed;
+		wl_signal_add(&token->events.destroy, &launch->destroy);
+		token->data = launch;
+		domain_send(wm, "applied", serial);
 		return 0;
 	}
 	if(strcmp(op,"shortcuts")==0) {
@@ -5310,15 +5874,15 @@ static int on_domain_fd(int fd, uint32_t mask, void *data) {
 	return 0;
 }
 
-static void request_view_minimize(struct xdg_view *view,bool whole_group) {
+static bool request_view_minimize(struct xdg_view *view,bool whole_group) {
 	struct nested *wm=view->wm;
 	if(!view->mapped || (!whole_group && view->minimized) || !wm->domain_active ||
-			wm->cleaning) return;
+			wm->cleaning) return false;
 	// Minimize is local visibility, not an unmap, Domain change, or
 	// process suspension. Keep the slot and the saved client geometry.
 	struct xdg_view *group[FLOW_GROUP_MAX];
 	int n=view->slot>=0?group_members(wm,view,group,is_stage(wm) && !whole_group):0;
-	if((n>=2)!=whole_group)return;
+	if((n>=2)!=whole_group)return false;
 	if(wm->maximize.view==view)maximize_finish(wm);
 	if(n<2) {group[0]=view;n=1;}
 	struct xdg_view *previous=wm->focused;
@@ -5336,7 +5900,7 @@ static void request_view_minimize(struct xdg_view *view,bool whole_group) {
 		if(wm->group_join.id==part->id)wm->group_join.id=0;
 		if(wm->mode_slide_view==part) mode_slide_finish(wm);
 	}
-	if(view->slot<0) return;
+	if(view->slot<0) return true;
 	bool had_focus=previous && previous->minimized;
 	if(had_focus || (is_stage(wm) && stage_same_unit(wm,wm->stage_painted,view)) || !is_stage(wm))
 		present_node(wm,had_focus,0);
@@ -5355,6 +5919,7 @@ static void request_view_minimize(struct xdg_view *view,bool whole_group) {
 	if(view->home_marker && !whole_group && wm->map_pointer &&
 			wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_HOME_TAP_SINCE_VERSION)
 		mothership_map_pointer_v1_send_home_tap(wm->map_pointer);
+	return true;
 }
 
 // The former group settings requests retain their wire positions.
@@ -5412,8 +5977,10 @@ static void catalogue_view(struct xdg_view *view) {
 	if (view->catalogued || view->dialog || view->wm->domain_fd<0) return;
 	pid_t pid=0;
 	wl_client_get_credentials(wl_resource_get_client(view->toplevel->resource),&pid,NULL,NULL);
-	char packet[64];
-	int n=pid>0 ? snprintf(packet,sizeof(packet),"new %" PRIu64 " %ld",view->id,(long)pid) :
+	char packet[80];
+	int n=pid>0 && view->launch_token[0] ?
+		snprintf(packet,sizeof(packet),"new %" PRIu64 " %ld %s",view->id,(long)pid,view->launch_token) :
+		pid>0 ? snprintf(packet,sizeof(packet),"new %" PRIu64 " %ld",view->id,(long)pid) :
 		snprintf(packet,sizeof(packet),"new %" PRIu64,view->id);
 	view->catalogued=domain_write(view->wm,packet,n);
 	if (view->catalogued && valid_app_id(view->toplevel->app_id)) publish_app_id(view);
@@ -5566,6 +6133,7 @@ static void on_view_unmap(struct wl_listener *listener, void *data) {
 	struct nested *wm=view->wm;
 	screenshot_remove_target(view->wm, view->id);
 	owned_preview_clear(&view->preview_copy);
+	attention_clear(wm,view);
 	view->minimized=false;
 	view->mapped = false;
 	view->focus_on_show = false;
@@ -5868,6 +6436,8 @@ static bool create_input_seat(struct nested *wm,struct wl_display *parent) {
 	nested_seat_move_bind(wm->seat, move_focused_window);
 	nested_seat_activity_bind(wm->seat, seat_activity);
 	nested_seat_pin_bind(wm->seat,pin_toggle);
+	nested_seat_card_bind(wm->seat,card_button);
+	nested_seat_focus_bind(wm->seat,attention_focus);
 	wm->last_input_ms=monotonic_ms();
 	wm->idle_timer=wl_event_loop_add_timer(wl_display_get_event_loop(wm->server),idle_check,wm);
 	if(wm->idle_timer) wl_event_source_timer_update(wm->idle_timer,IDLE_CHECK_MS);
@@ -6109,6 +6679,12 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 		}
 	}
 	struct wlr_xdg_shell *xdg_shell = wlr_xdg_shell_create(wm.server, 3);
+	wm.activation = wlr_xdg_activation_v1_create(wm.server);
+	if (wm.activation) {
+		wm.activation->token_timeout_msec = 12000;
+		wm.request_activate.notify = on_launch_activation;
+		wl_signal_add(&wm.activation->events.request_activate, &wm.request_activate);
+	}
 	struct wlr_xdg_foreign_registry *foreign=wlr_xdg_foreign_registry_create(wm.server);
 	if (foreign) {
 		wlr_xdg_foreign_v1_create(wm.server,foreign);
@@ -6181,7 +6757,7 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 	wm.node_switcher_tree = wlr_scene_tree_create(&wm.scene->tree);
 	if (!wm.node_switcher_tree) goto done;
 	const float preview_fallback[4]={.045f,.08f,.116f,1},preview_mark[4]={.29f,.42f,.48f,1};
-	const float group_ink[4]={.23f,.42f,.49f,1};
+	const float group_ink[4]={.23f,.42f,.49f,1},pin_ink[4]={.69f,.94f,.95f,1};
 	for(int i=0;i<NODE_WINDOWS;i++) {
 		wm.group_tray_ring[i]=wlr_scene_rect_create(wm.node_strip_tree,1,1,group_ink);
 		if(!wm.group_tray_ring[i])goto done;
@@ -6200,6 +6776,19 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 			if(!wm.preview[i].focus_marks[j])goto done;
 			wlr_scene_node_set_enabled(&wm.preview[i].focus_marks[j]->node,false);
 		}
+		for(int j=0;j<4;j++) {
+			wm.preview[i].pin_mark[j]=wlr_scene_rect_create(tile,1,1,pin_ink);
+			if(!wm.preview[i].pin_mark[j])goto done;
+			wlr_scene_node_set_enabled(&wm.preview[i].pin_mark[j]->node,false);
+		}
+		wm.preview[i].attention_sweep=wlr_scene_rect_create(tile,1,1,pin_ink);
+		if(!wm.preview[i].attention_sweep)goto done;
+		wlr_scene_node_set_enabled(&wm.preview[i].attention_sweep->node,false);
+		for(int j=0;j<ATTENTION_ROWS;j++) {
+			wm.preview[i].attention[j]=wlr_scene_rect_create(tile,1,1,pin_ink);
+			if(!wm.preview[i].attention[j])goto done;
+			wlr_scene_node_set_enabled(&wm.preview[i].attention[j]->node,false);
+		}
 	}
 	wlr_scene_node_set_enabled(&wm.node_strip_tree->node,false);
 	wm.stage_overlay=wlr_scene_tree_create(&wm.scene->tree);
@@ -6211,6 +6800,11 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 	for(int i=0;i<NODE_WINDOWS;i++) {
 		wm.picker_preview[i]=wlr_scene_buffer_create(wm.picker_tree,NULL);
 		if(!wm.picker_preview[i]) goto done;
+		for(int j=0;j<ATTENTION_ROWS;j++) {
+			wm.picker_attention[i][j]=wlr_scene_rect_create(wm.picker_tree,1,1,pin_ink);
+			if(!wm.picker_attention[i][j]) goto done;
+			wlr_scene_node_set_enabled(&wm.picker_attention[i][j]->node,false);
+		}
 	}
 	wm.picker_scale=150;
 	wm.strip_hover_scale=100;
@@ -6289,6 +6883,16 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 	if(parent && !create_input_seat(&wm,parent)) goto done;
 	if(wm.native_output)
 		nested_seat_local_extent(wm.seat,wm.parent_window.width,wm.parent_window.height);
+	// Text input is optional: without it, ordinary keyboard input still works.
+	wm.input_method_tree=wlr_scene_tree_create(&wm.scene->tree);
+	if(wm.input_method_tree)
+		wm.input_method=input_method_relay_create(wm.server,nested_seat_wlr_seat(wm.seat),
+			nested_seat_keyboard(wm.seat),wm.input_method_tree,input_method_place_surface,
+			input_method_refresh,&wm);
+	if(wm.input_method) {
+		nested_seat_input_method_bind(wm.seat,wm.input_method);
+		input_method_relay_authorize(wm.input_method,wm.screenshot.identity.input_method);
+	} else fprintf(stderr,"Mothership: Wayland input methods are unavailable\n");
 
 	*reason = "could not bind a distinct child Wayland socket in XDG_RUNTIME_DIR";
 	const char *socket = wl_display_add_socket_auto(wm.server);
@@ -6301,7 +6905,8 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 			WL_EVENT_READABLE, on_domain_fd, &wm);
 		wm.domain_active = wm.home_active = true;
 		nested_seat_switch(wm.seat, NULL);
-		if (wm.domain_source == NULL || !domain_send(&wm, "ready_home_markers", 0)) {
+		const char *ready = wm.activation ? "ready_launch_tracking" : "ready_home_markers";
+		if (wm.domain_source == NULL || !domain_send(&wm, ready, 0)) {
 			goto done;
 		}
 	}
@@ -6341,6 +6946,9 @@ done:
 	if (wm.server != NULL) {
 		wl_display_destroy_clients(wm.server);
 	}
+	nested_seat_input_method_bind(wm.seat,NULL);
+	input_method_relay_destroy(wm.input_method);
+	wm.input_method=NULL;
 	pip_shell_destroy(wm.pip);
 	wm.pip=NULL;
 	nested_seat_destroy(wm.seat);

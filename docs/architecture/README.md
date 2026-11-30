@@ -23,6 +23,27 @@ for the scoped Wayland ship contacts and [Scene glass](shell-scene-glass.md)
 for analog popup backdrops. A panel or desktopd failure must not stop
 basic window management.
 
+### User commands
+
+The Panel command registry defines public names, arguments, scope, availability
+and confirmation. Slash uses the same metadata for discovery, completion and
+help. The execution boundary accepts a command name, resolved arguments and
+the acknowledged view. It returns the operation result through a completion
+callback. GTK controls and keyboard adapters share the command or call the
+same operation when their interaction needs additional state.
+
+desktopd continues to own Node mutations and view selection. The WM continues
+to own window operations. An authenticated Panel can request a semantic
+window operation against the focused app or an exact Window ID in the active
+projection. The reply distinguishes acceptance, an ineligible or stale
+target, and an action that made no change. Frame data, gestures and modal
+keyboard capture use their existing paths.
+
+Commands use installed desktop entry IDs or live session Window IDs;
+display names and window titles are completion labels. A client can use
+the registry and typed execution boundary without emulating Slash.
+See the [Command Center flow](../software-knowledges/flows/use-command-center.md#slash-in-a-node).
+
 ### GTK theme boundary
 
 The Panel pins GTK's built-in `Default` base and color scheme in its own
@@ -38,6 +59,23 @@ The Ghostty launcher also reads the saved theme for each launch when there
 is no explicit override. Keep application styling at the theme level. A
 shared GTK4 user stylesheet has a higher priority and can override Panel
 styles.
+
+### Panel replacement boundary
+
+The session launcher owns a live Panel replacement; see
+[Replace the Panel live](../software-knowledges/flows/replace-panel-live.md).
+It serves a private `0600` socket, `mothership-session.sock`, in the
+session runtime directory for a same-UID `mothership replace-panel`
+client. The socket carries one request and one result, never frames,
+pointer events or WM state. The launcher stops the old Panel with the
+SIGUSR1 handoff, starts the candidate with the session environment, and
+writes the new Panel PID on the identity pipe that stays open for the
+session. The WM authenticates only the latest PID and replays Panel state
+when the new map pointer watches the command-center surface. desktopd
+only sees a subscriber reconnect. The launcher is a child subreaper so
+apps launched from a replaced Panel keep running and stop with the
+session. A candidate must have the same Wayland and desktopd contract
+as the running session; WM or desktopd changes still need a new session.
 
 ### Wayland input method (proposed)
 

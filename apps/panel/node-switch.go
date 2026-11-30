@@ -170,9 +170,6 @@ func (c *controller) finishNodeSwitch(commit, includeDefault bool) {
 	if !selected {
 		return
 	}
-	if name == "" {
-		c.startCommand(domainipc.DefaultNodeMethod, domainipc.Empty{}, 0, nil)
-	} else {
-		c.startCommand(domainipc.FocusMethod, domainipc.DomainBody{Domain: name}, 0, nil)
-	}
+	method, body := nodeSelectionRequest(name, 0)
+	c.startCommand(method, body, 0, nil)
 }

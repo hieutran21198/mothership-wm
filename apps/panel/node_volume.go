@@ -83,14 +83,13 @@ func audioNodeSelected(s domainipc.Snapshot) string {
 	return ""
 }
 
-// Search from each playback process to the first ancestor with a live window.
-// A single process whose windows span Nodes cannot be scoped safely.
-func routeAudio(streams []audioStream, windows []domainipc.Window, parent func(int) int) []nodeAudioStream {
-	type owner struct {
-		node      string
-		ambiguous bool
-	}
-	owners := make(map[int]owner)
+type audioOwner struct {
+	node      string
+	ambiguous bool
+}
+
+func audioOwners(windows []domainipc.Window) map[int]audioOwner {
+	owners := make(map[int]audioOwner)
 	for _, w := range windows {
 		if !w.Mapped || w.PID <= 0 {
 			continue
@@ -105,9 +104,33 @@ func routeAudio(streams []audioStream, windows []domainipc.Window, parent func(i
 			}
 			owners[w.PID] = prev
 		} else {
-			owners[w.PID] = owner{node: node}
+			owners[w.PID] = audioOwner{node: node}
 		}
 	}
+	return owners
+}
+
+// Search from the playback process to the first ancestor with a live window.
+// A single process whose windows span Nodes cannot be scoped safely.
+func audioOwnerForProcess(owners map[int]audioOwner, pid int, parent func(int) int) (int, string) {
+	for n := 0; pid > 1 && n < 16; n++ {
+		if owner, ok := owners[pid]; ok {
+			if owner.ambiguous {
+				break
+			}
+			return pid, owner.node
+		}
+		next := parent(pid)
+		if next == pid {
+			break
+		}
+		pid = next
+	}
+	return 0, ""
+}
+
+func routeAudio(streams []audioStream, windows []domainipc.Window, parent func(int) int) []nodeAudioStream {
+	owners := audioOwners(windows)
 	var result []nodeAudioStream
 	for _, s := range streams {
 		key, ok := streamKey(s)
@@ -115,21 +138,11 @@ func routeAudio(streams []audioStream, windows []domainipc.Window, parent func(i
 			continue
 		}
 		pid, err := strconv.Atoi(s.Properties["application.process.id"])
-		if err != nil || pid <= 1 {
+		if err != nil {
 			continue
 		}
-		for n := 0; pid > 1 && n < 16; n++ {
-			if o, ok := owners[pid]; ok {
-				if !o.ambiguous {
-					result = append(result, nodeAudioStream{s, key, pid, o.node})
-				}
-				break
-			}
-			next := parent(pid)
-			if next == pid {
-				break
-			}
-			pid = next
+		if owner, node := audioOwnerForProcess(owners, pid, parent); owner != 0 {
+			result = append(result, nodeAudioStream{s, key, owner, node})
 		}
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].key.Serial < result[j].key.Serial })

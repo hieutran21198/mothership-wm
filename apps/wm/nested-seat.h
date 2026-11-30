@@ -64,9 +64,26 @@ void nested_seat_move_bind(struct nested_seat *,bool (*move)(void *,struct wlr_s
 void nested_seat_activity_bind(struct nested_seat *,void (*activity)(void *));
 // Meta+P toggles the focused window's pin.
 void nested_seat_pin_bind(struct nested_seat *,bool (*pin)(void *,struct wlr_surface *));
+// Middle and secondary presses on a Node lane card (hit.tray). The press
+// returns whether it was taken; the release always ends that sequence.
+typedef bool (*nested_card_button)(void *data,uint32_t button,bool pressed,struct nested_hit hit,double x,double y);
+void nested_seat_card_bind(struct nested_seat *,nested_card_button card);
+// Reports each surface that is given keyboard focus, whether or not the
+// parent output currently holds the keyboard.
+void nested_seat_focus_bind(struct nested_seat *,void (*target)(void *,struct wlr_surface *));
+// Physical keys and modifiers go to an active input-method grab after the
+// shell's shortcuts; see input-method.h.
+struct input_method_relay;
+struct wlr_seat;
+struct wlr_keyboard;
+void nested_seat_input_method_bind(struct nested_seat *,struct input_method_relay *);
+struct wlr_seat *nested_seat_wlr_seat(struct nested_seat *);
+struct wlr_keyboard *nested_seat_keyboard(struct nested_seat *);
 void nested_seat_shortcut_panel(struct nested_seat *,struct wlr_surface *);
 void nested_seat_screenshot_bind(struct nested_seat *,bool (*open)(void *),void (*abort)(void *),void *);
 void nested_seat_screenshot_modal(struct nested_seat *,struct wlr_surface *);
+// The selected app remains available while a shell overlay owns the keyboard.
+struct wlr_surface *nested_seat_selected_surface(const struct nested_seat *seat);
 void nested_seat_forget(struct nested_seat *seat, struct wlr_surface *gone,
 	struct wlr_surface *fallback);
 void nested_seat_switch(struct nested_seat *seat, struct wlr_surface *target);

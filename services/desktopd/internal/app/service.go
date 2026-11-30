@@ -22,6 +22,7 @@ type Service struct {
 	mu                sync.Mutex
 	names             domain.State
 	saveNode          func(domain.Node) error
+	renameNode        func(string, domain.Node) error
 	now               func() time.Time
 	reportPersistence func(error)
 	saveLoadout       func(string, []string) error
@@ -132,13 +133,13 @@ func (s *Service) Ready(conn *domain.Session, home bool) bool {
 }
 
 func (s *Service) WindowAdded(conn *domain.Session, id uint64) bool {
-	return s.WindowAddedWithPID(conn, id, 0)
+	return s.WindowAddedWithProcess(conn, id, 0, "")
 }
 
-func (s *Service) WindowAddedWithPID(conn *domain.Session, id uint64, pid int) bool {
+func (s *Service) WindowAddedWithProcess(conn *domain.Session, id uint64, pid int, launchToken string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.ready || s.active != conn || !conn.AddProcess(id, pid) {
+	if !s.ready || s.active != conn || !conn.AddProcess(id, pid, launchToken) {
 		return false
 	}
 	s.publish(Update{Kind: WindowUpdated, Window: conn.Get(id)})
@@ -203,6 +204,54 @@ func (s *Service) CreateNode(name, description string) error {
 	}
 	s.names.Put(n)
 	s.publish(Update{Kind: DomainCreated, Domain: name, Node: n})
+	return nil
+}
+
+func (s *Service) UseNodeRenamer(rename func(string, domain.Node) error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.renameNode = rename
+}
+
+func (s *Service) RenameNode(from, to string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !domain.ValidName(from) || !domain.ValidName(to) {
+		return errors.New("use 1–32 letters, digits, hyphens or underscores")
+	}
+	if !s.ready {
+		return ErrUnavailable
+	}
+	if !s.selection.onHome() {
+		return errors.New("return to Home before renaming a Node")
+	}
+	if !s.names.Exists(from) || s.deleting == from {
+		return ErrUnknownDomain
+	}
+	if s.names.Exists(to) {
+		return errors.New("that Node name already exists")
+	}
+
+	n := s.names.Node(from)
+	n.Name = to
+	if s.renameNode != nil {
+		if err := s.renameNode(from, n); err != nil {
+			return fmt.Errorf("could not rename Node: %w", err)
+		}
+	} else if s.saveNode != nil {
+		return errors.New("Node storage does not support rename")
+	}
+
+	s.names.Delete(from)
+	s.names.Put(n)
+	s.active.RenameDomain(from, to)
+	for _, keyed := range []map[string]string{s.layouts, s.flowLayouts, s.managers} {
+		if value, ok := keyed[from]; ok {
+			keyed[to] = value
+			delete(keyed, from)
+		}
+	}
+	s.publish(Update{Kind: DomainRenamed, Domain: from, Node: n})
 	return nil
 }
 

@@ -466,14 +466,15 @@ static void enable_done(GObject *source,GAsyncResult *result,gpointer data) {
 	set_error(NULL,e?error_text(GPOINTER_TO_INT(data)?"turn Wi-Fi on":"turn Wi-Fi off",e):NULL);
 	changed_soon();
 }
-void wifi_set_enabled(gboolean on) {
+gboolean wifi_set_enabled(gboolean on) {
 	GDBusConnection *c=bus();
-	if(!c || toggling || state==WIFI_BLOCKED || state==WIFI_NO_SERVICE || state==WIFI_LOADING) return;
+	if(!c || toggling || (state!=WIFI_ON && state!=WIFI_OFF)) return FALSE;
 	toggling=TRUE;
 	g_dbus_connection_call(c,NM,NM_PATH,"org.freedesktop.DBus.Properties","Set",
 		g_variant_new("(ssv)",NM,"WirelessEnabled",g_variant_new_boolean(on)),NULL,G_DBUS_CALL_FLAGS_NO_AUTO_START,
 		5000,watch_cancel,enable_done,GINT_TO_POINTER(on));
 	changed_soon();
+	return TRUE;
 }
 gboolean wifi_toggling(void) {return toggling;}
 

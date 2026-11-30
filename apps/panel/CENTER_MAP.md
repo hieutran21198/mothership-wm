@@ -3,7 +3,9 @@
 Home shows Mothership and every named Node inside the outer frame above
 the dock. Click a ship or its name for Detail. Press **Enter** or click
 the spacecraft action to Connect. Unassigned windows appear in open space. Drag one onto a named ship to dock it. Click empty space or press **Escape** to clear the selection.
-**Disconnect** or a bare **Meta** returns to Home.
+**Meta + 1**, bare **Meta**, or **Disconnect** returns to Home.
+**Meta + Shift + 1** moves the focused window back to the Home map and
+leaves the current Node open. See the [move flow](../../docs/software-knowledges/flows/tractor-beam-window.md#f-beam-2).
 
 Press **Meta + P** on a focused window in a Node to pin it. On Home, click
 its thumbnail beside the ship to enter that Node and focus the window.
@@ -21,33 +23,38 @@ selection from the CLI. For example, in a terminal scoped to that session:
 ./bin/mothership-desktopd home
 ```
 
-With motion on, the ships roam the frame on their own: a new Node jumps in
+In Freely mode with motion on, the ships roam the frame on their own: a new Node jumps in
 at the nearest top, left or right edge and a deleted Node jumps out there.
-The hull plating (Sentinel Mothership at 2×, Cutter Nodes) lives in
+The hull plating (Sentinel Mothership and Cutter Nodes) lives in
 `map-hull.c` with data in `map-hull-data.h`, exported from the approved
 [Ship hull preview](../../docs/software-knowledges/system/ship-hull-preview.html). Selecting a ship
-holds it and Mothership still; Motion Off parks every ship in its slot.
-Home fits the fleet to the output after resizing. The wallpaper is visible
-between ships and the frame stays 16 logical px above the dock. The
+holds it and Mothership still. Docked holds ships at their last positions;
+Freely takes off from there. Motion Off parks a freely roaming fleet in its
+slots. Home fits the fleet to the output after resizing and keeps the frame
+16 logical px above the dock. The
 [Home fleet contract](../../docs/software-knowledges/system/center-map-ui.md)
 describes ship selection, routes, the Connect relay and the arcade.
 
 ## Fleet Settings
 
-On Home press **,** and choose **Fleet Settings**. Set outer margin (0–96
-logical px), inner padding (0–64), border color, Clear or Blurred background (default),
-motion, **System Tray position**, and the optional Render FPS readout. Preview changes in the actual
-frame. Reset previews the defaults, Cancel restores saved values, and Save
-patches the changed settings. A save failure leaves the form open. Render
-FPS measures changed fleet-layer samples. It does not measure presentation.
+On Home press **,** and choose **Fleet Settings**. Set **Ship mode**,
+**Fleet size**, **Motion**, **Max FPS**, **Background**, and **Show Render
+FPS**. In **Frame**, set outer margin (0–96 logical px), inner padding (0–64),
+or **System Tray position**. Reset previews defaults, Cancel restores saved
+values, and Save patches the changed settings. If Save fails, the form stays
+open. Render FPS measures changed fleet-layer samples.
 
 The existing `center_map` configuration section supplies these preferences.
 `tray_corner` accepts `top-right` (default), `top-left`, `bottom-right`, or
 `bottom-left`. The [System Tray flow](../../docs/software-knowledges/flows/use-system-tray.md)
 describes the Home map entry point.
-`text` sets the label color.
-`border_color` accepts `#RRGGBB` or `#RRGGBBAA` and defaults to
-`#7895A5`. The inner stroke follows the chosen border. `font_family`
+`ship_mode` accepts `docked` or `freely` (default).
+`fleet_size_percent` accepts 50–150 (default 130). `max_fps` accepts 0 for
+display refresh (default) or 15, 30, 60 or 120. `background` accepts
+`transparent`, `blur` (default) or `color`. Enter `background_color` as
+`#RRGGBB` in Color mode. Older `frosted` values still select Blur or Transparent
+when `background` is absent. The shell theme owns the frame color.
+`text` sets the label color. `font_family`
 and `font_size` (8–28 logical px) apply to fleet labels. The default is
 Black Ops One at 13 px, with the shell font as fallback. `icons` maps exact Node names to local SVGs.
 Relative paths resolve beside the configuration file. If an icon cannot
@@ -72,8 +79,11 @@ defaults in code. For example:
 ```json
 {
   "center_map": {
-    "animation": 0,
-    "frosted": true
+    "ship_mode": "docked",
+    "fleet_size_percent": 110,
+    "max_fps": 30,
+    "background": "color",
+    "background_color": "#172531"
   },
   "wallpaper": {
     "path": "assets/my-wallpaper.png",

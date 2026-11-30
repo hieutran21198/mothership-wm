@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel Additions Preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#05090d; --ink:#dae8ef; --muted:#8fa6b2; --line:#1f3440; --accent:#77dce8; --amber:#e3a857; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 "Chakra Petch",system-ui,sans-serif; }
+  header, .controls, .stage, .info { max-width:1520px; margin:0 auto; padding-left:16px; padding-right:16px; }
+  header { padding-top:20px; padding-bottom:4px; }
+  h1 { font:20px "Black Ops One",system-ui; margin:0 0 4px; letter-spacing:.02em; }
+  h2 { font:15px "Black Ops One",system-ui; margin:0 0 6px; letter-spacing:.02em; }
+  p { margin:0 0 6px; color:var(--muted); max-width:920px; }
+  .tabs { display:flex; flex-wrap:wrap; gap:6px; padding:10px 0 4px; }
+  button.opt { font:inherit; color:var(--ink); background:#0f1c24; border:1px solid var(--line); padding:5px 11px; cursor:pointer; clip-path:polygon(5px 0,calc(100% - 5px) 0,100% 5px,100% calc(100% - 5px),calc(100% - 5px) 100%,5px 100%,0 calc(100% - 5px),0 5px); }
+  button.opt[aria-pressed="true"] { background:#1d3a47; color:#b0f0f3; }
+  button.opt:focus-visible { outline:1px solid var(--accent); outline-offset:2px; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px 22px; align-items:center; padding-top:8px; padding-bottom:8px; }
+  .group { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .group > span { color:var(--muted); margin-right:4px; }
+  .viewport { position:relative; width:100%; overflow:hidden; background:radial-gradient(ellipse at 50% 30%,#0c1a22 0%,#05090d 70%); border:1px solid var(--line); }
+  .viewport canvas { display:block; margin:0 auto; }
+  .caption { color:var(--muted); font-size:12px; margin-top:6px; }
+  .info { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:18px; padding-top:14px; padding-bottom:36px; }
+  .info ul { margin:0; padding-left:18px; color:var(--muted); }
+  .info li { margin-bottom:4px; }
+  .info b { color:var(--ink); font-weight:600; }
+  code { color:#b0f0f3; }
+  .steps { list-style:none; padding:0; margin:0; display:grid; gap:6px; }
+  .steps li { padding:8px 12px; border:1px solid var(--line); background:#0a141a; color:var(--muted); clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px); }
+  .steps li.active { border-color:#3c6a78; color:var(--ink); background:#0f2129; }
+  .steps li.done { color:#b0f0f3; }
+  .steps li.fail { color:var(--amber); border-color:#6b5230; }
+  .steps .who { display:inline-block; min-width:92px; color:#79b6c2; font-weight:600; }
+  #timeline { display:none; margin-top:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panel additions — 8 concepts</h1>
+  <p>Draft for owner review, 2026-11-30. Each tab shows one proposal on the current Home or Node dock. All windows, apps, readings and timings are sample data; boards marked “existing” are simplified stand-ins for approved surfaces.</p>
+  <div class="tabs" id="tabs"></div>
+</header>
+<div class="controls" id="controls"></div>
+<div class="stage">
+  <div class="viewport"><canvas id="cv" tabindex="0" aria-label="Shell preview canvas"></canvas></div>
+  <div class="caption" id="caption"></div>
+  <div id="timeline"><ol class="steps" id="steps"></ol></div>
+</div>
+<div class="info">
+  <section><h2>Proposal</h2><ul id="notes"></ul></section>
+  <section><h2>Open decisions</h2><ul id="decisions"></ul></section>
+  <section><h2>Accessible names</h2><ul id="a11y"></ul></section>
+</div>
+
+<script>
+// ---------- constants ----------
+const OUT_W=1600, VIEW_H=360, DOCK_H=62, DOCK_BOTTOM=22, DY=VIEW_H-DOCK_BOTTOM-DOCK_H;
+const FACE=44, FACE_H=36, GAP=8, INSET=13, SEAM=3.6, BAY=0x0b161d;
+const CYAN='#77dce8', AMBER='#e3a857';
+const REDUCE=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const hex=c=>typeof c==='string'?c:'#'+c.toString(16).padStart(6,'0');
+const font=(s,w,f)=>`${w} ${s}px ${f||'"Chakra Petch", system-ui, sans-serif'}`;
+const now=()=>performance.now();
+const wingW=n=>2*INSET+n*FACE+(n-1)*GAP;
+
+// ---------- state ----------
+const APPS=[['Terminal','#24414f'],['Browser','#3c3448'],['Files','#284034'],['Editor','#2c3c52'],['Chat','#47402a'],['Docs','#36404a'],['Music','#40303a'],['Notes','#2f4440'],['Mail','#3b3a2a'],['Calendar','#2a3a4a'],['Monitor','#2f3b33']];
+const S={
+  feature:1, zoom:1, view:'home', nodeTele:false,
+  wins:APPS.map(([app,color],id)=>({id,app,color,attention:false,pinned:false,closing:0})),
+  focused:3,
+  capture:'none', silent:{on:false,mins:null,total:null}, ime:'EN', fcitx:true,
+  board:null, boardFrom:null, calOff:0, menu:null, grid:false, chooser:null,
+  drag:null, hover:null, toast:null, pulses:[],
+};
+const hits=[]; let geo=null;
+
+// ---------- drawing primitives (from home-node-dock-preview) ----------
+function contour(ctx,p,inset){
+  ctx.beginPath();const n=p.length;
+  for(let i=0;i<n;i++){
+    const a=p[(i+n-1)%n],b=p[i],c=p[(i+1)%n];
+    const al=Math.hypot(b.x-a.x,b.y-a.y),bl=Math.hypot(c.x-b.x,c.y-b.y);
+    const u={x:-(b.y-a.y)/al,y:(b.x-a.x)/al},v={x:-(c.y-b.y)/bl,y:(c.x-b.x)/bl};
+    const d=1+u.x*v.x+u.y*v.y;const x=b.x+inset*(u.x+v.x)/d,y=b.y+inset*(u.y+v.y)/d;
+    i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+  }
+  ctx.closePath();
+}
+const P=a=>a.map(([x,y])=>({x,y}));
+const chamfer=(x,y,w,h,c)=>P([[x+c,y],[x+w-c,y],[x+w,y+c],[x+w,y+h-c],[x+w-c,y+h],[x+c,y+h],[x,y+h-c],[x,y+c]]);
+function text(ctx,s,x,y,size,w,col,align='left',f){ctx.font=font(size,w,f);ctx.fillStyle=hex(col);ctx.textAlign=align;ctx.textBaseline='top';ctx.fillText(s,x,y);}
+function fit(ctx,s,max,size,w){ctx.font=font(size,w);if(ctx.measureText(s).width<=max)return s;while(s.length>1&&ctx.measureText(s+'…').width>max)s=s.slice(0,-1);return s+'…';}
+
+function nodeFace(ctx,w,left,trayW){
+  const right=left+trayW;
+  const p=P([[13,10],[left-10,10],[left,0],[right,0],[right+10,10],[w-13,10],[w,23],[w,49],[w-13,62],[13,62],[0,49],[0,23]]);
+  ctx.save();contour(ctx,p,.5);ctx.clip();
+  ctx.fillStyle=hex(0x182832);ctx.fillRect(0,0,w,DOCK_H);
+  const floor=DOCK_H-SEAM,join=SEAM*(Math.SQRT2-1),top=SEAM+1,l=left-10+join,r=right+10-join;
+  const rec=P([[l+10,top],[r-10,top],[r,top+10],[r,floor-9],[r-9,floor],[l+9,floor],[l,floor-9],[l,top+10]]);
+  ctx.save();contour(ctx,rec,0);ctx.clip();ctx.fillStyle=hex(BAY);ctx.fillRect(0,0,w,DOCK_H);
+  const strength=[.22,.15,.12,.12,.13,.13,.16,.18];
+  for(let i=0;i<rec.length;i++){
+    const a=rec[i],b=rec[(i+1)%rec.length],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),fade=i===0?4:3.5;
+    const g=ctx.createLinearGradient(a.x,a.y,a.x-dy/len*fade,a.y+dx/len*fade);
+    g.addColorStop(0,`rgba(0,0,0,${strength[i]})`);g.addColorStop(.45,`rgba(0,0,0,${strength[i]*.34})`);g.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=g;ctx.fillRect(0,0,w,DOCK_H);
+  }
+  ctx.restore();ctx.restore();
+  ctx.lineWidth=1;contour(ctx,p,.5);ctx.strokeStyle=hex(0x5c7c8c);ctx.stroke();contour(ctx,p,SEAM);ctx.strokeStyle=hex(0x314d5a);ctx.stroke();
+}
+function button(ctx,x,y,glyph,toggled,hover){
+  const w=FACE,h=FACE_H;ctx.save();ctx.translate(x,y);
+  const p=chamfer(0,0,w,h,5);
+  contour(ctx,p,.6);ctx.save();ctx.clip();
+  ctx.fillStyle=hex(hover?0x1f3541:0x182933);ctx.fillRect(0,0,w,h);
+  ctx.fillStyle='rgba(8,19,28,.72)';ctx.fillRect(0,h-3,w,3);
+  ctx.fillStyle=hex(hover?0x5a7e8e:0x3d5665);ctx.fillRect(5,.92,w-10,1);ctx.restore();
+  contour(ctx,p,.6);ctx.strokeStyle=toggled?CYAN:hex(0x3c5968);ctx.lineWidth=1;ctx.stroke();
+  ctx.translate(w/2,h/2);ctx.strokeStyle=hex(0xb2cad5);ctx.lineWidth=1.25;ctx.lineCap='round';ctx.lineJoin='round';glyph(ctx);ctx.restore();
+}
+const ln=(c,a,b,x,y)=>{c.moveTo(a,b);c.lineTo(x,y);};
+const G={
+  reload(c){c.beginPath();c.arc(0,0,6,-2.70,-.24);c.moveTo(6*Math.cos(.44),6*Math.sin(.44));c.arc(0,0,6,.44,2.9);c.moveTo(3,-1);c.lineTo(6,-1);c.lineTo(7,-4);c.moveTo(-3,1);c.lineTo(-6,1);c.lineTo(-7,4);c.stroke();},
+  systems(c){c.beginPath();[2,-3,4].forEach((k,i)=>{const x=-5+5*i;ln(c,x,-7,x,k-1.6);ln(c,x,k+1.6,x,7);c.rect(x-2,k-1.6,4,3.2);});c.stroke();},
+  lock(c){c.beginPath();c.rect(-7,-1,14,9);c.moveTo(-4,-1);c.lineTo(-4,-4);c.arc(0,-4,4,Math.PI,2*Math.PI);c.lineTo(4,-1);ln(c,0,3,0,5);c.stroke();},
+  bell(c){c.beginPath();c.moveTo(-7,4);c.bezierCurveTo(-4,2,-5,-1,-4,-4);c.bezierCurveTo(-3,-8,3,-8,4,-4);c.bezierCurveTo(5,-1,4,2,7,4);c.closePath();c.moveTo(2,4);c.arc(0,4,2,0,Math.PI);c.stroke();},
+  home(c){c.beginPath();c.moveTo(-7,5);c.lineTo(0,-7);c.lineTo(7,5);c.lineTo(0,2);c.closePath();ln(c,0,-3,0,1);c.stroke();},
+  layout(c){c.beginPath();c.rect(-7,-6,8,12);c.rect(3,-6,4,5);c.rect(3,1,4,5);c.stroke();},
+  sliders(c){c.beginPath();for(let i=0;i<3;i++){const y=-5+5*i,x=i==1?3:-3;ln(c,-7,y,7,y);ln(c,x,y-1.8,x,y+1.8);}c.stroke();},
+  moon(c){c.beginPath();c.arc(0,0,7,Math.PI*.30,Math.PI*1.70);c.arc(3.2,0,5.4,Math.PI*1.62,Math.PI*.38,true);c.closePath();c.stroke();},
+  speaker(c){c.beginPath();c.moveTo(-7,-2);c.lineTo(-4,-2);c.lineTo(0,-6);c.lineTo(0,6);c.lineTo(-4,2);c.lineTo(-7,2);c.closePath();c.moveTo(3,-3);c.quadraticCurveTo(5,0,3,3);c.moveTo(5,-5.5);c.quadraticCurveTo(9,0,5,5.5);c.stroke();},
+};
+// Four short 45° ticks (Open Corners) around a region.
+function openCorners(ctx,x,y,w,h,col,len=5){
+  ctx.strokeStyle=col;ctx.lineWidth=1;ctx.beginPath();
+  ln(ctx,x,y+len,x+len,y);ln(ctx,x+w-len,y,x+w,y+len);ln(ctx,x+w,y+h-len,x+w-len,y+h);ln(ctx,x+len,y+h,x,y+h-len);ctx.stroke();
+}
+// L corners (focus marker on preview cards).
+function lCorners(ctx,x,y,w,h,len,col){
+  ctx.strokeStyle=col;ctx.lineWidth=1.2;ctx.beginPath();
+  [[x,y+len,x,y,x+len,y],[x+w-len,y,x+w,y,x+w,y+len],[x,y+h-len,x,y+h,x+len,y+h],[x+w-len,y+h,x+w,y+h,x+w,y+h-len]].forEach(([a,b,c,d,e,f])=>{ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.lineTo(e,f);});ctx.stroke();
+}
+function glass(ctx,x,y,w,h,title){
+  const p=chamfer(x,y,w,h,9);
+  contour(ctx,p,0);ctx.fillStyle='rgba(7,16,22,.95)';ctx.fill();
+  contour(ctx,p,.5);ctx.strokeStyle='#3c6070';ctx.lineWidth=1;ctx.stroke();
+  if(title) text(ctx,title,x+14,y+11,13,400,0xdae8ef,'left','"Black Ops One", system-ui');
+}
+function keycaps(ctx,x,y,items){
+  let cx=x;items.forEach(([k,l])=>{ctx.font=font(10,700);const kw=Math.max(16,ctx.measureText(k).width+8);
+    contour(ctx,chamfer(cx,y,kw,15,3),.5);ctx.strokeStyle='#4b6b78';ctx.stroke();text(ctx,k,cx+kw/2,y+3,10,700,0xc6dbe3,'center');
+    cx+=kw+5;if(l){text(ctx,l,cx,y+3,10,500,0x8fa6b2);ctx.font=font(10,500);cx+=ctx.measureText(l).width+12;}});
+}
+function addHit(id,x,y,w,h,extra){hits.push({id,x:geo.X+x,y:DY+y,w,h,...extra});}
+function addHitAbs(id,x,y,w,h,extra){hits.push({id,x,y,w,h,...extra});}
+function pulse(gx,gy,col){if(!REDUCE){S.pulses.push({x:gx,y:gy,col,t0:now()});kick();}}
+
+// ---------- dock geometry ----------
+function dockGeo(view){
+  const home=view==='home',L=home?wingW(1):wingW(4),R=home?wingW(3):wingW(2),bay=home?492:700,W=L+bay+R;
+  return {home,L,R,bay,W,X:Math.round((OUT_W-W)/2)};
+}
+
+// ---------- status slot ----------
+function statusItems(){
+  const it=[];
+  const cap={mic:[['MIC','Browser']],cam:[['MIC + CAM','Meeting']],screen:[['SCREEN','Recorder']],two:[['MIC','Browser'],['SCREEN','Recorder']],three:[['MIC','Browser'],['SCREEN','+2 apps']]}[S.capture]||[];
+  cap.forEach(([label,sub])=>it.push({label,sub,kind:'capture'}));
+  if(S.silent.on) it.push({label:'SILENT',sub:S.silent.mins==null?'until off':`${S.silent.mins} min`,kind:'silent'});
+  return it.slice(0,2);
+}
+const SLOT_W=84;
+function lamp(ctx,x,y,kind){
+  if(kind==='capture'){const g=ctx.createRadialGradient(x,y,0,x,y,7);g.addColorStop(0,'rgba(227,168,87,.5)');g.addColorStop(1,'rgba(227,168,87,0)');ctx.fillStyle=g;ctx.fillRect(x-7,y-7,14,14);
+    ctx.fillStyle=AMBER;ctx.beginPath();ctx.arc(x,y,3,0,7);ctx.fill();}
+  else{ctx.strokeStyle='#8fb7c4';ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(x,y,2.8,0,7);ctx.stroke();}
+}
+function statusSlot(ctx,x,items){
+  const Y=6;
+  if(items.length===1){const it=items[0];lamp(ctx,x+4,Y+12,it.kind);
+    text(ctx,it.label,x+12,Y+7,9,700,it.kind==='capture'?AMBER:0x9fc3cf);
+    text(ctx,fit(ctx,it.sub,SLOT_W,11,600),x,Y+23,11,600,0xdae8ef);}
+  else items.forEach((it,i)=>{const yy=Y+8+i*19;lamp(ctx,x+4,yy+5,it.kind);
+    text(ctx,it.label,x+12,yy,9,700,it.kind==='capture'?AMBER:0x9fc3cf);ctx.font=font(9,700);const lw=ctx.measureText(it.label).width;
+    text(ctx,fit(ctx,it.sub,SLOT_W-16-lw,9,600),x+16+lw,yy,9,600,0xdae8ef);});
+  return {x:x-4,y:Y+2,w:SLOT_W+8,h:43};
+}
+const divider=(ctx,x)=>{ctx.fillStyle=hex(0x2b4150);ctx.fillRect(x,15,1,32);};
+
+// ---------- telemetry with readout regions ----------
+const T={cpu:23,cores:[12,30,8,44,18,61,9,27,15,35,5,22],ramU:11.4,ramT:31.2,down:4.2,up:.6,clock:'14:32',date:'30/11',
+  rx:[1,2,1.5,3,4,2.5,3.8,4.2,3.1,2.2,2.9,4.6,3.9,4.2,3.3,2.8,3.5,4.1,4.4,4.2],tx:[.3,.4,.2,.5,.8,.6,.4,.6,.5,.3,.4,.7,.6,.5,.4,.6,.5,.7,.6,.6]};
+function health(ctx,x,y){ctx.save();ctx.translate(x+14,y+14);ctx.strokeStyle='#3b5a68';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,11,0,7);ctx.stroke();
+  const g=ctx.createRadialGradient(0,0,0,0,0,7);g.addColorStop(0,'rgba(120,230,170,.95)');g.addColorStop(1,'rgba(120,230,170,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,7,0,7);ctx.fill();ctx.restore();}
+function telemetry(ctx,x0,tw,o){
+  const label=0xaac1ce,value=0xdae8ef,signal=0x79b6c2,Y=6,reg={};
+  ctx.save();ctx.translate(0,Y);
+  let x=x0+10;const right=x0+tw-10;
+  if(tw>=300){health(ctx,x,11);x+=30;ctx.fillStyle=hex(0x2b4150);ctx.fillRect(x,9,1,32);x+=11;}
+  const clock=54,ime=o.ime?30:0;
+  const space=Math.max(60,right-x-clock-(ime?ime+21:0)-63);
+  const cw=Math.floor(space*.29),rw=Math.floor(space*.31),nw=space-cw-rw;
+  const fill=(a,b,c,d,col)=>{ctx.fillStyle=hex(col);ctx.fillRect(a,b,c,d);};
+  const sep=()=>{x+=10;fill(x,9,1,32,0x2b4150);x+=11;};
+  text(ctx,'CPU',x,6,9,600,label);text(ctx,T.cpu+'%',x+cw,6,9,500,value,'right');
+  const pitch=(cw+2)/T.cores.length;T.cores.forEach((c,i)=>{const bx=x+i*pitch,bw=Math.max(1,pitch-2);fill(bx,23,bw,16,0x29414c);fill(bx,39-16*c/100,bw,16*c/100,signal);});
+  reg.cpu={x:x-5,y:Y+2,w:cw+10,h:44};x+=cw;sep();
+  text(ctx,'RAM',x,6,9,600,label);text(ctx,fit(ctx,`${T.ramU.toFixed(1)} / ${T.ramT.toFixed(0)} GiB`,rw,10,600),x,18,10,600,value);
+  fill(x,35,rw,4,0x29414c);fill(x,35,rw*T.ramU/T.ramT,4,signal);reg.ram={x:x-5,y:Y+2,w:rw+10,h:44};x+=rw;sep();
+  text(ctx,'NET',x,6,9,600,label);const peak=Math.max(.1,...T.rx,...T.tx);
+  [[T.rx,signal],[T.tx,0xa59375]].forEach(([v,col])=>{ctx.beginPath();v.forEach((s,i)=>{const px=x+nw*i/(v.length-1),py=26-7*s/peak;i?ctx.lineTo(px,py):ctx.moveTo(px,py);});ctx.strokeStyle=hex(col);ctx.lineWidth=1;ctx.stroke();});
+  text(ctx,fit(ctx,`↓${T.down.toFixed(1)}  ↑${T.up.toFixed(1)} Mb/s`,nw,9,500),x,29,9,500,value);reg.net={x:x-5,y:Y+2,w:nw+10,h:44};x+=nw;sep();
+  if(ime){
+    const k=S.ime,kx=x+1,ky=15;contour(ctx,chamfer(kx,ky,28,20,4),.5);ctx.fillStyle='rgba(20,42,52,.7)';ctx.fill();ctx.strokeStyle='#4e7482';ctx.lineWidth=1;ctx.stroke();
+    text(ctx,k,kx+14,ky+4,11,700,0xdae8ef,'center');reg.ime={x:kx-3,y:Y+ky-3,w:34,h:26};x+=ime;sep();
+  }
+  const mid=(x+right)/2;text(ctx,T.clock,mid,7,14,700,value,'center');text(ctx,T.date,mid,26,9,500,label,'center');
+  reg.clock={x:mid-clock/2,y:Y+2,w:clock,h:44};
+  ctx.restore();return reg;
+}
+
+// ---------- cards ----------
+function liveWins(){return S.wins.filter(w=>!(w.closing&&now()-w.closing>200));}
+function cardPaint(ctx,x,y,w,h,win,o={}){
+  ctx.save();ctx.globalAlpha=o.alpha??1;ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
+  ctx.fillStyle=win.color;ctx.fillRect(x,y,w,h);ctx.fillStyle='rgba(255,255,255,.09)';ctx.fillRect(x,y,w,6);
+  ctx.fillStyle='rgba(255,255,255,.07)';for(let i=0;i<3;i++)ctx.fillRect(x+6,y+12+i*7,w*(.35+.15*((i+win.id)%3)),3);ctx.restore();
+  ctx.save();ctx.globalAlpha=o.alpha??1;
+  if(o.focused){lCorners(ctx,x,y,w,h,6,CYAN);ctx.fillStyle=CYAN;ctx.fillRect(x+w/2-8,y+h+2,16,1.5);}
+  else if(o.dwell>0){lCorners(ctx,x,y,w,h,Math.max(1,6*o.dwell),'rgba(119,220,232,.85)');}
+  if(win.attention){ctx.fillStyle=AMBER;ctx.beginPath();ctx.moveTo(x+w-11,y);ctx.lineTo(x+w,y);ctx.lineTo(x+w,y+11);ctx.closePath();ctx.fill();}
+  if(win.pinned){ctx.fillStyle='#b0f0f3';ctx.beginPath();ctx.moveTo(x+6,y+h-9);ctx.lineTo(x+9,y+h-6);ctx.lineTo(x+6,y+h-3);ctx.lineTo(x+3,y+h-6);ctx.closePath();ctx.fill();}
+  ctx.restore();
+}
+const CW=72,CH=41,CP=78;
+function laneLayout(x,end){
+  const ws=liveWins(),t=now();
+  const fac=w=>w.closing?Math.max(0,1-(t-w.closing)/180):1;
+  const units=ws.reduce((a,w)=>a+fac(w),0);
+  const fitsAll=units*CP-6<=end-x;
+  const cap=fitsAll?ws.length:Math.max(1,Math.floor((end-x-40)/CP));
+  const vis=[],hid=[];let cx=x,count=0;
+  ws.forEach(w=>{if(fitsAll||count<cap){vis.push({w,x:cx,f:fac(w)});cx+=CP*fac(w);if(!w.closing)count++;}else hid.push(w);});
+  const plus=hid.length?{x:end-34,w:34,n:hid.length}:null;
+  return {vis,hid,plus};
+}
+
+// ---------- dock render ----------
+function drawDock(ctx,view){
+  geo=dockGeo(view);const {L,bay,W,X,home}=geo;
+  ctx.save();ctx.translate(X,DY);nodeFace(ctx,W,L,bay);
+  let x=L+7;const end=L+bay-7;
+  const items=statusItems();
+  if(items.length){const r=statusSlot(ctx,x+6,items);addHit('slot',r.x,r.y,r.w,r.h);geo.slot={x:X+r.x,y:DY+r.y,w:r.w,h:r.h};x+=SLOT_W+14;divider(ctx,x);x+=10;}
+  const imeOn=S.fcitx&&(S.feature===5||S.feature===1||S.feature===6);
+  if(home){
+    const reg=telemetry(ctx,x,end-x,{ime:imeOn});geo.reg=reg;
+    Object.entries(reg).forEach(([k,r])=>addHit(k,r.x,r.y,r.w,r.h));
+    if(S.feature===6){Object.entries(reg).forEach(([k,r])=>{if(k==='ime')return;if(S.hover===k||S.boardFrom===k)openCorners(ctx,r.x,r.y,r.w,r.h,S.boardFrom===k?CYAN:'#8fc8d3');});}
+    if(S.feature===5&&S.hover==='ime'&&reg.ime){const r=reg.ime;openCorners(ctx,r.x,r.y,r.w,r.h,'#8fc8d3',4);}
+  }else{
+    if(S.nodeTele){const inner=end-x,readout=Math.min(600,Math.max(Math.floor((inner-16)/2),380),inner-16-208);
+      const reg=telemetry(ctx,x,readout,{ime:imeOn});geo.reg=reg;if(reg.ime)addHit('ime',reg.ime.x,reg.ime.y,reg.ime.w,reg.ime.h);
+      if(S.feature===5&&S.hover==='ime'&&reg.ime){const r=reg.ime;openCorners(ctx,r.x,r.y,r.w,r.h,'#8fc8d3',4);}
+      x+=readout;divider(ctx,x+7);x+=16;}
+    const lay=laneLayout(x,end);geo.lane=lay;const cy=DOCK_H-3-CH-6;
+    ctx.save();ctx.beginPath();ctx.rect(x,0,(lay.plus?lay.plus.x-6:end)-x,DOCK_H);ctx.clip();
+    lay.vis.forEach(({w,x:cx,f})=>{
+      const dwell=S.drag&&S.drag.over==='card:'+w.id&&!S.drag.raised?Math.min(1,(now()-S.drag.since)/600):0;
+      cardPaint(ctx,cx,cy,CW*f,CH,w,{focused:S.focused===w.id&&!w.closing,alpha:f,dwell,hover:S.hover==='card:'+w.id});
+      if(!w.closing)addHit('card:'+w.id,cx,cy,CW,CH,{win:w});
+    });
+    ctx.restore();
+    if(lay.plus){const p=lay.plus,att=lay.hid.some(w=>w.attention);
+      ctx.fillStyle=S.grid?'rgba(40,74,88,.8)':'rgba(24,46,58,.75)';ctx.fillRect(p.x,cy,p.w,CH);
+      if(S.grid||S.hover==='plus'){ctx.strokeStyle='rgba(119,220,232,.45)';ctx.strokeRect(p.x+.5,cy+.5,p.w-1,CH-1);}
+      text(ctx,'+'+p.n,p.x+p.w/2,cy+14,12,700,0xeaf6fa,'center');
+      if(att){ctx.fillStyle=AMBER;ctx.beginPath();ctx.moveTo(p.x+p.w-10,cy);ctx.lineTo(p.x+p.w,cy);ctx.lineTo(p.x+p.w,cy+10);ctx.closePath();ctx.fill();}
+      const dw=S.drag&&S.drag.over==='plus'&&!S.grid?Math.min(1,(now()-S.drag.since)/600):0;if(dw)lCorners(ctx,p.x,cy,p.w,CH,6*dw,CYAN);
+      addHit('plus',p.x,cy,p.w,CH);geo.plus={x:X+p.x,y:DY+cy,w:p.w,h:CH};}
+  }
+  // wings
+  if(home){button(ctx,INSET,18,G.reload,false,S.hover==='btn:reload');
+    [['bell',G.bell],['lock',G.lock],['systems',G.systems]].forEach(([k,g],i)=>{const bx=W-INSET-FACE-i*(FACE+GAP);button(ctx,bx,18,g,k==='systems'&&S.board==='systems',S.hover==='btn:'+k);});}
+  else{[['home',G.home],['layout',G.layout],['settings',G.sliders],['silent',G.moon]].forEach(([k,g],i)=>{const bx=INSET+i*(FACE+GAP);button(ctx,bx,18,g,k==='silent'&&S.silent.on,S.hover==='btn:'+k);addHit('btn:'+k,bx,18,FACE,FACE_H);if(k==='silent')geo.silentBtn={x:X+bx,y:DY+18};});
+    [['bell',G.bell],['speaker',G.speaker]].forEach(([k,g],i)=>button(ctx,W-INSET-FACE-i*(FACE+GAP),18,g,false,false));}
+  ctx.restore();
+}
+
+// ---------- overlays ----------
+function overlay(ctx){
+  const g=geo;
+  if(S.board==='calendar'||S.board==='load'||S.board==='wifi'||S.board==='systems'){
+    const r=S.board==='systems'?{x:g.X+g.W-INSET-FACE*3-GAP*2,w:FACE*3+GAP*2}:g.reg[S.boardFrom]||g.slot;
+    const bw={calendar:252,load:320,wifi:320,systems:320}[S.board],bh={calendar:228,load:196,wifi:178,systems:178}[S.board];
+    let bx=(S.board==='systems'?g.X+g.W-bw:(r.x+(S.boardFrom?g.X:0))+r.w/2-bw/2);bx=Math.max(g.X,Math.min(bx,g.X+g.W-bw));
+    const by=DY-16-bh;addHitAbs('board',bx,by,bw,bh);
+    ({calendar:calBoard,load:loadBoard,wifi:wifiBoard,systems:systemsBoard})[S.board](ctx,bx,by,bw,bh);
+  }
+  if(S.menu){const m=S.menu,rows=m.sub?['Research','Comms','Media','‹ Back']:['Move to Node…',m.win.pinned?'Unpin comms':'Pin as comms','Close'];
+    const w=188,h=14+rows.length*30+28,c=hits.find(h=>h.id==='card:'+m.win.id);const cx=c?c.x+c.w/2:g.X+g.W/2;
+    const x=Math.max(g.X,Math.min(cx-w/2,g.X+g.W-w)),y=DY-10-h;glass(ctx,x,y,w,h);
+    rows.forEach((r,i)=>{const ry=y+8+i*30;if(i===m.sel){ctx.fillStyle='rgba(30,60,72,.55)';ctx.fillRect(x+6,ry,w-12,28);openCorners(ctx,x+6,ry,w-12,28,'#9fdbe4',4);}
+      text(ctx,r,x+16,ry+8,12,600,r==='Close'?0xf0c78f:0xdae8ef);addHitAbs('menu:'+i,x+6,ry,w-12,28);});
+    keycaps(ctx,x+12,y+h-22,[['W'],['S',''],['Enter',''],['Esc','']]);addHitAbs('board',x,y,w,h);}
+  if(S.grid&&g.lane){const hid=g.lane.hid,cols=Math.min(3,hid.length),rows=Math.ceil(hid.length/3);
+    const w=cols*(CW+10)+18,h=rows*(CH+12)+18,x=g.plus.x+g.plus.w-w,y=DY-10-h;glass(ctx,x,y,w,h);addHitAbs('board',x,y,w,h);
+    hid.forEach((win,i)=>{const cx=x+10+(i%3)*(CW+10),cy=y+10+Math.floor(i/3)*(CH+12);
+      const dwell=S.drag&&S.drag.over==='grid:'+win.id&&!S.drag.raised?Math.min(1,(now()-S.drag.since)/600):0;
+      cardPaint(ctx,cx,cy,CW,CH,win,{focused:S.focused===win.id,dwell});addHitAbs('grid:'+win.id,cx,cy,CW,CH,{win});});}
+  if(S.chooser){const rows=['Until off','25 min','45 min','90 min'],w=172,h=14+rows.length*28+28,x=S.chooser.x-8,y=DY-10-h;glass(ctx,x,y,w,h);addHitAbs('board',x,y,w,h);
+    rows.forEach((r,i)=>{const ry=y+8+i*28;if(i===S.chooser.sel){ctx.fillStyle='rgba(30,60,72,.55)';ctx.fillRect(x+6,ry,w-12,26);openCorners(ctx,x+6,ry,w-12,26,'#9fdbe4',4);}
+      text(ctx,r,x+16,ry+7,12,600,0xdae8ef);addHitAbs('choose:'+i,x+6,ry,w-12,26);});
+    keycaps(ctx,x+12,y+h-22,[['W'],['S',''],['Enter',''],['Esc','']]);}
+  if(S.drag){const d=S.drag;ctx.save();ctx.globalAlpha=.92;contour(ctx,chamfer(d.x+10,d.y+8,118,24,5),0);ctx.fillStyle='rgba(12,28,36,.95)';ctx.fill();ctx.strokeStyle='#4d7584';ctx.stroke();
+    ctx.fillStyle='#c9d9e0';ctx.fillRect(d.x+18,d.y+13,10,13);text(ctx,'report.pdf',d.x+34,d.y+14,11,600,0xdae8ef);ctx.restore();}
+  if(S.toast){const t=now()-S.toast.t0;if(t>3800)S.toast=null;else{const a=t>3500?1-(t-3500)/300:1;ctx.save();ctx.globalAlpha=a;ctx.font=font(12,600);
+    const w=ctx.measureText(S.toast.text).width+40,x=OUT_W/2-w/2,y=DY-16-36-(S.board||S.menu||S.grid||S.chooser?0:0);
+    glass(ctx,x,y,w,30);ctx.fillStyle=S.toast.col||CYAN;ctx.fillRect(x+14,y+12,6,6);text(ctx,S.toast.text,x+28,y+8,12,600,0xdae8ef);ctx.restore();}}
+  S.pulses=S.pulses.filter(p=>now()-p.t0<650);
+  S.pulses.forEach(p=>{const k=(now()-p.t0)/650;ctx.strokeStyle=p.col;ctx.globalAlpha=.85*(1-k);ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(p.x,p.y,4+16*k,0,7);ctx.stroke();ctx.globalAlpha=1;});
+}
+function calBoard(ctx,x,y,w,h){
+  const base=new Date(2026,10+S.calOff,1),today=new Date(2026,10,30);
+  glass(ctx,x,y,w,h,base.toLocaleString('en',{month:'long',year:'numeric'}));
+  const days=['Mo','Tu','We','Th','Fr','Sa','Su'];const cw=32,gx=x+14,gy=y+38;
+  days.forEach((d,i)=>text(ctx,d,gx+i*cw+cw/2,gy,9,600,i>4?0x7f97a3:0xaac1ce,'center'));
+  const start=(base.getDay()+6)%7;const first=new Date(base);first.setDate(1-start);
+  for(let i=0;i<42;i++){const d=new Date(first);d.setDate(first.getDate()+i);const cx=gx+(i%7)*cw,cy=gy+16+Math.floor(i/7)*23;
+    const inMonth=d.getMonth()===base.getMonth(),isT=d.toDateString()===today.toDateString();
+    text(ctx,String(d.getDate()),cx+cw/2,cy+5,11,isT?700:500,inMonth?(isT?0xeaf6fa:0xc6d8e0):0x4f6874,'center');
+    if(isT){lCorners(ctx,cx+3,cy+1,cw-6,20,4,CYAN);}}
+  keycaps(ctx,x+14,y+h-22,[['A',''],['D','month'],['Esc','close']]);
+}
+function series(n,seed,base,amp){const a=[];let v=base;for(let i=0;i<n;i++){v+=Math.sin(i*.37+seed)*amp*.35+Math.cos(i*.13+seed*2)*amp*.2;v=Math.max(2,Math.min(98,v));a.push(v);}return a;}
+const HIST={cpu:series(60,1,24,10),ram:series(60,4,36,3)};
+function loadBoard(ctx,x,y,w,h){
+  glass(ctx,x,y,w,h,'Load');text(ctx,'last 60 s · 1 sample/s',x+w-14,y+13,9,500,0x8fa6b2,'right');
+  [['CPU',HIST.cpu,0x79b6c2,y+40,`${Math.round(HIST.cpu.at(-1))}%`],['RAM',HIST.ram,0x79b6c2,y+108,`${(T.ramT*HIST.ram.at(-1)/100).toFixed(1)} / 31 GiB`]].forEach(([l,v,col,cy,now])=>{
+    const cx=x+14,cw=w-28,ch=46;text(ctx,l,cx,cy,9,600,0xaac1ce);text(ctx,now,cx+cw,cy,10,600,0xdae8ef,'right');
+    const top=cy+14;ctx.fillStyle='rgba(41,65,76,.35)';ctx.fillRect(cx,top,cw,ch);
+    [.25,.5,.75].forEach(f=>{ctx.fillStyle='rgba(60,96,112,.25)';ctx.fillRect(cx,top+ch*f,cw,1);});
+    ctx.beginPath();v.forEach((s,i)=>{const px=cx+cw*i/(v.length-1),py=top+ch-ch*s/100;i?ctx.lineTo(px,py):ctx.moveTo(px,py);});
+    ctx.strokeStyle=hex(col);ctx.lineWidth=1.2;ctx.stroke();ctx.lineTo(cx+cw,top+ch);ctx.lineTo(cx,top+ch);ctx.closePath();ctx.fillStyle='rgba(121,182,194,.12)';ctx.fill();
+    if(l==='CPU'){ctx.fillStyle='rgba(227,168,87,.35)';ctx.fillRect(cx,top+ch*.05,cw,1);}
+  });
+  keycaps(ctx,x+14,y+h-22,[['Esc','close']]);
+}
+function wifiBoard(ctx,x,y,w,h){
+  glass(ctx,x,y,w,h,'Wi-Fi');text(ctx,'existing board — control-wifi.md',x+w-14,y+13,9,500,0x8fa6b2,'right');
+  [['HomeNet','Connected',4],['Studio-5G','Saved',3],['Guest','Open',2]].forEach(([n,s,b],i)=>{const ry=y+42+i*32;
+    if(i===0){ctx.fillStyle='rgba(30,60,72,.45)';ctx.fillRect(x+8,ry-4,w-16,28);}
+    text(ctx,n,x+18,ry+3,12,600,0xdae8ef);text(ctx,s,x+150,ry+4,10,500,i===0?0x9fdbe4:0x8fa6b2);
+    for(let k=0;k<4;k++){ctx.fillStyle=k<b?'#9fdbe4':'#2b4150';ctx.fillRect(x+w-50+k*7,ry+14-k*3,4,4+k*3);}});
+  keycaps(ctx,x+14,y+h-22,[['W'],['S',''],['Enter','join'],['Esc','']]);
+}
+function systemsBoard(ctx,x,y,w,h){
+  glass(ctx,x,y,w,h,'Systems');text(ctx,'existing board — control-devices.md',x+w-14,y+13,9,500,0x8fa6b2,'right');
+  const caps=statusItems().filter(i=>i.kind==='capture');
+  const rows=[['Output','Speakers',false],['Microphone',caps.some(c=>c.label.includes('MIC'))?'in use · '+caps.find(c=>c.label.includes('MIC')).sub:'idle',caps.some(c=>c.label.includes('MIC'))],
+    ['Screen capture',caps.some(c=>c.label==='SCREEN')?'in use · '+caps.find(c=>c.label==='SCREEN').sub:'idle',caps.some(c=>c.label==='SCREEN')]];
+  rows.forEach(([n,s,on],i)=>{const ry=y+42+i*32;text(ctx,n,x+18,ry+3,12,600,0xdae8ef);text(ctx,s,x+150,ry+4,10,600,on?AMBER:0x8fa6b2);if(on)lamp(ctx,x+142,ry+9,'capture');});
+  keycaps(ctx,x+14,y+h-22,[['W'],['S',''],['Esc','close']]);
+}
+
+// ---------- scene ----------
+const cv=document.getElementById('cv');let view={ox:0,scale:1};
+function draw(){
+  const vw=cv.parentElement.clientWidth,cssW=Math.min(vw,OUT_W*S.zoom),dpr=devicePixelRatio||1,cssH=S.zoom===1?VIEW_H*cssW/1240:VIEW_H*2;
+  cv.style.width=cssW+'px';cv.style.height=cssH+'px';cv.width=Math.round(cssW*dpr);cv.height=Math.round(cssH*dpr);
+  const ctx=cv.getContext('2d');
+  if(S.zoom===1){const vis=1240;view={ox:(OUT_W-vis)/2,scale:cssW/vis};}else{const vis=cssW/2;view={ox:(OUT_W-vis)/2,scale:2};}
+  ctx.setTransform(view.scale*dpr,0,0,view.scale*dpr,-view.ox*view.scale*dpr,0);
+  hits.length=0;
+  if(S.view==='home'){ctx.strokeStyle='rgba(119,220,232,.25)';ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(0,DY-16+.5);ctx.lineTo(OUT_W,DY-16+.5);ctx.stroke();ctx.setLineDash([]);
+    text(ctx,'Home fleet frame (16 px above dock)',view.ox+12,DY-30,9,500,0x4f7482);}
+  else{ctx.fillStyle='#0d161c';ctx.fillRect(0,0,OUT_W,DY);ctx.fillStyle='#121f27';ctx.fillRect(0,0,OUT_W,24);text(ctx,'Editor — main.go  (maximized app in the Node, sample)',view.ox+14,7,10,500,0x5d7884);}
+  drawDock(ctx,S.view);overlay(ctx);
+}
+let running=false;
+function busy(){const t=now();return S.pulses.length||S.toast||S.wins.some(w=>w.closing&&t-w.closing<220)||(S.drag&&S.drag.over&&!S.drag.raised);}
+function frame(){draw();tick();if(busy())requestAnimationFrame(frame);else running=false;}
+function kick(){if(!running){running=true;requestAnimationFrame(frame);}}
+function toast(t,col){S.toast={text:t,t0:now(),col};kick();}
+
+// ---------- drag dwell ----------
+function tick(){
+  const d=S.drag;if(!d||!d.over||d.raised)return;
+  if(now()-d.since<(REDUCE?600:600))return;
+  if(d.over==='plus'){S.grid=true;d.over=null;return;}
+  const id=+d.over.split(':')[1];S.focused=id;d.raised=true;S.grid=d.over.startsWith('grid')?S.grid:S.grid;
+  const h=hits.find(h=>h.id===d.over);if(h)pulse(h.x+h.w/2,h.y+h.h/2,CYAN);
+  document.getElementById('caption').textContent=`${S.wins[id].app} raised — click to drop report.pdf into it, Esc cancels.`;
+}
+
+// ---------- input ----------
+function pt(e){const r=cv.getBoundingClientRect();return {x:view.ox+(e.clientX-r.left)/view.scale,y:(e.clientY-r.top)/view.scale};}
+function hitAt(p){for(let i=hits.length-1;i>=0;i--){const h=hits[i];if(p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h)return h;}return null;}
+cv.addEventListener('mousemove',e=>{const p=pt(e),h=hitAt(p),id=h?h.id:null;
+  if(S.drag){S.drag.x=p.x;S.drag.y=p.y;const over=id&&(/^(card|grid):/.test(id)||id==='plus')?id:null;
+    if(over!==S.drag.over){S.drag.over=over;S.drag.since=now();S.drag.raised=false;}kick();}
+  if(id!==S.hover){S.hover=id;draw();}
+  cv.style.cursor=h&&h.id!=='board'?'pointer':'default';if(S.drag)draw();});
+cv.addEventListener('mouseleave',()=>{S.hover=null;if(S.drag)S.drag.over=null;draw();});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('mousedown',e=>{e.preventDefault();cv.focus();const h=hitAt(pt(e));FEATURES[S.feature].click?.(h,e.button);draw();});
+document.addEventListener('keydown',e=>{if(FEATURES[S.feature].key?.(e.key.toLowerCase(),e)){e.preventDefault();draw();}});
+function closeAll(){S.board=null;S.boardFrom=null;S.menu=null;S.grid=false;S.chooser=null;}
+function focusWin(w){S.focused=w.id;if(w.attention){w.attention=false;}S.grid=false;}
+
+// ---------- features ----------
+function removeWin(w){w.closing=now();if(S.focused===w.id){const n=liveWins().find(x=>x.id!==w.id&&!x.closing);S.focused=n?n.id:null;}kick();}
+const FEATURES={
+1:{name:'Privacy lamp',view:'home',
+  controls:[['View',[['Home',()=>{S.view='home'}],['Node',()=>{S.view='node';S.nodeTele=false}]]],
+    ['Capture (simulated)',[['None',()=>{S.capture='none'}],['Mic',()=>setCap('mic')],['Mic + camera',()=>setCap('cam')],['Screen',()=>setCap('screen')],['Mic + screen',()=>setCap('two')],['3 apps',()=>setCap('three')]]]],
+  caption:'A Status slot appears at the left of the center display only while something needs reporting. On Home, click it to open Systems.',
+  click(h){if(!h||h.id!=='slot'){if(h?.id!=='board')closeAll();return;}
+    if(S.view==='home'&&statusItems().some(i=>i.kind==='capture')){S.board=S.board==='systems'?null:'systems';S.boardFrom=null;}},
+  key(k){if(k==='escape'&&S.board){closeAll();return true;}},
+  notes:['<b>Status slot</b>: one narrow column at the left edge of the center display, shared by Home and Node. It exists only while it has an item, so the resting dock is unchanged.',
+    'Amber filled lamp + <b>MIC</b> / <b>MIC + CAM</b> / <b>SCREEN</b> and the capturing app name as visible text. Two items stack; a third collapses into “+N apps”.',
+    'One amber ring pulses once when capture starts. The lamp is then steady; no blinking.',
+    'Home: the slot is a button that opens the existing Systems board with the capture rows. Node: read-only (machine-wide controls stay on Home).',
+    'Detection: microphone via the existing <code>pactl subscribe</code>, extended to source-output events; the Panel’s own <code>parec</code> monitor readers are excluded. Camera via PipeWire Video/Source links (apps opening /dev/video* directly are missed).',
+    '<b>Limit today</b>: nothing inside Mothership can capture the screen (no screencast portal or screen-copy protocol). In a nested session PipeWire is per user, so host apps also light the lamp.'],
+  decisions:['Capture kinds: all three now, or microphone first?','Slot at the display’s left edge (shifts telemetry and preview cards right by ~108 px while active) vs. a mounted tag above the dock.','Does screen capture by Mothership’s own screenshot tool count? (Proposed: no.)','Show the lamp while a Node runs silent? (Proposed: always — privacy over quiet.)'],
+  a11y:['Status slot (Home): “Microphone in use by Browser. Open Systems.”','Status slot (Node): “Microphone in use by Browser.” — static text, no action.']},
+2:{name:'Attention marks',view:'node',
+  controls:[['Simulate',[['Chat asks for attention',()=>att(4)],['Mail (hidden) asks',()=>att(8)],['Clear all',()=>{S.wins.forEach(w=>w.attention=false)}]]]],
+  caption:'Click a card or open +N to focus a window; focusing clears its mark.',
+  click(h){if(!h){closeAll();return;}
+    if(h.id==='plus'){S.grid=!S.grid;return;}
+    if(h.win&&!h.win.closing){focusWin(h.win);}},
+  key(k){if(k==='escape'&&S.grid){S.grid=false;return true;}},
+  notes:['A window that requests activation without receiving focus (xdg-activation, urgency) gets a filled amber 45° corner tab on its preview card.',
+    'If its card is outside the lane, the <b>+N</b> button carries the same tab, and so does that window inside the +N grid.',
+    'One amber ring when the mark first appears; then steady. Focusing the window clears it.',
+    'The tab’s shape differs from the cyan focus corners, so it never relies on color alone.',
+    'Home already shows Node-level attention on ships; this adds which window.',
+    'Today the WM drops activation requests other than its own launch tokens; it would keep one attention flag per window and paint the tab. The Panel can also mark a card from a notification it maps to one window.'],
+  decisions:['Which sources mark a card: activation requests only, or also a notification from that app?','Should Silent running suppress the pulse but keep the tab? (Proposed: yes.)'],
+  a11y:['Card: “Chat — needs attention.” (window title kept as the name)','+N: “3 more windows, 1 needs attention.”']},
+3:{name:'Card actions',view:'node',
+  controls:[['Try',[['Reset windows',()=>resetWins()]]]],
+  caption:'Right-click a card for its menu. Middle-click closes. Editor simulates an unsaved document. With a card focused, press M to open its menu from the keyboard.',
+  click(h,btn){
+    if(S.menu&&h&&h.id.startsWith('menu:')){menuPick(+h.id.split(':')[1]);return;}
+    if(!h||!h.win){if(h?.id!=='board')closeAll();return;}
+    const w=h.win;
+    if(btn===1){closeAll();politeClose(w);return;}
+    if(btn===2){S.menu={win:w,sel:0,sub:false};return;}
+    closeAll();focusWin(w);},
+  key(k){
+    if(S.menu){const n=S.menu.sub?4:3;if(k==='w')S.menu.sel=(S.menu.sel+n-1)%n;else if(k==='s')S.menu.sel=(S.menu.sel+1)%n;else if(k==='enter')menuPick(S.menu.sel);else if(k==='escape')S.menu=null;else return;return true;}
+    if(k==='m'&&S.focused!=null){S.menu={win:S.wins[S.focused],sel:0,sub:false};return true;}},
+  notes:['<b>Right-click</b> opens an analog menu above the card: Move to Node…, Pin as comms, Close. W/S + Enter, Esc dismisses; no heading.',
+    '<b>Middle-click</b> sends the same polite close as Win+Q. An app that asks to save keeps its window, and the card stays.',
+    'Move to Node uses the existing tractor-beam move; Pin uses the existing comms pin. A pinned card shows a small cyan diamond.',
+    'Closing or moving slides the neighbours left on the lane’s ~190 ms ease; reduced motion applies at once.',
+    'The WM resolves which card was pressed (it hit-tests painted cards) and sends only the window ID; the Panel shows the menu and calls the existing move, pin and close paths. Today right and middle presses do nothing on cards, and pin works only on the focused window.'],
+  decisions:['Keyboard entry to the menu: a key on the focused card (shown as M here), or Slash only?','Should Close need a second press like Forget does on Systems?'],
+  a11y:['Menu: “Window actions for Editor”, items by label.','Middle-click has no visible affordance; Close in the menu is the discoverable path.']},
+4:{name:'Silent timer',view:'node',
+  controls:[['Simulate',[['Advance 10 min',()=>advance(10)],['Finish now',()=>advance(999)]]]],
+  caption:'Click the moon to toggle silent “until off” as today. Right-click it to choose a duration.',
+  click(h,btn){
+    if(S.chooser&&h&&h.id.startsWith('choose:')){choose(+h.id.split(':')[1]);return;}
+    if(h&&h.id==='btn:silent'){
+      if(btn===2){S.chooser=S.chooser?null:{x:geo.silentBtn.x,sel:2};return;}
+      if(S.silent.on){S.silent={on:false};toast('Silent running off');}else startSilent(null);return;}
+    if(h?.id!=='board')closeAll();},
+  key(k){if(S.chooser){if(k==='w')S.chooser.sel=(S.chooser.sel+3)%4;else if(k==='s')S.chooser.sel=(S.chooser.sel+1)%4;else if(k==='enter')choose(S.chooser.sel);else if(k==='escape')S.chooser=null;else return;return true;}},
+  notes:['Click keeps today’s latch (until off). A secondary press opens Until off / 25 / 45 / 90 min.',
+    'While timed, the Status slot shows a hollow ring, <b>SILENT</b> and whole minutes left. It updates once a minute — no seconds, no countdown motion.',
+    'At zero: silent turns off, the latch drops, one pulse at the slot, and a toast. The Mission Log records the silent period.',
+    'Silent mode is Panel-owned today (<code>nodes.&lt;name&gt;.silent_running</code> in config). Save <code>silent_until</code> beside it so a Panel restart keeps the timer; desktopd only receives the finished period for the Mission Log.'],
+  decisions:['Duration entry: secondary press on the moon, a row in Node Panel Settings, or `nodes silent 45` in Slash?','On expiry, deliver the held notices immediately or leave them in the Log?'],
+  a11y:['Silent button: “Silent running, on, 38 minutes left.”','Chooser rows by label.']},
+5:{name:'Input method',view:'home',
+  controls:[['View',[['Home',()=>{S.view='home'}],['Node (telemetry on)',()=>{S.view='node';S.nodeTele=true}]]],
+    ['Simulate',[['Ctrl+Space in an app',()=>cycleIme(true)],['Fcitx stopped',()=>{S.fcitx=!S.fcitx}]]]],
+  caption:'Click the keycap between NET and the clock to switch input method.',
+  click(h){if(h&&h.id==='ime'){cycleIme(false);}},
+  notes:['A 28 × 20 keycap in the telemetry, between NET and the clock, shows the active Fcitx 5 input method (EN / VI here).',
+    'Click switches to the next method through the Fcitx 5 controller (DBus); the label follows switches made in apps with Ctrl+Space.',
+    'One cyan pulse on change; no other motion. Hidden when Fcitx isn’t running.',
+    'In a Node it appears only when Node Telemetry is on.',
+    '<b>Blocked</b>: Mothership has no Fcitx integration yet (the Fcitx flow is still a draft). The Panel can reach <code>org.fcitx.Fcitx5</code> on the app bus once Fcitx runs, but Fcitx has no method-changed signal, so the label needs tray-item signals or a 1 s poll.'],
+  decisions:['Label source: the method’s short label from Fcitx (e.g. “VI”) or a configured mapping?','Click cycles methods vs. toggles between the first two (Fcitx’s own Ctrl+Space behaviour)?'],
+  a11y:['Keycap: “Input method: Vietnamese. Activate to switch.”']},
+6:{name:'Readout boards',view:'home',
+  controls:[['Calendar month',[['Reset',()=>{S.calOff=0}]]]],
+  caption:'On Home, click CPU or RAM, NET, or the clock. A/D change month in the calendar; Esc closes.',
+  click(h){if(!h){closeAll();return;}if(h.id==='board')return;
+    const map={cpu:'load',ram:'load',net:'wifi',clock:'calendar'};
+    if(map[h.id]){if(S.boardFrom===h.id){closeAll();return;}S.board=map[h.id];S.boardFrom=h.id;return;}closeAll();},
+  key(k){if(!S.board)return;if(k==='escape'){closeAll();return true;}if(S.board==='calendar'){if(k==='a'){S.calOff--;return true;}if(k==='d'){S.calOff++;return true;}}},
+  notes:['Home only. Each readout is a button with Open Corners on hover and cyan corners while its board is open.',
+    '<b>CPU / RAM</b> → Load board: two static 60 s plots that advance only on the existing 1 s sample; amber guide at the 95% CPU threshold.',
+    '<b>NET</b> → the existing Wi-Fi board.  <b>Clock</b> → read-only month calendar, Monday first, today marked with cyan corners.',
+    'Boards open 16 px above the dock like Panel Settings, slide 250 ms, and close with Esc, a second click or a click outside.',
+    'In a Node the readouts stay non-interactive.'],
+  decisions:['Keyboard path to the readouts (today the display never takes focus): Tab order, or Slash `settings`-style commands only?','Calendar: read-only now; events later?'],
+  a11y:['“CPU 23%, open load history”, “Network ↓4.2 ↑0.6 Mb/s, open Wi-Fi”, “14:32, Monday 30 November, open calendar”.']},
+7:{name:'Drop onto a card',view:'node',
+  controls:[['Simulate',[['Pick up report.pdf',()=>{S.drag={x:OUT_W/2,y:DY-60,over:null,since:0,raised:false};closeAll();}],['Reset windows',()=>resetWins()]]]],
+  caption:'Pick up the file, then hover a preview card for 0.6 s; it raises that window. Hover +N to spring-open the grid. Click drops, Esc cancels.',
+  click(h){if(!S.drag)return;const d=S.drag;
+    if(d.raised){toast(`report.pdf dropped into ${S.wins[S.focused].app}`);}else toast('Drop cancelled — nothing raised',AMBER);
+    S.drag=null;S.grid=false;},
+  key(k){if(k==='escape'&&S.drag){S.drag=null;S.grid=false;toast('Drop cancelled',AMBER);return true;}},
+  notes:['While a drag-and-drop is in progress, resting on a card for 600 ms focuses and raises that window, so the drop can land in it.',
+    'Cyan corners draw in once over the dwell as feedback; leaving the card resets it.',
+    'Resting on <b>+N</b> spring-opens the overflow grid; its cards behave the same.',
+    'The WM owns this, with its own lane hit test (GTK gets no hover motion during a drag). No pointer events go over service IPC.',
+    '<b>Blocked</b>: the WM does not support app-to-app drag-and-drop yet (clipboard only). That has to land first.'],
+  decisions:['Build app-to-app drag-and-drop as its own slice first?','Dwell time (600 ms proposed).','Should the dropped-into window stay focused after a cancelled drag?'],
+  a11y:['Pointer-only gesture; keyboard users already have Alt+Tab. Announce “Browser raised” on focus change.']},
+8:{name:'Live Panel swap',view:'home',
+  controls:[['Simulate',[['Swap to a healthy candidate',()=>runSwap(false)],['Swap to a crashing candidate',()=>runSwap(true)]]]],
+  caption:'Developer feature: no new shell surface. The dock should look unchanged across the swap; only a toast reports the result.',
+  notes:['Trigger: <code>task mothership:swap-panel CANDIDATE=bin/candidates/&lt;dir&gt;</code> (Go Task stays the entry point; no Slash command).',
+    'Stop-then-start: each layer namespace has one slot and the notification bus name does not queue, so two Panels cannot overlap. Expect a short gap with no dock.',
+    '<b>Blocker today</b>: apps the Panel launched are its children and get SIGTERM when it stops. The launcher must adopt them (child subreaper) first.',
+    'The WM trusts one Panel PID read once at startup; the identity pipe must stay open so the launcher can send the new PID.',
+    'WM and desktopd keep running; Nodes, windows, pins and PiP survive. Panel-only state (Slash, open boards, Settings drafts, popups, a running loadout sequence) is dropped.',
+    'Only sessions started by a launcher that supports swapping can be swapped.'],
+  decisions:['Grace period (20 s proposed).','If the previous binary also fails: keep WM and desktopd running without a Panel?','Refuse a candidate whose WM protocol version differs?','Skip the Home intro on replacement?'],
+  a11y:['Toast text is also posted to the Notification Log (System).']},
+};
+function setCap(c){const was=S.capture;S.capture=c;draw();if(was==='none'&&geo.slot)pulse(geo.slot.x+10,geo.slot.y+18,AMBER);}
+function att(id){const w=S.wins[id];if(w.closing)return;w.attention=true;draw();const h=hits.find(h=>h.id==='card:'+id)||hits.find(h=>h.id==='plus');if(h)pulse(h.x+h.w-4,h.y+4,AMBER);}
+function resetWins(){S.wins=APPS.map(([app,color],id)=>({id,app,color,attention:false,pinned:false,closing:0}));S.focused=3;closeAll();}
+function politeClose(w){if(w.app==='Editor'){focusWin(w);toast('Editor asked to save changes — window kept',AMBER);return;}removeWin(w);toast(`Closed ${w.app}`);}
+function menuPick(i){const m=S.menu,w=m.win;
+  if(m.sub){if(i===3){m.sub=false;m.sel=0;return;}const n=['Research','Comms','Media'][i];S.menu=null;removeWin(w);toast(`${w.app} → ${n}`);return;}
+  if(i===0){m.sub=true;m.sel=0;return;}
+  if(i===1){w.pinned=!w.pinned;S.menu=null;toast(w.pinned?`${w.app} pinned as comms`:`${w.app} unpinned`);return;}
+  S.menu=null;politeClose(w);}
+function startSilent(m){S.silent={on:true,mins:m,total:m};S.chooser=null;toast(m?`Silent for ${m} min`:'Silent running until off');}
+function choose(i){startSilent([null,25,45,90][i]);}
+function advance(n){if(!S.silent.on||S.silent.mins==null)return;S.silent.mins=Math.max(0,S.silent.mins-n);
+  if(S.silent.mins===0){const tot=S.silent.total;draw();const sl=geo.slot;S.silent={on:false};if(sl)pulse(sl.x+10,sl.y+18,CYAN);toast(`Silent ended after ${tot} min · logged in Mission Log`);}}
+function cycleIme(fromApp){if(!S.fcitx)return;S.ime=S.ime==='EN'?'VI':'EN';draw();const r=hits.find(h=>h.id==='ime');if(r)pulse(r.x+r.w/2,r.y+r.h/2,CYAN);if(fromApp)toast('Switched in app with Ctrl+Space');}
+function runSwap(crash){
+  const steps=[['Task','task mothership:swap-panel asks the launcher over its private control socket.'],['Launcher','Adopt the apps the Panel started, then send the Panel a handoff stop.'],
+    ['Old Panel','Release layer slots, bus names and sockets; exit without closing apps.'],['Launcher','Start the candidate; pass its PID to the WM on the identity pipe.'],
+    ['Candidate','Reconnect to desktopd, read config, map Home in the same view, report ready.'],['Launcher','Grace period: watch the candidate for 20 s.'],
+    crash?['Launcher','Candidate exited — start the previous Panel binary again.']:['Launcher','Candidate kept; previous binary stays available for rollback.']];
+  const ol=document.getElementById('steps');ol.innerHTML='';steps.forEach(([w,t])=>{const li=document.createElement('li');li.innerHTML=`<span class="who">${w}</span>${t}`;ol.appendChild(li);});
+  const lis=[...ol.children];let i=0;
+  const step=()=>{lis.forEach((l,j)=>{l.className=j<i?'done':j===i?'active':'';});
+    if(crash&&i===5){lis[5].className='fail';}
+    if(i===steps.length-1){lis[i].className=crash?'fail':'done';toast(crash?'Candidate Panel exited — previous Panel restored':'Panel replaced · candidate 2026-11-30 14:32',crash?AMBER:CYAN);return;}
+    i++;setTimeout(step,650);};
+  step();
+}
+
+const DEMO={
+  1:()=>{S.capture='two';S.board='systems';},
+  2:()=>{draw();att(4);att(8);S.grid=true;},
+  3:()=>{S.menu={win:S.wins[3],sel:0,sub:false};},
+  4:()=>{S.silent={on:true,mins:38,total:45};},
+  5:()=>{S.view='node';S.nodeTele=true;S.ime='VI';},
+  6:()=>{S.board='calendar';S.boardFrom='clock';},
+  7:()=>{draw();const h=hits.find(h=>h.id==='card:1');S.drag={x:h.x+30,y:h.y+20,over:'card:1',since:now()-700,raised:true};S.focused=1;},
+  8:()=>runSwap(false),
+};
+// ---------- UI shell ----------
+const tabs=document.getElementById('tabs');
+Object.entries(FEATURES).forEach(([n,f])=>{const b=document.createElement('button');b.className='opt';b.textContent=`${n} · ${f.name}`;b.dataset.f=n;b.onclick=()=>select(+n);tabs.appendChild(b);});
+function select(n){
+  S.feature=n;const f=FEATURES[n];closeAll();S.drag=null;S.view=f.view;S.nodeTele=false;
+  if(n===8){S.capture='none';S.silent={on:false};}
+  [...tabs.children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.f===n));
+  const c=document.getElementById('controls');c.innerHTML='';
+  f.controls.forEach(([label,btns])=>{const g=document.createElement('div');g.className='group';g.innerHTML=`<span>${label}</span>`;
+    btns.forEach(([t,fn])=>{const b=document.createElement('button');b.className='opt';b.textContent=t;b.onclick=()=>{fn();if(label==='View')[...g.querySelectorAll('button')].forEach(x=>x.setAttribute('aria-pressed',x===b));draw();};
+      if(label==='View'&&((t==='Home')===(S.view==='home')))b.setAttribute('aria-pressed','true');g.appendChild(b);});c.appendChild(g);});
+  const ex=document.createElement('button');ex.className='opt';ex.textContent='Example state';ex.onclick=()=>{DEMO[n]();draw();};c.appendChild(ex);
+  const z=document.createElement('div');z.className='group';z.innerHTML='<span>Zoom</span>';
+  [1,2].forEach(k=>{const b=document.createElement('button');b.className='opt';b.textContent=k+'×';b.setAttribute('aria-pressed',S.zoom===k);b.onclick=()=>{S.zoom=k;[...z.querySelectorAll('button')].forEach(x=>x.setAttribute('aria-pressed',x===b));draw();};z.appendChild(b);});
+  c.appendChild(z);
+  document.getElementById('caption').textContent=f.caption;
+  document.getElementById('timeline').style.display=n===8?'block':'none';
+  if(n===8)document.getElementById('steps').innerHTML='<li>Press a Simulate button.</li>';
+  const fillList=(id,a)=>{document.getElementById(id).innerHTML=a.map(x=>`<li>${x}</li>`).join('');};
+  fillList('notes',f.notes);fillList('decisions',f.decisions);fillList('a11y',f.a11y);
+  draw();
+}
+setInterval(()=>{if(S.board==='load'){HIST.cpu.push(Math.max(2,Math.min(98,HIST.cpu.at(-1)+(Math.random()-.5)*8)));HIST.cpu.shift();HIST.ram.push(Math.max(30,Math.min(45,HIST.ram.at(-1)+(Math.random()-.5))));HIST.ram.shift();draw();}},1000);
+addEventListener('resize',draw);
+const initial=+(new URLSearchParams(location.search).get('f')||location.hash.slice(1)||1);
+const demo=new URLSearchParams(location.search).has('demo');
+(document.fonts?document.fonts.ready:Promise.resolve()).then(()=>{select(initial);if(demo){DEMO[initial]();draw();}});
+select(initial);
+</script>
+</body>
+</html>

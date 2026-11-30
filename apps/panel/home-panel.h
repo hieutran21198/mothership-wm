@@ -5,7 +5,7 @@
 enum home_action { HOME_CENTER, HOME_RELOAD, HOME_AUDIO, HOME_LOCK, HOME_NOTIFICATIONS, HOME_ACTIONS };
 enum { HOME_HEIGHT=SHELL_DOCK_HEIGHT, HOME_BOTTOM=SHELL_DOCK_BOTTOM };
 enum { NODE_TELEMETRY_SCREEN_HEIGHT=51, NODE_TELEMETRY_FULL_WIDTH=380,
-	NODE_TELEMETRY_GAP=16, NODE_PREVIEW_MIN_WIDTH=208 };
+	NODE_TELEMETRY_GAP=16, NODE_TELEMETRY_MIN_WIDTH=156, NODE_PREVIEW_MIN_WIDTH=208 };
 // Readouts sit inside the shared Node display: 7 px side inset, and the
 // same vertical offset as the Node telemetry layer (dock top + 4, centered 47 px).
 enum { HOME_DISPLAY_INSET=7, HOME_DISPLAY_TOP=6 };
@@ -14,10 +14,10 @@ enum { HOME_DISPLAY_INSET=7, HOME_DISPLAY_TOP=6 };
 enum { HOME_BUTTON_WIDTH=44, HOME_BUTTON_HEIGHT=36, HOME_BUTTON_GAP=8, HOME_BUTTON_INSET=13 };
 struct home_wing_fit { int face,gap,inset; };
 struct home_dock_geometry {
-	int x,width,left_wing,tray;
+	int x,width,left_wing,tray,media;
 	struct home_wing_fit fit;
 };
-struct home_dock_geometry home_dock_measure(int output_width,gboolean node);
+struct home_dock_geometry home_dock_measure(int output_width,gboolean node,gboolean node_telemetry);
 
 GtkWidget *home_dock_new(void (*action)(enum home_action));
 void home_dock_layout(int output_width,gboolean reload);
@@ -28,7 +28,7 @@ GtkWidget *home_dock_widget(void);
 void home_dock_show_home(gboolean shown);
 void home_dock_media_changed(void);
 void home_dock_show_node(gboolean shown);
-void home_dock_node_shape(struct home_dock_geometry geometry,int tel_w,int divider);
+void home_dock_node_shape(struct home_dock_geometry geometry,int tel_w,int divider,int status);
 void home_dock_node_buttons(GtkWidget *const left[3],GtkWidget *const right[3]);
 void home_dock_morph_handlers(void (*settled)(void),void (*resized)(void));
 gboolean home_dock_node_settled(void);
@@ -43,6 +43,26 @@ void home_dock_systems_mute(gboolean output,gboolean input);
 void home_dock_notice_open(gboolean);
 void home_dock_notice_count(int);
 int home_dock_telemetry_width(void);
+// Home readout openers over the painted telemetry. A Node has none.
+enum home_readout { HOME_READOUT_LOAD, HOME_READOUT_NET, HOME_READOUT_CLOCK, HOME_READOUTS };
+void home_dock_readout_handler(void (*activate)(enum home_readout));
+GtkWidget *home_dock_readout_opener(enum home_readout);
+// The opener's center in output px, or -1 while it is not shown.
+int home_dock_readout_center(enum home_readout);
+void home_dock_readout_open(enum home_readout,gboolean open);
+// The long date for the clock opener's reading, e.g. "Monday 30 November".
+void home_dock_readout_day(const char *);
+// Status slot: a narrow column at the left of the display that exists only
+// while it has an item (the privacy lamp). Telemetry and the Node preview
+// lane start after it. On Home it opens Systems; in a Node it is read-only.
+enum { HOME_STATUS_SPAN=108, HOME_STATUS_COMPACT=30, HOME_STATUS_HOME_REST=106 };
+// Its span inside an inner display width that must keep rest px, or 0.
+int home_dock_status_span(int inner,int rest);
+void home_dock_status_handlers(void (*activate)(void),void (*changed)(void));
+GtkWidget *home_dock_status_opener(void);
+void home_dock_status_open(gboolean open);
+// The privacy watch's state, posted on the GTK thread (privacy.go statusPost).
+void home_dock_status_post(const char *);
 void home_slash_face(GtkDrawingArea *,cairo_t *,int,int,gpointer);
 void home_dock_sample(int,const int *,int,double,double,double,double,gboolean,int,int,const char *,const char *);
 void home_apps_glyph(cairo_t *);

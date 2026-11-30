@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -21,10 +23,12 @@ import (
 	"mothership-wm/internal/domainipc"
 )
 
-const (
-	startTimeout      = 10 * time.Second
-	stopTimeout       = 3 * time.Second
-	screenshotPanelFD = "MOTHERSHIP_SCREENSHOT_PANEL_FD"
+const screenshotPanelFD = "MOTHERSHIP_SCREENSHOT_PANEL_FD"
+
+// Variables so launcher tests can shorten them.
+var (
+	startTimeout = 10 * time.Second
+	stopTimeout  = 3 * time.Second
 )
 
 type notice struct {
@@ -32,6 +36,7 @@ type notice struct {
 	line string
 	exit bool
 	err  error
+	from *child
 }
 
 type child struct {
@@ -44,14 +49,35 @@ type session struct {
 	bin      string
 	env      []string
 	notices  chan notice
-	children []child
+	children []*child
 	err      io.Writer
+	out      io.Writer
+
+	// The Panel is supervised apart from the WM and desktopd so it can be
+	// replaced. panel is nil while no Panel is available after a failed swap.
+	panel      *child
+	panelBuild string
+	socket     string
+	tellWM     *os.File
+	contract   string
+	jobs       chan swapJob
+	quit       chan struct{}
+	swapping   atomic.Bool
+	groups     sync.Mutex
+	panelPGIDs map[int]bool
 }
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "replace-panel" {
+		if err := replacePanel(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "mothership:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	native := len(os.Args) == 2 && os.Args[1] == "--native"
 	if len(os.Args) != 1 && !native {
-		fmt.Fprintln(os.Stderr, "usage: mothership [--native]")
+		fmt.Fprintln(os.Stderr, "usage: mothership [--native] | replace-panel CANDIDATE_DIR")
 		os.Exit(2)
 	}
 	binary, err := os.Executable()
@@ -104,7 +130,8 @@ func runMode(ctx context.Context, bin string, original []string, out, stderr io.
 	for _, entry := range original {
 		k, _, _ := strings.Cut(entry, "=")
 		switch k {
-		case "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "MOTHERSHIP_NATIVE_SESSION", screenshotPanelFD, appbus.AddressEnv:
+		case "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "MOTHERSHIP_NATIVE_SESSION",
+			screenshotPanelFD, replacementEnv, appbus.AddressEnv:
 			continue
 		}
 		env = append(env, entry)
@@ -128,10 +155,18 @@ func runMode(ctx context.Context, bin string, original []string, out, stderr io.
 		defer stopBus()
 		env = append(env, appbus.AddressEnv+"="+address)
 	}
-	s := &session{ctx: ctx, bin: bin, env: env, notices: make(chan notice, 32), err: stderr}
+	s := &session{ctx: ctx, bin: bin, env: env, notices: make(chan notice, 32), err: stderr, out: out,
+		contract: sessionContract(), jobs: make(chan swapJob), quit: make(chan struct{}), panelPGIDs: make(map[int]bool)}
+	// Apps a replaced Panel launched become children of the launcher, so
+	// they keep running and still stop with the session.
+	adopt := becomeSubreaper() == nil
+	if adopt {
+		go s.reapAdopted()
+	}
+	defer close(s.quit)
 	defer s.stop()
 
-	if err := s.start("desktopd", "mothership-desktopd", nil, "serve"); err != nil {
+	if _, err := s.start("desktopd", filepath.Join(bin, "mothership-desktopd"), s.env, nil, "serve"); err != nil {
 		return err
 	}
 	if _, err := s.wait("desktopd", "DESKTOPD_READY"); err != nil {
@@ -141,13 +176,15 @@ func runMode(ctx context.Context, bin string, original []string, out, stderr io.
 	if native {
 		args = []string{"--desktopd", "--native"}
 	}
-	// The WM matches this PID with the Panel's Wayland connection before handing it capture pixels.
+	// The WM matches this PID with the Panel's Wayland connection before
+	// privileged Panel requests. It stays open for a replacement Panel.
 	panelIdentity, tellWM, err := os.Pipe()
 	if err != nil {
 		return fmt.Errorf("screenshot Panel identity: %w", err)
 	}
 	defer tellWM.Close()
-	err = s.start("WM", "mothership-wm", panelIdentity, args...)
+	s.tellWM = tellWM
+	_, err = s.start("WM", filepath.Join(bin, "mothership-wm"), s.env, panelIdentity, args...)
 	panelIdentity.Close()
 	if err != nil {
 		return startupError(ctx, err)
@@ -168,21 +205,65 @@ func runMode(ctx context.Context, bin string, original []string, out, stderr io.
 			defer stopPortal()
 		}
 	}
+	if appbus.FcitxRequested(initial) {
+		if stopFcitx, err := s.startFcitx(owned, filepath.Join(owned, socket), address, initial, !native); err != nil {
+			fmt.Fprintln(stderr, "mothership: Fcitx 5 unavailable; typing continues without it:", err)
+		} else {
+			defer stopFcitx()
+		}
+	}
 
-	if err := s.start("Shell", "mothership-command-center", nil, "--nested", socket); err != nil {
+	s.socket = socket
+	panel, err := s.startPanel(bin, s.env)
+	if err != nil {
 		return startupError(ctx, err)
 	}
-	if _, err := fmt.Fprintln(tellWM, s.children[len(s.children)-1].process.Pid); err != nil {
+	if _, err := fmt.Fprintln(tellWM, panel.process.Pid); err != nil {
 		return startupError(ctx, fmt.Errorf("screenshot Panel identity: %w", err))
 	}
-	tellWM.Close()
 	if _, err := s.wait("Shell", "SHELL_READY"); err != nil {
 		return startupError(ctx, err)
+	}
+	// Only a launcher that can adopt the Panel's apps offers replacement.
+	if adopt {
+		stopControl, err := s.serveControl(filepath.Join(owned, controlSocket))
+		if err != nil {
+			fmt.Fprintln(stderr, "mothership: Panel replacement unavailable:", err)
+		} else {
+			defer stopControl()
+		}
 	}
 	fmt.Fprintln(out, "Mothership Shell ready in Home")
 	fmt.Fprintf(out, "MOTHERSHIP_BUILD=%s\n", bin)
 	fmt.Fprintf(out, "MOTHERSHIP_WAYLAND=%s\n", filepath.Join(owned, socket))
 	return s.monitor()
+}
+
+// startFcitx runs the session's Fcitx 5 and names it to the WM, which then
+// offers it the input-method and virtual-keyboard globals. An exit before
+// the session ends is reported and withdraws that authorization.
+func (s *session) startFcitx(runtime, display, address string, env map[string]string, nested bool) (func(), error) {
+	pid, stop, done, err := appbus.StartFcitx(runtime, display, address, env, nested, s.err)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := fmt.Fprintf(s.tellWM, "i%d\n", pid); err != nil {
+		stop()
+		return nil, fmt.Errorf("WM authorization: %w", err)
+	}
+	var stopping atomic.Bool
+	go func() {
+		err := <-done
+		if stopping.Load() {
+			return
+		}
+		_, _ = fmt.Fprintln(s.tellWM, "i0")
+		if err == nil {
+			err = errors.New("exited")
+		}
+		fmt.Fprintln(s.err, "mothership: Fcitx 5 stopped; typing continues without it:", err)
+	}()
+	return func() { stopping.Store(true); stop() }, nil
 }
 
 func parentPath(runtime, display string) (string, error) {
@@ -209,39 +290,70 @@ func startupError(ctx context.Context, err error) error {
 	return err
 }
 
-func (s *session) start(part, binary string, panelIdentity *os.File, args ...string) error {
-	cmd := exec.Command(filepath.Join(s.bin, binary), args...)
-	cmd.Env, cmd.Stderr = s.env, s.err
+func (s *session) start(part, path string, env []string, panelIdentity *os.File, args ...string) (*child, error) {
+	cmd := exec.Command(path, args...)
+	cmd.Env, cmd.Stderr = env, s.err
 	if panelIdentity != nil {
 		cmd.ExtraFiles = []*os.File{panelIdentity}
 		cmd.Env = append(cmd.Env, screenshotPanelFD+"=3")
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	stdout, err := cmd.StdoutPipe()
+	// The child's stdout is a plain pipe so its exit is seen even when an
+	// app it launched still holds that pipe open.
+	stdout, w, err := os.Pipe()
 	if err != nil {
-		return fmt.Errorf("%s startup: %w", part, err)
+		return nil, fmt.Errorf("%s startup: %w", part, err)
 	}
-	if err := cmd.Start(); err != nil {
+	cmd.Stdout = w
+	err = cmd.Start()
+	w.Close()
+	if err != nil {
 		stdout.Close()
-		return fmt.Errorf("%s startup: %w", part, err)
+		return nil, fmt.Errorf("%s startup: %w", part, err)
 	}
-	c := child{process: cmd.Process, done: make(chan struct{})}
-	s.children = append(s.children, c)
+	c := &child{process: cmd.Process, done: make(chan struct{})}
+	if part != "Shell" {
+		s.children = append(s.children, c)
+	}
+	read := make(chan struct{})
 	go func() {
+		defer close(read)
+		defer stdout.Close()
 		scan := bufio.NewScanner(stdout)
 		for scan.Scan() {
 			line := scan.Text()
 			switch {
 			case line == "DESKTOPD_READY", line == "SHELL_READY",
 				line == "WM_STOPPING", strings.HasPrefix(line, "WAYLAND_DISPLAY="):
-				s.tell(notice{part: part, line: line})
+				s.tell(notice{part: part, line: line, from: c})
 			}
 		}
-		err := cmd.Wait()
-		close(c.done)
-		s.tell(notice{part: part, exit: true, err: err})
 	}()
-	return nil
+	go func() {
+		err := cmd.Wait()
+		// Report the child's last lines before its exit.
+		select {
+		case <-read:
+		case <-time.After(100 * time.Millisecond):
+		}
+		close(c.done)
+		s.tell(notice{part: part, exit: true, err: err, from: c})
+	}()
+	return c, nil
+}
+
+// startPanel starts a Panel from build in its own process group and makes
+// it the current Panel. Its group identifies the apps it launches.
+func (s *session) startPanel(build string, env []string) (*child, error) {
+	c, err := s.start("Shell", filepath.Join(build, panelBinary), env, nil, "--nested", s.socket)
+	if err != nil {
+		return nil, err
+	}
+	s.groups.Lock()
+	s.panelPGIDs[c.process.Pid] = true
+	s.groups.Unlock()
+	s.panel, s.panelBuild = c, build
+	return c, nil
 }
 
 func (s *session) tell(n notice) {
@@ -280,15 +392,34 @@ func (s *session) monitor() error {
 		select {
 		case <-s.ctx.Done():
 			return nil
-		case n := <-s.notices:
-			if n.part == "WM" && (n.line == "WM_STOPPING" || n.exit && n.err == nil) {
-				return nil
+		case job := <-s.jobs:
+			reply, end, err := s.replace(job.candidate)
+			job.reply <- reply
+			s.swapping.Store(false)
+			if end {
+				return err
 			}
-			if n.exit {
+		case n := <-s.notices:
+			if end, err := sessionNotice(n); end {
+				return err
+			}
+			// A replaced Panel's exit is expected; the current one ends the session.
+			if n.exit && s.panel != nil && n.from == s.panel {
 				return exitError(n, "while running")
 			}
 		}
 	}
+}
+
+// sessionNotice reports whether a WM or desktopd notice ends the session.
+func sessionNotice(n notice) (bool, error) {
+	if n.part == "WM" && (n.line == "WM_STOPPING" || n.exit && n.err == nil) {
+		return true, nil
+	}
+	if n.exit && n.part != "Shell" {
+		return true, exitError(n, "while running")
+	}
+	return false, nil
 }
 
 func exitError(n notice, phase string) error {
@@ -299,20 +430,28 @@ func exitError(n notice, phase string) error {
 }
 
 func (s *session) stop() {
+	if s.panel != nil {
+		terminate(s.panel)
+	}
+	s.stopAdopted()
 	for _, c := range slices.Backward(s.children) {
-		select {
-		case <-c.done:
-			continue
-		default:
-		}
-		_ = c.process.Signal(syscall.SIGTERM)
-		timer := time.NewTimer(stopTimeout)
-		select {
-		case <-c.done:
-			timer.Stop()
-		case <-timer.C:
-			_ = c.process.Kill()
-			<-c.done
-		}
+		terminate(c)
+	}
+}
+
+func terminate(c *child) {
+	select {
+	case <-c.done:
+		return
+	default:
+	}
+	_ = c.process.Signal(syscall.SIGTERM)
+	timer := time.NewTimer(stopTimeout)
+	select {
+	case <-c.done:
+		timer.Stop()
+	case <-timer.C:
+		_ = c.process.Kill()
+		<-c.done
 	}
 }

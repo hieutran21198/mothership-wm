@@ -395,7 +395,8 @@ bool window_chrome_pin_tile(struct wlr_scene_buffer *scene,int width,int height,
 	cairo_set_source_rgb(cr,.396,.545,.604);
 	cairo_set_line_width(cr,1);
 	cairo_stroke(cr);
-	cairo_set_source_rgb(cr,.90,.68,.39);
+	// Steel cyan: amber is reserved for attention (HUD language, center-map-ui.md).
+	cairo_set_source_rgb(cr,.56,.85,.89);
 	cairo_set_line_width(cr,1.35);
 	for(int x=5;pinned && x<13 && x+2<width-1;x+=4) {
 		cairo_move_to(cr,x,5);

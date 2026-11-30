@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home map system</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Chakra+Petch:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --fg: var(--foreground, #dfe9ec); --mute: var(--muted-foreground, #8aa3ab); --line: var(--border, #2a3a42); }
+  body { margin: 0; color: var(--fg); font: 13px/1.45 'Chakra Petch', system-ui, sans-serif; }
+  main { max-width: 1600px; margin: 0 auto; display: grid; gap: 10px; }
+  .stage { width: 100%; aspect-ratio: 1600 / 842; background: #05090d; border-radius: 6px; overflow: hidden; }
+  .stage canvas { width: 100%; height: 100%; display: block; }
+  .crops { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+  .crop { display: grid; gap: 3px; }
+  .crop canvas { width: 100%; aspect-ratio: 360 / 200; display: block; border-radius: 4px; background: #05090d; }
+  .crop span, .note { color: var(--mute); font-size: 12px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  .seg { display: inline-flex; gap: 2px; align-items: center; flex-wrap: wrap; }
+  .seg b { font-weight: 600; margin-right: 4px; color: var(--mute); font-size: 12px; }
+  button { font: 600 12px 'Chakra Petch', sans-serif; color: var(--fg); background: transparent; border: 1px solid var(--line);
+    padding: 3px 8px; border-radius: 3px; cursor: pointer; }
+  button[aria-pressed="true"] { border-color: #8fd9e3; color: #c9f3f8; background: rgba(143,217,227,.12); }
+  .mode button { font-size: 13px; padding: 5px 12px; }
+  h2 { font: 600 14px 'Chakra Petch', sans-serif; margin: 10px 0 2px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th, td { text-align: left; vertical-align: top; padding: 5px 8px; border-top: 1px solid var(--line); }
+  th { color: var(--mute); font-weight: 600; }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+  tr.grp td { color: var(--mute); font-weight: 600; padding-top: 10px; border-top: none; }
+  .chg { color: #a8ecf3; }
+  ul { margin: 0; padding-left: 18px; font-size: 12px; }
+  li { margin: 2px 0; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="bar">
+    <span class="seg mode" id="modeSeg"><b>Bản</b></span>
+    <span class="seg" id="evSeg"><b>Sự kiện</b></span>
+  </div>
+  <div class="stage"><canvas id="map"></canvas></div>
+  <div class="crops">
+    <div class="crop"><canvas id="cropA"></canvas><span>Cận cảnh 1:1 · 02 active, nhạc, unread</span></div>
+    <div class="crop"><canvas id="cropB"></canvas><span>Cận cảnh 1:1 · Bluetooth planet</span></div>
+    <div class="crop"><canvas id="cropC"></canvas><span>Cận cảnh 1:1 · 04 cloaked, 05 selected + route</span></div>
+  </div>
+  <div class="bar" id="knobs"></div>
+  <p class="note">Viewport logical 1600×842. Dữ liệu mẫu, vị trí ship cố định (không roaming) để dễ so sánh; thrust vẫn vẽ.
+    Nhạc mô phỏng 118 BPM. Traffic Wi-Fi mô phỏng burst ngẫu nhiên. Bật <b>Scan</b> để xem sonar Bluetooth + Wi-Fi,
+    nearby bubble, beacon và channel ruler. Phím tắt: <b>1</b> Hiện tại, <b>2</b> Đề xuất.</p>
+
+  <h2>Nguyên tắc đề xuất</h2>
+  <ul>
+    <li><b>Mọi chữ trên map nằm trong glass tag</b> vát 45°, viền mang màu của loại đối tượng. Thông tin phụ (unread, pin, sóng, %) là một ngăn liền ở cuối tag.</li>
+    <li><b>Mỗi màu một nghĩa:</b>
+      <span class="sw" style="background:#8fd9e3"></span>cyan = fleet, route, selection, lệnh ·
+      <span class="sw" style="background:#a8f0f7;outline:1px solid #fff"></span>cyan đặc = cần đọc (unread, notice) ·
+      <span class="sw" style="background:#f7b057"></span>cam = chỉ cảnh báo/cần chú ý ·
+      <span class="sw" style="background:#6ee196"></span>xanh lá = Wi-Fi ·
+      <span class="sw" style="background:#a98cff"></span>tím = Bluetooth ·
+      <span class="sw" style="background:#d2324a"></span>đỏ = Void.</li>
+    <li><b>Ba tầng chuyển động:</b> nền = chỉ roaming + thrust; trạng thái = vẽ tĩnh (comms, cloak, selection, planet, beacon);
+      sự kiện = một nhịp duy nhất rồi tắt (packet, notice, burst, kick nhạc, jump, sonar khi đang scan). Không còn gì quay vòng hay lặp vô hạn khi map đứng yên.</li>
+    <li>Giữ nguyên các phần đã ổn: hull Sentinel/Cutter, Detail card, window marker, Void, tray, radar mở đầu, jump streak.</li>
+  </ul>
+
+  <h2>Rà soát element · hiện tại → đề xuất</h2>
+  <table>
+    <tr><th>Element</th><th>Hiện tại (contract)</th><th>Đề xuất</th></tr>
+    <tr class="grp"><td colspan="3">Nền và khung</td></tr>
+    <tr><td>Wallpaper</td><td>Transparent / Blur / Color; ảnh chi tiết làm HUD chìm</td><td class="chg">Blur + scrim nhẹ + vignette; Color giữ nguyên</td></tr>
+    <tr><td>Frame, tray</td><td>Hai contour 45°; tray góc phải, cell cam khi app cần chú ý</td><td>Giữ nguyên (cam ở đây đúng nghĩa "chú ý")</td></tr>
+    <tr class="grp"><td colspan="3">Fleet</td></tr>
+    <tr><td>Hull, thrust</td><td>Sentinel / Cutter, thrust theo tốc độ</td><td>Giữ; Fleet 130%, Mothership 1,5× Cutter</td></tr>
+    <tr><td>Nhãn ship</td><td>Chữ trần Black Ops One 13px</td><td class="chg">Glass tag 15px, một màu chữ</td></tr>
+    <tr><td>Active Node</td><td>Viền hull + chữ cam</td><td class="chg">Vạch sáng ở mép trái tag; hull giữ cyan (trả cam về cho cảnh báo)</td></tr>
+    <tr><td>Unread</td><td>Tag lavender tách rời</td><td class="chg">Ngăn cyan đặc liền trong tag (lavender trùng tím Bluetooth)</td></tr>
+    <tr><td>Selection</td><td>Vòng dashed quay theo chiều kim đồng hồ</td><td class="chg">Vòng dashed đứng yên</td></tr>
+    <tr><td>Route chọn</td><td>Dashed chạy về phía Node</td><td class="chg">Dashed đứng yên; packet Connect giữ nguyên</td></tr>
+    <tr><td>Comms</td><td>3 cung, độ sáng chạy vòng 1,2 s</td><td class="chg">3 cung tĩnh</td></tr>
+    <tr><td>Music zone</td><td>Tint tròn, viền dashed trôi, kick wave có echo, plume có chevron, 32 tick VU quanh ship</td><td class="chg">Quạt spectrum 13 vạch sau đuôi (bass ở giữa), plume theo bass, một kick wave mảnh; bỏ tint, viền dashed, echo, chevron và vòng 32 tick (phương án B trong <a href="music-spectrum-preview.html">Music spectrum preview</a>, đã chọn)</td></tr>
+    <tr><td>Cloaked</td><td>Hull dashed, plane 50%</td><td>Giữ nguyên</td></tr>
+    <tr><td>Pin tiles</td><td>Khung tối, sọc cam</td><td class="chg">Sọc cyan-steel (cam dành cho cảnh báo)</td></tr>
+    <tr class="grp"><td colspan="3">Sự kiện</td></tr>
+    <tr><td>Notice pulse</td><td>Packet lavender Node → Mothership</td><td class="chg">Cùng packet, màu cyan đặc như unread</td></tr>
+    <tr><td>Command packet</td><td>Chevron cyan, vòng khép trên ship</td><td>Giữ nguyên</td></tr>
+    <tr><td>Summon / dismiss</td><td>Jump streak + comms pulse</td><td>Giữ nguyên</td></tr>
+    <tr class="grp"><td colspan="3">Bluetooth (tím)</td></tr>
+    <tr><td>Planet</td><td>Bề mặt quay 8 s, mặt trăng quay 5,5 s, pulse mỗi 3 s trên link chấm</td><td class="chg">Planet đứng yên, bỏ mặt trăng; pulse chỉ khi có sự kiện thật (kết nối, đổi pin, bắt đầu phát âm thanh)</td></tr>
+    <tr><td>Pin, tên</td><td>Vòng quỹ đạo nghiêng = pin; tên chữ trần</td><td class="chg">Giữ vòng pin tĩnh; tên + % pin trong tag viền tím</td></tr>
+    <tr><td>Sonar, bubble</td><td>Vòng mỗi 2,4 s; 4 tick quay quanh hull; bubble có tên</td><td class="chg">Vòng giữ (chỉ khi scan); tick đứng yên; tên bubble trong tag</td></tr>
+    <tr class="grp"><td colspan="3">Wi-Fi (xanh lá)</td></tr>
+    <tr><td>Beacon</td><td>Đèn nhấp nháy theo băng tần; chữ 9px dưới diamond</td><td class="chg">Đèn tĩnh; tag bên phải, sóng trong ngăn liền</td></tr>
+    <tr><td>Relay beacon</td><td>Diamond + burst ring theo traffic</td><td>Giữ; nhãn thành tag</td></tr>
+    <tr><td>Sonar, ruler</td><td>Vòng mỗi 6,9 s; ruler cạnh guide</td><td>Giữ</td></tr>
+    <tr class="grp"><td colspan="3">Cửa sổ</td></tr>
+    <tr><td>Window marker</td><td>Glass tile, trace cyan khi hover</td><td>Giữ nguyên (đã cùng ngôn ngữ tag)</td></tr>
+    <tr><td>Void, kéo thả</td><td>Aperture đỏ, dòng quỹ đạo khi kéo</td><td>Giữ: chỉ xuất hiện trong lúc kéo</td></tr>
+    <tr class="grp"><td colspan="3">Shell</td></tr>
+    <tr><td>Home guide</td><td>Phím không chú thích</td><td class="chg">Phím + chú thích ngắn trong một dải tag</td></tr>
+    <tr><td>Detail card</td><td>Card navy đục, chamfer kép</td><td>Giữ nguyên</td></tr>
+  </table>
+</main>
+<img id="wall" src="/home/cirius/Workspaces/personal/mothership-wm/apps/panel/assets/mothership-frost-ring.png" alt="" hidden>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const DPR = Math.min(2, window.devicePixelRatio || 1);
+const W = 1600, H = 842, TAU = Math.PI * 2;
+const rgb = (c, a = 1) => `rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const mirror = pts => pts.map(([x, y]) => [-x, y]);
+const sym = r => r.concat(mirror(r.slice(1, -1).reverse()));
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const ease3 = t => 1 - Math.pow(1 - t, 3);
+
+// ---- Colours ------------------------------------------------------------------
+const BASE = [.080,.168,.216], CYAN = [.56,.85,.89], IDLE = [.61,.77,.81], SEAM = [.04,.10,.13], SELECTED = [.80,.97,.98];
+const AMBER = [.97,.69,.34], GLASS = [.67,.92,.94], MARK = [.44,.70,.76];
+const LAV = [.70,.62,1], READ = [.66,.94,.97], PURPLE = [.66,.55,1], GREEN = [.43,.88,.59];
+const LIGHT = (() => { const l = Math.hypot(.55, .84); return [.55 / l, -.84 / l]; })();
+const DECK = [.065,.13,.165], P1 = [.10,.19,.235], P2 = [.14,.25,.30], P3 = [.20,.34,.39];
+const TRENCH = [.02,.05,.07], BEV_HI = [.36,.57,.63], BEV_LO = [.02,.05,.07];
+const EDGE_HI = [.68,.91,.95], EDGE_LO = [.005,.02,.035], BELL = [.28,.46,.52], BELL_D = [.15,.27,.32], THROAT = [.03,.07,.09];
+
+// ---- Approved hulls (ship-hull-preview.html) ------------------------------------
+const both = (pts, c, w, dash) => [{pts, c, w, dash}, {pts: mirror(pts), c, w, dash}];
+const pair = (pts, c, raise = 1) => [{pts, c, raise}, {pts: mirror(pts), c: mix(c, DECK, .3), raise}];
+const rib = (x0, x1, ys, c = SEAM, w = .3) => ys.flatMap(y => both([[x0, y], [x1, y]], c, w));
+const seam = (pts, w = .3) => both(pts, SEAM, w);
+function greebles(seed, zones) {
+  let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const out = [];
+  for (const [x0, y0, x1, y1, n] of zones) for (let i = 0; i < n; i++) {
+    const w = .45 + rnd() * 1.1, h = .35 + rnd() * .8;
+    const x = x0 + rnd() * Math.max(0, x1 - x0 - w), y = y0 + rnd() * Math.max(0, y1 - y0 - h);
+    const r = rnd(), c = r < .45 ? P2 : r < .8 ? P3 : TRENCH;
+    out.push(...pair([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], c, c === TRENCH ? -1 : 1));
+  }
+  return out;
+}
+const SENTINEL = {
+  outline: sym([[0,-18.6],[1.4,-17.6],[2.6,-13.4],[3.4,-12.6],[3.4,-4.4],[4.4,-3.4],[4.4,2.4],[5.6,2.4],[8.2,4.4],[8.2,11.4],[7.4,12.4],[7.7,16],[4.3,16],[4.6,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]]),
+  bevel: 1, edge: 1.1,
+  parts: [
+    ...pair([[0,-16.6],[1.6,-14.6],[2.4,-12.6],[0,-12.2]], P2),
+    ...pair([[0,-4.2],[3.9,-4.2],[3.9,12],[0,12]], P1),
+    ...pair([[0,-11.8],[2.9,-11.8],[2.9,-4.8],[0,-4.8]], P2),
+    ...pair([[0,-10.8],[2,-10.8],[2.4,-10.2],[2.4,-7.8],[0,-7.8]], P3),
+    ...pair([[1,-3.4],[3.6,-3.4],[3.6,1.8],[1,1.8]], [.05,.1,.13], -1),
+    ...pair([[4.8,2.9],[5.5,2.9],[7.7,4.6],[7.7,11.2],[4.8,11.2]], P1),
+    ...greebles(71, [[.4,2.6,3.6,11.4,8],[5,5,7.4,10.8,5]]),
+    ...pair([[4.6,12.4],[7.4,12.4],[7.7,16],[4.3,16]], BELL, 0),
+    ...pair([[5,12.9],[7,12.9],[7.25,15.7],[4.75,15.7]], THROAT, -1),
+    ...pair([[0,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]], BELL_D, 0),
+  ],
+  lines: [
+    ...[1.65,2.3,2.95].flatMap(x => both([[x,-3.4],[x,1.8]], MARK, .16)),
+    ...[-2.1,-.8,.5].flatMap(y => both([[1,y],[3.6,y]], MARK, .16)),
+    ...rib(4.8, 7.7, [6.4,8.4]), ...seam([[0,-12.2],[0,-16.6]], .25),
+    {pts: [[-1.8,-10.3],[1.8,-10.3]], c: GLASS, w: .55, dash: [.45,.25]},
+  ],
+  masts: [[0,-5.4,-7.4,1.6]], turrets: [[0,-13.6,.85]], nozzles: [[6,16,1.5],[-6,16,1.5]],
+};
+const CUTTER = {
+  outline: sym([[0,-13.8],[2.2,-12.2],[3.6,-8],[3.6,-4.4],[4.2,-3.8],[4.2,5.6],[3.2,7.4],[3.2,9],[1.9,9],[2.3,12.4],[0,12.4]]),
+  bevel: .85, edge: 1.1,
+  parts: [
+    ...pair([[0,-12.2],[1.8,-11],[2.8,-8],[0,-8]], P2),
+    ...pair([[0,-7.4],[2.9,-7.4],[2.9,-1],[0,-1]], P1),
+    ...pair([[3,-.4],[3.6,-.4],[3.6,5],[3,5]], P2),
+    ...greebles(17, [[.4,-6.8,2.6,-1.6,4],[.4,5.4,2.6,8.4,3]]),
+    ...pair([[0,0],[2,0],[2.4,.6],[2.4,4.6],[0,4.6]], P2),
+    ...pair([[0,.8],[1.4,.8],[1.7,1.3],[1.7,3],[0,3]], P3),
+    ...pair([[0,5.2],[2.8,5.2],[2.8,8.6],[0,8.6]], P1),
+    ...pair([[0,9],[1.9,9],[2.3,12.4],[0,12.4]], BELL, 0),
+    ...pair([[0,9.5],[1.45,9.5],[1.8,12.2],[0,12.2]], THROAT, -1),
+  ],
+  lines: [
+    ...rib(3, 3.6, [.6,1.6,2.6,3.6]), ...seam([[2.9,-7.4],[2.9,-1]]), ...seam([[0,-12.2],[0,-8]], .25),
+    {pts: [[-1,1.3],[1,1.3]], c: GLASS, w: .45, dash: [.4,.2]},
+  ],
+  nozzles: [[0,12.4,1.9]],
+};
+for (const h of [SENTINEL, CUTTER]) h.reach = Math.max(...h.outline.map(([x, y]) => Math.hypot(x, y)));
+
+function poly(ctx, pts) { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); }
+function signedArea(pts) { let a = 0; for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length]; a += x0 * y1 - x1 * y0; } return a >= 0 ? 1 : -1; }
+function edgesOf(pts, skipAxis) {
+  const s = signedArea(pts), out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < .01 || (skipAxis && Math.abs(x0) < .01 && Math.abs(x1) < .01)) continue;
+    const nx = s * (y1 - y0) / len, ny = -s * (x1 - x0) / len;
+    out.push({x0, y0, x1, y1, nx, ny, d: nx * LIGHT[0] + ny * LIGHT[1]});
+  }
+  return out;
+}
+function bevelBand(ctx, pts, b) {
+  for (const e of edgesOf(pts, false)) {
+    const t = Math.pow(clamp(e.d * .5 + .5, 0, 1), 1.6);
+    ctx.beginPath(); ctx.moveTo(e.x0, e.y0); ctx.lineTo(e.x1, e.y1);
+    ctx.lineTo(e.x1 - e.nx * b, e.y1 - e.ny * b); ctx.lineTo(e.x0 - e.nx * b, e.y0 - e.ny * b); ctx.closePath();
+    ctx.fillStyle = rgb(mix(BEV_LO, BEV_HI, t)); ctx.fill();
+  }
+}
+function litEdges(ctx, pts, w, raise) {
+  for (const e of edgesOf(pts, true)) {
+    const d = e.d * raise; if (Math.abs(d) < .15) continue;
+    ctx.beginPath(); ctx.moveTo(e.x0, e.y0); ctx.lineTo(e.x1, e.y1);
+    ctx.strokeStyle = d > 0 ? rgb(EDGE_HI, .2 + .6 * d) : rgb(EDGE_LO, .3 + .6 * -d); ctx.lineWidth = w; ctx.stroke();
+  }
+}
+function drawHull(ctx, hull, x, y, scale, heading, edge, thrust, cloaked) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(heading); ctx.scale(scale, scale); ctx.lineJoin = "miter";
+  if (thrust > 0 && !cloaked) for (const [nx, ny, hw] of hull.nozzles) {
+    const len = 2 + thrust * 9, g = ctx.createLinearGradient(0, ny, 0, ny + len);
+    g.addColorStop(0, rgb([.70,.96,.98], .8)); g.addColorStop(.3, rgb(CYAN, .45)); g.addColorStop(1, rgb(CYAN, 0));
+    ctx.beginPath(); ctx.moveTo(nx - hw, ny); ctx.lineTo(nx + hw, ny); ctx.lineTo(nx + hw * .35, ny + len * .6);
+    ctx.lineTo(nx, ny + len); ctx.lineTo(nx - hw * .35, ny + len * .6); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+  }
+  ctx.globalAlpha = cloaked ? .5 : 1;
+  poly(ctx, hull.outline); ctx.fillStyle = rgb(BASE); ctx.fill();
+  ctx.save(); poly(ctx, hull.outline); ctx.clip();
+  const r = hull.reach, g = ctx.createLinearGradient(r * .45, -r, -r * .45, r);
+  g.addColorStop(0, rgb(mix(DECK, [.22,.38,.44], .4))); g.addColorStop(1, rgb(mix(DECK, [0,0,0], .35)));
+  poly(ctx, hull.outline); ctx.fillStyle = g; ctx.fill();
+  bevelBand(ctx, hull.outline, hull.bevel);
+  for (const p of hull.parts) { poly(ctx, p.pts); ctx.fillStyle = rgb(p.c); ctx.fill(); if (p.raise) litEdges(ctx, p.pts, .26, p.raise); }
+  for (const l of hull.lines) {
+    ctx.beginPath(); l.pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
+    ctx.setLineDash(l.dash || []); ctx.strokeStyle = rgb(l.c); ctx.lineWidth = l.w; ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  for (const [tx, ty, tr] of hull.turrets || []) {
+    ctx.beginPath(); for (const bx of [-.38 * tr, .38 * tr]) { ctx.moveTo(tx + bx, ty - tr * .5); ctx.lineTo(tx + bx, ty - tr * 2.5); }
+    ctx.strokeStyle = rgb(EDGE_HI, .85); ctx.lineWidth = .3 * tr; ctx.stroke();
+    const hp = [[-tr,tr*.7],[-tr,-tr*.15],[-tr*.5,-tr*.75],[tr*.5,-tr*.75],[tr,-tr*.15],[tr,tr*.7]].map(([hx, hy]) => [tx + hx, ty + hy]);
+    poly(ctx, hp); ctx.fillStyle = rgb(P3); ctx.fill(); litEdges(ctx, hp, .26, 1);
+  }
+  for (const [mx, y0, y1, cw] of hull.masts || []) {
+    ctx.beginPath(); ctx.moveTo(mx, y0); ctx.lineTo(mx, y1); ctx.moveTo(mx - cw, y1 + .9); ctx.lineTo(mx + cw, y1 + .9);
+    ctx.strokeStyle = rgb(EDGE_HI, .8); ctx.lineWidth = .3; ctx.stroke();
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+  poly(ctx, hull.outline); ctx.strokeStyle = rgb(edge); ctx.lineWidth = hull.edge / scale;
+  if (cloaked) ctx.setLineDash([2.4 / scale * 2, 1.6 / scale * 2]);
+  ctx.stroke(); ctx.setLineDash([]);
+  ctx.restore();
+}
+
+// ---- State --------------------------------------------------------------------
+const S = {mode: "new", bg: "auto", scan: false, motion: true, bgColor: "#172531"};
+const NEW = () => S.mode === "new";
+const k = () => 1.6 * (NEW() ? 1.3 : 1);
+const shipScale = s => 1.3 * k() * (s.mother ? (NEW() ? 1.5 : 1.1) : 1);
+const reachOf = s => (s.mother ? SENTINEL : CUTTER).reach * shipScale(s);
+
+const ships = [
+  {name: "Mothership", mother: true, x: 250, y: 330, h: Math.PI / 2 - .05},
+  {name: "02 Mothership-wm", x: 560, y: 470, h: -.69, active: true, music: true, unread: 1},
+  {name: "03 Multimedia", x: 980, y: 590, h: -1.14, comms: true, pins: 2},
+  {name: "04 Research", x: 760, y: 200, h: .5, cloaked: true, unread: 3},
+  {name: "05 Dev", x: 1075, y: 330, h: 1.9, selected: true},
+];
+const MS = ships[0], SEL = ships[4];
+const PLANET = {x: 420, y: 640, name: "WH-1000XM5", battery: 64};
+const RELAY = {x: 1330, y: 590, ssid: "496/32/9 DHQ Lau1_5G", bars: 3};
+const MARKERS = [{x: 330, y: 160, glyph: "F", col: "#e8742c"}, {x: 1240, y: 150, glyph: ">_", col: "#2f6f5b"}];
+const BUBBLES = [{x: 920, y: 110, name: "MX Keys", glyph: "⌨"}, {x: 150, y: 520, name: ""}];
+const BEACONS = [{x: 1180, y: 470, ssid: "Cafe_Guest", bars: 2, lock: false, rate: 1.1}, {x: 1440, y: 700, ssid: "Hangar-5G", bars: 4, lock: true, rate: 2}];
+
+// ---- Canvas -------------------------------------------------------------------
+const map = $("map"), ctx = map.getContext("2d");
+map.width = W * DPR; map.height = H * DPR;
+const crops = [
+  {c: $("cropA"), x: 470, y: 370}, {c: $("cropB"), x: 330, y: 560}, {c: $("cropC"), x: 720, y: 150, w: 520, h: 289},
+];
+for (const q of crops) { q.c.width = 360 * DPR; q.c.height = 200 * DPR; q.ctx = q.c.getContext("2d"); }
+const wall = $("wall"), bgCache = {};
+function buildBg(mode) {
+  const off = document.createElement("canvas"); off.width = W * DPR; off.height = H * DPR;
+  const o = off.getContext("2d"); o.scale(DPR, DPR);
+  if (mode === "color") { o.fillStyle = S.bgColor; o.fillRect(0, 0, W, H); return off; }
+  const iw = wall.naturalWidth, ih = wall.naturalHeight;
+  if (!iw) { o.fillStyle = "#0a1820"; o.fillRect(0, 0, W, H); return off; }
+  const sc = Math.max(W / iw, H / ih), dw = iw * sc, dh = ih * sc, pad = mode === "sharp" ? 0 : 24;
+  o.filter = mode === "sharp" ? "none" : "blur(6px)";
+  o.drawImage(wall, (W - dw) / 2 - pad, (H - dh) / 2 - pad, dw + pad * 2, dh + pad * 2);
+  o.filter = "none";
+  if (mode === "soft") {
+    o.fillStyle = "rgba(3,8,14,.26)"; o.fillRect(0, 0, W, H);
+    const v = o.createRadialGradient(W * .5, H * .45, H * .25, W * .5, H * .5, W * .62);
+    v.addColorStop(0, "rgba(2,6,10,0)"); v.addColorStop(1, "rgba(2,6,10,.55)"); o.fillStyle = v; o.fillRect(0, 0, W, H);
+    const b = o.createLinearGradient(0, H * .62, 0, H);
+    b.addColorStop(0, "rgba(2,6,10,0)"); b.addColorStop(1, "rgba(2,6,10,.5)"); o.fillStyle = b; o.fillRect(0, 0, W, H);
+  }
+  return off;
+}
+function bg() {
+  const mode = S.bg === "auto" ? (NEW() ? "soft" : "sharp") : S.bg, key = mode === "color" ? mode + S.bgColor : mode;
+  return bgCache[key] || (bgCache[key] = buildBg(mode));
+}
+
+// ---- Primitives ---------------------------------------------------------------
+function chamferPath(c, x, y, w, h, cut) {
+  c.beginPath(); c.moveTo(x + cut, y); c.lineTo(x + w - cut, y); c.lineTo(x + w, y + cut); c.lineTo(x + w, y + h - cut);
+  c.lineTo(x + w - cut, y + h); c.lineTo(x + cut, y + h); c.lineTo(x, y + h - cut); c.lineTo(x, y + cut); c.closePath();
+}
+function tagPath(c, x, y, w, h, cut) {
+  c.beginPath(); c.moveTo(x + cut, y); c.lineTo(x + w, y); c.lineTo(x + w, y + h - cut);
+  c.lineTo(x + w - cut, y + h); c.lineTo(x, y + h); c.lineTo(x, y + cut); c.closePath();
+}
+function fit(c, text, max) {
+  if (c.measureText(text).width <= max) return text;
+  let t = text; while (t.length > 1 && c.measureText(t + "…").width > max) t = t.slice(0, -1);
+  return t + "…";
+}
+function bars(c, x, y, n, sz, col) {
+  for (let i = 0; i < 4; i++) {
+    const h = (i + 1) * sz * .25; c.fillStyle = i < n ? rgb(col, .95) : rgb(col, .25);
+    c.fillRect(x + i * (sz * .3), y - h, sz * .2, h);
+  }
+}
+function lockIcon(c, x, y, sz, col) {
+  c.strokeStyle = col; c.lineWidth = 1;
+  c.strokeRect(x + .5, y - sz * .55 + .5, sz * .8, sz * .55);
+  c.beginPath(); c.arc(x + sz * .4 + .5, y - sz * .55, sz * .25, Math.PI, 0); c.stroke();
+}
+// Glass tag: text, optional joined compartment {text|draw, w, fill, ink, seam}, edge colour, active bar.
+const TAG_FONT = "15px 'Black Ops One', 'Chakra Petch', sans-serif";
+const SMALL_FONT = "600 12px 'Chakra Petch', sans-serif";
+function tag(c, x, cy, text, o = {}) {
+  const font = o.font || TAG_FONT, h = o.h || 24, cut = 5, px = 7, y = cy - h / 2;
+  c.font = font; c.textBaseline = "middle";
+  const w = c.measureText(text).width, tw0 = px * 2 + w + (o.lead || 0);
+  let segW = 0;
+  if (o.seg) { c.font = SMALL_FONT; segW = o.seg.w || Math.max(h - 2, c.measureText(o.seg.text).width + 12); c.font = font; }
+  const tw = tw0 + segW;
+  tagPath(c, x, y, tw, h, cut); c.fillStyle = "rgba(6,14,20,.8)"; c.fill();
+  if (o.seg) {
+    c.save(); tagPath(c, x, y, tw, h, cut); c.clip(); c.fillStyle = o.seg.fill; c.fillRect(x + tw0, y, segW, h); c.restore();
+    c.beginPath(); c.moveTo(x + tw0 + .5, y + 1); c.lineTo(x + tw0 + .5, y + h - 1); c.strokeStyle = o.seg.seam; c.lineWidth = 1; c.stroke();
+    if (o.seg.draw) o.seg.draw(x + tw0, segW);
+    else { c.font = SMALL_FONT; c.textAlign = "center"; c.fillStyle = o.seg.ink; c.fillText(o.seg.text, x + tw0 + segW / 2 - 1, cy + .5); c.textAlign = "left"; c.font = font; }
+  }
+  tagPath(c, x, y, tw, h, cut); c.strokeStyle = o.edge || rgb(CYAN, .35); c.lineWidth = 1; c.stroke();
+  if (o.bar) { c.fillStyle = o.bar; c.fillRect(x + .5, y + cut, 2.5, h - cut - .5); }
+  if (o.leadDraw) o.leadDraw(x + px, cy);
+  c.font = font; c.fillStyle = o.ink || "#eef7f9"; c.fillText(text, x + px + (o.lead || 0), cy + .5);
+  return x + tw;
+}
+const READ_SEG = n => ({text: n > 99 ? "99+" : String(n), fill: "rgba(150,226,235,.95)", ink: "#03161c", seam: "rgba(205,248,252,.9)"});
+function oldBadge(c, bx, ty, n) {
+  const h = 15, cut = 3; c.font = "600 11px 'Chakra Petch', sans-serif";
+  const bw = Math.max(15, c.measureText(String(n)).width + 8), by = ty - h / 2;
+  c.beginPath(); c.moveTo(bx + cut, by); c.lineTo(bx + bw, by); c.lineTo(bx + bw, by + h - cut);
+  c.lineTo(bx + bw - cut, by + h); c.lineTo(bx, by + h); c.lineTo(bx, by + cut); c.closePath();
+  c.fillStyle = "rgba(40,24,78,.92)"; c.fill(); c.strokeStyle = "#B39DFF"; c.lineWidth = 1; c.stroke();
+  c.fillStyle = "#e7defe"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(n), bx + bw / 2, ty + .5); c.textAlign = "left";
+}
+
+// ---- Layers -------------------------------------------------------------------
+function drawFrame(c) {
+  c.lineWidth = 1;
+  c.strokeStyle = "rgba(111,145,172,.62)"; chamferPath(c, 6.5, 6.5, W - 13, H - 13, 14); c.stroke();
+  c.strokeStyle = "rgba(111,145,172,.35)"; chamferPath(c, 11.5, 11.5, W - 23, H - 23, 12); c.stroke();
+}
+function drawTray(c) {
+  const w = 118, h = 34, x = W - 12 - w - 30, y = 12;
+  chamferPath(c, x + .5, y + .5, w, h, 6); c.fillStyle = "rgba(8,16,22,.85)"; c.fill(); c.strokeStyle = "rgba(111,145,172,.6)"; c.lineWidth = 1; c.stroke();
+  const cols = ["#3d7bd9", "#2f9e6f", "#c84b4b"];
+  cols.forEach((col, i) => {
+    const cx = x + 8 + i * 36, cy = y + 5;
+    chamferPath(c, cx + .5, cy + .5, 26, 24, 4); c.fillStyle = "rgba(18,32,40,.9)"; c.fill();
+    c.strokeStyle = i === 2 ? rgb(AMBER) : "rgba(120,160,180,.5)"; c.stroke();
+    c.fillStyle = col; c.fillRect(cx + 8, cy + 7, 11, 11);
+    if (i === 2) { c.fillStyle = rgb(AMBER); c.font = "600 11px 'Chakra Petch'"; c.fillText("!", cx + 21, cy + 6); }
+  });
+}
+function drawGuide(c) {
+  const keys = [["/", "Slash"], [",", "Settings"], ["R", "Reload"], ["N", "Notices"], ["L", "Missions"], ["D", "Systems"]];
+  const X = 470; c.textBaseline = "middle";
+  if (!NEW()) {
+    const n = keys.length, cell = 24, inset = 7, w = inset * 2 + n * cell - 4, h = 31, y = H - h - 20;
+    chamferPath(c, X + .5, y + .5, w - 1, h - 1, 8); c.fillStyle = "#0e1c25"; c.fill(); c.strokeStyle = "#637f8c"; c.lineWidth = 1; c.stroke();
+    chamferPath(c, X + 3.6, y + 3.6, w - 7.2, h - 7.2, 6.5); c.strokeStyle = "#324e5b"; c.stroke();
+    c.font = "600 10px 'Chakra Petch', sans-serif"; c.textAlign = "center";
+    keys.forEach(([kk], i) => {
+      const kx = X + inset + i * cell + .5, ky = y + inset + .5;
+      chamferPath(c, kx, ky, 19, 16, 4); c.fillStyle = "#162934"; c.fill(); c.strokeStyle = "#425d69"; c.stroke();
+      c.fillStyle = "#c0d3de"; c.fillText(kk, kx + 9.5, ky + 8.5);
+    });
+    c.textAlign = "left"; return;
+  }
+  const h = 26, y = H - h - 18, ks = h - 8, gap = 14, pad = 6;
+  c.font = "12px 'Chakra Petch', sans-serif";
+  const widths = keys.map(([, l]) => ks + 6 + c.measureText(l).width);
+  const w = pad * 2 + widths.reduce((a, b) => a + b, 0) + gap * (keys.length - 1);
+  tagPath(c, X + .5, y + .5, w, h, 5); c.fillStyle = "rgba(6,14,20,.82)"; c.fill(); c.strokeStyle = rgb(CYAN, .35); c.lineWidth = 1; c.stroke();
+  let cx = X + pad;
+  keys.forEach(([kk, l], i) => {
+    const ky = y + 4.5;
+    tagPath(c, cx + .5, ky, ks, ks, 3); c.fillStyle = "rgba(24,44,54,.95)"; c.fill(); c.strokeStyle = rgb(CYAN, .45); c.stroke();
+    c.font = "600 11px 'Chakra Petch', sans-serif"; c.textAlign = "center"; c.fillStyle = "#e6f3f6"; c.fillText(kk, cx + .5 + ks / 2, ky + ks / 2 + .5);
+    c.font = "12px 'Chakra Petch', sans-serif"; c.textAlign = "left"; c.fillStyle = "#9fbcc6"; c.fillText(l, cx + ks + 6, y + h / 2 + 1);
+    cx += widths[i] + gap;
+  });
+}
+function drawRuler(c) {
+  const x0 = 1010, x1 = W - 26, y = H - 26, h = 34;
+  if (NEW()) { tagPath(c, x0 + .5, y - h + .5, x1 - x0, h, 5); c.fillStyle = "rgba(6,14,20,.72)"; c.fill(); c.strokeStyle = rgb(GREEN, .3); c.lineWidth = 1; c.stroke(); }
+  c.strokeStyle = rgb(GREEN, .5); c.beginPath(); c.moveTo(x0 + 8, y - 6.5); c.lineTo(x1 - 8, y - 6.5); c.stroke();
+  for (let i = 0; i <= 24; i++) { const x = x0 + 8 + i * (x1 - x0 - 16) / 24; c.beginPath(); c.moveTo(x, y - 6.5); c.lineTo(x, y - (i % 4 ? 9 : 12)); c.stroke(); }
+  for (const [px, a, wd] of [[.2, .9, 40], [.5, .55, 30], [.78, .75, 46]]) {
+    const cx = x0 + 8 + px * (x1 - x0 - 16);
+    c.beginPath(); for (let d = -wd; d <= wd; d += 2) { const yy = y - 7 - a * 20 * Math.exp(-(d * d) / (wd * wd / 3)); d === -wd ? c.moveTo(cx + d, yy) : c.lineTo(cx + d, yy); }
+    c.strokeStyle = rgb(GREEN, .85); c.stroke();
+  }
+  c.font = "10px 'Chakra Petch', sans-serif"; c.fillStyle = rgb(GREEN, .8); c.fillText("2.4", x0 + 10, y - h + 10); c.fillText("5 GHz", x0 + (x1 - x0) * .55, y - h + 10);
+}
+function drawSonar(c, t) {
+  const ox = MS.x, oy = MS.y;
+  for (const [period, speed, col, maxR] of [[2.4, 360, PURPLE, 1500], [6.9, 126, GREEN, 900]]) {
+    for (let n = 0; n < 6; n++) {
+      const age = (t % period) + n * period, r = age * speed; if (r > maxR) continue;
+      c.beginPath(); c.arc(ox, oy, r, 0, TAU); c.strokeStyle = rgb(col, .5 * (1 - r / maxR)); c.lineWidth = 1; c.stroke();
+    }
+  }
+  const R = reachOf(MS) + 10;
+  [[PURPLE, 0, 5], [GREEN, 6, 8]].forEach(([col, dr, len], j) => {
+    const rot = NEW() ? 0 : t * 1.5 * (j ? -1 : 1);
+    for (let i = 0; i < 4; i++) {
+      const a = rot + i * TAU / 4 + (j ? Math.PI / 4 : 0);
+      c.beginPath(); c.moveTo(ox + Math.cos(a) * (R + dr), oy + Math.sin(a) * (R + dr)); c.lineTo(ox + Math.cos(a) * (R + dr + len), oy + Math.sin(a) * (R + dr + len));
+      c.strokeStyle = rgb(col, .9); c.lineWidth = 2; c.stroke();
+    }
+  });
+}
+function drawBubbles(c) {
+  for (const b of BUBBLES) {
+    const r = b.name ? 13 : 6;
+    c.beginPath(); c.arc(b.x, b.y, r, 0, TAU); c.fillStyle = rgb([.16,.12,.32], .55); c.fill(); c.strokeStyle = rgb(PURPLE, .75); c.lineWidth = 1; c.stroke();
+    if (!b.name) continue;
+    c.font = "13px sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#e4dcff"; c.fillText(b.glyph, b.x, b.y + 1); c.textAlign = "left";
+    if (NEW()) tag(c, b.x + r + 8, b.y, b.name, {font: SMALL_FONT, h: 22, edge: rgb(PURPLE, .45)});
+    else { c.font = "10px 'Chakra Petch'"; c.textAlign = "center"; c.fillStyle = "#ddd6f6"; c.fillText(b.name, b.x, b.y + r + 10); c.textAlign = "left"; }
+  }
+}
+function diamond(c, x, y, r) { c.beginPath(); c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath(); }
+function drawBeacons(c, t) {
+  for (const b of BEACONS) {
+    const on = NEW() || !S.motion ? 1 : (Math.sin(t * TAU * b.rate) > 0 ? 1 : .35);
+    diamond(c, b.x, b.y, 6); c.fillStyle = "rgba(6,26,16,.85)"; c.fill(); c.strokeStyle = rgb(GREEN, .9); c.lineWidth = 1.2; c.stroke();
+    c.beginPath(); c.arc(b.x, b.y, 1.8, 0, TAU); c.fillStyle = rgb([.85,1,.9], on); c.fill();
+    if (NEW()) {
+      tag(c, b.x + 14, b.y, b.ssid, {font: SMALL_FONT, h: 22, edge: rgb(GREEN, .45), lead: b.lock ? 12 : 0,
+        leadDraw: b.lock ? (lx, cy) => lockIcon(c, lx, cy + 4.5, 9, "rgba(200,232,214,.85)") : null,
+        seg: {w: 24, fill: "rgba(14,52,30,.88)", seam: rgb(GREEN, .6), draw: (sx, sw) => bars(c, sx + (sw - 13) / 2, b.y + 6, b.bars, 12, GREEN)}});
+    } else {
+      c.font = "9px 'Chakra Petch'"; const w = c.measureText(b.ssid).width, lx = b.x - (w + 24) / 2;
+      if (b.lock) lockIcon(c, lx, b.y + 18, 7, "rgba(220,230,235,.8)");
+      c.fillStyle = "rgba(225,235,238,.92)"; c.textBaseline = "middle"; c.fillText(b.ssid, lx + 9, b.y + 15); bars(c, lx + 13 + w, b.y + 19, b.bars, 9, GREEN);
+    }
+  }
+}
+let bursts = [];
+function drawRelay(c, t) {
+  const {x, y} = RELAY;
+  for (const b of bursts) {
+    const ph = (t - b.t0) / 2.3; if (ph < 0 || ph > 1) continue;
+    c.beginPath(); c.arc(x, y, 10 + ease3(ph) * (14 + b.size * 20), 0, TAU); c.strokeStyle = rgb(GREEN, .55 * (1 - ph)); c.lineWidth = 1; c.stroke();
+  }
+  diamond(c, x, y, 9); c.fillStyle = "rgba(6,26,16,.88)"; c.fill(); c.strokeStyle = rgb(GREEN); c.lineWidth = 1.3; c.stroke();
+  diamond(c, x, y, 5.8); c.strokeStyle = rgb(GREEN, .45); c.lineWidth = 1; c.stroke();
+  const g = c.createRadialGradient(x, y, 0, x, y, 4); g.addColorStop(0, "rgba(220,255,232,1)"); g.addColorStop(1, "rgba(120,230,160,0)");
+  c.fillStyle = g; c.beginPath(); c.arc(x, y, 4, 0, TAU); c.fill();
+  if (NEW()) {
+    c.font = SMALL_FONT; const ssid = fit(c, RELAY.ssid, 150);
+    tag(c, x + 17, y, ssid, {font: SMALL_FONT, h: 24, edge: rgb(GREEN, .45), lead: 12,
+      leadDraw: (lx, cy) => lockIcon(c, lx, cy + 4.5, 9, "rgba(200,232,214,.85)"),
+      seg: {w: 28, fill: "rgba(14,52,30,.88)", seam: rgb(GREEN, .6), draw: (sx, sw) => bars(c, sx + (sw - 15) / 2 - 1, y + 6, RELAY.bars, 13, GREEN)}});
+  } else {
+    c.font = "9px 'Chakra Petch'"; c.textBaseline = "middle";
+    const w = c.measureText(RELAY.ssid).width, lx = x - (w + 24) / 2;
+    lockIcon(c, lx, y + 23, 7, "rgba(220,230,235,.8)"); c.fillStyle = "rgba(225,235,238,.92)"; c.fillText(RELAY.ssid, lx + 9, y + 20);
+    bars(c, lx + 13 + w, y + 24, RELAY.bars, 9, GREEN);
+  }
+}
+let planetKick = -9;
+function drawPlanet(c, t) {
+  const {x, y} = PLANET, R0 = 18 * k() * .85;
+  const kt = t - planetKick, kick = kt > 0 && kt < 1 ? .08 * Math.exp(-kt * 5) * Math.cos(kt * 18) : 0, R = R0 * (1 + kick);
+  const spin = NEW() || !S.motion ? 0 : t * TAU / 8;
+  // battery orbit ring (tilted), behind half
+  // Front half is angles 0..π of the tilted ellipse (below the centre), back half π..2π.
+  const ring = (front) => {
+    const rr = R * 1.65, a0 = front ? 0 : Math.PI, a1 = a0 + Math.PI;
+    const arc = (s0, s1, col, lw) => { if (s1 <= s0) return; c.save(); c.translate(x, y); c.rotate(-.35); c.scale(1, .32);
+      c.beginPath(); c.arc(0, 0, rr, s0, s1); c.restore(); c.strokeStyle = col; c.lineWidth = lw; c.stroke(); };
+    arc(a0, a1, rgb(PURPLE, .25), 1.2);
+    const l0 = 1.5 * Math.PI, l1 = l0 + PLANET.battery / 100 * TAU;
+    for (const off of [0, TAU]) arc(Math.max(a0 + off, l0), Math.min(a1 + off, l1), rgb(PLANET.battery <= 20 ? AMBER : PURPLE, .95), 2);
+  };
+  ring(false);
+  const g = c.createRadialGradient(x - R * .35, y - R * .4, R * .1, x, y, R);
+  g.addColorStop(0, "#5d4c9c"); g.addColorStop(.6, "#2a2152"); g.addColorStop(1, "#110d26");
+  c.beginPath(); c.arc(x, y, R, 0, TAU); c.fillStyle = g; c.fill();
+  c.save(); c.beginPath(); c.arc(x, y, R, 0, TAU); c.clip();
+  for (const [a, ry, sz] of [[0, -.3, .3], [2.1, .25, .22], [4, .05, .18]]) {
+    const px = Math.cos(a + spin) * R * .9, vis = Math.sin(a + spin);
+    if (vis < -.2) continue;
+    c.beginPath(); c.ellipse(x + px, y + ry * R, R * sz * (.4 + .6 * Math.max(0, vis)), R * sz * .5, 0, 0, TAU); c.fillStyle = "rgba(170,150,255,.18)"; c.fill();
+  }
+  c.restore();
+  c.beginPath(); c.arc(x, y, R, 0, TAU); c.strokeStyle = rgb(PURPLE, .85); c.lineWidth = 1.2; c.stroke();
+  c.font = "15px sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#efeaff"; c.fillText("🎧", x, y + 1); c.textAlign = "left";
+  ring(true);
+  if (!NEW()) {
+    const ma = S.motion ? t * TAU / 5.5 : 1, mx = Math.cos(ma) * R * 2.2, my = Math.sin(ma) * R * .75;
+    const rx = mx * Math.cos(-.2) - my * Math.sin(-.2), ry2 = mx * Math.sin(-.2) + my * Math.cos(-.2);
+    if (Math.sin(ma) > 0 || Math.hypot(rx, ry2) > R) { c.beginPath(); c.arc(x + rx, y + ry2, 3, 0, TAU); c.fillStyle = "#cfc6f5"; c.fill(); }
+    c.font = "11px 'Chakra Petch'"; c.textAlign = "center"; c.fillStyle = "#ddd6f6"; c.fillText(PLANET.name, x, y + R + 22);
+    c.font = "10px 'Chakra Petch'"; c.fillStyle = "#a99fd6"; c.fillText(PLANET.battery + "%", x, y + R + 35); c.textAlign = "left";
+  } else {
+    tag(c, x + R * 1.65 + 10, y, PLANET.name, {font: SMALL_FONT, h: 24, edge: rgb(PURPLE, .5),
+      seg: {text: PLANET.battery + "%", w: 40, fill: "rgba(44,32,92,.9)", ink: "#efeaff", seam: rgb(PURPLE, .7)}});
+  }
+}
+let btPulses = [];
+function drawBtLink(c, t) {
+  const a = MS, b = PLANET, ra = reachOf(MS) + 8, rb = 18 * k() * .85 + 6;
+  const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+  const x0 = a.x + ux * ra, y0 = a.y + uy * ra, x1 = b.x - ux * rb, y1 = b.y - uy * rb;
+  for (const p of btPulses) {
+    const ph = (t - p.t0) / .9; if (ph < 0 || ph > 1) continue;
+    const alpha = Math.sin(ph * Math.PI);
+    c.setLineDash([1.5, 5]); c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.strokeStyle = rgb(PURPLE, .55 * alpha); c.lineWidth = 1.4; c.stroke(); c.setLineDash([]);
+    const q = ease3(ph), px = p.toPlanet ? x0 + (x1 - x0) * q : x1 + (x0 - x1) * q, py = p.toPlanet ? y0 + (y1 - y0) * q : y1 + (y0 - y1) * q;
+    c.beginPath(); c.arc(px, py, 3, 0, TAU); c.fillStyle = rgb([.85,.8,1], alpha); c.fill();
+  }
+}
+function routeEnds(a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L, ra = reachOf(a) + 7, rb = reachOf(b) + 9;
+  return [a.x + ux * ra, a.y + uy * ra, b.x - ux * rb, b.y - uy * rb];
+}
+function drawRoute(c, t) {
+  const [x0, y0, x1, y1] = routeEnds(MS, SEL);
+  c.setLineDash([7, 6]); c.lineDashOffset = NEW() || !S.motion ? 0 : -t * 22;
+  c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.strokeStyle = rgb(CYAN, .75); c.lineWidth = 1.3; c.stroke();
+  c.setLineDash([]); c.lineDashOffset = 0;
+}
+function drawMarkers(c, t) {
+  for (const m of MARKERS) {
+    const s = 34, x = m.x - s / 2, y = m.y - s / 2;
+    tagPath(c, x + .5, y + .5, s, s, 7); c.fillStyle = "rgba(14,30,40,.82)"; c.fill(); c.strokeStyle = "rgba(120,160,190,.8)"; c.lineWidth = 1; c.stroke();
+    chamferPath(c, m.x - 9, m.y - 9, 18, 18, 3); c.fillStyle = m.col; c.fill();
+    c.font = "600 10px 'Chakra Petch'"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#fff"; c.fillText(m.glyph, m.x, m.y + 1); c.textAlign = "left";
+    if (m.trace != null) {
+      const ph = (t - m.trace) / .48; if (ph >= 0 && ph <= 1) {
+        const per = 4 * s; c.setLineDash([per * .18, per]); c.lineDashOffset = -ph * per;
+        tagPath(c, x + .5, y + .5, s, s, 7); c.strokeStyle = rgb([.7,.96,1]); c.lineWidth = 1.6; c.stroke(); c.setLineDash([]); c.lineDashOffset = 0;
+      }
+    }
+  }
+}
+function drawPins(c, s) {
+  const reach = reachOf(s), y = s.y + reach + 16, w = 62, h = 38;
+  for (let i = 0; i < s.pins; i++) {
+    const x = s.x - w - 3 + i * (w + 6);
+    chamferPath(c, x + .5, y + .5, w, h, 5); c.fillStyle = "rgba(8,16,22,.9)"; c.fill(); c.strokeStyle = "rgba(120,170,190,.7)"; c.lineWidth = 1; c.stroke();
+    const g = c.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, i ? "#2b3a52" : "#1f3b44"); g.addColorStop(1, "#0d1720");
+    c.fillStyle = g; c.fillRect(x + 5, y + 5, w - 10, h - 10);
+    c.fillStyle = "rgba(200,220,230,.35)"; for (let r = 0; r < 3; r++) c.fillRect(x + 9, y + 10 + r * 6, (w - 22) * (1 - r * .25), 2);
+    c.strokeStyle = NEW() ? rgb(CYAN, .7) : rgb(AMBER, .9); c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(x + 4, y + 9); c.lineTo(x + 9, y + 4); c.moveTo(x + w - 9, y + h - 4); c.lineTo(x + w - 4, y + h - 9); c.stroke();
+  }
+}
+const BEAT = 60 / 118;
+function level(t) { return S.motion ? .25 + .75 * Math.exp(-((t % BEAT) / .16)) : .5; }
+// Port of map_hud.c zone_band: 16 bands, kick/snare/hat, lows first.
+function zoneBand(t, i) {
+  const kick = Math.exp(-(t % BEAT) / BEAT * 5);
+  const snare = Math.exp(-((t + BEAT / 2) % BEAT) / BEAT * 7) * (Math.floor(t / BEAT) % 2 ? 1 : .35);
+  const hat = Math.exp(-(t % (BEAT / 4)) / (BEAT / 4) * 9), mel = 6 + 4 * Math.sin(t * .9);
+  const v = .1 + .08 * (1 - i / 15) + .78 * kick * Math.exp(-i / 2.2) + .5 * snare * Math.exp(-(((i - 7) / 3) ** 2)) +
+    .55 * hat * Math.exp(-(((i - 13) / 2.2) ** 2)) + .45 * Math.exp(-(((i - mel) / 1.6) ** 2)) * (.7 + .3 * Math.sin(t * 6.1));
+  return clamp(v * 1.6, 0, 1);
+}
+const STILL = [.86,.92,.8,.7,.6,.55,.62,.66,.56,.5,.46,.42,.46,.4,.32,.25];
+function bandAt(t, f) {
+  const x = clamp(f, 0, 1) * 15, i = Math.floor(x), u = x - i, g = j => S.motion ? zoneBand(t, j) : STILL[j];
+  return g(i) + (g(Math.min(15, i + 1)) - g(i)) * (.5 - .5 * Math.cos(u * Math.PI));
+}
+function drawMusic(c, s, t) {
+  const r = 26 * k() * 1.15, lv = level(t), reach = reachOf(s);
+  c.save(); c.translate(s.x, s.y);
+  if (NEW()) {
+    // Approved option B: 13-bar fan behind the stern, lows in the middle, plus one thin kick wave.
+    if (S.motion) {
+      const ph = (t % BEAT) / .85;
+      if (ph < 1) { c.beginPath(); c.arc(0, 0, reach * .55 + (r * .9 - reach * .55) * ease3(ph), 0, TAU); c.strokeStyle = rgb(CYAN, .5 * Math.pow(1 - ph, 1.4)); c.lineWidth = Math.max(.7, 2 * (1 - ph)); c.stroke(); }
+    }
+    const n = 13, spread = 1.05, r0 = reach * .62;
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1) * 2 - 1, f = Math.abs(u), v = bandAt(t, f), a = s.h + Math.PI / 2 + u * spread;
+      const len = 2 + v * 15, ca = Math.cos(a), sa = Math.sin(a);
+      c.beginPath(); c.moveTo(ca * r0, sa * r0); c.lineTo(ca * (r0 + len), sa * (r0 + len));
+      c.strokeStyle = rgb(v > .75 ? GLASS : CYAN, .35 + .55 * v); c.lineWidth = 2.2 - f * .8; c.stroke();
+    }
+    c.restore(); return;
+  }
+  c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fillStyle = rgb(CYAN, .05 + .04 * lv); c.fill();
+  c.setLineDash([5, 4]); c.lineDashOffset = S.motion ? -t * 8 : 0; c.beginPath(); c.arc(0, 0, r * 1.07, 0, TAU); c.strokeStyle = rgb(CYAN, .3); c.lineWidth = 1; c.stroke(); c.setLineDash([]);
+  if (S.motion) {
+    const ph = (t % BEAT) / .45;
+    if (ph < 1) { c.beginPath(); c.arc(0, 0, r * (.62 + .5 * ease3(ph)), 0, TAU); c.strokeStyle = rgb(CYAN, .4 * (1 - ph)); c.stroke(); }
+  }
+  c.rotate(s.h);
+  for (let i = 0; i < 32; i++) {
+    const a = i / 32 * TAU, fromStern = Math.min(i, 32 - i) / 16, v = bandAt(t, fromStern), len = 2 + v * 9, r0 = r * .64;
+    c.beginPath(); c.moveTo(Math.cos(a + Math.PI / 2) * r0, Math.sin(a + Math.PI / 2) * r0); c.lineTo(Math.cos(a + Math.PI / 2) * (r0 + len), Math.sin(a + Math.PI / 2) * (r0 + len));
+    c.strokeStyle = rgb(CYAN, .5); c.lineWidth = 1.2; c.stroke();
+  }
+  c.restore();
+}
+function drawComms(c, s, t) {
+  const bow = reachOf(s);
+  c.save(); c.translate(s.x, s.y); c.rotate(s.h - Math.PI / 2);
+  for (let i = 0; i < 3; i++) {
+    let a = .9 - i * .2;
+    if (!NEW() && S.motion) { const ph = (t / 1.2) % 1 * 3.2; a = .3 + .65 * Math.max(0, 1 - Math.abs(ph - i)); }
+    c.beginPath(); c.arc(0, 0, bow + 4 + i * 4, -.42, .42); c.strokeStyle = rgb(CYAN, a); c.lineWidth = 1.2; c.stroke();
+  }
+  c.restore();
+}
+function drawSelRing(c, s, t) {
+  const r = reachOf(s) + 6, seg = 12, pitch = TAU / seg, phase = NEW() || !S.motion ? 0 : t * .7;
+  c.beginPath();
+  for (let i = 0; i < seg; i++) { const a = phase + i * pitch; c.moveTo(s.x + Math.cos(a) * r, s.y + Math.sin(a) * r); c.arc(s.x, s.y, r, a, a + .6 * pitch); }
+  c.strokeStyle = rgb(SELECTED, .94); c.lineWidth = 1.15; c.stroke();
+}
+function drawShipHull(c, s) {
+  const edge = s.mother ? CYAN : s.selected ? SELECTED : (s.active && !NEW()) ? AMBER : s.active ? SELECTED : IDLE;
+  const stopped = s.selected || s.mother;
+  drawHull(c, s.mother ? SENTINEL : CUTTER, s.x, s.y, shipScale(s), s.h, edge, stopped || !S.motion ? 0 : .55, s.cloaked);
+}
+function drawShipLabel(c, s) {
+  const x = s.x + reachOf(s) + (NEW() ? 9 : 6);
+  if (NEW()) {
+    return tag(c, x, s.y, s.name, {bar: s.active ? "#eaffff" : null, edge: s.active || s.selected ? rgb(SELECTED, .8) : rgb(CYAN, .35),
+      seg: s.unread ? READ_SEG(s.unread) : null});
+  }
+  c.font = "13px 'Black Ops One', 'Chakra Petch', sans-serif"; c.textBaseline = "middle";
+  const ty = s.y - 4;
+  c.fillStyle = s.mother ? rgb([.56,.80,.87], .95) : s.active ? rgb(AMBER) : s.selected ? "#f2fbfc" : "#cfe3e8";
+  c.fillText(s.name, x, ty);
+  const w = c.measureText(s.name).width;
+  if (s.unread) oldBadge(c, x + w + 6, ty, s.unread);
+  return x + w;
+}
+function drawDetail(c, s, labelRight) {
+  const x = labelRight + 14, y = s.y - 82, w = 280, h = 158;
+  chamferPath(c, x + .5, y + .5, w, h, 10); c.fillStyle = "#0c1821"; c.fill(); c.strokeStyle = "rgba(111,145,172,.85)"; c.lineWidth = 1; c.stroke();
+  chamferPath(c, x + 4.5, y + 4.5, w - 8, h - 8, 8.3); c.strokeStyle = "rgba(60,90,105,.8)"; c.stroke();
+  c.textBaseline = "middle"; c.fillStyle = "#eef7f9"; c.font = "17px 'Black Ops One'"; c.fillText("05 Dev", x + 16, y + 24);
+  c.font = "12px 'Chakra Petch'"; c.fillStyle = "#9fbcc6"; c.fillText("Backend services and infra", x + 16, y + 46);
+  c.fillStyle = "#c9dbe1"; c.fillText("◷ 2h 14m      ⌁ 3 phút trước", x + 16, y + 68);
+  ["#3d7bd9", "#2f9e6f", "#d9893d"].forEach((col, i) => { chamferPath(c, x + 16 + i * 30, y + 84, 22, 22, 4); c.fillStyle = col; c.fill(); });
+  const by = y + h - 38;
+  chamferPath(c, x + w - 150, by, 30, 26, 4); c.fillStyle = "rgba(143,217,227,.08)"; c.fill();
+  c.beginPath(); c.arc(x + w - 135, by + 13, 6, .6, TAU - .6); c.strokeStyle = "#cfe3e8"; c.lineWidth = 1.2; c.stroke();
+  chamferPath(c, x + w - 112, by, 96, 26, 4); c.fillStyle = "rgba(143,217,227,.12)"; c.fill();
+  c.font = "600 12px 'Chakra Petch'"; c.fillStyle = "#dff6f9"; c.textAlign = "center"; c.fillText("Connect", x + w - 64, by + 13.5); c.textAlign = "left";
+}
+
+// ---- Events -----------------------------------------------------------------------
+let events = [];
+const now = () => performance.now() / 1000;
+function fire(type) {
+  const t = now();
+  if (type === "hover") { MARKERS[0].trace = t; MARKERS[1].trace = t + .25; return; }
+  if (type === "bt") { btPulses.push({t0: t, toPlanet: true}); return; }
+  if (type === "burst") { bursts.push({t0: t, size: 1}); return; }
+  if (!S.motion) { if (type === "command") ships[3].cloaked = !ships[3].cloaked; return; }
+  events.push({type, t0: t});
+}
+function drawEvents(c, t) {
+  events = events.filter(e => t - e.t0 < 2.5);
+  for (const e of events) {
+    const age = t - e.t0;
+    if (e.type === "notice") {
+      const a = ships[1], b = MS, col = NEW() ? READ : LAV, dur = .8;
+      const [x0, y0, x1, y1] = routeEnds(a, b), mx = (x0 + x1) / 2, my = (y0 + y1) / 2, nx = -(y1 - y0), ny = x1 - x0, L = Math.hypot(nx, ny);
+      const cx = mx + nx / L * 40, cy = my + ny / L * 40, pt = q => [(1 - q) ** 2 * x0 + 2 * (1 - q) * q * cx + q * q * x1, (1 - q) ** 2 * y0 + 2 * (1 - q) * q * cy + q * q * y1];
+      const ph = clamp(age / dur, 0, 1), head = ease3(ph);
+      if (ph < 1) {
+        for (let i = 14; i >= 0; i--) { const q = Math.max(0, head - i * .018), [px, py] = pt(q); c.beginPath(); c.arc(px, py, 2.6 - i * .14, 0, TAU); c.fillStyle = rgb(col, (1 - i / 15) * .9); c.fill(); }
+      } else {
+        const rp = clamp((age - dur) / .45, 0, 1);
+        c.beginPath(); c.arc(x1, y1, 4 + rp * 12, 0, TAU); c.strokeStyle = rgb(col, .8 * (1 - rp)); c.lineWidth = 1.2; c.stroke();
+      }
+    } else if (e.type === "command") {
+      const b = ships[3], [x0, y0, x1, y1] = routeEnds(MS, b), ph = clamp(age / .55, 0, 1);
+      if (ph < 1) {
+        const q = ease3(ph), px = x0 + (x1 - x0) * q, py = y0 + (y1 - y0) * q, ang = Math.atan2(y1 - y0, x1 - x0);
+        c.beginPath(); c.moveTo(x0 + (px - x0) * .7, y0 + (py - y0) * .7); c.lineTo(px, py); c.strokeStyle = rgb(CYAN, .6); c.lineWidth = 1.4; c.stroke();
+        c.save(); c.translate(px, py); c.rotate(ang); c.beginPath(); c.moveTo(4, 0); c.lineTo(-4, -4.5); c.lineTo(-1.5, 0); c.lineTo(-4, 4.5); c.closePath(); c.fillStyle = rgb([.85,1,1]); c.fill(); c.restore();
+      } else {
+        if (!e.done) { e.done = true; b.cloaked = !b.cloaked; }
+        const rp = clamp((age - .55) / .3, 0, 1);
+        if (rp < 1) { c.beginPath(); c.arc(b.x, b.y, reachOf(b) + 4 + (1 - rp) * 22, 0, TAU); c.strokeStyle = rgb(CYAN, .8 * (1 - rp * .7)); c.lineWidth = 1.2; c.stroke(); }
+      }
+    }
+  }
+}
+
+// ---- Frame loop --------------------------------------------------------------------
+let nextBurst = 0, nextBt = 0;
+function render(t) {
+  if (S.motion && t > nextBurst) { bursts.push({t0: t, size: Math.random()}); nextBurst = t + 1.8 + Math.random() * 3.5; }
+  if (!NEW() && S.motion && t > nextBt) { btPulses.push({t0: t, toPlanet: Math.random() > .5}); nextBt = t + 3; }
+  bursts = bursts.filter(b => t - b.t0 < 2.4); btPulses = btPulses.filter(p => t - p.t0 < 1);
+  const at = S.motion ? t : 0;
+  const c = ctx; c.setTransform(DPR, 0, 0, DPR, 0, 0);
+  c.drawImage(bg(), 0, 0, W, H);
+  drawFrame(c); drawTray(c);
+  if (S.scan) { drawRuler(c); if (S.motion) drawSonar(c, at); else drawSonar(c, .4); }
+  drawBtLink(c, t); drawPlanet(c, at);
+  if (S.scan) { drawBubbles(c); drawBeacons(c, at); }
+  drawRelay(c, t);
+  for (const s of ships) if (s.music) drawMusic(c, s, at);
+  drawRoute(c, at);
+  drawMarkers(c, t);
+  for (const s of ships) if (s.pins) drawPins(c, s);
+  for (const s of ships) drawShipHull(c, s);
+  for (const s of ships) if (s.comms) drawComms(c, s, at);
+  drawSelRing(c, SEL, at);
+  drawEvents(c, t);
+  let selRight = 0;
+  for (const s of ships) { const r = drawShipLabel(c, s); if (s.selected) selRight = r; }
+  drawDetail(c, SEL, selRight);
+  drawGuide(c);
+  for (const q of crops) {
+    const w = q.w || 360, h = q.h || 200;
+    q.ctx.imageSmoothingQuality = "high";
+    q.ctx.drawImage(map, q.x * DPR, q.y * DPR, w * DPR, h * DPR, 0, 0, 360 * DPR, 200 * DPR);
+  }
+}
+function loop() { render(now()); requestAnimationFrame(loop); }
+
+// ---- Controls -----------------------------------------------------------------------
+function sync() {
+  for (const b of document.querySelectorAll("[data-key]")) b.setAttribute("aria-pressed", String(S[b.dataset.key]) === b.dataset.val);
+}
+function seg(parent, label, key, opts) {
+  const g = document.createElement("span"); g.className = "seg"; g.innerHTML = `<b>${label}</b>`;
+  for (const [v, t] of opts) {
+    const b = document.createElement("button"); b.textContent = t; b.dataset.key = key; b.dataset.val = String(v);
+    b.onclick = () => { S[key] = v; sync(); }; g.appendChild(b);
+  }
+  parent.appendChild(g); return g;
+}
+const ms = $("modeSeg");
+for (const [v, t] of [["cur", "Hiện tại"], ["new", "Đề xuất"]]) {
+  const b = document.createElement("button"); b.textContent = t; b.dataset.key = "mode"; b.dataset.val = v;
+  b.onclick = () => { S.mode = v; sync(); }; ms.appendChild(b);
+}
+const ev = $("evSeg");
+for (const [v, t] of [["notice", "Notice"], ["command", "Command packet"], ["bt", "Bluetooth pulse"], ["burst", "Wi-Fi burst"], ["hover", "Hover marker"]]) {
+  const b = document.createElement("button"); b.textContent = t; b.onclick = () => fire(v); ev.appendChild(b);
+}
+const kn = $("knobs");
+seg(kn, "Nền", "bg", [["auto", "Theo bản"], ["sharp", "Ảnh rõ"], ["blur", "Blur"], ["soft", "Blur + scrim"], ["color", "Color"]]);
+seg(kn, "Scan", "scan", [[false, "Tắt"], [true, "Bật"]]);
+seg(kn, "Motion", "motion", [[true, "On"], [false, "Off"]]);
+for (const b of kn.querySelectorAll("button")) {
+  const v = b.dataset.val; b.onclick = () => { S[b.dataset.key] = v === "true" ? true : v === "false" ? false : v; sync(); };
+}
+addEventListener("keydown", e => { if (e.key === "1") { S.mode = "cur"; sync(); } if (e.key === "2") { S.mode = "new"; sync(); } });
+wall.complete ? null : (wall.onload = () => { for (const key in bgCache) delete bgCache[key]; });
+sync();
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

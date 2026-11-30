@@ -9,6 +9,8 @@
 #include "native.h"
 #include "map-profile.h"
 #include "map-fleet.h"
+#include "map-tag.h"
+#include "map-frame-pacing.h"
 #include "map-hull-data.h"
 #include "map-arcade.h"
 #include "map-pointer.h"
@@ -25,6 +27,7 @@
 #include "systems-wifi.h"
 #include "systems-board.h"
 
+#include "retained-paint.h"
 #include "shell-paint.h"
 #include "shell-type.h"
 
@@ -47,17 +50,14 @@ static void sync_home_windows(gboolean changed);
 static void stop_home_trace(void);
 static void stop_home_void(void);
 #define ZONE_RADIUS 52.0
+#define MUSIC_PLUME_MAX 22.0
 static gboolean arcade_playing;
 static void sync_arcade_layout(void);
 static struct map_relay_motion relay_motion;
 static char *relay_node;
 static guint relay_tick;
-static guint route_tick;
-static gint64 route_last;
 static gboolean route_allowed;
-static double route_phase;
-static double selection_dash_phase;
-enum { ROUTE_DASH_PITCH=10, ROUTE_PERIOD_US=460000 };
+enum { ROUTE_DASH_PITCH=10 };
 static void (*relay_finish)(void);
 static GtkWidget *stage_widget;
 static guint retract_tick;
@@ -78,13 +78,17 @@ static char *active_name, *selected_node, *profile_rows;
 static GHashTable *profile_data;
 static gboolean detail_open;
 static guint detail_age_refresh;
-static gboolean on_home, showing_map, frosted_map;
+static gboolean on_home, showing_map;
+static int map_background=MAP_BACKGROUND_BLUR, map_ship_mode=MAP_SHIPS_FREELY;
+static int fleet_size_percent=130,animation_max_fps;
+static GdkRGBA map_background_color;
 static int view_w,view_h,guide_height,guide_x,guide_width;
 static PangoFontDescription *label_font;
 static GdkRGBA text_color, border_color;
 static void clear_marker_labels(void);
 static void sync_route_motion(void);
 static void sync_drift_motion(void);
+static void drift_seed(void);
 static gboolean route_source_visible(void);
 static void map_origin_point(double *x,double *y);
 static void sync_detail(void);
@@ -119,9 +123,9 @@ static void (*turn_back_node)(const char *);
 static void clear_intro_labels(void) {
 	if (intro_labels) g_hash_table_remove_all(intro_labels);
 }
-static const GdkRGBA amber = {0.97, 0.69, 0.34, 1};
 static const GdkRGBA selected_outline = {.43,.85,.94,1};
 static const GdkRGBA selected_text = {.82,.98,1,1};
+static const GdkRGBA idle_edge = {.61,.77,.81,1}, ship_edge = {.56,.85,.89,1};
 
 static void source(cairo_t *cr, GdkRGBA color, double alpha) {
 	cairo_set_source_rgba(cr, color.red, color.green, color.blue, alpha);
@@ -134,8 +138,12 @@ void map_hud_configure(const char *text, const char *border) {
 	if (canvas) gtk_widget_queue_draw(canvas);
 }
 
-/* Resolve once when loading the theme. Pango still handles per-glyph fallback. */
+/* Resolve once when loading the theme. Pango still handles per-glyph fallback.
+ * Ship names sit in fixed 24 px glass tags, so the Map font is drawn at the
+ * HUD language's 15 px whatever size the theme asks for. */
+enum { MAP_TAG_NAME_SIZE=15 };
 int map_hud_set_font(const char *family, double size) {
+    (void)size;
     gboolean known = !g_ascii_strcasecmp(family, "Sans") ||
         !g_ascii_strcasecmp(family, "Sans-serif") ||
         !g_ascii_strcasecmp(family, "Serif") ||
@@ -154,7 +162,7 @@ int map_hud_set_font(const char *family, double size) {
     if(zone_layer) gtk_widget_queue_draw(zone_layer);
     g_clear_pointer(&label_font, pango_font_description_free);
     const char *effective=known?family:shell_font_family();
-    label_font=shell_font_description(effective,size,
+    label_font=shell_font_description(effective,MAP_TAG_NAME_SIZE,
         !g_ascii_strcasecmp(effective,SHELL_DISPLAY_FONT)?PANGO_WEIGHT_NORMAL:
         !g_ascii_strcasecmp(effective,shell_font_family())?PANGO_WEIGHT_SEMIBOLD:PANGO_WEIGHT_MEDIUM);
     if(detail_layer) gtk_widget_queue_draw(detail_layer);
@@ -162,7 +170,7 @@ int map_hud_set_font(const char *family, double size) {
     return known;
 }
 
-enum { SVG_ICON_HALF = 12, SVG_ICON_RASTER = 48 };
+enum { SVG_ICON_HALF = 12, SVG_ICON_RASTER = 144 };
 struct map_icon {
 	RsvgHandle *image;
 	cairo_surface_t *surface;
@@ -205,7 +213,7 @@ void map_hud_icons_free(void *set) {
 
 int map_hud_icon_add(void *set,const char *name,const unsigned char *data,size_t size) {
 	// No base URI for external files. Validate once, then cache just one
-	// raster per SVG. The fleet only scales down on crowded outputs.
+	// raster per SVG. The fleet scales the retained raster to its fitted hull size.
 	GError *err = NULL;
 	RsvgHandle *image = rsvg_handle_new_from_data(data, size, &err);
 	if (image == NULL) {
@@ -236,9 +244,9 @@ struct plane { double x, y, width, height; };
 
 static int outer_margin = 24, inner_padding = 12;
 static struct {
-	double cell_w,cell_h,offset,scale;
+	double cell_w,cell_h,offset,scale,hull_scale;
 	unsigned columns,rows;
-} fleet = {.columns=1,.rows=1,.scale=1};
+} fleet = {.columns=1,.rows=1,.scale=1,.hull_scale=1};
 static GHashTable *notice_counts,*notice_pending;
 // silent_nodes is the saved Silent running set; cloak_shown is what the Map
 // paints. They differ only while a Mothership command packet is pending.
@@ -266,8 +274,6 @@ static double cloak_level(const char *name);
 // Comms: named Nodes with an identifiable playing stream (value 1), or with
 // every playing stream muted (value 2).
 static GHashTable *comms_nodes;
-static guint comms_tick;
-static double comms_phase;
 // Music: named Nodes playing music (value 1), or with every music stream
 // muted (value 2). They show a music zone instead of comms arcs.
 static GHashTable *music_nodes;
@@ -282,11 +288,161 @@ static guint notice_tick;
 static gint64 notice_started;
 static double notice_phase;
 static void start_notice_transit(int animation);
-static void draw_notice_count(cairo_t *,const char *,double,double);
 static unsigned notice_count(const char *);
 static guint intro_tick;
 static gint64 intro_start, intro_elapsed, intro_scan_us;
 static gboolean intro_suppressed,native_radar,radar_tried;
+#define TRANSIT_ARRIVAL .79
+
+/* HUD language entity events (center-map-ui.md#hud-language). Each event
+ * keeps its start time and plays once; a zero start is its end state, which
+ * Motion Off, an unfocused Home and a hidden map show at once. One tick runs
+ * only while an event plays, so an idle Home does not redraw. */
+enum {
+	FX_TRACE_US=480000, FX_RING_IN_US=260000, FX_RING_OUT_US=200000,
+	FX_ROUTE_IN_US=300000, FX_ROUTE_OUT_US=150000, FX_RCS_US=350000,
+	FX_DETAIL_DELAY_US=180000, FX_DETAIL_IN_US=220000, FX_DETAIL_OUT_US=160000,
+	FX_ROLL_US=240000, FX_FLASH_US=500000, FX_UNFOLD_US=180000,
+	FX_ATTN_OPEN_US=200000, FX_ATTN_CLOSE_US=180000, FX_SWEEP_US=700000,
+	FX_DOCK_RING_US=320000, FX_DOCK_FLASH_US=450000,
+};
+struct ship_fx {
+	unsigned count,from;   // unread count in the compartment and the one rolling out
+	gint64 roll,unfold;    // count roll and compartment unfold starts
+	gboolean attention;
+	gint64 attn;           // attention compartment unfold, or fold once cleared
+	gint64 dock;           // window docked: closing ring and hull edge flash
+};
+static GHashTable *ship_fx,*attention_nodes;
+static char *hover_ship;
+static gint64 hover_start;
+// Selecting draws the ring, route and RCS puffs; clearing erases the ring and
+// route of the ship that was selected.
+static gint64 select_start,unselect_start;
+static char *unselected_ship;
+// Detail unfolds from the tag (it may start after a short delay) and folds
+// back from the ship it belonged to.
+static gint64 detail_start,detail_fold_start;
+static char *detail_fold;
+static guint fx_tick;
+static void set_hover_ship(const char *name);
+static void reconcile_unread(const char *name);
+static void reconcile_unread_all(void);
+
+static double ease3(double t) { t=CLAMP(t,0,1); return 1-pow(1-t,3); }
+
+static gint64 fx_now(void) {
+	GdkFrameClock *clock=annotations?gtk_widget_get_frame_clock(annotations):NULL;
+	return clock?gdk_frame_clock_get_frame_time(clock):g_get_monotonic_time();
+}
+
+// 0..1 through an event that lasts us; a zero start has already finished.
+static double fx_progress(gint64 start,gint64 now,gint64 us) {
+	return start?CLAMP((now-start)/(double)us,0,1):1;
+}
+
+static gboolean fx_visible(void) {
+	return showing_map && on_home && !intro_tick && !intro_suppressed && !arcade_playing &&
+		annotations && gtk_widget_get_visible(annotations);
+}
+
+// Events animate on a focused, visible Home with motion.
+static gboolean fx_animate(void) {
+	return route_allowed && transit_motion() && fx_visible();
+}
+
+static gint64 fx_start(void) { return fx_animate()?MAX(1,fx_now()):0; }
+
+static struct ship_fx *ship_fx_get(const char *name) {
+	return ship_fx && name?g_hash_table_lookup(ship_fx,name):NULL;
+}
+
+static struct ship_fx *ship_fx_for(const char *name) {
+	if(!ship_fx) ship_fx=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
+	struct ship_fx *fx=g_hash_table_lookup(ship_fx,name);
+	if(!fx) {
+		fx=g_new0(struct ship_fx,1);
+		g_hash_table_insert(ship_fx,g_strdup(name),fx);
+	}
+	return fx;
+}
+
+static gboolean node_attention(const char *name) {
+	return attention_nodes && name && g_hash_table_contains(attention_nodes,name);
+}
+
+static gboolean fx_running(gint64 start,gint64 now,gint64 us) {
+	return start && now-start<us;
+}
+
+static gboolean fx_active(gint64 now) {
+	if(hover_ship && fx_running(hover_start,now,FX_TRACE_US)) return TRUE;
+	if(selected_node && fx_running(select_start,now,MAX(FX_ROUTE_IN_US,FX_RCS_US))) return TRUE;
+	if(unselected_ship && fx_running(unselect_start,now,MAX(FX_RING_OUT_US,FX_ROUTE_OUT_US))) return TRUE;
+	if(detail_open && selected_node && detail_start && now-detail_start<FX_DETAIL_IN_US) return TRUE;
+	if(detail_fold && fx_running(detail_fold_start,now,FX_DETAIL_OUT_US)) return TRUE;
+	if(ship_fx) {
+		GHashTableIter it;gpointer value;
+		g_hash_table_iter_init(&it,ship_fx);
+		while(g_hash_table_iter_next(&it,NULL,&value)) {
+			const struct ship_fx *fx=value;
+			if(fx_running(fx->roll,now,FX_FLASH_US) || fx_running(fx->unfold,now,FX_UNFOLD_US) ||
+					fx_running(fx->attn,now,FX_SWEEP_US) || fx_running(fx->dock,now,FX_DOCK_FLASH_US)) return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+static void fx_redraw(void) {
+	if(annotations) gtk_widget_queue_draw(annotations);
+	if(route_layer && gtk_widget_get_visible(route_layer)) gtk_widget_queue_draw(route_layer);
+	if(detail_layer && gtk_widget_get_visible(detail_layer)) gtk_widget_queue_draw(detail_layer);
+}
+
+// Drop finished one-shot state; a folded Detail hides its layer.
+static void fx_settle(gint64 now,gboolean all) {
+	if(unselected_ship && (all || !fx_running(unselect_start,now,MAX(FX_RING_OUT_US,FX_ROUTE_OUT_US))))
+		g_clear_pointer(&unselected_ship,g_free);
+	if(detail_fold && (all || !fx_running(detail_fold_start,now,FX_DETAIL_OUT_US))) {
+		g_clear_pointer(&detail_fold,g_free);
+		sync_detail();
+	}
+	if(all) {
+		hover_start=select_start=unselect_start=detail_start=0;
+		if(ship_fx) {
+			GHashTableIter it;gpointer value;
+			g_hash_table_iter_init(&it,ship_fx);
+			while(g_hash_table_iter_next(&it,NULL,&value)) {
+				struct ship_fx *fx=value;
+				fx->roll=fx->unfold=fx->attn=fx->dock=0;
+			}
+		}
+	}
+}
+
+static gboolean fx_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
+	(void)widget;(void)unused;
+	if(!map_hud_animation_frame(clock)) return G_SOURCE_CONTINUE;
+	gint64 now=gdk_frame_clock_get_frame_time(clock);
+	fx_redraw();
+	if(fx_active(now)) return G_SOURCE_CONTINUE;
+	fx_settle(now,FALSE);
+	fx_tick=0;
+	return G_SOURCE_REMOVE;
+}
+
+static void fx_kick(void) {
+	if(!fx_tick && annotations && fx_visible()) fx_tick=gtk_widget_add_tick_callback(annotations,fx_frame,NULL,NULL);
+	fx_redraw();
+}
+
+// A hidden or paused map shows every event at its end state.
+static void fx_sync(void) {
+	if(fx_visible() && transit_motion()) return;
+	if(fx_tick) gtk_widget_remove_tick_callback(annotations,fx_tick);
+	fx_tick=0;
+	fx_settle(0,TRUE);
+}
 static void redraw_fleet(void) {
 	clear_intro_labels();
 	sync_planet_detail();
@@ -340,6 +496,8 @@ static struct plane node_plane(int w,int h) {
 	return p;
 }
 
+static void fit_drift_poses(struct plane p,gboolean reflow);
+
 static void fit_fleet(void) {
 	struct plane p=node_plane(view_w,view_h);
 	unsigned count=1+(slots?g_hash_table_size(slots):0);
@@ -350,11 +508,17 @@ static void fit_fleet(void) {
 	fleet.cell_w=p.width/fleet.columns;
 	fleet.cell_h=p.height/fleet.rows;
 	fleet.scale=MIN(1,MIN(fleet.cell_w/54,fleet.cell_h/42));
-	fleet.offset=MIN(fleet.cell_w*.5,MAX(22*fleet.scale,fleet.cell_w*.23));
+	fleet.hull_scale=MIN(fleet_size_percent/100.,MIN(fleet.cell_w/82,fleet.cell_h/82));
+	// Mothership is 1.5 times the named hull: keep it inside the roam area and
+	// clear of a named hull in the next row of its column.
+	fleet.hull_scale=MIN(fleet.hull_scale,MIN(p.height/(2*FLEET_MOTHERSHIP_REACH+4),
+		fleet.cell_h/(FLEET_MOTHERSHIP_REACH+FLEET_NODE_HALF_HEIGHT*FLEET_NAMED_SIZE+12)));
+	fleet.offset=MAX((FLEET_MOTHERSHIP_REACH+1)*fleet.hull_scale,fleet.cell_w*.23);
 	clear_marker_labels();
 	planet_layout.card=(struct profile_rect){0};
 	wifi_layout.card=(struct profile_rect){0};
-	if(home_window_layer) gtk_widget_queue_draw(home_window_layer);
+	if(drift_started) fit_drift_poses(p,TRUE);
+	sync_home_windows(TRUE);
 	redraw_fleet();
 }
 
@@ -364,8 +528,6 @@ void map_hud_pip_home_area(int x,int y,int width,int height) {
 	gboolean refit=pip_home_area.y!=y || (pip_home_area.w>0)!=(width>0);
 	pip_home_area=next;
 	if(refit) {
-		map_drift_clear();
-		drift_started=FALSE;
 		fit_fleet();
 	} else sync_pin_layout();
 	if(tray_visibility_changed) tray_visibility_changed(tray_visible);
@@ -385,8 +547,6 @@ void map_hud_tray_corner(enum map_tray_corner corner) {
 	if(tray_corner==corner) return;
 	tray_corner=corner;
 	wallpaper_tray_corner(corner);
-	map_drift_clear();
-	drift_started=FALSE;
 	fit_fleet();
 	if(canvas) gtk_widget_queue_draw(canvas);
 }
@@ -411,16 +571,48 @@ void map_hud_viewport(int width,int height,int guide,int guide_left,int guide_w)
 
 int map_hud_outer_margin(void) { return outer_margin; }
 
-void map_hud_set_spacing(const char *border, int outer, int inner, gboolean frosted) {
-	gdk_rgba_parse(&border_color, border);
-	outer_margin = outer;
-	inner_padding = inner;
-	stop_home_void();
-	if(arcade_playing) sync_arcade_layout();
-	frosted_map=frosted;
-	fit_fleet();
-	wallpaper_update_frost(showing_map && frosted_map,outer_margin);
-	if(canvas) gtk_widget_queue_draw(canvas);
+gboolean map_hud_animation_frame(GdkFrameClock *clock) {
+	if(!animation_max_fps) return TRUE;
+	struct map_frame_pacer *p=g_object_get_data(G_OBJECT(clock),"mothership-map-pacer");
+	if(!p) {
+		p=g_new0(struct map_frame_pacer,1);
+		g_object_set_data_full(G_OBJECT(clock),"mothership-map-pacer",p,g_free);
+	}
+	return map_frame_due(p,gdk_frame_clock_get_frame_time(clock),animation_max_fps);
+}
+
+void map_hud_set_preferences(int outer,int inner,int background,const char *color,int size,int mode,int max_fps) {
+	gboolean frame_changed=outer_margin!=outer || inner_padding!=inner;
+	gboolean size_changed=fleet_size_percent!=size;
+	GdkRGBA fill;
+	gdk_rgba_parse(&fill,color);
+	gboolean background_changed=background!=map_background ||
+		(background==MAP_BACKGROUND_COLOR && !gdk_rgba_equal(&map_background_color,&fill));
+	outer_margin=outer;
+	inner_padding=inner;
+	map_background=background;
+	map_background_color=fill;
+	fleet_size_percent=size;
+	animation_max_fps=max_fps;
+	if(frame_changed) {
+		stop_home_void();
+		if(arcade_playing) sync_arcade_layout();
+	}
+	if(frame_changed || size_changed) fit_fleet();
+	if(frame_changed || background_changed) {
+		wallpaper_update_frost(showing_map && map_background==MAP_BACKGROUND_BLUR,outer_margin);
+		if(canvas) gtk_widget_queue_draw(canvas);
+	}
+	if(mode!=map_ship_mode) {
+		if(!drift_started && showing_map && on_home && transit_motion() && !intro_tick) drift_seed();
+		map_ship_mode=mode;
+		if(drift_started) {
+			map_drift_set_docked(mode==MAP_SHIPS_DOCKED,transit_motion());
+			if(mode==MAP_SHIPS_DOCKED) fit_drift_poses(node_plane(view_w,view_h),FALSE);
+		}
+		if(showing_map) redraw_fleet();
+		else sync_drift_motion();
+	}
 }
 
 static void plane_outline(cairo_t *cr, struct plane p, double inset) {
@@ -436,9 +628,12 @@ static void fleet_point(struct plane p,unsigned slot,double *x,double *y) {
 	*y=p.y+(row+.5)*fleet.cell_h;
 }
 
-// With motion, ships roam the frame (map-drift.c) once Home has shown them.
-// Motion Off keeps the slot projection above.
-static gboolean drift_live(void) { return drift_started && transit_motion(); }
+// Docked retains a settled pose even when the animation clock is stopped.
+static gboolean drift_live(void) {
+	return drift_started && (map_ship_mode==MAP_SHIPS_DOCKED || transit_motion());
+}
+
+static double node_hull_scale(void) { return fleet.hull_scale*FLEET_NAMED_SIZE; }
 
 static gboolean ship_pose(const char *name,struct map_drift_pose *pose) {
 	if(drift_live() && map_drift_pose(name,pose)) return TRUE;
@@ -489,12 +684,31 @@ static gboolean custom_marker(const char *name) {
 	return icons && g_hash_table_contains(icons,name);
 }
 static double selection_ring_radius(void) {
-	return 20*fleet.scale;
+	return 20*node_hull_scale();
+}
+
+static double comms_reach(const char *name) {
+	double bow=custom_marker(name)?symbol_half():FLEET_NODE_HALF_HEIGHT*node_hull_scale();
+	return bow+18*fleet.hull_scale;
+}
+
+// Fan bars and the kick wave use the approved preview's logical px at
+// Fleet 130% and follow the fitted Fleet size from there.
+static double music_fan_scale(void) { return fleet.hull_scale/1.3; }
+
+static double music_hull_reach(const char *name) {
+	return custom_marker(name)?symbol_half()+2:FLEET_NODE_HALF_HEIGHT*node_hull_scale();
+}
+
+static double music_reach(const char *name) {
+	double reach=MAX(.9*ZONE_RADIUS*fleet.hull_scale,.62*music_hull_reach(name)+17*music_fan_scale()+1);
+	if(!custom_marker(name)) reach=MAX(reach,(FLEET_NODE_STERN+MUSIC_PLUME_MAX)*node_hull_scale());
+	return reach;
 }
 static double painted_marker_radius(const char *name) {
-	if(is_selected(name)) return selection_ring_radius()+NODE_SELECTION_WIDTH*.5;
+	if(is_selected(name)) return selection_ring_radius()+NODE_SELECTION_WIDTH*.5*fleet.hull_scale;
 	if(custom_marker(name)) return symbol_half()+2;
-	return FLEET_NODE_HALF_HEIGHT*fleet.scale+1;
+	return FLEET_NODE_HALF_HEIGHT*node_hull_scale()+1;
 }
 
 static void fleet_outline(cairo_t *cr,const struct fleet_point *p,unsigned n) {
@@ -504,63 +718,173 @@ static void fleet_outline(cairo_t *cr,const struct fleet_point *p,unsigned n) {
 }
 
 // A cloaked ship (Silent running) dashes its hull edge and draws its planes
-// at half opacity. Its label, badge and focus treatment keep full contrast.
+// at half opacity. Its tag and focus treatment keep full contrast.
 // cloak is 0 (normal) to 1 (cloaked); between them the hull morphs.
 // heading turns the bow clockwise from up, in radians. thrust (0..1) draws
-// the steady engine cones; cloaked and miniature hulls have none.
-static void draw_fleet_ship_as(cairo_t *cr,double x,double y,double scale,double heading,
-	gboolean mothership,gboolean active,gboolean selected,gboolean miniature,double cloak,double thrust,
-	const GdkRGBA *edge_override) {
-	const struct fleet_point *p=mothership?fleet_mothership:fleet_node;
-	unsigned n=mothership?FLEET_COUNT(fleet_mothership):FLEET_COUNT(fleet_node);
-	const struct fleet_art *art=mothership?&fleet_sentinel_art:&fleet_cutter_art;
-	const GdkRGBA idle_edge={.61,.77,.81,1},ship_edge={.56,.85,.89,1};
-	cairo_save(cr);
+// the steady engine cones; cloaked and miniature hulls have none. The active
+// Node is marked on its tag, not on the hull.
+static void fleet_hull(gboolean mothership,const struct fleet_point **p,unsigned *n,const struct fleet_art **art) {
+	*p=mothership?fleet_mothership:fleet_node;
+	*n=mothership?FLEET_COUNT(fleet_mothership):FLEET_COUNT(fleet_node);
+	*art=mothership?&fleet_sentinel_art:&fleet_cutter_art;
+}
+
+// Hull space: origin at the ship centre, bow up, one unit per hull unit.
+static void fleet_hull_space(cairo_t *cr,double x,double y,double scale,double heading) {
 	cairo_translate(cr,x,y);
 	if(heading!=0) cairo_rotate(cr,heading);
 	cairo_scale(cr,scale,scale);
 	cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
+}
+
+// What paints below the plating, in hull space: Mothership's focus outline
+// and the engine thrust.
+static void draw_fleet_ship_under(cairo_t *cr,gboolean mothership,gboolean selected,double thrust) {
+	const struct fleet_point *p;
+	unsigned n;
+	const struct fleet_art *art;
+	fleet_hull(mothership,&p,&n,&art);
 	if(selected && mothership) {
 		cairo_save(cr);
 		cairo_scale(cr,FLEET_FOCUS_SCALE,FLEET_FOCUS_SCALE);
 		fleet_outline(cr,p,n);
 		source(cr,selected_outline,1);
-		cairo_set_line_width(cr,FLEET_FOCUS_EDGE/(scale*FLEET_FOCUS_SCALE));
+		cairo_set_line_width(cr,FLEET_FOCUS_EDGE/FLEET_MOTHERSHIP_SIZE/FLEET_FOCUS_SCALE);
 		cairo_stroke(cr);
 		cairo_restore(cr);
 	}
-	gboolean cloaked=cloak>0 && !miniature;
-	if(!cloaked && !miniature) fleet_art_thrust(cr,art,thrust,mothership);
-	if(cloaked) cairo_push_group(cr);
+	fleet_art_thrust(cr,art,thrust,mothership);
+}
+
+// The deck and its plating, clipped inside the one external hull edge.
+static void draw_fleet_plating(cairo_t *cr,gboolean mothership) {
+	const struct fleet_point *p;
+	unsigned n;
+	const struct fleet_art *art;
+	fleet_hull(mothership,&p,&n,&art);
 	fleet_outline(cr,p,n);
 	cairo_set_source_rgb(cr,.080,.168,.216);
 	cairo_fill_preserve(cr);
+	cairo_save(cr);
+	cairo_clip(cr);
+	fleet_art_paint(cr,art,p,n);
+	cairo_restore(cr);
+}
+
+static void draw_fleet_edge(cairo_t *cr,gboolean mothership,double scale,double cloak,GdkRGBA edge) {
+	const struct fleet_point *p;
+	unsigned n;
+	const struct fleet_art *art;
+	fleet_hull(mothership,&p,&n,&art);
+	fleet_outline(cr,p,n);
+	source(cr,edge,1);
+	cairo_set_line_width(cr,FLEET_SHIP_EDGE/scale);
+	if(cloak>.04) {
+		const double dash[]={2.4,1.6*cloak};
+		cairo_set_dash(cr,dash,2,0);
+	}
+	cairo_stroke(cr);
+	cairo_set_dash(cr,NULL,0,0);
+}
+
+static void draw_fleet_ship_as(cairo_t *cr,double x,double y,double scale,double heading,
+	gboolean mothership,gboolean active,gboolean selected,gboolean miniature,double cloak,double thrust,
+	const GdkRGBA *edge_override) {
+	(void)active;
+	cairo_save(cr);
+	fleet_hull_space(cr,x,y,scale,heading);
 	if(miniature) {
+		draw_fleet_ship_under(cr,mothership,selected,0); // focus outline; no thrust
+		const struct fleet_point *p;
+		unsigned n;
+		const struct fleet_art *art;
+		fleet_hull(mothership,&p,&n,&art);
+		fleet_outline(cr,p,n);
+		cairo_set_source_rgb(cr,.080,.168,.216);
+		cairo_fill_preserve(cr);
 		source(cr,ship_edge,.95);
 		cairo_set_line_width(cr,.85/scale);
 		cairo_stroke(cr);
 		cairo_restore(cr);
 		return;
 	}
-
-	// Plating, clipped inside the one external hull edge.
-	cairo_save(cr);
-	cairo_clip(cr);
-	fleet_art_paint(cr,art,p,n);
-	cairo_restore(cr);
+	gboolean cloaked=cloak>0;
+	draw_fleet_ship_under(cr,mothership,selected,cloaked?0:thrust);
+	if(cloaked) cairo_push_group(cr);
+	draw_fleet_plating(cr,mothership);
 	if(cloaked) {
 		cairo_pop_group_to_source(cr);
 		cairo_paint_with_alpha(cr,1-.5*cloak);
 	}
-	fleet_outline(cr,p,n);
-	source(cr,edge_override?*edge_override:mothership?ship_edge:selected?selected_outline:active?amber:idle_edge,1);
-	cairo_set_line_width(cr,FLEET_SHIP_EDGE/scale);
-	if(cloaked && cloak>.04) {
-		const double dash[]={2.4,1.6*cloak};
-		cairo_set_dash(cr,dash,2,0);
-	}
-	cairo_stroke(cr);
+	draw_fleet_edge(cr,mothership,scale,cloak,
+		edge_override?*edge_override:mothership?ship_edge:selected?selected_outline:idle_edge);
 	cairo_restore(cr);
+}
+
+/* The plating is static in hull space, but its hundreds of small Cairo
+ * operations dominated every roaming frame. Rasterize it once per hull and
+ * pixel density at twice the device scale, and let GSK rotate the texture.
+ * Linear filtering of the 2x texture stayed closest to the Cairo hull at
+ * 150% scale; trilinear was visibly softer. Thrust, the hull edge and every
+ * state effect stay live Cairo; the opaque edge stroke covers the resampled
+ * rim. */
+enum { HULL_PLATING_SUPERSAMPLE=2, HULL_PLATING_MAX_PX=2048 };
+static struct hull_plating {
+	GdkTexture *texture;
+	double ppu,half; // texture px per hull unit; half side in hull units
+} hull_plating[2];
+
+static GdkTexture *hull_plating_texture(gboolean mothership,double ppu,double *half) {
+	struct hull_plating *h=&hull_plating[mothership?1:0];
+	if(!h->texture || h->ppu!=ppu) {
+		const struct fleet_point *p;
+		unsigned n;
+		const struct fleet_art *art;
+		fleet_hull(mothership,&p,&n,&art);
+		// The reach is the farthest contour vertex; one unit holds the rim.
+		int px=(int)ceil(2*(art->reach+1)*ppu);
+		g_clear_object(&h->texture);
+		h->ppu=ppu;
+		if(px<1 || px>HULL_PLATING_MAX_PX) return NULL;
+		cairo_surface_t *surface=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,px,px);
+		if(cairo_surface_status(surface)!=CAIRO_STATUS_SUCCESS) {
+			cairo_surface_destroy(surface);
+			return NULL;
+		}
+		cairo_t *cr=cairo_create(surface);
+		cairo_translate(cr,px*.5,px*.5);
+		cairo_scale(cr,ppu,ppu);
+		cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
+		draw_fleet_plating(cr,mothership);
+		cairo_destroy(cr);
+		h->texture=wallpaper_image_texture(surface);
+		cairo_surface_destroy(surface);
+		h->half=px*.5/ppu;
+	}
+	*half=h->half;
+	return h->texture;
+}
+
+static double widget_density(GtkWidget *widget) {
+	GtkNative *native=gtk_widget_get_native(widget);
+	GdkSurface *surface=native?gtk_native_get_surface(native):NULL;
+	return surface?MAX(1,gdk_surface_get_scale(surface)):1;
+}
+
+static gboolean snapshot_fleet_plating(GtkSnapshot *snap,double density,gboolean mothership,
+		double x,double y,double scale,double heading,double alpha) {
+	double half;
+	GdkTexture *texture=hull_plating_texture(mothership,scale*density*HULL_PLATING_SUPERSAMPLE,&half);
+	if(!texture) return FALSE;
+	if(alpha<1) gtk_snapshot_push_opacity(snap,alpha);
+	gtk_snapshot_save(snap);
+	gtk_snapshot_translate(snap,&GRAPHENE_POINT_INIT(x,y));
+	if(heading!=0) gtk_snapshot_rotate(snap,heading*180/G_PI);
+	gtk_snapshot_append_scaled_texture(snap,texture,GSK_SCALING_FILTER_LINEAR,
+		&GRAPHENE_RECT_INIT(-half*scale,-half*scale,2*half*scale,2*half*scale));
+	gtk_snapshot_restore(snap);
+	if(alpha<1) gtk_snapshot_pop(snap);
+	return TRUE;
 }
 
 // Keeps the painter signature that Fleet Arcade receives.
@@ -580,72 +904,24 @@ static double ship_thrust(const char *name) {
 }
 
 static double symbol_half(void) {
-	return SVG_ICON_HALF * fleet.scale;
+	return SVG_ICON_HALF*node_hull_scale();
 }
 
-static void draw_symbol(cairo_t *cr, const char *name, double x, double y,gboolean receiving) {
-	gboolean active = is_active(name);
-	double half = symbol_half();
-	gboolean selected = is_selected(name);
-	struct map_icon *icon = icons == NULL ? NULL : g_hash_table_lookup(icons, name);
-	if (selected && !receiving) {
-		const int segments = 12;
-		const double pitch = 2*G_PI/segments;
-		double phase = pitch*selection_dash_phase;
-		for (int i=0; i<segments; ++i) {
-			double start = phase+i*pitch;
-			cairo_new_sub_path(cr);
-			cairo_arc(cr,x,y,selection_ring_radius(),start,start+.6*pitch);
-		}
-		source(cr,selected_outline,.94);
-		cairo_set_line_width(cr,NODE_SELECTION_WIDTH);
-		cairo_stroke(cr);
-	}
-
-	if (icon != NULL) {
-		cairo_save(cr);
-		cairo_translate(cr, x - half, y - half);
-		cairo_scale(cr, 2*half/icon->pixels, 2*half/icon->pixels);
-		cairo_set_source_surface(cr, icon->surface, 0, 0);
-		cairo_paint_with_alpha(cr, 1-.5*cloak_level(name));
-		cairo_restore(cr);
-	} else {
-		// Comms arcs stay ahead of the bow as the hull turns.
-		double heading=ship_heading(name);
-		draw_fleet_ship_as(cr,x,y,fleet.scale,heading,FALSE,active,selected,FALSE,
-			cloak_level(name),ship_thrust(name),receiving?&selected_text:NULL);
-		cairo_save(cr);
-		cairo_translate(cr,x,y);cairo_rotate(cr,heading);cairo_translate(cr,-x,-y);
-		draw_comms(cr,name,x,y,FLEET_NODE_HALF_HEIGHT*fleet.scale);
-		cairo_restore(cr);
-		return;
-	}
-	draw_comms(cr,name,x,y,half);
-	if (active && !selected) {
-		cairo_move_to(cr,x,y-half);
-		cairo_line_to(cr,x+half,y);
-		cairo_line_to(cr,x,y+half);
-		cairo_line_to(cr,x-half,y);
-		cairo_close_path(cr);
-		source(cr, amber, .7);
-		cairo_set_line_width(cr, 1);
-		cairo_stroke(cr);
-	}
-}
-
+// The painted hull or icon reach. The tag sits MAP_TAG_GAP after it and holds
+// still while the ship turns or is selected.
 static double annotation_reach(const char *name) {
-	return MAX(17,painted_marker_radius(name)+3);
+	return custom_marker(name)?symbol_half()+2:FLEET_NODE_HALF_HEIGHT*node_hull_scale()+1;
 }
 
+/* Ship names are glass tags (map-tag.h): fixed logical px, vertically
+ * centred on the ship, MAP_TAG_GAP after its painted reach. The unread count
+ * and the attention mark are joined compartments at the right end. The
+ * whole tag is the name's hit target and the box ships keep clear. */
 struct map_label {
 	PangoLayout *layout;
-	PangoRectangle ink,logical;
-	double cap_mid; // layout top to the middle of a capital
+	double text_w; // painted text width, ellipsized to fit the slot
+	double segs;   // settled compartment width the text was fitted beside
 };
-
-// The unread badge sits 6 px after the name and fits the 34 px the label
-// reserves for it, up to "99+".
-enum { NOTICE_GAP=6, NOTICE_ROOM=34, NOTICE_HEIGHT=15, NOTICE_CUT=3 };
 
 static struct map_label *mothership_label;
 
@@ -660,79 +936,254 @@ static void clear_marker_labels(void) {
 	g_clear_pointer(&mothership_label,free_map_label);
 }
 
-static struct map_label *new_marker_label(const char *text,double reach,unsigned badge) {
-	if(!label_font) map_hud_set_font(shell_font_family(),13);
+static double count_width(unsigned count) { return count>99?28:MAP_TAG_COUNT_WIDTH; }
+
+static void count_label(char *text,size_t size,unsigned count) {
+	if(count>99) g_strlcpy(text,"99+",size);
+	else g_snprintf(text,size,"%u",count);
+}
+
+// Settled compartments: the unread count (shown or arriving) and the mark.
+static double tag_segments(const char *name) {
+	if(!name || !*name) return 0;
+	const struct ship_fx *fx=ship_fx_get(name);
+	unsigned count=MAX(notice_count(name),fx?fx->count:0);
+	return (count?count_width(count):0)+(node_attention(name)?MAP_TAG_MARK_WIDTH:0);
+}
+
+static struct map_label *new_marker_label(const char *text,double reach,double segs) {
+	if(!label_font) map_hud_set_font(shell_font_family(),MAP_TAG_NAME_SIZE);
 	struct map_label *label=g_new0(struct map_label,1);
 	PangoContext *ctx=pango_font_map_create_context(pango_cairo_font_map_get_default());
 	label->layout=pango_layout_new(ctx);
-	PangoLayout *cap=pango_layout_new(ctx);
 	g_object_unref(ctx);
-	pango_layout_set_font_description(cap,label_font);
-	pango_layout_set_text(cap,"H",-1);
-	PangoRectangle cap_ink;
-	pango_layout_get_pixel_extents(cap,&cap_ink,NULL);
-	label->cap_mid=cap_ink.y+cap_ink.height*.5;
-	g_object_unref(cap);
 	pango_layout_set_font_description(label->layout,label_font);
 	pango_layout_set_single_paragraph_mode(label->layout,TRUE);
 	pango_layout_set_text(label->layout,text,-1);
-	int room=MAX(1,(int)floor(fleet.cell_w-fleet.offset-reach-10-(badge?NOTICE_ROOM:0)));
-	pango_layout_get_pixel_extents(label->layout,&label->ink,&label->logical);
-	if(MAX(label->logical.width,label->ink.x+label->ink.width)>room) {
+	int room=MAX(1,(int)floor(fleet.cell_w-fleet.offset-reach-MAP_TAG_GAP-2*MAP_TAG_PAD-segs-4));
+	PangoRectangle ink,logical;
+	pango_layout_get_pixel_extents(label->layout,&ink,&logical);
+	if(MAX(logical.width,ink.x+ink.width)>room) {
 		pango_layout_set_width(label->layout,room*PANGO_SCALE);
 		pango_layout_set_ellipsize(label->layout,PANGO_ELLIPSIZE_END);
-		pango_layout_get_pixel_extents(label->layout,&label->ink,&label->logical);
+		pango_layout_get_pixel_extents(label->layout,&ink,&logical);
 	}
+	label->text_w=MAX(logical.width,ink.x+ink.width);
+	label->segs=segs;
 	return label;
 }
 
-static double marker_label_top(const struct map_label *label,double y) {
-	return y-6-label->logical.height*.5;
+static struct map_label *mothership_tag(void) {
+	if(!mothership_label)
+		mothership_label=new_marker_label("Mothership",FLEET_MOTHERSHIP_REACH*fleet.hull_scale,0);
+	return mothership_label;
 }
 
-// The badge centres on the name's cap height.
-static double notice_badge_mid(const struct map_label *label,double y) {
-	return marker_label_top(label,y)+label->cap_mid;
+// The settled tag box (as map_tag_draw paints it), grown by pad.
+static graphene_rect_t label_box(const struct map_label *label,double x,double y,double reach,double pad) {
+	double w=2*MAP_TAG_PAD+label->text_w+label->segs;
+	double left=round(x+reach+MAP_TAG_GAP),top=round(y-MAP_TAG_HEIGHT*.5);
+	return GRAPHENE_RECT_INIT(left-pad,top-pad,w+1+2*pad,MAP_TAG_HEIGHT+1+2*pad);
 }
 
-// The painted box of a Node's name and unread badge, grown by pad.
-static graphene_rect_t label_box(const char *name,const struct map_label *label,
-		double x,double y,double reach,double pad) {
-	double top=marker_label_top(label,y)+label->ink.y,bottom=top+label->ink.height;
-	double width=label->ink.width;
-	if(notice_count(name)) {
-		double mid=notice_badge_mid(label,y);
-		width+=NOTICE_ROOM;
-		top=MIN(top,floor(mid-NOTICE_HEIGHT*.5));
-		bottom=MAX(bottom,ceil(mid+NOTICE_HEIGHT*.5));
-	}
-	return GRAPHENE_RECT_INIT(x+reach+6+label->ink.x-pad,top-pad,width+2*pad,bottom-top+2*pad);
-}
-
-// Cache the fitted label until its slot, font, shortcut or badge changes.
+// Cache the fitted label until its slot, font, shortcut or compartments change.
 static struct map_label *map_label_for(const char *name) {
-	if (!label_font) map_hud_set_font(shell_font_family(),13);
+	if (!label_font) map_hud_set_font(shell_font_family(),MAP_TAG_NAME_SIZE);
 	if (!map_labels)
 		map_labels=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,free_map_label);
+	double segs=tag_segments(name);
 	struct map_label *label=g_hash_table_lookup(map_labels,name);
-	if(label) return label;
+	if(label && label->segs==segs) return label;
 	struct profile_data *record=profile_for(name);
 	g_autofree char *title=g_strdup(name);
 	title[0]=g_ascii_toupper(title[0]);
 	g_autofree char *with_slot=record && record->shortcut?
 		g_strdup_printf("%02d  %s",record->shortcut,title):NULL;
-	label=new_marker_label(with_slot?with_slot:title,annotation_reach(name),notice_count(name));
-	g_hash_table_insert(map_labels,g_strdup(name),label);
+	label=new_marker_label(with_slot?with_slot:title,annotation_reach(name),segs);
+	g_hash_table_replace(map_labels,g_strdup(name),label);
 	return label;
 }
 
-static double draw_label(cairo_t *cr,const char *name,double x,double y,double reach,gboolean receiving) {
-	const gboolean active=is_active(name),selected=is_selected(name);
+static gboolean is_hovered(const char *name) {
+	return hover_ship && g_strcmp0(hover_ship,name)==0;
+}
+
+// Paint a Node's tag; returns its painted width. reveal unfolds it from the
+// left edge (summon and dismiss).
+static double draw_label(cairo_t *cr,const char *name,double x,double y,double reach,
+		gboolean receiving,double reveal,gint64 now) {
 	const struct map_label *label=map_label_for(name);
-	cairo_move_to(cr,x+reach+6,marker_label_top(label,y));
-	source(cr,selected||receiving?selected_text:active?amber:text_color,1);
-	pango_cairo_show_layout(cr,label->layout);
-	return MAX(0,label->ink.x+label->ink.width+2);
+	const struct ship_fx *fx=ship_fx_get(name);
+	struct map_tag_seg segs[2];
+	char count_text[8],previous_text[8];
+	int n=0;
+	if(fx && fx->count) {
+		double open=fx_progress(fx->unfold,now,FX_UNFOLD_US);
+		double roll=fx_progress(fx->roll,now,FX_ROLL_US);
+		double flash=fx->roll?1-fx_progress(fx->roll,now,FX_FLASH_US):0;
+		count_label(count_text,sizeof count_text,fx->count);
+		count_label(previous_text,sizeof previous_text,fx->from);
+		map_tag_seg_count(&segs[n],count_text,fx->from && roll<1?previous_text:NULL,roll,flash);
+		segs[n++].width=count_width(fx->count)*ease3(open);
+	}
+	double mark=!fx?0:fx->attention?fx_progress(fx->attn,now,FX_ATTN_OPEN_US):
+		1-fx_progress(fx->attn,now,FX_ATTN_CLOSE_US);
+	if(mark>0) map_tag_seg_attention(&segs[n++],mark);
+	gboolean hovered=is_hovered(name);
+	struct map_tag_style style;
+	map_tag_style_init(&style,MAP_TAG_HEIGHT);
+	if(text_color.alpha>0) style.ink=text_color;
+	style.edge=node_attention(name)?map_tag_amber:
+		receiving||hovered||is_selected(name)?map_tag_bright:map_tag_steel;
+	style.glow=hovered?.5:0;
+	style.bar=is_active(name);
+	style.reveal=reveal;
+	if(hovered && hover_start) {
+		double t=fx_progress(hover_start,now,FX_TRACE_US);
+		if(t<1) style.trace=t;
+	}
+	if(fx && fx->attention && fx->attn) {
+		double t=fx_progress(fx->attn,now,FX_SWEEP_US);
+		if(t<1) style.sweep=t;
+	}
+	graphene_rect_t box=map_tag_draw(cr,x+reach+MAP_TAG_GAP,y,label->layout,segs,n,&style);
+	return box.size.width;
+}
+
+// Dashed selection ring: twelve still dashes drawn in clockwise from the top;
+// open is 0..1 of the dashes shown. The ring passes behind the ship's tag.
+static void draw_selection_ring(cairo_t *cr,const char *name,double x,double y,double open) {
+	if(open<=0) return;
+	const int segments=12;
+	const double pitch=2*G_PI/segments,shown=segments*ease3(open);
+	graphene_rect_t tag=label_box(map_label_for(name),x,y,annotation_reach(name),2);
+	cairo_save(cr);
+	cairo_new_path(cr);
+	double r=selection_ring_radius()+2;
+	cairo_rectangle(cr,x-r,y-r,2*r,2*r);
+	cairo_rectangle(cr,tag.origin.x,tag.origin.y,tag.size.width,tag.size.height);
+	cairo_set_fill_rule(cr,CAIRO_FILL_RULE_EVEN_ODD);
+	cairo_clip(cr);
+	cairo_new_path(cr);
+	for (int i=0; i<segments && i<shown; ++i) {
+		double start=-G_PI/2+i*pitch;
+		cairo_new_sub_path(cr);
+		cairo_arc(cr,x,y,selection_ring_radius(),start,start+.6*pitch*MIN(1,shown-i));
+	}
+	source(cr,selected_outline,.94);
+	cairo_set_line_width(cr,NODE_SELECTION_WIDTH*fleet.hull_scale);
+	cairo_stroke(cr);
+	cairo_restore(cr);
+}
+
+// The selected ring draws in; the ship that was selected erases its own.
+static double ship_ring_open(const char *name,gint64 now) {
+	if(is_selected(name)) return fx_progress(select_start,now,FX_RING_IN_US);
+	if(unselected_ship && g_strcmp0(unselected_ship,name)==0)
+		return 1-fx_progress(unselect_start,now,FX_RING_OUT_US);
+	return 0;
+}
+
+// Two short white RCS puffs leave the bow sides as a selected ship brakes.
+static void draw_rcs(cairo_t *cr,double x,double y,double heading,double p) {
+	if(p>=1) return;
+	double e=ease3(p);
+	cairo_save(cr);
+	cairo_translate(cr,x,y);
+	cairo_rotate(cr,heading);
+	cairo_scale(cr,node_hull_scale(),node_hull_scale());
+	cairo_new_path(cr);
+	for(int side=-1;side<=1;side+=2) {
+		cairo_move_to(cr,side*3.2,-9);
+		cairo_line_to(cr,side*(3.2+5*e),-11-4*e);
+		cairo_line_to(cr,side*(3.2+2*e),-8);
+		cairo_close_path(cr);
+	}
+	cairo_set_source_rgba(cr,.92,.98,1,.85*(1-p));
+	cairo_fill(cr);
+	cairo_restore(cr);
+}
+
+// The command packet's closing ring; k is 0..1 through the arrival.
+static void paint_closing_ring(cairo_t *cr,double x,double y,double hull,double k) {
+	if(k>=1) return;
+	double s=fleet.hull_scale;
+	cairo_new_path(cr);
+	cairo_set_source_rgba(cr,.56,.85,.89,.8*(1-k));
+	cairo_set_line_width(cr,1.2*s);
+	cairo_arc(cr,x,y,hull+12*s*(1-k),0,2*G_PI);
+	cairo_stroke(cr);
+}
+
+// Hull edge: brighter while hovered or selected, one white flash when a
+// window docks.
+static GdkRGBA ship_edge_color(const char *name,gboolean receiving,gint64 now) {
+	const GdkRGBA hover_edge={.80,.97,.98,1};
+	GdkRGBA edge=receiving?selected_text:is_hovered(name)?hover_edge:is_selected(name)?selected_outline:idle_edge;
+	const struct ship_fx *fx=ship_fx_get(name);
+	double flash=fx && fx->dock?1-fx_progress(fx->dock,now,FX_DOCK_FLASH_US):0;
+	edge.red+=(1-edge.red)*flash;
+	edge.green+=(1-edge.green)*flash;
+	edge.blue+=(1-edge.blue)*flash;
+	return edge;
+}
+
+// Over a Node hull: a braking ship's RCS puffs and the comms arcs, which
+// stay ahead of the bow as the hull turns.
+static void draw_symbol_above(cairo_t *cr,const char *name,double x,double y,double heading,gint64 now) {
+	if(is_selected(name)) draw_rcs(cr,x,y,heading,fx_progress(select_start,now,FX_RCS_US));
+	cairo_save(cr);
+	cairo_translate(cr,x,y);cairo_rotate(cr,heading);cairo_translate(cr,-x,-y);
+	draw_comms(cr,name,x,y,FLEET_NODE_HALF_HEIGHT*node_hull_scale());
+	cairo_restore(cr);
+}
+
+static void draw_symbol(cairo_t *cr,const char *name,double x,double y,gboolean receiving,gint64 now) {
+	double half = symbol_half();
+	struct map_icon *icon = icons == NULL ? NULL : g_hash_table_lookup(icons, name);
+	if (!receiving) draw_selection_ring(cr,name,x,y,ship_ring_open(name,now));
+
+	if (icon != NULL) {
+		cairo_save(cr);
+		cairo_translate(cr, x - half, y - half);
+		cairo_scale(cr, 2*half/icon->pixels, 2*half/icon->pixels);
+		cairo_set_source_surface(cr, icon->surface, 0, 0);
+		cairo_paint_with_alpha(cr, 1-.5*cloak_level(name));
+		cairo_restore(cr);
+		draw_comms(cr,name,x,y,half);
+		return;
+	}
+	double heading=ship_heading(name);
+	GdkRGBA edge=ship_edge_color(name,receiving,now);
+	draw_fleet_ship_as(cr,x,y,node_hull_scale(),heading,FALSE,FALSE,is_selected(name),FALSE,
+		cloak_level(name),ship_thrust(name),&edge);
+	draw_symbol_above(cr,name,x,y,heading,now);
+}
+
+// draw_symbol for a Node hull, with the plating as a rotated texture
+// between a Cairo layer below (ring, thrust) and one above (edge and the
+// rest). Returns the layer above, which the caller finishes and destroys,
+// or NULL when the texture is unavailable and nothing was appended.
+static cairo_t *snapshot_symbol_hull(GtkSnapshot *snap,const graphene_rect_t *bounds,double density,
+		const char *name,double x,double y,gboolean receiving,gint64 now) {
+	double scale=node_hull_scale(),heading=ship_heading(name),cloak=cloak_level(name),half;
+	if(!hull_plating_texture(FALSE,scale*density*HULL_PLATING_SUPERSAMPLE,&half)) return NULL;
+	double ring=receiving?0:ship_ring_open(name,now),thrust=cloak>0?0:ship_thrust(name);
+	if(ring>0 || thrust>0) {
+		cairo_t *cr=gtk_snapshot_append_cairo(snap,bounds);
+		draw_selection_ring(cr,name,x,y,ring);
+		fleet_hull_space(cr,x,y,scale,heading);
+		draw_fleet_ship_under(cr,FALSE,FALSE,thrust);
+		cairo_destroy(cr);
+	}
+	snapshot_fleet_plating(snap,density,FALSE,x,y,scale,heading,1-.5*cloak);
+	cairo_t *cr=gtk_snapshot_append_cairo(snap,bounds);
+	cairo_save(cr);
+	fleet_hull_space(cr,x,y,scale,heading);
+	draw_fleet_edge(cr,FALSE,scale,cloak,ship_edge_color(name,receiving,now));
+	cairo_restore(cr);
+	draw_symbol_above(cr,name,x,y,heading,now);
+	return cr;
 }
 
 struct intro_label {
@@ -746,6 +1197,7 @@ static void intro_label_free(gpointer data) {
 	g_free(label);
 }
 
+// The opening radar unfolds each tag from its left edge, like a summon.
 static void snapshot_intro_label(GtkSnapshot *snap,const graphene_rect_t *bounds,
 		struct plane border,double inset,
 		const char *name,double x,double y,double reach,double progress) {
@@ -753,20 +1205,20 @@ static void snapshot_intro_label(GtkSnapshot *snap,const graphene_rect_t *bounds
 	if (!intro_labels)
 		intro_labels=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,intro_label_free);
 	struct intro_label *label=g_hash_table_lookup(intro_labels,name);
-	double left=x+reach+6;
+	double left=round(x+reach+MAP_TAG_GAP);
 	if (!label) {
 		label=g_new0(struct intro_label,1);
 		GtkSnapshot *retained=gtk_snapshot_new();
 		cairo_t *cr=gtk_snapshot_append_cairo(retained,bounds);
 		plane_outline(cr,border,inset);
 		cairo_clip(cr);
-		label->width=draw_label(cr,name,x,y,reach,FALSE)+2;
+		label->width=draw_label(cr,name,x,y,reach,FALSE,1,fx_now())+2;
 		cairo_destroy(cr);
 		label->node=gtk_snapshot_free_to_node(retained);
 		g_hash_table_insert(intro_labels,g_strdup(name),label);
 	}
 	if (!label->node) return;
-	graphene_rect_t wipe=GRAPHENE_RECT_INIT(left-2,bounds->origin.y,label->width*progress,bounds->size.height);
+	graphene_rect_t wipe=GRAPHENE_RECT_INIT(left-2,bounds->origin.y,(label->width+2)*ease3(progress),bounds->size.height);
 	gtk_snapshot_push_clip(snap,&wipe);
 	gtk_snapshot_append_node(snap,label->node);
 	gtk_snapshot_pop(snap);
@@ -822,6 +1274,9 @@ static void sync_layers(void) {
 	}
 	sync_pin_layout();
 	sync_route_motion();
+	if(!fx_visible()) set_hover_ship(NULL);
+	fx_sync();
+	reconcile_unread_all();
 }
 
 gboolean map_hud_arcade_active(void) {return arcade_playing;}
@@ -889,6 +1344,7 @@ static void map_opening_init(MapOpening *self) {
 
 static gboolean intro_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
 	(void)widget;(void)data;
+	if(!map_hud_animation_frame(clock)) return G_SOURCE_CONTINUE;
 	gint64 now=gdk_frame_clock_get_frame_time(clock);
 	if (!intro_start) intro_start=now;
 	intro_elapsed=now-intro_start;
@@ -979,6 +1435,21 @@ static gboolean content_contains(struct plane frame,double inset,double x,double
 	return l>=0 && t>=0 && r>=0 && b>=0 && l+t>=c && l+b>=c && r+t>=c && r+b>=c;
 }
 
+// True when a box, with a pixel for the clip's antialiasing, lies wholly
+// inside the content, so painting it needs no frame clip. Away from the tray
+// band the content is convex and its corners decide; a box in the band
+// keeps the clip.
+static gboolean content_holds(struct plane frame,double inset,const graphene_rect_t *box) {
+	double l=box->origin.x-1,t=box->origin.y-1;
+	double r=box->origin.x+box->size.width+1,b=box->origin.y+box->size.height+1;
+	if(tray_corner!=MAP_TRAY_HIDDEN) {
+		double edge=map_tray_bottom(tray_corner)?frame.y+frame.height-b:t-frame.y;
+		if(edge<MAP_TRAY_DEPTH+inset+2) return FALSE;
+	}
+	return content_contains(frame,inset,l,t) && content_contains(frame,inset,r,t) &&
+		content_contains(frame,inset,l,b) && content_contains(frame,inset,r,b);
+}
+
 static void profile_detail_actions(struct profile_layout *layout,gboolean is_default,const struct profile_data *record) {
 	if(is_default) layout->stealth=(struct profile_rect){0};
 	else if(record && record->empty) {
@@ -987,31 +1458,34 @@ static void profile_detail_actions(struct profile_layout *layout,gboolean is_def
 	}
 }
 
-static gboolean profile_layout_at(int w,int h,struct profile_layout *layout,struct profile_data **record) {
-	if (!selected_node || !detail_open) return FALSE;
+// Detail layout for a ship; (x, y) is its anchor.
+static gboolean profile_layout_for(const char *name,int w,int h,struct profile_layout *layout,
+		struct profile_data **record,double *anchor_x,double *anchor_y) {
+	if (!name) return FALSE;
 	double x,y,inset;
 	struct plane frame=border_plane(w,h,&inset), nodes=node_plane(w,h);
-	gboolean is_default=!*selected_node;
+	gboolean is_default=!*name;
 	if (is_default) map_origin_point(&x,&y);
-	else if (!marker(nodes,selected_node,&x,&y)) return FALSE;
+	else if (!marker(nodes,name,&x,&y)) return FALSE;
 	if (!content_contains(frame,inset,x,y)) return FALSE;
+	*anchor_x=x;
+	*anchor_y=y;
 	double margin=inset+9+PROFILE_RIM_GAP;
 	struct profile_rect safe={frame.x+margin,frame.y+margin,frame.width-2*margin,frame.height-2*margin-MIN(guide_height,frame.height*.33)};
 	safe.y+=tray_top_space();
 	safe.h-=tray_top_space()+tray_bottom_space();
-	*record=profile_for(selected_node);
+	*record=profile_for(name);
 	// Keep the card next to the selected Node on the right when it fits.
-	// Its painted rim must clear the visible name as well as the symbol.
-	double reach=is_default?FLEET_MOTHERSHIP_REACH*fleet.scale:annotation_reach(selected_node);
-	if (is_default && !mothership_label) mothership_label=new_marker_label("Mothership",FLEET_MOTHERSHIP_REACH*fleet.scale,0);
-	const struct map_label *label=is_default?mothership_label:map_label_for(selected_node);
-	int width=MAX(label->logical.width,label->ink.x+label->ink.width)+(notice_count(selected_node)?NOTICE_ROOM:0);
+	// Its painted rim must clear the whole tag as well as the symbol.
+	double reach=is_default?FLEET_MOTHERSHIP_REACH*fleet.hull_scale:annotation_reach(name);
+	const struct map_label *label=is_default?mothership_tag():map_label_for(name);
+	graphene_rect_t tag=label_box(label,x,y,reach,0);
 	// Prefer the approved width. Compact only when no side fits at that size.
 	double height=profile_height(*record);
-	double radius=is_default?reach:painted_marker_radius(selected_node);
+	double radius=is_default?reach:painted_marker_radius(name);
 	for (int preferred=374; preferred>=226; preferred-=37) {
 		for(enum profile_side side=PROFILE_RIGHT; side<PROFILE_SIDE_COUNT; ++side) {
-			double reserve=side==PROFILE_RIGHT?MAX(radius,reach+6+width):radius;
+			double reserve=side==PROFILE_RIGHT?MAX(radius,tag.origin.x+tag.size.width-x):radius;
 			if (!profile_place_on(layout,safe,x,y,reserve,height,preferred,side)) continue;
 			profile_detail_actions(layout,is_default,*record);
 			return TRUE;
@@ -1026,6 +1500,16 @@ static gboolean profile_layout_at(int w,int h,struct profile_layout *layout,stru
 	return TRUE;
 }
 
+static gboolean profile_layout_at(int w,int h,struct profile_layout *layout,struct profile_data **record) {
+	double x,y;
+	return selected_node && detail_open && profile_layout_for(selected_node,w,h,layout,record,&x,&y);
+}
+
+// Detail takes no clicks until it has unfolded.
+static gboolean detail_ready(void) {
+	return fx_progress(detail_start,fx_now(),FX_DETAIL_IN_US)>=1;
+}
+
 static gboolean refresh_detail_age(gpointer unused) {
 	(void)unused;
 	gtk_widget_queue_draw(detail_layer);
@@ -1034,7 +1518,7 @@ static gboolean refresh_detail_age(gpointer unused) {
 
 static void sync_detail(void) {
 	if (!detail_layer) return;
-	gboolean visible=detail_open && selected_node && on_home && showing_map &&
+	gboolean visible=((detail_open && selected_node) || detail_fold) && on_home && showing_map &&
 		!intro_tick && !intro_suppressed && !arcade_playing && !relay_node && !retract_tick;
 	gtk_widget_set_visible(detail_layer,visible);
 	if (!visible) {
@@ -1063,7 +1547,7 @@ void map_hud_press(gboolean down,double x,double y) {
 	}
 	struct profile_layout card;
 	int pressed=0;
-	if(down && annotations &&
+	if(down && annotations && detail_ready() &&
 		detail_at(gtk_widget_get_width(annotations),gtk_widget_get_height(annotations),x,y,&card))
 		pressed=profile_contains(card.fly,PROFILE_FLY_CORNER,x,y)?1:
 			profile_contains(card.stealth,PROFILE_FLY_CORNER,x,y)?2:
@@ -1077,56 +1561,59 @@ void map_hud_set_stealth_handler(void (*toggle)(const char *)) { stealth_toggle=
 
 void map_hud_set_turn_back_handler(void (*activate)(const char *)) { turn_back_node=activate; }
 
-void map_hud_pause_route(void) {
-	if(route_tick) gtk_widget_remove_tick_callback(route_layer,route_tick);
-	route_tick=0;route_last=0;
-}
-
-static gboolean route_can_move(void) {
-	return !arcade_playing && route_allowed && showing_map && selected_node && *selected_node && !relay_node &&
-		route_layer && gtk_widget_get_mapped(route_layer) && route_source_visible();
-}
-
-static gboolean move_route(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
-	(void)unused;
-	if(!route_can_move()) {
-		route_tick=0;route_last=0;
-		return G_SOURCE_REMOVE;
-	}
-	gint64 now=gdk_frame_clock_get_frame_time(clock),elapsed=now-route_last;
-	// If a hidden/occluded surface stops receiving frames, do not jump
-	// through the paused interval when the compositor resumes its clock.
-	if(route_last && elapsed>0 && elapsed<=250000) {
-		route_phase=fmod(route_phase+elapsed*((double)ROUTE_DASH_PITCH/ROUTE_PERIOD_US),ROUTE_DASH_PITCH);
-		selection_dash_phase=fmod(selection_dash_phase+elapsed*(.75/ROUTE_PERIOD_US),1);
-	}
-	route_last=now;
-	gtk_widget_queue_draw(widget);
-	gtk_widget_queue_draw(annotations);
-	return G_SOURCE_CONTINUE;
-}
+// Route dashes and the selection ring hold still; only their draw-in and
+// erase play once (fx), so there is no route tick to pause.
+void map_hud_pause_route(void) {}
 
 static void sync_route_motion(void) {
-	if(!route_can_move()) map_hud_pause_route();
-	else if(!route_tick) route_tick=gtk_widget_add_tick_callback(route_layer,move_route,NULL,NULL);
 	sync_drift_motion();
 }
 
-static void sync_comms_tick(void);
 void map_hud_allow_route(gboolean enable) {
 	route_allowed=enable;
-	if(!enable) stop_home_trace();
+	if(!enable) {
+		stop_home_trace();
+		set_hover_ship(NULL);
+	}
+	fx_sync();
 	sync_route_motion();
-	// Comms arcs pause with the route: focus loss or Motion Off. An
-	// occluded surface receives no frames, so its loop stops on its own.
-	sync_comms_tick();
+	// Music pauses with the route: focus loss or Motion Off. An occluded
+	// surface receives no frames, so its loop stops on its own.
 	sync_zone_tick();
+	// A count that rose while Home was paused rolls on the focused Home.
+	if(enable) reconcile_unread_all();
 }
 
-static void reset_route(void) {
-	map_hud_pause_route();
-	route_phase=0;
-	selection_dash_phase=0;
+static void reset_route(void) {}
+
+// Selecting draws the ring in, the route out and two RCS puffs.
+static void begin_select(void) {
+	select_start=fx_start();
+	if(select_start) fx_kick();
+}
+
+// The ship that was selected erases its ring and route.
+static void begin_unselect(void) {
+	g_clear_pointer(&unselected_ship,g_free);
+	unselect_start=0;
+	if(!selected_node || !*selected_node || !fx_animate()) return;
+	unselected_ship=g_strdup(selected_node);
+	unselect_start=fx_now();
+	fx_kick();
+}
+
+// An open Detail folds back toward its ship; the selection changes at once.
+static void begin_detail_fold(void) {
+	g_clear_pointer(&detail_fold,g_free);
+	if(!detail_open || !selected_node || !detail_layer || !gtk_widget_get_visible(detail_layer) ||
+			!fx_animate()) return;
+	gint64 now=fx_now();
+	double open=fx_progress(detail_start,now,FX_DETAIL_IN_US);
+	if(open<=0) return;
+	detail_fold=g_strdup(selected_node);
+	// A half-open card folds from where it is.
+	detail_fold_start=now-(gint64)((1-open)*FX_DETAIL_OUT_US);
+	fx_kick();
 }
 
 gboolean map_hud_deselect(void) {
@@ -1134,47 +1621,51 @@ gboolean map_hud_deselect(void) {
 	planet|=clear_planet_detail();
 	planet|=clear_wifi_detail();
 	if (!selected_node) return planet;
+	begin_detail_fold();
+	begin_unselect();
 	g_clear_pointer(&selected_node,g_free);
 	detail_open=FALSE;
+	detail_start=select_start=0;
 	sync_detail();
 	reset_route();
 	redraw_fleet();
 	return TRUE;
 }
 
+// Disconnect and Connect restore a selection at its end state.
 void map_hud_restore_selection(const char *name) {
 	if (!name || (*name && (!names || !g_strv_contains((const char *const *)names,name)))) return;
 	clear_planet_detail();
 	clear_wifi_detail();
-	if(g_strcmp0(selected_node,name)==0) map_hud_pause_route();
-	else reset_route();
+	begin_detail_fold();
+	if(g_strcmp0(selected_node,name)!=0) begin_unselect();
 	g_free(selected_node);
 	selected_node=g_strdup(name);
 	detail_open=FALSE;
+	detail_start=select_start=0;
 	sync_detail();
 	sync_route_motion();
 	redraw_fleet();
 }
 
+// A hull or its whole tag. Hulls win over tags.
 static const char *node_at(int w,int h,double px,double py) {
 	double inset;
 	struct plane frame=border_plane(w,h,&inset), plane=node_plane(w,h);
 	if (!content_contains(frame,inset,px,py)) return NULL;
+	graphene_point_t point=GRAPHENE_POINT_INIT(px,py);
 	for (int pass=0; pass<2; ++pass) for (char **n=names; n && *n; ++n) {
 		double x,y;
 		if (!marker(plane,*n,&x,&y)) continue;
 
 		if (!content_contains(frame,inset,x,y)) continue;
-		double radius=MAX(12,painted_marker_radius(*n));
 		if (pass==0) {
+			double radius=MAX(12,painted_marker_radius(*n));
 			if (fabs(px-x)<=radius && fabs(py-y)<=radius) return *n;
 			continue;
 		}
-		double left=x+annotation_reach(*n)+6;
-		const struct map_label *label=map_label_for(*n);
-		if (px>=left+MIN(0,label->ink.x) &&
-			px<=left+MAX(label->logical.width,label->ink.x+label->ink.width) &&
-			fabs(py-y+6)<=label->logical.height*.5) return *n;
+		graphene_rect_t tag=label_box(map_label_for(*n),x,y,annotation_reach(*n),0);
+		if (graphene_rect_contains_point(&tag,&point)) return *n;
 	}
 	return NULL;
 }
@@ -1188,6 +1679,8 @@ void map_hud_click(double px,double py,void (*connect)(const char *)) {
 	int w=gtk_widget_get_width(annotations),h=gtk_widget_get_height(annotations);
 	struct profile_layout card;
 	if (detail_at(w,h,px,py,&card)) {
+		// An unfolding card swallows the click without acting.
+		if (!detail_ready()) return;
 		if (connect && profile_contains(card.fly,PROFILE_FLY_CORNER,px,py)) connect(selected_node);
 		else if (stealth_toggle && profile_contains(card.stealth,PROFILE_FLY_CORNER,px,py)) {
 			g_autofree char *node=g_strdup(selected_node);
@@ -1215,13 +1708,21 @@ void map_hud_click(double px,double py,void (*connect)(const char *)) {
 	clear_planet_detail();
 	clear_wifi_detail();
 	if (g_strcmp0(selected_node,selected)==0) {
+		// An open card stays; a closed one unfolds again.
 		if (!selected || detail_open) return;
+		detail_start=fx_start();
 	} else {
+		begin_detail_fold();
+		begin_unselect();
 		g_free(selected_node);
 		selected_node=g_strdup(selected);
 		reset_route();
+		begin_select();
+		// Detail unfolds once the ring has drawn in.
+		detail_start=select_start?select_start+FX_DETAIL_DELAY_US:0;
 	}
 	detail_open=selected_node!=NULL;
+	if(detail_start) fx_kick();
 	sync_detail();
 	sync_route_motion();
 	redraw_fleet();
@@ -1230,17 +1731,55 @@ void map_hud_click(double px,double py,void (*connect)(const char *)) {
 typedef GtkWidget MapSteadyFrame;
 typedef GtkWidgetClass MapSteadyFrameClass;
 G_DEFINE_TYPE(MapSteadyFrame,map_steady_frame,GTK_TYPE_WIDGET)
+static void push_route_clip(GtkSnapshot *snap,struct plane frame,double inset);
+
+/* Blur's HUD scrim, the lowest HUD layer inside the frame: a light uniform
+ * scrim, a vignette that darkens the frame edges and a darker lower band, so
+ * the HUD reads over a detailed wallpaper. Gradient render nodes, redrawn only
+ * with the frame (resize, background or a window grab), never per frame. */
+static void snapshot_blur_scrim(GtkSnapshot *snap,struct plane frame,double inset) {
+	graphene_rect_t bounds=GRAPHENE_RECT_INIT(frame.x,frame.y,frame.width,frame.height);
+	double W=frame.width,H=frame.height;
+	push_route_clip(snap,frame,inset);
+	gtk_snapshot_append_color(snap,&(GdkRGBA){3/255.,8/255.,14/255.,.26},&bounds);
+	double radius=MAX(1,.62*W),inner=CLAMP(.25*H/radius,0,.99);
+	const GskColorStop vignette[]={
+		{0,{2/255.,6/255.,10/255.,0}},
+		{1,{2/255.,6/255.,10/255.,.55}},
+	};
+	gtk_snapshot_append_radial_gradient(snap,&bounds,
+		&GRAPHENE_POINT_INIT(frame.x+.5*W,frame.y+.45*H),radius,radius,inner,1,
+		vignette,G_N_ELEMENTS(vignette));
+	const GskColorStop band[]={
+		{0,{2/255.,6/255.,10/255.,0}},
+		{1,{2/255.,6/255.,10/255.,.5}},
+	};
+	gtk_snapshot_append_linear_gradient(snap,&bounds,
+		&GRAPHENE_POINT_INIT(frame.x,frame.y+.62*H),&GRAPHENE_POINT_INIT(frame.x,frame.y+H),
+		band,G_N_ELEMENTS(band));
+	gtk_snapshot_pop(snap);
+}
+
 static void steady_frame_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
 	if (!map_frame_available(w,h)) return;
 	double inset;
 	struct plane frame=border_plane(w,h,&inset);
 	graphene_rect_t bounds=GRAPHENE_RECT_INIT(frame.x,frame.y,frame.width,frame.height);
-	if(home_dragging) {
+	// Like Color, the scrim fills the whole frame interior.
+	if(map_background==MAP_BACKGROUND_BLUR) snapshot_blur_scrim(snap,frame,0);
+	if(map_background==MAP_BACKGROUND_COLOR || home_dragging) {
 		cairo_t *cr=gtk_snapshot_append_cairo(snap,&bounds);
-		plane_outline(cr,frame,inset);
-		cairo_set_source_rgba(cr,.018,.045,.078,.42);
-		cairo_fill(cr);
+		if(map_background==MAP_BACKGROUND_COLOR) {
+			plane_outline(cr,frame,0);
+			source(cr,map_background_color,1);
+			cairo_fill(cr);
+		}
+		if(home_dragging) {
+			plane_outline(cr,frame,inset);
+			cairo_set_source_rgba(cr,.018,.045,.078,.42);
+			cairo_fill(cr);
+		}
 		cairo_destroy(cr);
 	}
 	map_frame_snapshot(snap,bounds,&border_color,tray_corner);
@@ -1278,12 +1817,12 @@ static gboolean route_visible_span(double hx,double hy,double x,double y,struct 
 	double length=hypot(x-hx,y-hy);
 	if(length<=0.01) return FALSE;
 	double dx=(x-hx)/length,dy=(y-hy)/length;
-	const double clear=3, half_route=.65;
-	double border=selection_ring_radius()+NODE_SELECTION_WIDTH*.5+clear+half_route;
+	const double clear=3*fleet.hull_scale, half_route=.65*fleet.hull_scale;
+	double border=selection_ring_radius()+NODE_SELECTION_WIDTH*.5*fleet.hull_scale+clear+half_route;
 	// Measure the exit in hull coordinates: undo Mothership's heading.
 	double h=ship_heading(""),c=cos(h),s=sin(h);
 	span->first=fleet_route_exit(fleet_mothership,FLEET_COUNT(fleet_mothership),
-		fleet.scale*FLEET_MOTHERSHIP_SIZE,dx*c+dy*s,-dx*s+dy*c,clear+half_route+FLEET_SHIP_EDGE*.5);
+		fleet.hull_scale*FLEET_MOTHERSHIP_SIZE,dx*c+dy*s,-dx*s+dy*c,clear+half_route+FLEET_SHIP_EDGE*.5);
 	span->last=length-border;
 	return span->last>span->first;
 }
@@ -1355,24 +1894,18 @@ static gboolean map_pin_place(struct plane cell,const struct profile_rect *detai
 
 static struct profile_rect map_pin_marker(const char *name,double x,double y) {
 	gboolean is_default=!*name;
-	double radius=is_default?FLEET_MOTHERSHIP_REACH*fleet.scale:painted_marker_radius(name)+1;
+	double radius=is_default?FLEET_MOTHERSHIP_REACH*fleet.hull_scale:painted_marker_radius(name)+1;
 	double upper=radius,lower=radius;
 	if(!is_default && comms_nodes && g_hash_table_contains(comms_nodes,name))
-		upper=MAX(upper,(FLEET_NODE_HALF_HEIGHT+18)*fleet.scale);
+		upper=MAX(upper,comms_reach(name));
 	if(!is_default && music_nodes && g_hash_table_contains(music_nodes,name))
-		upper=lower=MAX(upper,ZONE_RADIUS*fleet.scale);
-	if(is_default && !mothership_label)
-		mothership_label=new_marker_label("Mothership",radius,0);
-	const struct map_label *label=is_default?mothership_label:map_label_for(name);
-	double label_y=marker_label_top(label,y);
-	double top=MIN(y-upper,label_y+label->ink.y);
-	double bottom=MAX(y+lower,label_y+label->ink.y+label->ink.height);
+		upper=lower=MAX(upper,music_reach(name));
+	const struct map_label *label=is_default?mothership_tag():map_label_for(name);
 	double reach=is_default?radius:annotation_reach(name);
-	double right=MAX(x+radius,x+reach+6+label->ink.x+label->ink.width+(notice_count(name)?NOTICE_ROOM:0));
-	if(notice_count(name)) {
-		top=MIN(top,y-18);
-		bottom=MAX(bottom,y+7);
-	}
+	graphene_rect_t label_bounds=label_box(label,x,y,reach,0);
+	double top=MIN(y-upper,label_bounds.origin.y);
+	double bottom=MAX(y+lower,label_bounds.origin.y+label_bounds.size.height);
+	double right=MAX(x+radius,label_bounds.origin.x+label_bounds.size.width);
 	return (struct profile_rect){x-radius,top,right-(x-radius),bottom-top};
 }
 
@@ -1722,9 +2255,10 @@ static void collapse_home_void(void) {
 
 static gboolean home_void_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
 	(void)unused;
+	if(!map_hud_animation_frame(clock)) return G_SOURCE_CONTINUE;
 	gint64 now=gdk_frame_clock_get_frame_time(clock),elapsed=home_void.last?now-home_void.last:0;
 	home_void.last=now;
-	double dt=CLAMP(elapsed/1e6,0,.05);
+	double dt=elapsed>0 && elapsed<=250000?elapsed/1e6:0;
 	home_void.age+=dt;
 	home_void.shudder+=dt;
 	double orbit_speed=home_void.armed?4.27:1.75;
@@ -1786,6 +2320,7 @@ static void stop_home_trace(void) {
 
 static gboolean home_trace_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
 	(void)unused;
+	if(!map_hud_animation_frame(clock)) return G_SOURCE_CONTINUE;
 	gint64 now=gdk_frame_clock_get_frame_time(clock);
 	if(!home_trace_start) home_trace_start=now;
 	home_trace_progress=(now-home_trace_start)/(double)HOME_TRACE_US;
@@ -1847,8 +2382,23 @@ gboolean map_hud_window_cancel(void) {
 	return had;
 }
 
+// Ship hover: a hull or its tag on the visible Home, under no card or marker.
+static void set_hover_ship(const char *name) {
+	if(g_strcmp0(hover_ship,name)==0) return;
+	g_free(hover_ship);
+	hover_ship=g_strdup(name);
+	hover_start=name?fx_start():0;
+	fx_kick();
+}
+
+static const char *ship_hover_target(double x,double y) {
+	if(!fx_visible() || relay_node || retract_tick || home_dragging || home_window_covered(x,y)) return NULL;
+	return node_at(view_w,view_h,x,y);
+}
+
 void map_hud_window_hover(gboolean valid,double x,double y) {
 	uint64_t id=valid && !home_pressed?home_window_at(x,y):0;
+	set_hover_ship(valid && !id && !home_pressed?ship_hover_target(x,y):NULL);
 	if(id==home_hovered) return;
 	stop_home_trace();
 	home_hovered=id;
@@ -1867,7 +2417,7 @@ static const char *home_node_target(double x,double y) {
 }
 
 static double home_target_radius(const char *node) {
-	return MAX(17,painted_marker_radius(node)+5);
+	return MAX(17*fleet.hull_scale,painted_marker_radius(node)+5*fleet.hull_scale);
 }
 
 static void sync_home_aim(void) {
@@ -1909,7 +2459,7 @@ static void sync_home_aim(void) {
 			next.end_y=home_void.y+dy*edge;
 		} else if(node && marker(node_plane(view_w,view_h),node,&next.ship_x,&next.ship_y)) {
 			next.ring=home_target_radius(node);
-			next.label=label_box(node,map_label_for(node),next.ship_x,next.ship_y,annotation_reach(node),2);
+			next.label=label_box(map_label_for(node),next.ship_x,next.ship_y,annotation_reach(node),2);
 			double dx=next.ship_x-next.source_x,dy=next.ship_y-next.source_y;
 			double length=hypot(dx,dy);
 			double travel=length>next.ring+1?1-(next.ring+1)/length:0;
@@ -1965,14 +2515,21 @@ static void dock_home_window(uint64_t id,const char *node) {
 
 static gboolean home_dock_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
 	(void)unused;
+	if(!map_hud_animation_frame(clock)) return G_SOURCE_CONTINUE;
 	gint64 now=gdk_frame_clock_get_frame_time(clock),elapsed=now-home_fly_last;
 	// Like the fleet, ignore the time spent with no frames.
 	if(home_fly_last && elapsed>0 && elapsed<=250000 && route_allowed)
 		home_fly_progress+=elapsed/(G_USEC_PER_SEC*MAP_DRIFT_RETURN_SECONDS);
 	home_fly_last=now;
 	double x,y;
-	if(!pins_visible() || !transit_motion() || home_fly_progress>=1 ||
-			!marker(node_plane(view_w,view_h),home_drop_node,&x,&y)) {
+	gboolean target=marker(node_plane(view_w,view_h),home_drop_node,&x,&y);
+	if(!pins_visible() || !transit_motion() || home_fly_progress>=1 || !target) {
+		// After the fly-in, the closing ring lands on the ship and its edge flashes.
+		if(home_fly_progress>=1 && target && pins_visible()) {
+			struct ship_fx *fx=ship_fx_for(home_drop_node);
+			fx->dock=fx_start();
+			if(fx->dock) fx_kick();
+		}
 		home_fly_tick=0;
 		stop_home_flight();
 		sync_home_windows(FALSE);
@@ -2151,12 +2708,12 @@ static void snapshot_home_marker(GtkSnapshot *snap,const struct home_marker *mar
 }
 
 static void snapshot_home_ring(GtkSnapshot *snap,double x,double y,double radius,double alpha) {
-	const float dash[]={3,3};
+	const float dash[]={3*fleet.hull_scale,3*fleet.hull_scale};
 	const GdkRGBA ink={.65,.96,1,alpha};
 	GskPathBuilder *builder=gsk_path_builder_new();
 	gsk_path_builder_add_circle(builder,&GRAPHENE_POINT_INIT(x,y),radius);
 	g_autoptr(GskPath) path=gsk_path_builder_free_to_path(builder);
-	g_autoptr(GskStroke) stroke=gsk_stroke_new(1.2);
+	g_autoptr(GskStroke) stroke=gsk_stroke_new(1.2*fleet.hull_scale);
 	gsk_stroke_set_dash(stroke,dash,G_N_ELEMENTS(dash));
 	gtk_snapshot_append_stroke(snap,path,stroke,&ink);
 }
@@ -2600,6 +3157,7 @@ static void drift_seed(void) {
 	map_drift_place("",x,y);
 	for(char **n=names;n&&*n;++n)
 		if(**n && marker(p,*n,&x,&y)) map_drift_place(*n,x,y);
+	map_drift_set_docked(map_ship_mode==MAP_SHIPS_DOCKED,FALSE);
 	drift_started=TRUE;
 }
 
@@ -2615,23 +3173,63 @@ static struct map_drift_box drift_box(const char *name,GHashTable *pinned) {
 	return box;
 }
 
-static gboolean drift_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
-	(void)widget;(void)unused;
-	if(!drift_can_move()) {
-		drift_tick=0;drift_last=0;
-		return G_SOURCE_REMOVE;
-	}
-	gint64 now=gdk_frame_clock_get_frame_time(clock),elapsed=now-drift_last;
-	drift_last=now;
-	if(!drift_started) drift_seed();
-	// Do not jump through an interval without frames (occluded, paused).
-	if(elapsed<=0 || elapsed>250000) return G_SOURCE_CONTINUE;
+static GHashTable *drift_pinned_names(void) {
 	GHashTable *pinned=g_hash_table_new(g_str_hash,g_str_equal);
 	for(guint i=0;pinned_windows && pin_members && i<pinned_windows->len;i++) {
 		uint64_t id=g_array_index(pinned_windows,uint64_t,i);
 		const char *name=g_hash_table_lookup(pin_members,&id);
 		if(name && *name) g_hash_table_add(pinned,(gpointer)name);
 	}
+	return pinned;
+}
+
+static void fit_drift_poses(struct plane p,gboolean reflow) {
+	struct map_drift_area area={p.x,p.y,p.width,p.height};
+	g_autoptr(GHashTable) pinned=drift_pinned_names();
+	map_drift_set_box("",drift_box("",pinned));
+	for(char **n=names;n&&*n;++n)
+		if(**n && map_drift_known(*n)) map_drift_set_box(*n,drift_box(*n,pinned));
+	if(reflow) map_drift_fit(area);
+	if(map_ship_mode!=MAP_SHIPS_DOCKED) return;
+	for(char **n=names;n&&*n;++n) {
+		double x,y;
+		if(!**n || map_drift_known(*n) || !marker(p,*n,&x,&y)) continue;
+		map_drift_place(*n,x,y);
+		map_drift_set_box(*n,drift_box(*n,pinned));
+		map_drift_place_free(*n,area);
+	}
+}
+
+static gboolean fleet_should_tick(void) {
+	return drift_can_move() && (map_ship_mode==MAP_SHIPS_FREELY || map_drift_settling());
+}
+
+static gboolean drift_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
+	(void)widget;(void)unused;
+	if(!fleet_should_tick()) {
+		drift_tick=0;drift_last=0;
+		return G_SOURCE_REMOVE;
+	}
+	if(!map_hud_animation_frame(clock)) return G_SOURCE_CONTINUE;
+	gint64 now=gdk_frame_clock_get_frame_time(clock),elapsed=now-drift_last;
+	drift_last=now;
+	if(!drift_started) drift_seed();
+	// Do not jump through an interval without frames (occluded, paused).
+	if(elapsed<=0 || elapsed>250000) return G_SOURCE_CONTINUE;
+	struct plane p=node_plane(view_w,view_h);
+	struct map_drift_area area={p.x,p.y,p.width,p.height};
+	if(map_ship_mode==MAP_SHIPS_DOCKED) {
+		// Only the heading and engine thrust change while ships settle.
+		map_drift_step(area,elapsed/1e6,1,NULL,FALSE,NULL,0);
+		gtk_widget_queue_draw(annotations);
+		if(origin_layer) gtk_widget_queue_draw(origin_layer);
+		if(zone_layer && music_nodes && g_hash_table_size(music_nodes)) gtk_widget_queue_draw(zone_layer);
+		if(route_layer && selected_node && *selected_node) gtk_widget_queue_draw(route_layer);
+		if(map_drift_settling()) return G_SOURCE_CONTINUE;
+		drift_tick=0;drift_last=0;
+		return G_SOURCE_REMOVE;
+	}
+	g_autoptr(GHashTable) pinned=drift_pinned_names();
 	map_drift_set_box("",drift_box("",pinned));
 	for(char **n=names;n&&*n;++n) {
 		if(!**n) continue;
@@ -2639,9 +3237,7 @@ static gboolean drift_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unus
 		map_drift_set_box(*n,drift_box(*n,pinned));
 		map_drift_set_boost(*n,music_boost(*n));
 	}
-	g_hash_table_unref(pinned);
-	struct plane p=node_plane(view_w,view_h);
-	struct map_drift_area area={p.x,p.y,p.width,p.height},avoid[6+DEVICE_AVOID_MAX+WIFI_AVOID_MAX+32];
+	struct map_drift_area avoid[6+DEVICE_AVOID_MAX+WIFI_AVOID_MAX+32];
 	guint avoid_count=0;
 	struct profile_layout card;
 	struct profile_data *record;
@@ -2692,12 +3288,18 @@ static gboolean drift_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unus
 
 static void sync_drift_motion(void) {
 	if(drift_started && !transit_motion()) {
-		// Motion Off returns every ship to its slot at once.
-		map_drift_clear();
-		drift_started=FALSE;
-		redraw_fleet();
+		if(map_ship_mode==MAP_SHIPS_FREELY) {
+			map_drift_clear();
+			drift_started=FALSE;
+			redraw_fleet();
+		} else if(map_drift_settling()) {
+			map_drift_set_docked(TRUE,FALSE);
+			redraw_fleet();
+		}
 	}
-	if(drift_can_move()) {
+	if(!drift_started && map_ship_mode==MAP_SHIPS_DOCKED && showing_map && on_home &&
+			!intro_tick && !intro_suppressed && view_w>0 && view_h>0) drift_seed();
+	if(fleet_should_tick()) {
 		if(!drift_tick) drift_tick=gtk_widget_add_tick_callback(annotations,drift_frame,NULL,NULL);
 	} else if(drift_tick) {
 		gtk_widget_remove_tick_callback(annotations,drift_tick);
@@ -2747,8 +3349,12 @@ static struct map_devices_scene map_scene(const GArray *avoid) {
 	struct plane p=node_plane(view_w,view_h);
 	double hx,hy;
 	map_origin_point(&hx,&hy);
-	return (struct map_devices_scene){{p.x,p.y,p.width,p.height},fleet.scale,hx,hy,ship_heading(""),
-		(const struct map_devices_rect *)avoid->data,avoid->len,{text_color.red,text_color.green,text_color.blue}};
+	return (struct map_devices_scene){
+		.area={p.x,p.y,p.width,p.height},.scale=fleet.scale,.mothership_scale=fleet.hull_scale,
+		.mx=hx,.my=hy,.heading=ship_heading(""),
+		.avoid=(const struct map_devices_rect *)avoid->data,.avoid_count=avoid->len,
+		.ink={text_color.red,text_color.green,text_color.blue},
+	};
 }
 
 // Mount the ruler inside the frame's bottom edge, beside the Home guide.
@@ -3012,6 +3618,7 @@ static gboolean device_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unu
 		gtk_widget_queue_draw(widget);
 		return G_SOURCE_REMOVE;
 	}
+	if(!map_hud_animation_frame(clock)) return G_SOURCE_CONTINUE;
 	gint64 now=gdk_frame_clock_get_frame_time(clock),elapsed=device_last?now-device_last:0;
 	device_last=now;
 	// Do not jump through an interval without frames (occluded, paused).
@@ -3490,6 +4097,7 @@ static gboolean wifi_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unuse
 		sync_wifi_tick();
 		return G_SOURCE_REMOVE;
 	}
+	if(!map_hud_animation_frame(clock)) return G_SOURCE_CONTINUE;
 	wifi_advance(gdk_frame_clock_get_frame_time(clock),250000);
 	gtk_widget_queue_draw(widget);
 	return G_SOURCE_CONTINUE;
@@ -3664,7 +4272,7 @@ static void relay_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	if(route_endpoint(map,frame,inset,relay_node,&x,&y) &&
 			route_visible_span(hx,hy,x,y,&span)) {
 		push_route_clip(snap,frame,inset);
-		map_relay_draw(snap,hx,hy,x,y,span.first,span.last,&relay_motion);
+		map_relay_draw(snap,hx,hy,x,y,span.first,span.last,fleet.hull_scale,&relay_motion);
 		gtk_snapshot_pop(snap);
 	}
 }
@@ -3708,6 +4316,7 @@ static void map_stage_init(MapStage *self) {(void)self;}
 
 static gboolean retract_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
 	(void)widget;(void)data;
+	if(!map_hud_animation_frame(clock)) return G_SOURCE_CONTINUE;
 	gint64 now=gdk_frame_clock_get_frame_time(clock);
 	if(!retract_start) retract_start=now;
 	double t=CLAMP((now-retract_start)/(double)MAP_RETRACT_US,0,1);
@@ -3757,6 +4366,7 @@ static gboolean advance_relay(GtkWidget *widget,GdkFrameClock *clock,gpointer da
 		if(finish) finish();
 		return G_SOURCE_REMOVE;
 	}
+	if(!map_hud_animation_frame(clock)) return G_SOURCE_CONTINUE;
 	map_relay_advance(&relay_motion,gdk_frame_clock_get_frame_time(clock));
 	gtk_widget_queue_draw(relay_layer);
 	if(relay_motion.phase==RELAY_WAIT) {
@@ -3774,7 +4384,7 @@ gboolean map_hud_relay_begin(const char *name,void (*finish)(void)) {
 	map_origin_point(&hx,&hy);
 	struct route_span span;
 	if(!route_endpoint(node_plane(w,h),frame,inset,name,&x,&y) ||
-			!route_visible_span(hx,hy,x,y,&span) || span.last-span.first<25) return FALSE;
+			!route_visible_span(hx,hy,x,y,&span) || span.last-span.first<25*fleet.hull_scale) return FALSE;
 	map_hud_relay_cancel();
 	relay_node=g_strdup(name);
 	map_hud_finish_effect();
@@ -3794,18 +4404,23 @@ void map_hud_relay_ack(void) {
 		relay_tick=gtk_widget_add_tick_callback(wallpaper_clock(),advance_relay,NULL,NULL);
 }
 
-static void map_route(GtkSnapshot *snap,struct plane map,struct plane frame,double inset) {
+// Still dashes from Mothership to name. open (0..1) draws the run out from
+// Mothership; an erased route also fades.
+static void map_route_to(GtkSnapshot *snap,struct plane map,struct plane frame,double inset,
+		const char *name,double open,double alpha) {
 	double hx,hy,x,y;
+	if(open<=0) return;
 	map_origin_point(&hx,&hy);
-	if (route_endpoint(map,frame,inset,selected_node,&x,&y)) {
+	if (route_endpoint(map,frame,inset,name,&x,&y)) {
 		struct route_span span;
 		if(route_visible_span(hx,hy,x,y,&span)) {
 			graphene_point_t start=GRAPHENE_POINT_INIT(hx,hy);
-			graphene_rect_t run=GRAPHENE_RECT_INIT(span.first,-.65,span.last-span.first,1.3);
-			double offset=span.first+route_phase;
-			graphene_rect_t tile=GRAPHENE_RECT_INIT(offset,-.65,ROUTE_DASH_PITCH,1.3);
-			graphene_rect_t dash=GRAPHENE_RECT_INIT(offset,-.65,5.5,1.3);
-			const GdkRGBA ink={.47,.74,.80,.73};
+			double k=fleet.hull_scale,length=(span.last-span.first)*ease3(open);
+			if(length<=.5) return;
+			graphene_rect_t run=GRAPHENE_RECT_INIT(span.first,-.65*k,length,1.3*k);
+			graphene_rect_t tile=GRAPHENE_RECT_INIT(span.first,-.65*k,ROUTE_DASH_PITCH*k,1.3*k);
+			graphene_rect_t dash=GRAPHENE_RECT_INIT(span.first,-.65*k,5.5*k,1.3*k);
+			const GdkRGBA ink={.47,.74,.80,.73*alpha};
 			push_route_clip(snap,frame,inset);
 			gtk_snapshot_save(snap);gtk_snapshot_translate(snap,&start);
 			gtk_snapshot_rotate(snap,atan2(y-hy,x-hx)*180/G_PI);
@@ -3817,18 +4432,60 @@ static void map_route(GtkSnapshot *snap,struct plane map,struct plane frame,doub
 	}
 }
 
+static void map_route(GtkSnapshot *snap,struct plane map,struct plane frame,double inset) {
+	gint64 now=fx_now();
+	if(unselected_ship && g_strcmp0(unselected_ship,selected_node)!=0) {
+		double open=1-fx_progress(unselect_start,now,FX_ROUTE_OUT_US);
+		map_route_to(snap,map,frame,inset,unselected_ship,open,open);
+	}
+	if(selected_node && *selected_node)
+		map_route_to(snap,map,frame,inset,selected_node,fx_progress(select_start,now,FX_ROUTE_IN_US),1);
+}
+
+static gboolean notice_in_flight(const char *name);
+
+/* The unread compartment shows a count that follows notice_counts. A rise on
+ * a focused, visible Home rolls up (240 ms) and flashes (500 ms); from zero
+ * the compartment unfolds (180 ms). A notice pulse still flying holds the old
+ * count until it arrives. Reading clears at once, and Motion Off sets it. */
+static void reconcile_unread(const char *name) {
+	unsigned want=notice_count(name);
+	struct ship_fx *fx=ship_fx_get(name);
+	unsigned shown=fx?fx->count:0;
+	if(want==shown) return;
+	if(want>shown && transit_motion()) {
+		// Plays on the next focused Home, after its pulse lands.
+		if(!fx_animate() || notice_in_flight(name)) return;
+		fx=ship_fx_for(name);
+		gint64 now=MAX(1,fx_now());
+		fx->from=shown;
+		fx->count=want;
+		fx->roll=now;
+		if(!shown) fx->unfold=now;
+		fx_kick();
+		return;
+	}
+	fx=ship_fx_for(name);
+	fx->count=want;
+	fx->from=0;
+	fx->roll=fx->unfold=0;
+	if(annotations) gtk_widget_queue_draw(annotations);
+}
+
+static void reconcile_unread_all(void) {
+	for(char **n=names;n && *n;n++) if(**n) reconcile_unread(*n);
+}
+
 void map_hud_notice_count(const char *node,unsigned count) {
 	if (!node) return;
-	if(map_labels && (!!notice_count(node) != !!count)) {
-		g_hash_table_remove(map_labels,node);
-		clear_intro_labels();
-	}
 	if(!notice_counts) notice_counts=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
 	if(count) g_hash_table_replace(notice_counts,g_strdup(node),GUINT_TO_POINTER(count));
 	else {
 		g_hash_table_remove(notice_counts,node);
 		if(notice_pending) g_hash_table_remove(notice_pending,node);
 	}
+	clear_intro_labels();
+	reconcile_unread(node);
 	if(annotations) gtk_widget_queue_draw(annotations);
 	if(detail_layer && gtk_widget_get_visible(detail_layer) && g_strcmp0(node,selected_node)==0)
 		gtk_widget_queue_draw(detail_layer);
@@ -3850,21 +4507,19 @@ static void cloak_sync_all(void) {
 static void queue_cloak_commands(void);
 static gboolean notice_frame(GtkWidget *,GdkFrameClock *,gpointer);
 
-// Three short arcs ahead of the bow. With motion, brightness travels
-// outward on a 1.2 s loop; Motion Off is static. A muted Node's arcs are
-// static and struck through. Hidden during the radar, Arcade and relay.
+// Three short still arcs ahead of the bow, fading outward. A muted Node's
+// arcs are struck through. Hidden during the radar, Arcade and relay.
 static void draw_comms(cairo_t *cr,const char *name,double x,double y,double bow) {
 	int state=comms_nodes?GPOINTER_TO_INT(g_hash_table_lookup(comms_nodes,name)):0;
 	if(!state || intro_tick || arcade_playing || relay_node) return;
-	gboolean muted=state==2,moving=!muted && comms_tick;
-	double s=fleet.scale,cy=y-bow+1.5*s;
+	gboolean muted=state==2;
+	double s=fleet.hull_scale,cy=y-bow+1.5*s;
 	cairo_save(cr);
 	cairo_new_path(cr);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
-	cairo_set_line_width(cr,1.3);
+	cairo_set_line_width(cr,1.3*s);
 	for(int i=0;i<3;i++) {
-		double r=(4+3.6*i)*s,alpha=.72;
-		if(moving) alpha=.28+.72*(1-fmod(comms_phase-i/3.+1.,1.));
+		double r=(4+3.6*i)*s,alpha=.9-.2*i;
 		cairo_set_source_rgba(cr,.56,.85,.89,alpha);
 		cairo_arc(cr,x,cy,r,-G_PI*.78,-G_PI*.22);
 		cairo_stroke(cr);
@@ -3877,28 +4532,6 @@ static void draw_comms(cairo_t *cr,const char *name,double x,double y,double bow
 		cairo_stroke(cr);
 	}
 	cairo_restore(cr);
-}
-
-static gboolean comms_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
-	(void)widget;(void)unused;
-	comms_phase=fmod(gdk_frame_clock_get_frame_time(clock)/1200000.,1.);
-	if(annotations) gtk_widget_queue_draw(annotations);
-	return G_SOURCE_CONTINUE;
-}
-
-static void sync_comms_tick(void) {
-	gboolean playing=FALSE;
-	if(comms_nodes) {
-		GHashTableIter it;gpointer value;
-		g_hash_table_iter_init(&it,comms_nodes);
-		while(g_hash_table_iter_next(&it,NULL,&value)) playing|=GPOINTER_TO_INT(value)==1;
-	}
-	gboolean want=playing && route_allowed && annotations && gtk_widget_get_mapped(annotations) && transit_motion();
-	if(want && !comms_tick) comms_tick=gtk_widget_add_tick_callback(annotations,comms_frame,NULL,NULL);
-	else if(!want && comms_tick) {
-		gtk_widget_remove_tick_callback(annotations,comms_tick);
-		comms_tick=0;
-	}
 }
 
 void map_hud_set_comms(const char *lines) {
@@ -3920,7 +4553,6 @@ void map_hud_set_comms(const char *lines) {
 		while(g_hash_table_iter_next(&it,&key,NULL))
 			if(!g_hash_table_contains(music_nodes,key)) g_hash_table_iter_remove(&it);
 	}
-	sync_comms_tick();
 	sync_zone_tick();
 	sync_pin_layout();
 	if(annotations) gtk_widget_queue_draw(annotations);
@@ -3968,38 +4600,8 @@ static unsigned notice_count(const char *node) {
 	return notice_counts?GPOINTER_TO_UINT(g_hash_table_lookup(notice_counts,node)):0;
 }
 
-// A chamfered lavender tag: thin edge on dark violet glass, 45° cuts at the
-// top-left and bottom-right, shell figures centred in it.
-static void draw_notice_count(cairo_t *cr,const char *name,double x,double mid) {
-	unsigned count=notice_count(name);
-	if(!count) return;
-	char text[8];
-	if(count>99) g_strlcpy(text,"99+",sizeof text);
-	else g_snprintf(text,sizeof text,"%u",count);
-	PangoLayout *layout=pango_cairo_create_layout(cr);
-	pango_layout_set_text(layout,text,-1);
-	PangoFontDescription *font=shell_font_description(shell_font_family(),11,PANGO_WEIGHT_SEMIBOLD);
-	pango_layout_set_font_description(layout,font);
-	pango_font_description_free(font);
-	PangoRectangle ink,logical;
-	pango_layout_get_pixel_extents(layout,&ink,&logical);
-	double h=NOTICE_HEIGHT,w=CLAMP(logical.width+10,h,NOTICE_ROOM-NOTICE_GAP);
-	x=round(x);
-	double top=round(mid-h*.5),c=NOTICE_CUT;
-	double l=x+.5,t=top+.5,r=x+w-.5,b=top+h-.5;
-	cairo_move_to(cr,l+c,t);cairo_line_to(cr,r,t);cairo_line_to(cr,r,b-c);
-	cairo_line_to(cr,r-c,b);cairo_line_to(cr,l,b);cairo_line_to(cr,l,t+c);cairo_close_path(cr);
-	cairo_set_source_rgba(cr,.106,.082,.188,.92);cairo_fill_preserve(cr);
-	cairo_set_source_rgb(cr,.702,.616,1);cairo_set_line_width(cr,1);cairo_stroke(cr);
-	cairo_move_to(cr,round(x+(w-logical.width)*.5-logical.x),round(top+h*.5-(ink.y+ink.height*.5)));
-	cairo_set_source_rgb(cr,.863,.824,1);
-	pango_cairo_show_layout(cr,layout);
-	g_object_unref(layout);
-}
-
 // Arrival is the last 21% of a packet's phase: a ring at the target, and
 // for a command, the hull morph from its painted state to the saved one.
-#define TRANSIT_ARRIVAL .79
 static double cloak_level(const char *name) {
 	double shown=cloak_painted(name)?1:0;
 	const struct transit *t=g_queue_peek_head(&notice_transit);
@@ -4009,12 +4611,25 @@ static double cloak_level(const char *name) {
 	k=k*k*(3-2*k);
 	return t->kind==TRANSIT_CLOAK?k:1-k;
 }
+static gboolean notice_in_flight(const char *name) {
+	for(GList *l=notice_transit.head;l;l=l->next) {
+		const struct transit *t=l->data;
+		if(t->kind!=TRANSIT_NOTICE || g_strcmp0(t->node,name)!=0) continue;
+		// A landing pulse has arrived: its count rolls now.
+		if(l==notice_transit.head && notice_started && notice_phase>=TRANSIT_ARRIVAL) continue;
+		return TRUE;
+	}
+	return FALSE;
+}
+// Call after t has left the queue.
 static void finish_transit(struct transit *t) {
 	if(t->kind!=TRANSIT_NOTICE) {
 		cloak_set_shown(t->node,t->kind==TRANSIT_CLOAK);
 		if(annotations) gtk_widget_queue_draw(annotations);
 	}
+	g_autofree char *notice=t->kind==TRANSIT_NOTICE?g_strdup(t->node):NULL;
 	transit_free(t);
+	if(notice) reconcile_unread(notice);
 }
 static void end_notice_transit(void) {
 	if(notice_tick) gtk_widget_remove_tick_callback(notice_layer,notice_tick);
@@ -4028,6 +4643,7 @@ static void end_notice_transit(void) {
 static gboolean notice_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
 	(void)unused;
 	if(intro_tick) return G_SOURCE_CONTINUE;
+	if(!map_hud_animation_frame(clock)) return G_SOURCE_CONTINUE;
 	gint64 now=gdk_frame_clock_get_frame_time(clock);
 	while (!g_queue_is_empty(&notice_transit)) {
 		const struct transit *t=g_queue_peek_head(&notice_transit);
@@ -4043,6 +4659,8 @@ static gboolean notice_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unu
 			if(notice_phase<1) {
 				if(t->kind!=TRANSIT_NOTICE && notice_phase>=TRANSIT_ARRIVAL && annotations)
 					gtk_widget_queue_draw(annotations);
+				// The count rolls as the notice pulse lands.
+				if(t->kind==TRANSIT_NOTICE && notice_phase>=TRANSIT_ARRIVAL) reconcile_unread(t->node);
 				break;
 			}
 		}
@@ -4085,6 +4703,8 @@ void map_hud_motion(int animation) {
 		map_hud_finish_effect();
 		end_notice_transit();
 	}
+	fx_sync();
+	reconcile_unread_all();
 	sync_drift_motion();
 }
 static gboolean transit_motion(void) {
@@ -4141,42 +4761,44 @@ static void notice_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	if(!route_endpoint(node_plane(w,h),frame,inset,node,&x,&y) ||
 		!route_visible_span(hx,hy,x,y,&span)) return;
 	double dist=hypot(x-hx,y-hy),dx=(x-hx)/dist,dy=(y-hy)/dist;
-	double run=MAX(0,span.last-span.first);
+	double run=MAX(0,span.last-span.first),s=fleet.hull_scale;
 	double travel=MIN(notice_phase/.79,1);
 	double head=span.last-travel*run;
-	double tail=MIN(span.last,head+MIN(76,run*.55));
+	double tail=MIN(span.last,head+MIN(76*s,run*.55));
 	graphene_rect_t area=GRAPHENE_RECT_INIT(
-		MIN(hx+dx*head,hx+dx*tail)-16,MIN(hy+dy*head,hy+dy*tail)-16,
-		fabs(dx*(tail-head))+32,fabs(dy*(tail-head))+32);
-	if(notice_phase>=.79) area=GRAPHENE_RECT_INIT(hx-24,hy-24,48,48);
+		MIN(hx+dx*head,hx+dx*tail)-16*s,MIN(hy+dy*head,hy+dy*tail)-16*s,
+		fabs(dx*(tail-head))+32*s,fabs(dy*(tail-head))+32*s);
+	double hull=FLEET_MOTHERSHIP_REACH*s;
+	double radius=hull+16*s;
+	if(notice_phase>=TRANSIT_ARRIVAL) area=GRAPHENE_RECT_INIT(hx-radius,hy-radius,2*radius,2*radius);
 	push_route_clip(snap,frame,inset);
 	cairo_t *cr=gtk_snapshot_append_cairo(snap,&area);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
-	cairo_set_line_width(cr,1.7);
+	cairo_set_line_width(cr,1.7*s);
 	if(notice_phase<.79) {
 		double prev_x=0,prev_y=0;
 		for(int i=0;i<=24;i++) {
 			double t=i/24.,d=head+(tail-head)*t;
-			double curve=7+4*sin(t*15.3)*sin(t*G_PI);
+			double curve=(7+4*sin(t*15.3)*sin(t*G_PI))*s;
 			double px=hx+dx*d-dy*curve,py=hy+dy*d+dx*curve;
 			if(i) {
-				cairo_set_source_rgba(cr,.77,.65,1,.93*(1-t)*MIN(1,travel*10));
+				cairo_set_source_rgba(cr,.59,.886,.92,.93*(1-t)*MIN(1,travel*10));
 				cairo_move_to(cr,prev_x,prev_y);cairo_line_to(cr,px,py);cairo_stroke(cr);
 			} else if(tail-head>1) {
-				cairo_set_source_rgba(cr,.88,.80,1,MIN(1,travel*10));
-				cairo_arc(cr,px,py,2.3,0,2*G_PI);cairo_fill(cr);
+				cairo_set_source_rgba(cr,.80,.97,.98,MIN(1,travel*10));
+				cairo_arc(cr,px,py,2.3*s,0,2*G_PI);cairo_fill(cr);
 			}
 			prev_x=px;prev_y=py;
 		}
 	} else {
 		double flash=(notice_phase-.79)/.21;
-		cairo_set_source_rgba(cr,.77,.65,1,.85*(1-flash));
-		cairo_arc(cr,hx,hy,11+10*flash,0,2*G_PI);cairo_stroke(cr);
+		cairo_set_source_rgba(cr,.59,.886,.92,.85*(1-flash));
+		cairo_arc(cr,hx,hy,hull+(3+10*flash)*s,0,2*G_PI);cairo_stroke(cr);
 	}
 	cairo_destroy(cr);gtk_snapshot_pop(snap);
 }
-// A Mothership command is a straight cyan signal with a bright head, unlike
-// the bent lavender notice tail flying home. On arrival a ring closes on the
+// A Mothership command is a straight steel-cyan signal with a bright head,
+// unlike the bent solid-cyan notice tail flying home. On arrival a ring closes on the
 // ship while its hull morphs.
 static void command_snapshot(GtkWidget *widget,GtkSnapshot *snap,const struct transit *t) {
 	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
@@ -4189,15 +4811,16 @@ static void command_snapshot(GtkWidget *widget,GtkSnapshot *snap,const struct tr
 		!marker(node_plane(w,h),t->node,&sx,&sy)) return;
 
 	double dist=hypot(x-hx,y-hy),dx=(x-hx)/dist,dy=(y-hy)/dist;
-	double run=MAX(0,span.last-span.first);
+	double run=MAX(0,span.last-span.first),s=fleet.hull_scale;
 	double travel=MIN(notice_phase/TRANSIT_ARRIVAL,1);
 	travel=1-(1-travel)*(1-travel);
 	double head=span.first+travel*run;
-	double tail=MAX(span.first,head-MIN(64,run*.5));
+	double tail=MAX(span.first,head-MIN(64*s,run*.5));
 	graphene_rect_t area=GRAPHENE_RECT_INIT(
-		MIN(hx+dx*head,hx+dx*tail)-12,MIN(hy+dy*head,hy+dy*tail)-12,
-		fabs(dx*(head-tail))+24,fabs(dy*(head-tail))+24);
-	if(notice_phase>=TRANSIT_ARRIVAL) area=GRAPHENE_RECT_INIT(sx-30,sy-30,60,60);
+		MIN(hx+dx*head,hx+dx*tail)-12*s,MIN(hy+dy*head,hy+dy*tail)-12*s,
+		fabs(dx*(head-tail))+24*s,fabs(dy*(head-tail))+24*s);
+	double hull=painted_marker_radius(t->node),radius=hull+15*s;
+	if(notice_phase>=TRANSIT_ARRIVAL) area=GRAPHENE_RECT_INIT(sx-radius,sy-radius,2*radius,2*radius);
 	push_route_clip(snap,frame,inset);
 	cairo_t *cr=gtk_snapshot_append_cairo(snap,&area);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
@@ -4206,23 +4829,20 @@ static void command_snapshot(GtkWidget *widget,GtkSnapshot *snap,const struct tr
 		cairo_pattern_add_color_stop_rgba(fade,0,.56,.85,.89,0);
 		cairo_pattern_add_color_stop_rgba(fade,1,.56,.85,.89,.9);
 		cairo_set_source(cr,fade);
-		cairo_set_line_width(cr,1.6);
+		cairo_set_line_width(cr,1.6*s);
 		cairo_move_to(cr,hx+dx*tail,hy+dy*tail);cairo_line_to(cr,hx+dx*head,hy+dy*head);
 		cairo_stroke(cr);
 		cairo_pattern_destroy(fade);
 		// A small chevron points the signal at the ship.
 		double px=hx+dx*head,py=hy+dy*head;
 		cairo_set_source_rgba(cr,.80,.97,.98,MIN(1,travel*8));
-		cairo_set_line_width(cr,1.4);
-		cairo_move_to(cr,px-dx*5-dy*3.5,py-dy*5+dx*3.5);
+		cairo_set_line_width(cr,1.4*s);
+		cairo_move_to(cr,px-dx*5*s-dy*3.5*s,py-dy*5*s+dx*3.5*s);
 		cairo_line_to(cr,px,py);
-		cairo_line_to(cr,px-dx*5+dy*3.5,py-dy*5-dx*3.5);
+		cairo_line_to(cr,px-dx*5*s+dy*3.5*s,py-dy*5*s-dx*3.5*s);
 		cairo_stroke(cr);
 	} else {
-		double k=(notice_phase-TRANSIT_ARRIVAL)/(1-TRANSIT_ARRIVAL);
-		cairo_set_source_rgba(cr,.56,.85,.89,.8*(1-k));
-		cairo_set_line_width(cr,1.2);
-		cairo_arc(cr,sx,sy,26-12*k,0,2*G_PI);cairo_stroke(cr);
+		paint_closing_ring(cr,sx,sy,hull,(notice_phase-TRANSIT_ARRIVAL)/(1-TRANSIT_ARRIVAL));
 	}
 	cairo_destroy(cr);gtk_snapshot_pop(snap);
 }
@@ -4241,7 +4861,7 @@ G_DEFINE_TYPE(MapRoute,map_route_layer,GTK_TYPE_WIDGET)
 
 static void route_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
-	if(!selected_node || !map_frame_available(w,h)) return;
+	if((!selected_node && !unselected_ship) || !map_frame_available(w,h)) return;
 	double inset;
 	struct plane frame=border_plane(w,h,&inset);
 	map_route(snap,node_plane(w,h),frame,inset);
@@ -4264,20 +4884,19 @@ static void map_route_layer_init(MapRoute *self) {
 	g_signal_connect(self,"unmap",G_CALLBACK(route_layer_unmapped),NULL);
 }
 
-/* Music zone (see the Show ship status flow). A fixed circle around a music
- * Node that answers the track's bass: an engine plume behind the stern
- * follows sub-bass and flashes on each kick, every kick sends one circular
- * wave toward the zone edge, and a 32-tick VU halo (lows at the stern, highs
- * at the bow, turning with the hull) rises fast and falls slowly with a held
- * peak. Levels come from a live monitor of the Node's music stream
- * (music_bass_native.go); without one the beat is procedural. Sizes are
- * logical px at 1x and scale with the fitted ship. It never covers the
- * Node's own name. */
-#define ZONE_WAVE_START 19.0
+/* Music (see the Show ship status flow; option B of the Music spectrum
+ * preview). A 13-bar spectrum fan behind the stern turns with the hull: the
+ * middle bar is the lowest band and the outer bars the highest, spread ±60°.
+ * An engine plume follows the track's sub-bass and flashes on each kick, and
+ * each kick sends one thin circular wave out. There is no zone tint, dashed
+ * edge, echo or tick halo. Levels come from a live monitor of the Node's
+ * music stream (music_bass_native.go); without one the beat is procedural.
+ * It never covers the Node's own tag. */
 #define ZONE_WAVE_S .85
-#define ZONE_HALO_INNER 17.0
 #define ZONE_BANDS 16
 #define ZONE_WAVES 6
+#define MUSIC_FAN_BARS 13
+#define MUSIC_FAN_SPREAD 1.05
 // Owner-approved intensity (2026-11-28): the preview's maximum.
 #define MUSIC_GAIN 1.6
 static const double zone_still_bands[ZONE_BANDS]={.86,.92,.8,.7,.6,.55,.62,.66,.56,.5,.46,.42,.46,.4,.32,.25};
@@ -4286,7 +4905,7 @@ struct music_fx {
 	double sub,kick,bands[ZONE_BANDS]; // latest live levels; kick waits for a frame
 	gint64 heard;                      // monotonic time of the last live levels
 	double beat_t;                     // procedural beat clock of the previous frame
-	double sub_env,flash,disp[ZONE_BANDS],peak[ZONE_BANDS];
+	double sub_env,flash,disp[ZONE_BANDS];
 	double drive,surge,boost;          // roaming speed from the bass and kicks
 	struct { double age,k; } waves[ZONE_WAVES];
 	int wave_count;
@@ -4378,43 +4997,38 @@ static void music_fx_step(const char *name,struct music_fx *fx,double dt) {
 		if(fx->waves[i].age<1) fx->waves[kept++]=fx->waves[i];
 	}
 	fx->wave_count=kept;
-	// VU halo: fast up, slow fall, slower held peak.
+	// Fan bars: fast up, slow fall.
 	for(int i=0;i<ZONE_BANDS;i++) {
 		double v=MIN(1,bands[i]*MUSIC_GAIN);
 		fx->disp[i]=v>fx->disp[i]?fx->disp[i]+(v-fx->disp[i])*.6:MAX(v,fx->disp[i]-dt*1.6);
-		fx->peak[i]=MAX(fx->disp[i],fx->peak[i]-dt*.35);
 	}
 }
 
-static void zone_wave(cairo_t *cr,double x,double y,double s,double age,double k) {
-	double e=1-pow(1-age,3);
-	double r=(ZONE_WAVE_START+(ZONE_RADIUS-ZONE_WAVE_START)*e*(.55+.45*k))*s;
+// One thin kick wave from near the hull out to 0.9 of the zone radius.
+static void zone_wave(cairo_t *cr,double x,double y,double hull,double age,double k) {
+	double from=.55*hull,to=.9*ZONE_RADIUS*fleet.hull_scale;
+	double r=from+MAX(0,to-from)*ease3(age)*(.55+.45*k);
 	double alpha=k*MIN(1,age/.08)*pow(1-age,1.4)*.9;
 	if(alpha<=.005) return;
 	cairo_new_path(cr);
 	cairo_arc(cr,x,y,r,0,2*G_PI);
 	if(age<.25) cairo_set_source_rgba(cr,.66,.95,.96,alpha);
 	else cairo_set_source_rgba(cr,.34,.83,.87,alpha);
-	cairo_set_line_width(cr,MAX(.7,(.8+1.8*k)*(1-age)*s));
-	cairo_stroke(cr);
-	double echo=r-3.5*s;
-	if(echo<=ZONE_WAVE_START*s) return;
-	cairo_arc(cr,x,y,echo,0,2*G_PI);
-	cairo_set_source_rgba(cr,.34,.83,.87,alpha*.4);
-	cairo_set_line_width(cr,MAX(.6,.7*s));
+	cairo_set_line_width(cr,MAX(.7,(.8+1.8*k)*(1-age))*music_fan_scale());
 	cairo_stroke(cr);
 }
 
 // Tapered plume behind the Node's single engine, under the hull.
-static void draw_plume(cairo_t *cr,double x,double y,double heading,double length,double flash,double pulse) {
+static void draw_plume(cairo_t *cr,double x,double y,double heading,double length,double flash) {
 	const double stern=FLEET_NODE_STERN;
 	cairo_save(cr);
 	cairo_translate(cr,x,y);
 	cairo_rotate(cr,heading);
-	cairo_scale(cr,fleet.scale,fleet.scale);
+	cairo_scale(cr,node_hull_scale(),node_hull_scale());
 	cairo_pattern_t *fade=cairo_pattern_create_linear(0,stern,0,stern+length);
 	cairo_pattern_add_color_stop_rgba(fade,0,.56,.85,.89,.85);
 	cairo_pattern_add_color_stop_rgba(fade,1,.56,.85,.89,0);
+	cairo_new_path(cr);
 	cairo_move_to(cr,-1.9,stern);cairo_line_to(cr,1.9,stern);
 	cairo_line_to(cr,1,stern+length*.55);cairo_line_to(cr,0,stern+length);
 	cairo_line_to(cr,-1,stern+length*.55);cairo_close_path(cr);
@@ -4427,67 +5041,67 @@ static void draw_plume(cairo_t *cr,double x,double y,double heading,double lengt
 		cairo_set_source_rgba(cr,.80,.97,.98,.95*flash);
 		cairo_fill(cr);
 	}
-	// Two chevrons step out along the plume with the bass.
-	cairo_set_line_width(cr,1/fleet.scale);
+	cairo_restore(cr);
+}
+
+// A muted Node shows no fan and no plume: one short strike across the stern.
+static void draw_muted_stern(cairo_t *cr,double x,double y,double heading,double stern) {
+	double s=fleet.hull_scale;
+	cairo_save(cr);
+	cairo_translate(cr,x,y);
+	cairo_rotate(cr,heading);
+	cairo_new_path(cr);
+	cairo_move_to(cr,-5*s,stern+6*s);
+	cairo_line_to(cr,5*s,stern+1*s);
+	cairo_set_source_rgba(cr,.80,.90,.93,.85);
+	cairo_set_line_width(cr,1.6*s);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
-	for(int i=0;i<2;i++) {
-		double d=stern+length*(.45+.3*i);
-		cairo_move_to(cr,-2.2+i*.5,d-1.6);cairo_line_to(cr,0,d);cairo_line_to(cr,2.2-i*.5,d-1.6);
-		cairo_set_source_rgba(cr,.66,.95,.96,(.55-.25*i)*pulse);
+	cairo_stroke(cr);
+	cairo_restore(cr);
+}
+
+// A band at f (0 lows .. 1 highs), eased between the 16 envelopes.
+static double fan_band(const double *bands,double f) {
+	double x=CLAMP(f,0,1)*(ZONE_BANDS-1),u;
+	int i=(int)floor(x);
+	u=x-i;
+	double v0=bands[i],v1=bands[MIN(ZONE_BANDS-1,i+1)];
+	return v0+(v1-v0)*(.5-.5*cos(u*G_PI));
+}
+
+static void draw_fan(cairo_t *cr,double x,double y,double heading,double hull,const double *bands) {
+	double s=music_fan_scale(),r0=.62*hull;
+	cairo_set_line_cap(cr,CAIRO_LINE_CAP_BUTT);
+	for(int i=0;i<MUSIC_FAN_BARS;i++) {
+		double u=i/(double)(MUSIC_FAN_BARS-1)*2-1,f=fabs(u),v=fan_band(bands,f);
+		// The bow points along heading from up, so the stern is straight down.
+		double a=heading+G_PI/2+u*MUSIC_FAN_SPREAD,len=(2+15*v)*s,ca=cos(a),sa=sin(a);
+		cairo_new_path(cr);
+		cairo_move_to(cr,x+ca*r0,y+sa*r0);
+		cairo_line_to(cr,x+ca*(r0+len),y+sa*(r0+len));
+		if(v>.75) cairo_set_source_rgba(cr,.67,.92,.94,.35+.55*v);
+		else cairo_set_source_rgba(cr,.56,.85,.89,.35+.55*v);
+		cairo_set_line_width(cr,(2.2-.8*f)*s);
 		cairo_stroke(cr);
 	}
-	cairo_restore(cr);
 }
 
 static void draw_zone(cairo_t *cr,const char *name,double x,double y,double heading) {
 	int state=GPOINTER_TO_INT(g_hash_table_lookup(music_nodes,name));
 	struct music_fx *fx=music_fx?g_hash_table_lookup(music_fx,name):NULL;
 	gboolean muted=state==2,moving=!muted && zone_tick && fx;
-	double s=fleet.scale,R=ZONE_RADIUS*s,bass=muted?0:moving?fx->sub_env:.5;
-	cairo_new_path(cr);
-	cairo_arc(cr,x,y,R,0,2*G_PI);
-	cairo_set_source_rgba(cr,.34,.83,.87,muted?.025:.03+.07*bass);
-	cairo_fill_preserve(cr);
-	double dash[]={6*s,5*s};
-	cairo_set_dash(cr,dash,2,moving?fmod(-zone_time*6*s,11*s):0);
-	cairo_set_line_width(cr,MAX(1,s));
-	cairo_set_source_rgba(cr,.34,.83,.87,muted?.3:.42);
-	cairo_stroke(cr);
-	cairo_set_dash(cr,NULL,0,0);
-	if(moving) for(int i=0;i<fx->wave_count;i++) zone_wave(cr,x,y,s,fx->waves[i].age,fx->waves[i].k);
-	else if(!muted) {
-		zone_wave(cr,x,y,s,.4,.7);
-		zone_wave(cr,x,y,s,.75,.55);
-	}
-	if(!muted && !custom_marker(name))
-		draw_plume(cr,x,y,heading,moving?3+15*fx->sub_env+4*fx->flash:7,moving?fx->flash:0,
-			moving?.4+.6*fx->sub_env:.5);
-	cairo_set_line_cap(cr,CAIRO_LINE_CAP_BUTT);
-	for(int k=0;k<32;k++) {
-		double a=k/32.*2*G_PI+G_PI/2+heading,from_stern=MIN(k,32-k)/16.;
-		int band=(int)lround(from_stern*(ZONE_BANDS-1));
-		double v=muted?.05:moving?fx->disp[band]:zone_still_bands[band];
-		double r0=ZONE_HALO_INNER*s,r1=r0+(.8+9*v)*s;
-		cairo_move_to(cr,x+cos(a)*r0,y+sin(a)*r0);
-		cairo_line_to(cr,x+cos(a)*r1,y+sin(a)*r1);
-		if(v>.75) cairo_set_source_rgba(cr,.66,.95,.96,muted?.35:.92);
-		else cairo_set_source_rgba(cr,.34,.83,.87,muted?.35:.85);
-		cairo_set_line_width(cr,MAX(1,1.2*s));
-		cairo_stroke(cr);
-		if(moving) {
-			double rp=r0+(.8+9*fx->peak[band]+1.2)*s,m=.6*MAX(1,s);
-			cairo_rectangle(cr,x+cos(a)*rp-m,y+sin(a)*rp-m,2*m,2*m);
-			cairo_set_source_rgba(cr,.66,.95,.96,.7);
-			cairo_fill(cr);
-		}
-	}
+	gboolean hull_art=!custom_marker(name);
+	double hull=music_hull_reach(name);
 	if(muted) {
-		cairo_set_source_rgba(cr,.80,.90,.93,.85);
-		cairo_set_line_width(cr,MAX(1,1.6*s));
-		cairo_move_to(cr,x+R*.55,y+R*.85);
-		cairo_line_to(cr,x+R*.85,y+R*.55);
-		cairo_stroke(cr);
+		if(hull_art) draw_muted_stern(cr,x,y,heading,FLEET_NODE_STERN*node_hull_scale());
+		return;
 	}
+	if(moving) for(int i=0;i<fx->wave_count;i++) zone_wave(cr,x,y,hull,fx->waves[i].age,fx->waves[i].k);
+	double engine=drift_started?map_drift_engine_level():map_ship_mode==MAP_SHIPS_DOCKED?0:1;
+	if(engine>0 && hull_art)
+		draw_plume(cr,x,y,heading,(moving?3+15*fx->sub_env+4*fx->flash:7)*engine,
+			moving?fx->flash*engine:0);
+	draw_fan(cr,x,y,heading,hull,moving?fx->disp:zone_still_bands);
 }
 
 typedef GtkWidget MapZone;
@@ -4505,22 +5119,22 @@ static void zone_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 		double x,y;
 		if(!**n || !g_hash_table_contains(music_nodes,*n) || !marker(plane,*n,&x,&y)) continue;
 
-		double R=ZONE_RADIUS*fleet.scale+2;
+		double R=music_reach(*n)+2;
 		graphene_rect_t bounds=GRAPHENE_RECT_INIT(x-R,y-R,2*R,2*R),clipped;
 		if(!graphene_rect_intersection(&bounds,&screen,&clipped)) continue;
 		cairo_t *cr=gtk_snapshot_append_cairo(snap,&clipped);
 		plane_outline(cr,border,inset);
 		cairo_clip(cr);
-		// Keep 3 px clear around the Node's own name and unread badge.
+		// Keep 3 px clear around the Node's own tag.
 		const struct map_label *label=map_label_for(*n);
 		double reach=annotation_reach(*n),pad=3;
-		graphene_rect_t clear=label_box(*n,label,x,y,reach,pad);
+		graphene_rect_t clear=label_box(label,x,y,reach,pad);
 		cairo_rectangle(cr,x-R,y-R,2*R,2*R);
 		cairo_rectangle(cr,clear.origin.x,clear.origin.y,clear.size.width,clear.size.height);
 		cairo_set_fill_rule(cr,CAIRO_FILL_RULE_EVEN_ODD);
 		cairo_clip(cr);
 		cairo_set_fill_rule(cr,CAIRO_FILL_RULE_WINDING);
-		// A custom SVG keeps its upright artwork, so its halo does too.
+		// A custom SVG keeps its upright artwork, so its fan does too.
 		draw_zone(cr,*n,x,y,custom_marker(*n)?0:ship_heading(*n));
 		cairo_destroy(cr);
 	}
@@ -4528,6 +5142,7 @@ static void zone_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 
 static gboolean zone_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
 	(void)unused;
+	if(!map_hud_animation_frame(clock)) return G_SOURCE_CONTINUE;
 	gint64 now=gdk_frame_clock_get_frame_time(clock);
 	double dt=zone_last?(now-zone_last)/1e6:0;
 	zone_last=now;
@@ -4585,24 +5200,47 @@ static void origin_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	struct plane frame=border_plane(w,h,&inset);
 	map_origin_point(&hx,&hy);
 	if(!content_contains(frame,inset,hx,hy)) return;
-	double half=FLEET_MOTHERSHIP_REACH*fleet.scale;
-	if(!mothership_label)mothership_label=new_marker_label("Mothership",FLEET_MOTHERSHIP_REACH*fleet.scale,0);
-	const struct map_label *label=mothership_label;
-	double label_x=hx+half+6,label_y=marker_label_top(label,hy);
+	double half=FLEET_MOTHERSHIP_REACH*fleet.hull_scale;
+	const struct map_label *label=mothership_tag();
+	graphene_rect_t tag=label_box(label,hx,hy,half,2);
 	// Room for the focus outline and the longest thrust cone behind the stern.
-	double ring=MAX(half*FLEET_FOCUS_SCALE,(16+10)*FLEET_MOTHERSHIP_SIZE*fleet.scale)+2;
-	double left=hx-ring,top=MIN(hy-ring,label_y+label->ink.y-2);
-	double right=MAX(hx+ring,label_x+label->ink.x+label->ink.width+2);
-	double bottom=MAX(hy+ring,label_y+label->ink.y+label->ink.height+2);
+	double ring=MAX(half*FLEET_FOCUS_SCALE,(16+10)*FLEET_MOTHERSHIP_SIZE*fleet.hull_scale)+2;
+	double left=hx-ring,top=MIN(hy-ring,tag.origin.y);
+	double right=MAX(hx+ring,tag.origin.x+tag.size.width);
+	double bottom=MAX(hy+ring,tag.origin.y+tag.size.height);
 	graphene_rect_t bounds=GRAPHENE_RECT_INIT(left,top,right-left,bottom-top);
-	cairo_t *cr=gtk_snapshot_append_cairo(snap,&bounds);
-	plane_outline(cr,frame,inset);
-	cairo_clip(cr);
 	gboolean selected=selected_node && !*selected_node;
-	draw_fleet_ship_as(cr,hx,hy,fleet.scale*FLEET_MOTHERSHIP_SIZE,ship_heading(""),TRUE,FALSE,selected,FALSE,0,ship_thrust(""),NULL);
-	cairo_set_source_rgba(cr,selected?.78:.56,selected?.93:.80,selected?1:.87,.95);
-	cairo_move_to(cr,label_x,label_y);
-	pango_cairo_show_layout(cr,label->layout);
+	double scale=fleet.hull_scale*FLEET_MOTHERSHIP_SIZE,heading=ship_heading(""),thrust=ship_thrust("");
+	double density=widget_density(widget),plating_half;
+	cairo_t *cr;
+	if(content_holds(frame,inset,&bounds) &&
+			hull_plating_texture(TRUE,scale*density*HULL_PLATING_SUPERSAMPLE,&plating_half)) {
+		// draw_fleet_ship_as with the plating as a rotated texture.
+		if(selected || thrust>0) {
+			cr=gtk_snapshot_append_cairo(snap,&bounds);
+			fleet_hull_space(cr,hx,hy,scale,heading);
+			draw_fleet_ship_under(cr,TRUE,selected,thrust);
+			cairo_destroy(cr);
+		}
+		snapshot_fleet_plating(snap,density,TRUE,hx,hy,scale,heading,1);
+		cr=gtk_snapshot_append_cairo(snap,&bounds);
+		cairo_save(cr);
+		fleet_hull_space(cr,hx,hy,scale,heading);
+		draw_fleet_edge(cr,TRUE,scale,0,ship_edge);
+		cairo_restore(cr);
+	} else {
+		cr=gtk_snapshot_append_cairo(snap,&bounds);
+		plane_outline(cr,frame,inset);
+		cairo_clip(cr);
+		draw_fleet_ship_as(cr,hx,hy,scale,heading,TRUE,FALSE,selected,FALSE,0,thrust,NULL);
+	}
+	// Mothership's name is a tag too; Default Node can be active or selected.
+	struct map_tag_style style;
+	map_tag_style_init(&style,MAP_TAG_HEIGHT);
+	if(text_color.alpha>0) style.ink=text_color;
+	style.edge=selected?map_tag_bright:map_tag_steel;
+	style.bar=active_name && !*active_name;
+	map_tag_draw(cr,hx+half+MAP_TAG_GAP,hy,label->layout,NULL,0,&style);
 	cairo_destroy(cr);
 }
 
@@ -4617,7 +5255,7 @@ static void map_origin_init(MapOrigin *self) {
 // axis with a short cross flash; (dx, dy) points into the map. It plays once
 // and fades over MAP_DRIFT_STREAK_SECONDS.
 static void paint_jump_streak(GtkSnapshot *snap,const struct map_drift_pose *pose) {
-	double p=pose->streak,k=MAX(.6,fleet.scale);
+	double p=pose->streak,k=fleet.hull_scale;
 	if(p<0 || p>=1) return;
 	double x=pose->edge_x,y=pose->edge_y,dx=pose->edge_dx,dy=pose->edge_dy;
 	double len=90*k*(1-.4*p),a=1-p,w=8*k*a,pad=w+4;
@@ -4636,7 +5274,7 @@ static void paint_jump_streak(GtkSnapshot *snap,const struct map_drift_pose *pos
 	cairo_pattern_destroy(g);
 	cairo_move_to(cr,x-dy*w,y+dx*w);cairo_line_to(cr,x+dy*w,y-dx*w);
 	cairo_set_source_rgba(cr,.92,.99,1,.8*a);
-	cairo_set_line_width(cr,1);
+	cairo_set_line_width(cr,k);
 	cairo_stroke(cr);
 	cairo_destroy(cr);
 }
@@ -4644,17 +5282,17 @@ static void paint_jump_streak(GtkSnapshot *snap,const struct map_drift_pose *pos
 // Mothership's one comms pulse toward a summoned or dismissed ship: three
 // short arcs that travel out and fade over MAP_DRIFT_PULSE_SECONDS.
 static void paint_command_pulse(GtkSnapshot *snap,struct plane border,double inset,const struct map_drift_pose *pose) {
-	double p=pose->pulse,k=MAX(.6,fleet.scale);
+	double p=pose->pulse,k=fleet.hull_scale;
 	if(p<0 || p>=1) return;
 	double hx,hy;
 	map_origin_point(&hx,&hy);
-	double r0=FLEET_MOTHERSHIP_REACH*fleet.scale+4*k,outer=r0+(2*3.4+18*p)*k+2;
+	double r0=FLEET_MOTHERSHIP_REACH*fleet.hull_scale+4*k,outer=r0+(2*3.4+18*p)*k+2;
 	double ang=atan2(pose->x-hx,-(pose->y-hy))-G_PI/2;
 	graphene_rect_t box=GRAPHENE_RECT_INIT(hx-outer,hy-outer,2*outer,2*outer);
 	cairo_t *cr=gtk_snapshot_append_cairo(snap,&box);
 	plane_outline(cr,border,inset);
 	cairo_clip(cr);
-	cairo_set_line_width(cr,1.1);
+	cairo_set_line_width(cr,1.1*k);
 	for(int i=0;i<3;i++) {
 		cairo_new_sub_path(cr);
 		cairo_arc(cr,hx,hy,r0+(i*3.4+p*18)*k,ang-.42,ang+.42);
@@ -4673,65 +5311,92 @@ static void paint_jump_effects(GtkSnapshot *snap,struct plane border,double inse
 
 static void draw_receiving_corners(cairo_t *cr,double x,double y,double radius) {
 	const int side[]={-1,1};
+	double s=fleet.hull_scale;
 	for(guint i=0;i<G_N_ELEMENTS(side);i++) {
 		for(guint j=0;j<G_N_ELEMENTS(side);j++) {
 			double cx=x+side[i]*radius,cy=y+side[j]*radius;
-			cairo_move_to(cr,cx,cy-side[j]*7);
-			cairo_line_to(cr,cx,cy-side[j]*3);
-			cairo_line_to(cr,cx-side[i]*3,cy);
-			cairo_line_to(cr,cx-side[i]*7,cy);
+			cairo_move_to(cr,cx,cy-side[j]*7*s);
+			cairo_line_to(cr,cx,cy-side[j]*3*s);
+			cairo_line_to(cr,cx-side[i]*3*s,cy);
+			cairo_line_to(cr,cx-side[i]*7*s,cy);
 		}
 	}
 	source(cr,selected_outline,.88);
-	cairo_set_line_width(cr,1);
+	cairo_set_line_width(cr,s);
 	cairo_stroke(cr);
 }
 
-// Pass 0 paints the hull, pass 1 the name and badge. A summoned or dismissed
-// ship fades its paint (see map-drift.c).
+// Pass 0 paints the hull, pass 1 the tag. A summoned or dismissed ship fades
+// its hull and unfolds or folds its tag (see map-drift.c).
 static gboolean paint_ship_pass(GtkSnapshot *snap,int pass,const char *name,double x,double y,
-		struct plane border,double inset,const graphene_rect_t *screen,
-		gboolean revealing,struct map_intro_beats beats) {
+		struct plane border,double inset,const graphene_rect_t *screen,double density,
+		gboolean revealing,struct map_intro_beats beats,gint64 now) {
 	struct map_drift_pose pose;
 	ship_pose(name,&pose);
 	gboolean receiving=home_dragging && pose.phase!=DRIFT_RETURN && panelHomeNodeAcceptsWindow(name);
 	gboolean aimed=receiving && home_drag_geometry.ring && x==home_drag_geometry.ship_x && y==home_drag_geometry.ship_y;
-	double alpha=pass?pose.label_alpha:pose.alpha;
+	double alpha=pass?1:pose.alpha,reveal=pass?pose.label_alpha:1;
 	if(home_dragging && !receiving) alpha*=HOME_DRAG_CONTEXT_OPACITY;
-	if(alpha<=0 || !(pass ? beats.label : beats.icon)) return FALSE;
+	if(alpha<=0 || reveal<=0 || !(pass ? beats.label : beats.icon)) return FALSE;
 	double radius=painted_marker_radius(name)+1;
 	if(receiving) radius=MAX(radius,home_target_radius(name)+1);
 	if(comms_nodes && g_hash_table_contains(comms_nodes,name))
-		radius=MAX(radius,(FLEET_NODE_HALF_HEIGHT+18)*fleet.scale);
+		radius=MAX(radius,comms_reach(name));
 	// The longest thrust cone reaches 12 hull units past the stern.
-	radius=MAX(radius,(FLEET_NODE_STERN+12)*fleet.scale+1);
+	radius=MAX(radius,(FLEET_NODE_STERN+12)*node_hull_scale()+1);
+	// An erasing ring and a docking ring reach past the idle hull.
+	if(ship_ring_open(name,now)>0) radius=MAX(radius,selection_ring_radius()+NODE_SELECTION_WIDTH*fleet.hull_scale+1);
+	const struct ship_fx *fx=ship_fx_get(name);
+	if(fx && fx->dock && now-fx->dock<FX_DOCK_RING_US) radius=MAX(radius,painted_marker_radius(name)+13*fleet.hull_scale+1);
 	double reach=annotation_reach(name);
 	graphene_rect_t bounds=GRAPHENE_RECT_INIT(x-radius,y-radius,2*radius,2*radius);
-	if(pass) bounds=label_box(name,map_label_for(name),x,y,reach,2);
+	if(pass) {
+		// Room for compartments that are still folding away.
+		bounds=label_box(map_label_for(name),x,y,reach,2);
+		bounds.size.width+=MAP_TAG_COUNT_WIDTH+MAP_TAG_MARK_WIDTH+8;
+	}
 	graphene_rect_t clipped;
 	if(!graphene_rect_intersection(&bounds,screen,&clipped)) return FALSE;
 	if (pass && revealing) {
 		snapshot_intro_label(snap,&clipped,border,inset,name,x,y,reach,beats.label);
 		return TRUE;
 	}
+	double grow=beats.icon*pose.scale;
+	if(!pass && !custom_marker(name) && content_holds(border,inset,&bounds)) {
+		// Same layers as below, but the opacity group, the grow and the
+		// textured plating are render nodes; the box needs no frame clip.
+		if(alpha<1) gtk_snapshot_push_opacity(snap,alpha);
+		gtk_snapshot_save(snap);
+		if(grow<1) {
+			gtk_snapshot_translate(snap,&GRAPHENE_POINT_INIT(x,y));
+			gtk_snapshot_scale(snap,grow,grow);
+			gtk_snapshot_translate(snap,&GRAPHENE_POINT_INIT(-x,-y));
+		}
+		cairo_t *cr=snapshot_symbol_hull(snap,&bounds,density,name,x,y,receiving,now);
+		if(cr) {
+			if(receiving && !aimed) draw_receiving_corners(cr,x,y,home_target_radius(name)-1);
+			if(fx && fx->dock) paint_closing_ring(cr,x,y,painted_marker_radius(name),fx_progress(fx->dock,now,FX_DOCK_RING_US));
+			cairo_destroy(cr);
+		}
+		gtk_snapshot_restore(snap);
+		if(alpha<1) gtk_snapshot_pop(snap);
+		if(cr) return TRUE;
+	}
 	cairo_t *cr=gtk_snapshot_append_cairo(snap,&clipped);
 	plane_outline(cr,border,inset);
 	cairo_clip(cr);
 	if(alpha<1) cairo_push_group(cr);
 	if (!pass) {
-		double grow=beats.icon*pose.scale;
 		if (grow<1) {
 			cairo_translate(cr,x,y);
 			cairo_scale(cr,grow,grow);
 			cairo_translate(cr,-x,-y);
 		}
-		draw_symbol(cr,name,x,y,receiving);
+		draw_symbol(cr,name,x,y,receiving,now);
 		if(receiving && !aimed) draw_receiving_corners(cr,x,y,home_target_radius(name)-1);
+		if(fx && fx->dock) paint_closing_ring(cr,x,y,painted_marker_radius(name),fx_progress(fx->dock,now,FX_DOCK_RING_US));
 	} else {
-		draw_label(cr,name,x,y,reach,receiving);
-		const struct map_label *label=map_label_for(name);
-		draw_notice_count(cr,name,x+reach+6+label->ink.x+label->ink.width+NOTICE_GAP,
-			notice_badge_mid(label,y));
+		draw_label(cr,name,x,y,reach,receiving,reveal,now);
 	}
 	if(alpha<1) {
 		cairo_pop_group_to_source(cr);
@@ -4754,20 +5419,22 @@ static void annotations_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	double inset;
 	struct plane plane=node_plane(w,h),border=border_plane(w,h,&inset);
 	graphene_rect_t screen=GRAPHENE_RECT_INIT(0,0,w,h);
+	double density=widget_density(widget);
 	gboolean drew=FALSE;
+	gint64 now=fx_now();
 	// Deleted Nodes still leaving the map; they take no clicks.
 	GPtrArray *returning=drift_live()?map_drift_returning():NULL;
 	for (int pass=0;pass<2;pass++) {
 		for(char **n=names;n&&*n;++n) {
 			double x,y;
 			if(!**n || !marker(plane,*n,&x,&y))continue;
-			drew|=paint_ship_pass(snap,pass,*n,x,y,border,inset,&screen,revealing,beats);
+			drew|=paint_ship_pass(snap,pass,*n,x,y,border,inset,&screen,density,revealing,beats,now);
 		}
 		for(guint i=0;returning && i<returning->len;i++) {
 			struct map_drift_pose pose;
 			const char *name=g_ptr_array_index(returning,i);
 			if(map_drift_pose(name,&pose))
-				drew|=paint_ship_pass(snap,pass,name,pose.x,pose.y,border,inset,&screen,FALSE,beats);
+				drew|=paint_ship_pass(snap,pass,name,pose.x,pose.y,border,inset,&screen,density,FALSE,beats,now);
 		}
 	}
 	if(drift_live()) {
@@ -4792,15 +5459,50 @@ typedef GtkWidget MapDetail;
 typedef GtkWidgetClass MapDetailClass;
 G_DEFINE_TYPE(MapDetail,map_detail,GTK_TYPE_WIDGET)
 
+// Detail unfolds from the ship's tag, width first and then height; open is
+// 0..1. Returns whether a clip was pushed.
+static gboolean push_detail_unfold(GtkSnapshot *snap,struct profile_rect card,double ax,double ay,double open) {
+	if(open>=1) return FALSE;
+	const double m=4;
+	double ex=ease3(open*1.7),ey=ease3(open*1.7-.7);
+	double cy=CLAMP(ay,card.y+MAP_TAG_HEIGHT*.5,card.y+card.h-MAP_TAG_HEIGHT*.5);
+	double y0=cy-MAP_TAG_HEIGHT*.5-(cy-MAP_TAG_HEIGHT*.5-card.y+m)*ey;
+	double y1=cy+MAP_TAG_HEIGHT*.5+(card.y+card.h+m-cy-MAP_TAG_HEIGHT*.5)*ey;
+	double w=(card.w+2*m)*ex;
+	// From the side that faces the ship.
+	double x0=ax<=card.x+card.w*.5?card.x-m:card.x+card.w+m-w;
+	gtk_snapshot_push_clip(snap,&GRAPHENE_RECT_INIT(x0,y0,w,y1-y0));
+	return TRUE;
+}
+
 static void detail_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	struct profile_layout profile;
 	struct profile_data *record;
-	if (profile_layout_at(gtk_widget_get_width(widget),gtk_widget_get_height(widget),
-			&profile,&record)) profile_snapshot(snap,widget,profile,*selected_node?selected_node:"Mothership",record,
+	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
+	gint64 now=fx_now();
+	double ax,ay;
+	// The card of the ship that was selected folds back as the next unfolds.
+	if (detail_fold && profile_layout_for(detail_fold,w,h,&profile,&record,&ax,&ay)) {
+		double open=1-fx_progress(detail_fold_start,now,FX_DETAIL_OUT_US);
+		if(open>0) {
+			gboolean clip=push_detail_unfold(snap,profile.card,ax,ay,open);
+			profile_snapshot(snap,widget,profile,*detail_fold?detail_fold:"Mothership",record,
+				GTK_STATE_FLAG_NORMAL,(*detail_fold && silent_target(detail_fold))?GTK_STATE_FLAG_CHECKED:0,
+				GTK_STATE_FLAG_NORMAL);
+			if(clip) gtk_snapshot_pop(snap);
+		}
+	}
+	if (detail_open && selected_node && profile_layout_for(selected_node,w,h,&profile,&record,&ax,&ay)) {
+		double open=fx_progress(detail_start,now,FX_DETAIL_IN_US);
+		if(open<=0) return;
+		gboolean clip=push_detail_unfold(snap,profile.card,ax,ay,open);
+		profile_snapshot(snap,widget,profile,*selected_node?selected_node:"Mothership",record,
 			detail_pressed==1?GTK_STATE_FLAG_ACTIVE:GTK_STATE_FLAG_NORMAL,
 			// The button shows the saved mode at once; the ship waits for the packet.
 			(detail_pressed==2?GTK_STATE_FLAG_ACTIVE:0)|((*selected_node && silent_target(selected_node))?GTK_STATE_FLAG_CHECKED:0),
 			detail_pressed==3?GTK_STATE_FLAG_ACTIVE:GTK_STATE_FLAG_NORMAL);
+		if(clip) gtk_snapshot_pop(snap);
+	}
 }
 
 static void map_detail_class_init(MapDetailClass *c) { GTK_WIDGET_CLASS(c)->snapshot=detail_snapshot; }
@@ -4990,11 +5692,14 @@ void map_hud_update(const char *node_names,const char *node,const char *rows,
 		if(!slots) slots=g_hash_table_new(g_str_hash,g_str_equal);
 		g_sort_array(next,g_strv_length(next),sizeof *next,prior_slot_order,slots);
 		if(drift_started) {
-			// A deleted Node is dismissed off the map; a new one is summoned onto it.
-			for(char **o=names;o&&*o;++o)
-				if(**o && !g_strv_contains((const char *const *)next,*o)) map_drift_return(*o);
-			for(char **n=next;*n;++n)
-				if(**n && (!names || !g_strv_contains((const char *const *)names,*n))) map_drift_release(*n);
+			for(char **o=names;o&&*o;++o) {
+				if(!**o || g_strv_contains((const char *const *)next,*o)) continue;
+				if(map_ship_mode==MAP_SHIPS_DOCKED) map_drift_remove(*o);
+				else map_drift_return(*o);
+			}
+			if(map_ship_mode==MAP_SHIPS_FREELY)
+				for(char **n=next;*n;++n)
+					if(**n && (!names || !g_strv_contains((const char *const *)names,*n))) map_drift_release(*n);
 		}
 		g_hash_table_remove_all(slots);
 		g_strfreev(names);
@@ -5004,6 +5709,14 @@ void map_hud_update(const char *node_names,const char *node,const char *rows,
 		fit_fleet();
 		if(selected_node && *selected_node && !g_strv_contains((const char *const *)names,selected_node))
 			map_hud_deselect();
+		if(hover_ship && !g_strv_contains((const char *const *)names,hover_ship)) set_hover_ship(NULL);
+		if(ship_fx) {
+			GHashTableIter it;gpointer key;
+			g_hash_table_iter_init(&it,ship_fx);
+			while(g_hash_table_iter_next(&it,&key,NULL))
+				if(!g_strv_contains((const char *const *)names,key)) g_hash_table_iter_remove(&it);
+		}
+		reconcile_unread_all();
 	}
 	if (g_strcmp0(profile_rows,rows)!=0) {
 		if(map_labels) g_hash_table_remove_all(map_labels);
@@ -5029,7 +5742,7 @@ void map_hud_update(const char *node_names,const char *node,const char *rows,
 		stop_intro();
 		intro_suppressed=FALSE;
 	}
-	wallpaper_update_frost(showing_map && frosted_map, outer_margin);
+	wallpaper_update_frost(showing_map && map_background==MAP_BACKGROUND_BLUR, outer_margin);
 	if (hud == NULL) return;
 	gboolean was_visible=gtk_widget_get_visible(annotations);
 	sync_layers();
@@ -5039,4 +5752,40 @@ void map_hud_update(const char *node_names,const char *node,const char *rows,
 		if (gtk_widget_get_visible(detail_layer)) gtk_widget_queue_draw(detail_layer);
 	}
 	if (gtk_widget_get_visible(annotations) && (changed || !was_visible)) gtk_widget_queue_draw(annotations);
+}
+
+// A Node newly needing attention sweeps its tag amber once (700 ms) and unfolds
+// a `!` compartment (200 ms); the amber contour holds until it clears, which
+// folds the compartment (180 ms).
+void map_hud_node_attention(const char *const *list) {
+	GHashTable *next=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
+	for(;list && *list;list++) if(**list) g_hash_table_add(next,g_strdup(*list));
+	gint64 start=fx_start();
+	gboolean changed=FALSE;
+	GHashTableIter it;gpointer key;
+	g_hash_table_iter_init(&it,next);
+	while(g_hash_table_iter_next(&it,&key,NULL)) {
+		if(node_attention(key)) continue;
+		struct ship_fx *fx=ship_fx_for(key);
+		fx->attention=TRUE;
+		fx->attn=start;
+		changed=TRUE;
+	}
+	if(attention_nodes) {
+		g_hash_table_iter_init(&it,attention_nodes);
+		while(g_hash_table_iter_next(&it,&key,NULL)) {
+			if(g_hash_table_contains(next,key)) continue;
+			struct ship_fx *fx=ship_fx_for(key);
+			fx->attention=FALSE;
+			fx->attn=start;
+			changed=TRUE;
+		}
+		g_hash_table_unref(attention_nodes);
+	}
+	attention_nodes=next;
+	if(!changed) return;
+	clear_intro_labels();
+	fx_kick();
+	if(zone_layer && gtk_widget_get_visible(zone_layer)) gtk_widget_queue_draw(zone_layer);
+	sync_pin_layout();
 }

@@ -49,7 +49,7 @@ const struct wifi_network *wifi_find(const char *key);
 // changes), at least 2 s and at most 15 s.
 gboolean wifi_scanning(void);
 void wifi_scan(void);
-void wifi_set_enabled(gboolean on);
+gboolean wifi_set_enabled(gboolean on);
 gboolean wifi_toggling(void);
 // password is NULL for open and saved networks.
 void wifi_connect(const char *key,const char *password);

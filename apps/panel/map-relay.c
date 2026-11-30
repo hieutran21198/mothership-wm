@@ -3,29 +3,30 @@
 #include "map-relay.h"
 #include <math.h>
 
-void map_relay_draw(GtkSnapshot *snap,double hx,double hy,double tx,double ty,double first,double last,
+void map_relay_draw(GtkSnapshot *snap,double hx,double hy,double tx,double ty,double first,double last,double scale,
 		const struct map_relay_motion *m) {
 	if(m->phase!=RELAY_OUT && m->phase!=RELAY_WAIT && m->phase!=RELAY_IN && m->phase!=RELAY_DONE) return;
 	double dx=tx-hx,dy=ty-hy,length=hypot(dx,dy);
-	if(length<=0 || last-first<25) return;
+	if(length<=0 || last-first<25*scale) return;
 	const gboolean monitor=m->phase==RELAY_IN || m->phase==RELAY_DONE;
 	// Leave both endpoint symbols unobscured; repaint only the returning
 	// line segment and the icon's small local bounds, not the static map.
-	double along=first+11+(last-first-22)*(monitor?1-m->progress:m->progress);
+	double along=first+11*scale+(last-first-22*scale)*(monitor?1-m->progress:m->progress);
 	double x=hx+dx*along/length,y=hy+dy*along/length;
 	if(monitor && m->progress>0) {
 		graphene_point_t start=GRAPHENE_POINT_INIT(hx,hy);
 		double lead=m->progress>=1?first:along;
-		graphene_rect_t solid=GRAPHENE_RECT_INIT(lead,-.65,last-lead,1.3);
+		graphene_rect_t solid=GRAPHENE_RECT_INIT(lead,-.65*scale,last-lead,1.3*scale);
 		const GdkRGBA ink={.40,.84,.89,.94};
 		gtk_snapshot_save(snap);gtk_snapshot_translate(snap,&start);
 		gtk_snapshot_rotate(snap,atan2(dy,dx)*180/G_PI);
 		gtk_snapshot_append_color(snap,&ink,&solid);
 		gtk_snapshot_restore(snap);
 	}
-	graphene_rect_t tile=GRAPHENE_RECT_INIT(x-13,y-13,26,26);
+	graphene_rect_t tile=GRAPHENE_RECT_INIT(x-13*scale,y-13*scale,26*scale,26*scale);
 	cairo_t *cr=gtk_snapshot_append_cairo(snap,&tile);
 	cairo_translate(cr,x,y);
+	cairo_scale(cr,scale,scale);
 	cairo_arc(cr,0,0,11,0,2*G_PI);
 	cairo_set_source_rgba(cr,.04,.11,.16,.97);cairo_fill(cr);
 	cairo_set_source_rgba(cr,.56,.96,.92,1);

@@ -6,7 +6,7 @@ struct fleet_point { double x,y; };
 
 // Top-down contours from the approved Ship hull preview (2026-11-29):
 // Mothership is the Sentinel command ship, Nodes are the Cutter. Both use the
-// same units; Mothership is drawn FLEET_MOTHERSHIP_SIZE times larger.
+// same units, with independent baseline multipliers for their Home hulls.
 static const struct fleet_point fleet_mothership[]={
 	{0,-18.6},{1.4,-17.6},{2.6,-13.4},{3.4,-12.6},{3.4,-4.4},{4.4,-3.4},{4.4,2.4},{5.6,2.4},
 	{8.2,4.4},{8.2,11.4},{7.4,12.4},{7.7,16},{4.3,16},{4.6,12.4},{3.6,12.4},{3.6,13.6},
@@ -28,8 +28,11 @@ static const struct fleet_point fleet_node_glyph[] = {
 #define FLEET_NODE_HALF_HEIGHT 13.8
 // Node stern (engine bell exit) in hull units.
 #define FLEET_NODE_STERN 12.4
-// Mothership is drawn at twice the Node scale so it reads as the flagship.
-#define FLEET_MOTHERSHIP_SIZE 2.0
+// Home hull size at 100%, relative to the original named ship scale.
+// Mothership is drawn at 1.5 times the named hull scale (HUD language,
+// docs/software-knowledges/system/center-map-ui.md#roaming-fleet).
+#define FLEET_NAMED_SIZE 2.0
+#define FLEET_MOTHERSHIP_SIZE (1.5*FLEET_NAMED_SIZE)
 // Farthest Mothership contour vertex from its centre (18.6 hull units) at
 // map size: the hull's reach at any heading, so its label and hit target
 // hold still while the ship turns.

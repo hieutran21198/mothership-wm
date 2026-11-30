@@ -39,9 +39,10 @@ type appLauncher struct {
 	savedGTKTheme func() string
 	owned         sync.WaitGroup
 	report        func(string)
+	browserOpener string
 }
 
-func appCommand(ctx context.Context, action appAction, display string, env []string) (*exec.Cmd, string, error) {
+func appCommand(ctx context.Context, action appAction, display string, env []string, browserURL string) (*exec.Cmd, string, error) {
 	var name, binary string
 	var args []string
 	var waylandQt bool
@@ -78,7 +79,10 @@ func appCommand(ctx context.Context, action appAction, display string, env []str
 			}
 			args = append(args, "--user-data-dir="+profile)
 		}
-		args = append(args, "--no-first-run", "--no-default-browser-check", "--new-window", "about:blank")
+		if browserURL == "" {
+			browserURL = "about:blank"
+		}
+		args = append(args, "--no-first-run", "--no-default-browser-check", "--new-window", browserURL)
 	case openBtop:
 		tool, err := exec.LookPath("btop")
 		if err != nil {
@@ -122,20 +126,23 @@ func appCommand(ctx context.Context, action appAction, display string, env []str
 	return cmd, name, nil
 }
 
-// Called only from the GTK thread, before it exits and waits for these children.
-func (l *appLauncher) start(action appAction) error {
-	_, err := l.startTracked(action, false, "")
-	return err
+func (l *appLauncher) startTracked(action appAction, node bool, token string) (int, error) {
+	return l.start(action, node, token, "")
 }
 
-func (l *appLauncher) startTracked(action appAction, node bool, token string) (int, error) {
-	cmd, name, err := appCommand(l.ctx, action, l.display, os.Environ())
+func (l *appLauncher) start(action appAction, node bool, token, browserURL string) (int, error) {
+	cmd, name, err := appCommand(l.ctx, action, l.display, os.Environ(), browserURL)
 	if err != nil {
 		l.report(err.Error())
 		return 0, err
 	}
-	if token != "" {
+	if browserURL != "" {
+		cmd.Env = append(cmd.Env, "XDG_ACTIVATION_TOKEN="+token)
+	} else if token != "" {
 		cmd.Env = append(cmd.Env, launchTokenKey+"="+token)
+	}
+	if l.browserOpener != "" && (action == openTerminal || action == openCosmicTerminal) {
+		cmd.Env = append(cmd.Env, "BROWSER="+l.browserOpener)
 	}
 	theme := l.gtkTheme
 	if theme == "" && (action == openTerminal || action == openBtop) && l.savedGTKTheme != nil {
@@ -206,10 +213,10 @@ func ownsGridLaunch(procRoot string, pid int, token string) bool {
 	return false
 }
 
-func gridLaunchWindow(windows []domainipc.Window, after uint64, matches func(int) bool) uint64 {
+func gridLaunchWindow(windows []domainipc.Window, after uint64, node string, matches func(int) bool) uint64 {
 	var id uint64
 	for _, w := range windows {
-		if w.ID <= after || w.Domain != "" || !w.Mapped || w.PID <= 0 || !matches(w.PID) {
+		if w.ID <= after || (w.Domain != "" && w.Domain != node) || !w.Mapped || w.PID <= 0 || !matches(w.PID) {
 			continue
 		}
 		if id != 0 {
@@ -218,6 +225,75 @@ func gridLaunchWindow(windows []domainipc.Window, after uint64, matches func(int
 		id = w.ID
 	}
 	return id
+}
+
+// A terminal or application may start a child that maps after the user
+// leaves its Node. Use the closest live ancestor window when its Node is
+// unambiguous. Shared processes, including browsers, can span Nodes.
+func spawnedWindowNode(s domainipc.Snapshot, pid int, parent func(int) int) string {
+	if node, ok := launchSourceNode(s, pid, parent); ok {
+		return node
+	}
+	return s.Selection.Domain
+}
+
+func launchSourceNode(s domainipc.Snapshot, pid int, parent func(int) int) (string, bool) {
+	for depth := 0; pid > 1 && depth < 16; depth++ {
+		pid = parent(pid)
+		if pid <= 1 {
+			break
+		}
+		var node string
+		found := false
+		for _, w := range s.Windows {
+			if !w.Mapped || w.PID != pid {
+				continue
+			}
+			if found && w.Domain != node {
+				return "", false
+			}
+			node, found = w.Domain, true
+		}
+		if found {
+			return node, true
+		}
+	}
+	return "", false
+}
+
+// A launch requested by the shell keeps its original destination while the
+// existing launch tracker waits for the mapped window and its app ID.
+type pendingLaunch struct {
+	session, node string
+	after         uint64
+	owns          func(int) bool
+}
+
+type pendingLaunches struct {
+	sync.Mutex
+	requests map[*pendingLaunch]struct{}
+}
+
+func (p *pendingLaunches) hasDestination(session, node string) bool {
+	p.Lock()
+	defer p.Unlock()
+	for request := range p.requests {
+		if request.session == session && request.node == node {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *pendingLaunches) hasOtherDestination(session string, window uint64, pid int, node string) bool {
+	p.Lock()
+	defer p.Unlock()
+	for request := range p.requests {
+		if request.node != node && request.session == session && window > request.after && request.owns(pid) {
+			return true
+		}
+	}
+	return false
 }
 
 func nativeSession(env []string) bool {
@@ -284,10 +360,10 @@ func ownsBraveProfile(procRoot string, pid int, profile string) bool {
 	return profile == ""
 }
 
-func braveLaunchWindow(windows []domainipc.Window, after uint64, ownsProfile func(int) bool) uint64 {
+func braveLaunchWindow(windows []domainipc.Window, after uint64, node string, ownsProfile func(int) bool) uint64 {
 	var id uint64
 	for _, w := range windows {
-		if w.ID <= after || !w.Mapped || w.Domain != "" || w.PID <= 0 {
+		if w.ID <= after || !w.Mapped || w.LaunchToken != "" || (w.Domain != "" && w.Domain != node) || w.PID <= 0 {
 			continue
 		}
 		switch w.AppID {

@@ -1,19 +1,22 @@
 //go:build linux && cgo && panel
 
+#include "map-fleet.h"
 #include "map-wifi.h"
+#include "map-tag.h"
 #include "shell-type.h"
 #include "systems-wifi.h"
 #include <math.h>
 #include <string.h>
 
 // Sizes are logical px at fleet scale 1. Timings are the first draft's: Wi-Fi
-// time runs at RATE of the Home clock, so FLY_S .9 takes 2.6 s. The band
-// lights, the satellite light and the scan fade use the Home clock itself.
+// time runs at RATE of the Home clock, so FLY_S .9 takes 2.6 s. The
+// satellite light, the scan fade and the tag events (BARS_S, OFFLINE_S) use
+// the Home clock itself. Tags are fixed logical px.
 #define RATE .35
 enum { MAX_NAMED=12, MAX_HIDDEN=8, MAX_PINGS=8, MAX_WAVES=5 };
 #define PING_EVERY 2.4
 #define PING_SPEED 360.
-#define TICK_R 28.
+#define TICK_R (FLEET_MOTHERSHIP_REACH+8.)
 #define OPEN_S .14
 #define FADE_AFTER 30.
 #define SAVED_DIM .55
@@ -35,6 +38,11 @@ enum { MAX_NAMED=12, MAX_HIDDEN=8, MAX_PINGS=8, MAX_WAVES=5 };
 #define MOTHER_GAP 22.
 #define FAIL_DRIFT 18.
 #define RULER_PEAK 24.
+#define BARS_S .25
+#define OFFLINE_S .3
+#define SSID_MAX 150.
+#define LOCK_LEAD 12.
+#define SMALL_BARS_WIDTH 24.
 
 // Map phase of a connection: the satellite flies out (associating), orbits
 // (authenticating), the beacon grows (getting address) and the satellite
@@ -44,13 +52,16 @@ enum phase { P_NONE, P_FLY, P_ORBIT, P_GROW, P_DOCK, P_UNLINK, P_FAIL };
 enum condition { NET_FULL, NET_PORTAL, NET_DARK };
 
 struct net {
-	char *key,*ssid,*status;
+	char *key,*ssid;
 	gboolean named,secured,saved,connected,listed,found,revealed,placed,seen;
 	gboolean auth_seen,wrong,sat_shown,avg_set;
 	int strength,channel,aps,rank;
 	double band;
 	enum wifi_stage stage,reached;
-	double u,v,shown,morph,flash,shake,blink,name_w,sub_w;
+	double u,v,shown,morph,flash,shake;
+	double text_w,count_w;  // SSID (ellipsized) and ×N compartment widths
+	int bars,bars_from;     // signal bars and the level they step from
+	double bars_t,offline;  // bar step 0..1; no internet 0..1 on the relay
 	enum phase phase;
 	double pt,orbit,sdx,sdy; // phase time; orbit angle; satellite offset from the beacon
 	double wave_age[MAX_WAVES],wave_k[MAX_WAVES];
@@ -70,11 +81,11 @@ static guint64 bytes_last;
 static gint64 bytes_at;
 static gboolean bytes_ok;
 static double kb_rate; // KB/s through the Wi-Fi interface
-static PangoFontDescription *font,*font_bold,*font_small;
+static PangoFontDescription *font_small;
 
 static void net_free(gpointer p) {
 	struct net *n=p;
-	g_free(n->key);g_free(n->ssid);g_free(n->status);g_free(n);
+	g_free(n->key);g_free(n->ssid);g_free(n);
 }
 static double kscale(const struct map_devices_scene *s) {return MAX(.6,s->scale);}
 static double ease_out(double t) {t=CLAMP(t,0,1);return 1-pow(1-t,3);}
@@ -105,45 +116,53 @@ static gboolean live(const struct net *n) {return n->connected && !connecting(n)
 static gboolean authing(const struct net *n) {
 	return n->phase==P_ORBIT || (n->phase==P_NONE && n->stage==WIFI_STAGE_AUTHENTICATING);
 }
-static double blink_period(const struct net *n) {return n->band<3?1.6:n->band<5.9?.9:.55;}
 static gboolean scan_shows(const struct net *n) {
 	return n->found && n->revealed && (scan_on || (!n->saved && fade_left>0));
 }
 
-static gboolean blinking(const struct net *n) {
-	return scan_shows(n) && !n->connected;
-}
 static int bars_of(int s) {return s>=70?4:s>=50?3:s>=30?2:1;}
-static double label_w(const struct net *n) {
-	return (n->secured?10:0)+n->name_w+6+13+(n->aps>1?16:0);
-}
-// The line under the name: the connect stage, or what the connection lacks.
-static const char *sub_text(const struct net *n) {
-	if(n->stage!=WIFI_STAGE_NONE && n->stage!=WIFI_STAGE_CONNECTED) return n->status;
-	if(!n->connected) return NULL;
-	enum condition c=condition_of();
-	return c==NET_PORTAL?"Sign-in required":c==NET_DARK?"No internet":NULL;
-}
-// Half the width of the name and the line under it, centred on the beacon.
-static double label_half(const struct net *n) {
-	const char *sub=sub_text(n);
-	double sub_w=sub?MAX(n->sub_w,g_utf8_strlen(sub,-1)*5.6):0;
-	return MAX(label_w(n)/2,(n->secured?10:0)+sub_w-label_w(n)/2);
-}
+// No internet on the connected network (LIMITED, NONE or a portal).
+static double offline_want(const struct net *n) {return live(n) && condition_of()!=NET_FULL?1:0;}
 static void net_pos(const struct net *n,const struct map_devices_scene *s,double *x,double *y) {
 	*x=s->area.x+n->u*s->area.width;
 	*y=s->area.y+n->v*s->area.height;
 }
-// The painted box: the diamond and the label under it, or the relay beacon's
-// ring reach and its label.
-static struct map_devices_rect net_box(const struct net *n,double x,double y,double k) {
-	if(relay(n)) {
-		double z=(RELAY_REACH+4)*k,lr=(RELAY_R+12)*k,w=n->named?2*label_half(n)+20:0;
-		double l=MIN(x-z,x-w/2),r=MAX(x+z,x+w/2),b=MAX(y+z,n->named?y+lr+28:0);
-		return (struct map_devices_rect){l,y-z,r-l,b-(y-z)};
+// The diamond's painted reach: the beacon, or the relay beacon as it grows.
+static double diamond_r(const struct net *n,double k) {
+	double m=ease_out(n->morph);
+	return plain_r(n)*k*(1-m)+RELAY_R*k*m;
+}
+// The green glass tag sits MAP_TAG_GAP right of the diamond, centred on it:
+// lock lead, SSID, ×N and the signal bars, and on the relay a "!" while
+// the internet is lost.
+static double tag_height(const struct net *n) {return relay(n)?MAP_TAG_HEIGHT:MAP_TAG_SMALL_HEIGHT;}
+static double tag_w(const struct net *n) {
+	double bars=relay(n)?MAP_TAG_BARS_WIDTH:SMALL_BARS_WIDTH;
+	double mark=n->offline>0?MAP_TAG_MARK_WIDTH*ease_out(n->offline):0;
+	return 2*MAP_TAG_PAD+(n->secured?LOCK_LEAD:0)+n->text_w+n->count_w+bars+mark;
+}
+static struct map_devices_rect tag_box(const struct net *n,double x,double y,double k) {
+	if(!n->named || !n->ssid) return (struct map_devices_rect){0};
+	double h=tag_height(n);
+	return (struct map_devices_rect){x+diamond_r(n,k)+MAP_TAG_GAP-1,y-h/2-1,tag_w(n)+2,h+2};
+}
+static void measure_tag(struct net *n) {
+	PangoLayout *l=map_tag_name_layout(NULL,n->ssid,SSID_MAX);
+	n->text_w=map_tag_width(l,0,NULL,0)-2*MAP_TAG_PAD;
+	g_object_unref(l);
+	n->count_w=0;
+	if(n->aps>1) {
+		char count[16];g_snprintf(count,sizeof count,"×%d",n->aps);
+		l=map_tag_name_layout(NULL,count,0);
+		n->count_w=map_tag_width(l,0,NULL,0)-2*MAP_TAG_PAD+12;
+		g_object_unref(l);
 	}
-	double r=(plain_r(n)+9)*k,lw=n->named?2*label_half(n)+8:0,half=MAX(r,lw/2);
-	return (struct map_devices_rect){x-half,y-r,2*half,2*r+(n->named?30:0)};
+}
+// The painted box: the diamond (or the relay beacon's ring reach) and its tag.
+static struct map_devices_rect net_box(const struct net *n,double x,double y,double k) {
+	double z=relay(n)?(RELAY_REACH+4)*k:(plain_r(n)+9)*k;
+	struct map_devices_rect body=around(x,y,z),tag=tag_box(n,x,y,k);
+	return n->named?join(body,tag):body;
 }
 static struct net *find(const char *key) {
 	for(guint i=0;nets && i<nets->len;i++) {
@@ -186,22 +205,27 @@ static struct net *enter(const char *key,gboolean named) {
 	n->key=g_strdup(key);
 	n->named=named;
 	guint h=g_str_hash(key);
-	n->blink=(h%1000)/1000.;
 	n->orbit=(h/1000%628)/100.;
+	n->bars_t=1;
 	g_ptr_array_add(nets,n);
 	return n;
 }
 static void update(struct net *n,const struct wifi_network *w,gboolean motion) {
-	if(g_strcmp0(n->ssid,w->ssid)) {
-		g_free(n->ssid);n->ssid=g_strdup(w->ssid);
-		n->name_w=g_utf8_strlen(n->ssid,-1)*5.6;
-	}
-	if(g_strcmp0(n->status,w->status)) {g_free(n->status);n->status=g_strdup(w->status);}
+	gboolean animate=motion && primed;
+	gboolean remeasure=g_strcmp0(n->ssid,w->ssid) || n->aps!=w->ap_count;
+	if(g_strcmp0(n->ssid,w->ssid)) {g_free(n->ssid);n->ssid=g_strdup(w->ssid);}
 	n->secured=w->security!=WIFI_OPEN && w->security!=WIFI_OWE;
 	n->saved=w->saved;
+	// A new signal level steps the bars.
+	int bars=bars_of(w->strength);
+	if(!n->seen) {n->bars=n->bars_from=bars;n->bars_t=1;}
+	else if(bars!=n->bars) {
+		n->bars_from=n->bars_t<1?n->bars_from:n->bars;n->bars=bars;
+		n->bars_t=animate && n->shown>.01?0:1;
+	}
 	n->strength=w->strength;n->channel=w->channel;n->band=w->band;n->aps=w->ap_count;
+	if(remeasure || n->text_w<=0) measure_tag(n);
 	n->listed=TRUE;
-	gboolean animate=motion && primed;
 	gboolean wrong=w->error && g_str_has_prefix(w->error,"Wrong password");
 	enum wifi_stage st=w->stage;
 	if(st==WIFI_STAGE_ASSOCIATING || st==WIFI_STAGE_AUTHENTICATING || st==WIFI_STAGE_ADDRESS) {
@@ -288,7 +312,7 @@ void map_wifi_sync(gboolean motion) {
 		primed=TRUE;
 		for(guint i=0;i<nets->len;i++) {
 			struct net *n=g_ptr_array_index(nets,i);
-			n->shown=want_level(n);n->morph=morph_target(n);
+			n->shown=want_level(n);n->morph=morph_target(n);n->offline=offline_want(n);
 		}
 	}
 	if(!motion) map_wifi_settle();
@@ -503,6 +527,9 @@ void map_wifi_step(double dt,const struct map_wifi_scene *ws) {
 		n->shown=n->shown<want?MIN(want,n->shown+kk/SHOW_IN):MAX(want,n->shown-kk/SHOW_OUT);
 		n->flash*=exp(-dt*5);
 		n->shake=MAX(0,n->shake-kk/SHAKE_S);
+		if(n->bars_t<1) n->bars_t=MIN(1,n->bars_t+dt/BARS_S);
+		double off=offline_want(n);
+		n->offline=n->offline<off?MIN(off,n->offline+dt/OFFLINE_S):MAX(off,n->offline-dt/OFFLINE_S);
 		n->orbit=fmod(n->orbit+kk*2*G_PI/ORBIT_S,2*G_PI);
 		double speed;
 		phase_step(n,kk,&speed);
@@ -530,6 +557,7 @@ void map_wifi_settle(void) {
 		n->shown=want_level(n);
 		n->morph=morph_target(n);
 		n->flash=n->shake=0;
+		n->bars_t=1;n->offline=offline_want(n);
 		n->waves=0;n->core=0;n->avg_set=FALSE;
 		n->level=live(n) && condition_of()==NET_FULL?traffic_level():0;
 		if(!n->listed && n->shown<=0) g_ptr_array_remove_index(nets,i);
@@ -552,21 +580,14 @@ gboolean map_wifi_animating(void) {
 	for(guint i=0;i<nets->len;i++) {
 		const struct net *n=g_ptr_array_index(nets,i);
 		if(fabs(n->shown-want_level(n))>.001 || n->flash>.02 || n->shake>0 || n->phase!=P_NONE ||
-				fabs(n->morph-morph_target(n))>.001 || n->waves || n->core>.001) return TRUE;
+				fabs(n->morph-morph_target(n))>.001 || n->waves || n->core>.001 ||
+				n->bars_t<1 || fabs(n->offline-offline_want(n))>.001) return TRUE;
 	}
 	return FALSE;
 }
 
 double map_wifi_wake(void) {
 	double best=-1;
-	for(guint i=0;nets && i<nets->len;i++) {
-		const struct net *n=g_ptr_array_index(nets,i);
-		if(n->shown<=.01 || n->morph>=1 || !blinking(n)) continue;
-		// The band light: a short flash each period.
-		double per=blink_period(n),ph=fmod(clock_s/per+n->blink,1);
-		double next=(ph<.14?.14-ph:1-ph)*per+.005;
-		if(best<0 || next<best) best=next;
-	}
 	if(sampling()) {
 		double due=bytes_at?MAX(0,SAMPLE_S-(g_get_monotonic_time()-bytes_at)/1e6):0;
 		if(best<0 || due<best) best=due;
@@ -598,22 +619,16 @@ gboolean map_wifi_target_available(const char *key) {
 static gboolean selectable(const struct net *n) {
 	return target_available(n) && n->shown>=.5;
 }
-// The label sits under the beacon, centred.
-static void label_at(const struct net *n,double x,double y,double k,double *lx,double *ly) {
-	double r=((ease_out(n->morph)>.5?RELAY_R+4:plain_r(n))+8)*k;
-	*lx=x-label_w(n)/2;*ly=y+r+4;
-}
-
 gboolean map_wifi_hit(const struct map_wifi_scene *ws,double px,double py,const char **key) {
 	double k=kscale(&ws->map);
 	for(guint i=nets?nets->len:0;i-->0;) {
 		const struct net *n=g_ptr_array_index(nets,i);
 		if(!selectable(n)) continue;
-		double x,y,lx,ly;net_pos(n,&ws->map,&x,&y);
+		double x,y;net_pos(n,&ws->map,&x,&y);
 		double r=(relay(n)?RELAY_R:plain_r(n))*k+6*k;
-		label_at(n,x,y,k,&lx,&ly);
+		struct map_devices_rect tag=tag_box(n,x,y,k);
 		if((fabs(px-x)<=r && fabs(py-y)<=r) ||
-				(px>=lx && px<=lx+label_w(n) && py>=ly-7 && py<=ly+(n->stage!=WIFI_STAGE_NONE?20:7))) {
+				(px>=tag.x && px<=tag.x+tag.width && py>=tag.y && py<=tag.y+tag.height)) {
 			*key=n->key;
 			return TRUE;
 		}
@@ -665,7 +680,7 @@ guint map_wifi_rings(const struct map_wifi_scene *ws,gboolean motion,struct map_
 #define WC 0x73e09e
 #define WB 0xccfcde
 #define WZ 0x4dc785
-#define AMBER 0xf2c14e
+#define AMBER 0xf7b057
 static void rgba(cairo_t *cr,unsigned rgb,double a) {
 	cairo_set_source_rgba(cr,(rgb>>16&255)/255.,(rgb>>8&255)/255.,(rgb&255)/255.,a);
 }
@@ -673,22 +688,22 @@ static void diamond(cairo_t *cr,double x,double y,double r) {
 	cairo_move_to(cr,x,y-r);cairo_line_to(cr,x+r,y);cairo_line_to(cr,x,y+r);cairo_line_to(cr,x-r,y);cairo_close_path(cr);
 }
 
-// Transponder ticks: four short arcs, a little wider than Bluetooth's and
-// turning the other way, and a flash ring as each ping leaves.
+// Transponder ticks: four still short arcs, a little wider than Bluetooth's
+// and set between them, and a flash ring as each ping leaves.
 static void draw_ticks(cairo_t *cr,const struct map_devices_scene *s,gboolean motion,double k) {
 	if(presence<=0) return;
-	double x=s->mx,y=s->my,a0=motion?-clock_s*1.2:0,R=TICK_R*k;
+	double x=s->mx,y=s->my,a0=G_PI/4,scale=s->mothership_scale,R=TICK_R*scale;
 	cairo_save(cr);
 	cairo_push_group(cr);
 	for(int i=0;i<4;i++) {
 		double a=a0+i*G_PI/2;
 		cairo_new_sub_path(cr);cairo_arc(cr,x,y,R,a-.22,a+.22);
 	}
-	rgba(cr,WB,.85);cairo_set_line_width(cr,1.3);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_stroke(cr);
+	rgba(cr,WB,.85);cairo_set_line_width(cr,1.3*scale);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_stroke(cr);
 	for(guint i=0;motion && i<ping_count;i++) {
 		if(pings[i]>=34*k) continue;
-		cairo_new_sub_path(cr);cairo_arc(cr,x,y,20*k+pings[i]*.3,0,2*G_PI);
-		rgba(cr,WB,.8*(1-pings[i]/(34*k)));cairo_set_line_width(cr,1.4);cairo_stroke(cr);
+		cairo_new_sub_path(cr);cairo_arc(cr,x,y,R+(pings[i]/k)*.3*scale,0,2*G_PI);
+		rgba(cr,WB,.8*(1-pings[i]/(34*k)));cairo_set_line_width(cr,1.4*scale);cairo_stroke(cr);
 	}
 	cairo_pop_group_to_source(cr);
 	cairo_paint_with_alpha(cr,CLAMP(presence*1.4,0,1));
@@ -703,10 +718,7 @@ static PangoLayout *text_layout(cairo_t *cr,PangoFontDescription *f,const char *
 	return l;
 }
 static void fonts(void) {
-	if(font) return;
-	font=shell_font_description(shell_font_family(),10,PANGO_WEIGHT_NORMAL);
-	font_bold=shell_font_description(shell_font_family(),10,PANGO_WEIGHT_SEMIBOLD);
-	font_small=shell_font_description(shell_font_family(),9,PANGO_WEIGHT_NORMAL);
+	if(!font_small) font_small=shell_font_description(shell_font_family(),9,PANGO_WEIGHT_NORMAL);
 }
 
 // Channel ruler: the 2.4, 5 and 6 GHz bands along the bottom edge, one peak
@@ -758,7 +770,8 @@ struct link { double ax,ay,ux,uy,len; };
 static struct link link_of(const struct net *n,const struct map_devices_scene *s,double k) {
 	double x,y;net_pos(n,s,&x,&y);
 	double dx=x-s->mx,dy=y-s->my,len=MAX(1e-3,hypot(dx,dy)),ux=dx/len,uy=dy/len;
-	return (struct link){s->mx+ux*MOTHER_GAP*k,s->my+uy*MOTHER_GAP*k,ux,uy,len-MOTHER_GAP*k-(RELAY_R+8)*k};
+	double gap=MOTHER_GAP*s->mothership_scale;
+	return (struct link){s->mx+ux*gap,s->my+uy*gap,ux,uy,len-gap-(RELAY_R+8)*k};
 }
 static void link_line(cairo_t *cr,struct link L,double from,double to,double off) {
 	double px=-L.uy*off,py=L.ux*off;
@@ -850,83 +863,75 @@ static void draw_sat(cairo_t *cr,const struct net *n,const struct map_devices_sc
 	cairo_restore(cr);
 }
 
+static void mix(cairo_t *cr,unsigned a,unsigned b,double t,double alpha) {
+	t=CLAMP(t,0,1);
+	cairo_set_source_rgba(cr,((a>>16&255)*(1-t)+(b>>16&255)*t)/255.,((a>>8&255)*(1-t)+(b>>8&255)*t)/255.,
+		((a&255)*(1-t)+(b&255)*t)/255.,alpha);
+}
 // The relay beacon: a larger diamond with an inset rim and a core light. A
 // traffic burst flashes the core and sends one ring; a bigger burst reaches
-// further. Portal: amber, no rings. No internet: dark core, amber rim.
+// further. Losing internet (or a portal) dims the core and turns the rim
+// amber over OFFLINE_S, with no rings; recovery reverses it.
 static void draw_relay(cairo_t *cr,const struct net *n,double x,double y,double r,gboolean motion,double k) {
 	gboolean lv=live(n);
 	enum condition c=condition_of();
-	gboolean warn=lv && c!=NET_FULL,dark=lv && c==NET_DARK;
-	unsigned col=warn?AMBER:WC,hi=warn?AMBER:WB,lo=warn?AMBER:WZ;
+	double off=ease_out(n->offline);
 	for(guint i=0;lv && c==NET_FULL && motion && i<n->waves;i++) {
 		double age=n->wave_age[i],wk=n->wave_k[i],e=1-pow(1-age,3);
 		double R=r+4*k+(RELAY_REACH*k-r-4*k)*e*(.55+.45*wk);
 		double a=wk*MIN(1,age/.08)*pow(1-age,1.4)*.9;
 		cairo_new_sub_path(cr);cairo_arc(cr,x,y,R,0,2*G_PI);
-		rgba(cr,age<.25?hi:lo,a);cairo_set_line_width(cr,MAX(.7,(.8+1.8*wk)*(1-age)));cairo_stroke(cr);
+		rgba(cr,age<.25?WB:WZ,a);cairo_set_line_width(cr,MAX(.7,(.8+1.8*wk)*(1-age)));cairo_stroke(cr);
 	}
 	diamond(cr,x,y,r);
 	cairo_set_source_rgba(cr,8/255.,22/255.,30/255.,.95);cairo_fill_preserve(cr);
 	double blink=n->phase==P_GROW && motion?.45+.45*sin(clock_s*2*G_PI/.6):1;
 	if(n->flash>.05) rgba(cr,WB,.6+.4*n->flash);
-	else rgba(cr,col,.95*blink);
+	else mix(cr,WC,AMBER,off,.95*blink);
 	cairo_set_line_width(cr,1.4);cairo_stroke(cr);
 	diamond(cr,x,y,MAX(.5,r-3.2*k));
-	rgba(cr,col,.3);cairo_set_line_width(cr,.8);cairo_stroke(cr);
-	double core=dark?.12:.45+.55*MAX(n->core,n->level*.5);
+	mix(cr,WC,AMBER,off,.3);cairo_set_line_width(cr,.8);cairo_stroke(cr);
+	double core=(.45+.55*MAX(n->core,n->level*.5))*(1-.75*off);
 	cairo_new_sub_path(cr);cairo_arc(cr,x,y,(2+1.4*n->core)*k,0,2*G_PI);
-	rgba(cr,hi,core);cairo_fill(cr);
+	rgba(cr,WB,core);cairo_fill(cr);
 }
 
-static void lock_glyph(cairo_t *cr,double x,double y,double a,gboolean lit) {
-	if(lit) rgba(cr,WB,a);
-	else cairo_set_source_rgba(cr,190/255.,215/255.,225/255.,a*.8);
+// The lock lead: 9 px wide, its body on the text's middle.
+static void lock_glyph(cairo_t *cr,double x,double cy,gboolean lit) {
+	if(lit) rgba(cr,WB,1);
+	else cairo_set_source_rgba(cr,200/255.,232/255.,214/255.,.85);
 	cairo_set_line_width(cr,1);
-	cairo_rectangle(cr,x-3,y-1,6,4.5);
-	cairo_new_sub_path(cr);cairo_arc(cr,x,y-1,2,G_PI,0);
+	cairo_rectangle(cr,round(x)+.5,round(cy-.5)+.5,7,5);
+	cairo_new_sub_path(cr);cairo_arc(cr,round(x)+4,round(cy-.5)+.5,2.3,G_PI,0);
 	cairo_stroke(cr);
 }
-static void draw_label(cairo_t *cr,struct net *n,const struct map_devices_scene *s,double x,double y,double k) {
-	fonts();
-	gboolean strong=n->connected || n->stage!=WIFI_STAGE_NONE;
-	enum condition c=condition_of();
-	gboolean warn=live(n) && c!=NET_FULL;
-	double sg=.55+.45*n->strength/100.,a=strong?.95:.45+.5*sg;
-	int tw,th;
-	PangoLayout *l=text_layout(cr,strong?font_bold:font,n->ssid,&tw,&th);
-	n->name_w=tw;
-	double lx,ly;label_at(n,x,y,k,&lx,&ly);
-	double extra=n->secured?10:0;
-	if(n->secured) lock_glyph(cr,lx+3,ly,a,authing(n));
-	if(warn) rgba(cr,AMBER,.95);
-	else cairo_set_source_rgba(cr,s->ink[0],s->ink[1],s->ink[2],a);
-	cairo_move_to(cr,lx+extra,ly-th/2.);pango_cairo_show_layout(cr,l);
-	g_object_unref(l);
-	// Signal bars and the access point count.
-	double bx=lx+extra+tw+6,by=ly+3;
-	for(int i=0;i<4;i++) {
-		if(i<bars_of(n->strength)) rgba(cr,WC,a);
-		else cairo_set_source_rgba(cr,90/255.,120/255.,135/255.,a*.6);
-		cairo_rectangle(cr,bx+i*3.2,by-2-i*1.6,2,3+i*1.6);cairo_fill(cr);
-	}
+static void draw_tag(cairo_t *cr,struct net *n,double x,double y,double k) {
+	gboolean big=relay(n);
+	PangoLayout *l=map_tag_name_layout(cr,n->ssid,SSID_MAX);
+	struct map_tag_style st;
+	map_tag_style_init(&st,tag_height(n));
+	double off=ease_out(n->offline);
+	st.edge=off>.5?map_tag_amber:map_tag_green;
+	st.edge.alpha=off>.5?.5:.45;
+	st.lead=n->secured?LOCK_LEAD:0;
+	// Unfold with the beacon's fade in; a dim saved beacon is fully open.
+	st.reveal=CLAMP(n->shown/SAVED_DIM,0,1);
+	struct map_tag_seg segs[3];
+	int count=0;
+	char aps[16];
 	if(n->aps>1) {
-		char count[16];g_snprintf(count,sizeof count,"×%d",n->aps);
-		int w,h;
-		l=text_layout(cr,font,count,&w,&h);
-		cairo_set_source_rgba(cr,150/255.,180/255.,190/255.,a*.8);
-		cairo_move_to(cr,lx+extra+tw+21,ly-h/2.);pango_cairo_show_layout(cr,l);
-		g_object_unref(l);
+		g_snprintf(aps,sizeof aps,"×%d",n->aps);
+		map_tag_seg_text(&segs[count++],aps,n->count_w,(GdkRGBA){14/255.,52/255.,30/255.,.5},
+			(GdkRGBA){.43,.88,.59,.35},(GdkRGBA){200/255.,232/255.,214/255.,.85});
 	}
-	const char *sub=sub_text(n);
-	n->sub_w=0;
-	if(sub) {
-		int w,h;
-		l=text_layout(cr,font,sub,&w,&h);
-		n->sub_w=w;
-		rgba(cr,warn?AMBER:WC,.9);
-		cairo_move_to(cr,lx+extra,ly+13-h/2.);pango_cairo_show_layout(cr,l);
-		g_object_unref(l);
-	}
+	map_tag_seg_bars(&segs[count],n->bars,n->bars_from,n->bars_t);
+	if(!big) segs[count].width=SMALL_BARS_WIDTH;
+	count++;
+	if(big && n->offline>0) map_tag_seg_attention(&segs[count++],n->offline);
+	double tx=x+diamond_r(n,k)+MAP_TAG_GAP;
+	graphene_rect_t box=map_tag_draw(cr,tx,y,l,segs,count,&st);
+	g_object_unref(l);
+	if(n->secured && st.reveal>=1) lock_glyph(cr,box.origin.x+MAP_TAG_PAD,y,authing(n));
 }
 
 static void draw_net(cairo_t *cr,struct net *n,const struct map_devices_scene *s,gboolean motion,double k) {
@@ -937,8 +942,8 @@ static void draw_net(cairo_t *cr,struct net *n,const struct map_devices_scene *s
 	cairo_save(cr);
 	cairo_push_group(cr);
 	if(m<1) {
-		// The beacon: a small diamond with a band light that blinks at its
-		// band's rate; it fades as the relay beacon unfolds.
+		// The beacon: a small diamond with a still light; it fades as the
+		// relay beacon unfolds.
 		double r=plain_r(n)*k*(1+m*.8);
 		cairo_push_group(cr);
 		diamond(cr,x,y,r);
@@ -946,11 +951,8 @@ static void draw_net(cairo_t *cr,struct net *n,const struct map_devices_scene *s
 		if(n->flash>.05) rgba(cr,WB,.6+.4*n->flash);
 		else rgba(cr,WC,n->named?.35+.6*sg:.3);
 		cairo_set_line_width(cr,1.1);cairo_stroke(cr);
-		double per=blink_period(n),ph=motion?fmod(clock_s/per+n->blink,1):.5;
-		double lit=motion && blinking(n)?(ph<.14?1:.25):.7;
 		cairo_new_sub_path(cr);cairo_arc(cr,x,y,(n->named?1.8:1.2)*k,0,2*G_PI);
-		rgba(cr,WB,lit*(n->named?1:.5));cairo_fill(cr);
-		if(lit>.9) {cairo_new_sub_path(cr);cairo_arc(cr,x,y,4.5*k,0,2*G_PI);rgba(cr,WZ,.18);cairo_fill(cr);}
+		rgba(cr,WB,n->named?.95:.45);cairo_fill(cr);
 		cairo_pop_group_to_source(cr);
 		cairo_paint_with_alpha(cr,1-m);
 	}
@@ -960,7 +962,7 @@ static void draw_net(cairo_t *cr,struct net *n,const struct map_devices_scene *s
 		cairo_pop_group_to_source(cr);
 		cairo_paint_with_alpha(cr,MIN(1,m*1.6));
 	}
-	if(n->named && n->ssid) draw_label(cr,n,s,x,y,k);
+	if(n->named && n->ssid) draw_tag(cr,n,x,y,k);
 	cairo_pop_group_to_source(cr);
 	cairo_paint_with_alpha(cr,n->shown);
 	cairo_restore(cr);
@@ -976,7 +978,7 @@ guint map_wifi_parts(const struct map_wifi_scene *ws,struct map_devices_rect *bo
 	for(guint p=0;p<n && p<max;p++) {
 		struct map_devices_rect r={0};
 		if(p==0) {
-			if(presence>0) r=around(s->mx,s->my,MAX(TICK_R*k,20*k+34*k*.3)+3);
+			if(presence>0) r=around(s->mx,s->my,(TICK_R+34*.3)*s->mothership_scale+3);
 		} else if(p==MAP_WIFI_RULER_PART) {
 			if(ruler_level>.01 && ws->ruler.height>0) r=ws->ruler;
 		} else {
@@ -993,10 +995,11 @@ guint map_wifi_parts(const struct map_wifi_scene *ws,struct map_devices_rect *bo
 				if(sat && d->phase!=P_FLY) r=join(r,around(x,y,orbit));
 				break;
 			case 1: {
-				double z=MAX(RELAY_REACH*k,plain_r(d)*k*1.8)+3+5*k,half=MAX(z,label_half(d)+4+5*k);
-				double lx,ly;label_at(d,x,y,k,&lx,&ly);
-				double bottom=MAX(z,ly-y+7+13+6);
-				r=(struct map_devices_rect){x-half,y-z,2*half,z+bottom};
+				// The diamond or relay rings, the tag, and room for a shake.
+				double z=MAX(RELAY_REACH*k,plain_r(d)*k*1.8)+3+5*k;
+				struct map_devices_rect tag=tag_box(d,x,y,k);
+				if(tag.width>0) {tag.width+=MAP_TAG_MARK_WIDTH+4*k+2;tag.x-=4*k+1;}
+				r=join(around(x,y,z),tag);
 				break;
 			}
 			default:

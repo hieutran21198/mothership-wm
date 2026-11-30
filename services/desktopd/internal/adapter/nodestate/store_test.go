@@ -138,3 +138,83 @@ func TestLoadoutFilesSitBesideNodesAndLeaveWithThem(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRenameKeepsLoadoutAndAllowsReusingOldName(t *testing.T) {
+	dir := t.TempDir()
+	s, _, err := Open(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := domain.Node{Name: "Dev", Description: "Backend", CreatedAt: 10, LastActive: 20, Shortcut: 1}
+	if err := s.Save(n); err != nil {
+		t.Fatal(err)
+	}
+	loadout := []string{"com.mitchellh.ghostty.desktop"}
+	if err := s.SaveLoadout(n.Name, loadout); err != nil {
+		t.Fatal(err)
+	}
+	n.Name = "Platform"
+	if err := s.Rename("Dev", n); err != nil {
+		t.Fatal(err)
+	}
+	reused := domain.Node{Name: "Dev", CreatedAt: 30, Shortcut: 2}
+	if err := s.Save(reused); err != nil {
+		t.Fatal(err)
+	}
+	s, nodes, err := Open(dir, "")
+	if err != nil || !reflect.DeepEqual(nodes, []domain.Node{n, reused}) {
+		t.Fatalf("restart catalog: %+v, %v", nodes, err)
+	}
+	warn := func(err error) { t.Fatal(err) }
+	if got := s.LoadLoadouts(nodes, warn); !reflect.DeepEqual(got, map[string][]string{n.Name: loadout}) {
+		t.Fatalf("restart loadouts: %v", got)
+	}
+}
+
+func TestOpenRecoversInterruptedRename(t *testing.T) {
+	for _, phase := range []string{"before commit", "after commit"} {
+		t.Run(phase, func(t *testing.T) {
+			dir := t.TempDir()
+			s, _, err := Open(dir, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			n := domain.Node{Name: "Dev", CreatedAt: 10, Shortcut: 1}
+			if err := s.Save(n); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.SaveLoadout("Dev", []string{"app.desktop"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeAtomic(s.dir, "rename-*", renameJournal, []byte(`{"From":"Dev","To":"Platform"}`)); err != nil {
+				t.Fatal(err)
+			}
+			n.Name = "Platform"
+			if err := s.saveRecord(n); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Link(s.loadoutPath("Dev"), s.loadoutPath("Platform")); err != nil {
+				t.Fatal(err)
+			}
+			removed := "Dev"
+			if phase == "after commit" {
+				if err := os.Remove(filepath.Join(s.dir, "Dev.json")); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				n.Name, removed = "Dev", "Platform"
+			}
+			s, nodes, err := Open(dir, "")
+			if err != nil || !reflect.DeepEqual(nodes, []domain.Node{n}) {
+				t.Fatalf("recovered catalog: %+v, %v", nodes, err)
+			}
+			loadouts := s.LoadLoadouts(nodes, func(err error) { t.Fatal(err) })
+			if !reflect.DeepEqual(loadouts[n.Name], []string{"app.desktop"}) {
+				t.Fatalf("recovered loadouts: %v", loadouts)
+			}
+			if _, err := os.Stat(s.loadoutPath(removed)); !os.IsNotExist(err) {
+				t.Fatalf("stale loadout survived recovery: %v", err)
+			}
+		})
+	}
+}

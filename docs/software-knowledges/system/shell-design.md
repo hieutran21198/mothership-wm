@@ -18,7 +18,7 @@ shape or palette for each piece.
 | --- | --- |
 | **Edge / shoulder** | Keep uncut corners square. Use the shared chamfer recipe for cuts on shell hardware, buttons, display bezels, and Map edges. Do not apply it to native app surfaces. |
 | **Surface / metal** | Use one rigid matte graphite body. Express CNC-machined depth with one narrow light-catching top lip and a darker bevel face immediately below. Use the same contour for the lip and inset seam. Keep their light direction and weight consistent. No chrome on the top or sides, thick glow, rounded rails, separate pods or protruding keycaps. |
-| **Surface / glass** | Use a blurred wallpaper backdrop for the Map and a darker tinted inset face for readouts. Share the angular edge language with the metal without making either display look like another metal slab. Keep labels and guides sharp; blur only the backdrop. |
+| **Surface / glass** | Use a darker tinted inset face for analog readouts and overlays. Share the angular edge language with the metal. Keep labels and guides sharp. The [Map background](center-map-ui.md) has its own wallpaper and color choices. |
 | **Ink / text / signal** | Use high-contrast primary labels, quieter descriptions and a restrained cool accent for meaningful readouts and active states. Keep text and icons distinct from the edge treatments; don't rely on color alone to identify an action or status. |
 | **Space / clearance** | Cut a recess only for a named receiving component. Size and position the pocket and occupant together, with a common orientation and axis as appropriate. Make the occupant visibly use its pocket. Keep positive, visually even clearance between independent contours so they never touch, join, or overlap. Preserve usable viewport space and readable controls. |
 
@@ -35,8 +35,8 @@ Keep two distinct surface families:
 - **Mechanical hardware:** Home Panel, Home Panel Settings, and the outer
   bezel of Center Map. Use physical controls and continuous machined
   contours. Do not replace the hardware skin with projected glass.
-- **Analog displays:** the display inside the Center Map bezel, Map
-  Settings, Slash, Node Switcher and notifications. Use cool glass
+- **Analog displays:** Map Settings, Slash, Node Switcher and notifications.
+  Use cool glass
   and thin projected outlines or separated 45° corner marks as prescribed by each overlay. Keep foreground controls
   and type sharp. Do not add physical depth or a raised metal frame.
 
@@ -86,9 +86,12 @@ Hover does not change selection. The owning view controls content and actions.
   fitted inside an existing compartment may share that compartment with
   previews without changing its outer dimensions. On narrow
   viewports, compact or hide the module before it covers shell content.
+  [Now Playing](home-panel.md#now-playing) adds an inline compartment when
+  media is available in the active view. It can widen the rail within output clearance.
 - Review at the same viewport and scale with the mounted module on and
   off. The base contour, bottom anchor, button bounds, and preview tray
-  bounds must match. Check that the module clears both the controls and
+  bounds must match for mounted modules that do not set the rail width. Check
+  that the module clears both the controls and
   the expanded preview states. Verify a maximized client keeps the same
   bounds and receives clicks outside the shell in both cases. Measure the
   panel's resting geometry,

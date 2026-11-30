@@ -145,6 +145,35 @@ func next(t *testing.T, c *net.UnixConn, revision uint64, kind string) []byte {
 	return r.Body
 }
 
+func TestTrackedLaunchReportsTheTokenOnTheNewWindow(t *testing.T) {
+	s := newTestServer(t)
+	wm := s.register()
+	send(t, wm, "ready_launch_tracking")
+	sub := s.request(1, domainipc.SubscribeMethod, `{}`)
+	initial := decode[domainipc.Snapshot](t, success(t, sub, 1))
+	if !initial.WMReady {
+		next(t, sub, initial.Revision+1, "wm.changed")
+		initial.Revision++
+	}
+
+	const token = "123456789abcdef0123456789abcdef0"
+	client := s.request(2, domainipc.TrackLaunchMethod, `{"session":"`+sessionID+`","token":"`+token+`"}`)
+	command := strings.Fields(read(t, wm))
+	if len(command) != 3 || command[0] != "track_launch" || command[2] != token {
+		t.Fatalf("unexpected WM command: %q", command)
+	}
+	send(t, wm, "applied "+command[1])
+	success(t, client, 2)
+
+	send(t, wm, "new 7 42")
+	ordinary := decode[domainipc.Window](t, next(t, sub, initial.Revision+1, "window.updated"))
+	send(t, wm, "new 8 42 "+token)
+	launched := decode[domainipc.Window](t, next(t, sub, initial.Revision+2, "window.updated"))
+	if ordinary.LaunchToken != "" || launched.ID != 8 || launched.PID != 42 || launched.LaunchToken != token {
+		t.Fatalf("unexpected new windows: %+v and %+v", ordinary, launched)
+	}
+}
+
 func TestJSONBodiesAndLegacyCLI(t *testing.T) {
 	s := newTestServer(t)
 	for idx, test := range []struct{ method, body, code string }{
@@ -485,6 +514,60 @@ func TestHomeAliasAndLayoutRequireWMAcknowledgement(t *testing.T) {
 	want(15, domainipc.Selection{State: app.SelectionAcknowledged, Domain: "Dev", Mode: "flow-vertical"}, false)
 	apply(19, "layout", `{"domain":"Dev","mode":"flow"}`, "layout", "flow")
 	want(16, domainipc.Selection{State: app.SelectionAcknowledged, Domain: "Dev", Mode: "flow"}, false)
+}
+
+func TestRenameFromHomeKeepsWindowMembershipAndLayout(t *testing.T) {
+	s := newTestServer(t)
+	wm := s.register()
+	sub := s.request(1, "subscribe", "{}")
+	success(t, sub, 1)
+	send(t, wm, "ready_views")
+	next(t, sub, 1, app.WMChanged)
+	success(t, s.request(2, "create", `{"domain":"Dev","description":"Backend"}`), 2)
+	next(t, sub, 2, app.DomainCreated)
+	success(t, s.request(3, "create", `{"domain":"Other"}`), 3)
+	next(t, sub, 3, app.DomainCreated)
+	send(t, wm, "new 7")
+	next(t, sub, 4, app.WindowUpdated)
+
+	apply := func(id uint64, method, body, command, suffix string) {
+		t.Helper()
+		c := s.request(id, method, body)
+		packet := strings.Fields(read(t, wm))
+		if len(packet) < 2 || packet[0] != command || strings.Join(packet[2:], " ") != suffix {
+			t.Fatalf("unexpected WM packet: %v", packet)
+		}
+		send(t, wm, "applied "+packet[1])
+		success(t, c, id)
+	}
+	apply(4, "assign", `{"domain":"Dev","window_id":7,"session":"`+sessionID+`"}`, "assigned", "7")
+	next(t, sub, 5, app.WindowUpdated)
+	apply(5, "focus", `{"domain":"Dev"}`, "node", "flow 7 1")
+	next(t, sub, 6, app.SelectionChanged)
+	apply(6, "layout", `{"domain":"Dev","mode":"stack"}`, "layout", "stack")
+	next(t, sub, 7, app.SelectionChanged)
+	if r := reply(t, s.request(7, "rename", `{"domain":"Dev","name":"Platform"}`), 7); r.Error == nil {
+		t.Fatal("rename accepted outside Home")
+	}
+	apply(8, "home", "{}", "home", "")
+	next(t, sub, 8, app.SelectionChanged)
+	if r := reply(t, s.request(9, "rename", `{"domain":"Dev","name":"Other"}`), 9); r.Error == nil {
+		t.Fatal("rename replaced an existing Node")
+	}
+	success(t, s.request(10, "rename", `{"domain":"Dev","name":"Platform"}`), 10)
+	event := decode[domainipc.RenameBody](t, next(t, sub, 9, domainipc.DomainRenamedEvent))
+	if event.Domain != "Dev" || event.Name != "Platform" {
+		t.Fatalf("unexpected rename event: %+v", event)
+	}
+	snap := decode[domainipc.Snapshot](t, success(t, s.request(11, "snapshot", "{}"), 11))
+	if snap.Revision != 9 || snap.Selection.View != "home" || len(snap.Windows) != 1 ||
+		snap.Windows[0].ID != 7 || snap.Windows[0].Domain != "Platform" || snap.Windows[0].Mapped ||
+		len(snap.NodeProfiles) != 2 || snap.NodeProfiles[1].Domain != "Platform" ||
+		snap.NodeProfiles[1].Shortcut != 2 || snap.NodeProfiles[1].Description != "Backend" || snap.NodeProfiles[1].LastActive == 0 {
+		t.Fatalf("rename changed selection or Node state: %+v", snap)
+	}
+	apply(12, "focus", `{"domain":"Platform"}`, "node", "stack 7 1")
+	next(t, sub, 10, app.SelectionChanged)
 }
 
 func TestPrepareDoesNotSelectAndRevealUsesSingleLiveTicket(t *testing.T) {
@@ -993,6 +1076,11 @@ func TestHomeMarkersRequireDockingAndPreserveWindowIdentity(t *testing.T) {
 
 	if got := reply(t, dock(6, "Ops"), 6); got.Error == nil {
 		t.Fatal("a window already assigned to a Node could dock a second time")
+	}
+	// A delayed launch placement cannot undo an explicit dock.
+	late := s.request(10, domainipc.AssignMethod, `{"session":"`+sessionID+`","window_id":71,"domain":"Ops","if_unassigned":true}`)
+	if got := reply(t, late, 10); got.Error == nil {
+		t.Fatal("automatic placement moved a window already docked in Dev")
 	}
 	snap := decode[domainipc.Snapshot](t, success(t, s.request(7, domainipc.SnapshotMethod, "{}"), 7))
 	if snap.Selection.View != "home" || len(snap.Windows) != 1 ||

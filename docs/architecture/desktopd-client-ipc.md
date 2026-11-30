@@ -7,6 +7,13 @@ or JSONL. The WM peer uses separate internal packets. The
 [Domain artifact](../software-knowledges/artifacts/domain.md#local-client-contract)
 owns behavior.
 
+System Tray state does not use this socket. desktopd serves it as
+`org.mothership.SystemTray1` on the [private app bus](../software-knowledges/flows/use-system-tray.md):
+`GetItems` returns the rows, and `GetItemProcesses` returns `a(su)` pairs of
+item ID and the registering connection's process ID, read once at
+registration. An item whose process is unknown is omitted. The Panel maps
+those processes to Nodes with the Node Volume ownership rule.
+
 ## Requests
 
 Open one connection per request. Each request has a positive integer
@@ -20,8 +27,10 @@ has either a `body` or an `error` with `code` and `message`.
 | `shortcuts.set` | `{"close_window":"Q","app_grid":"A","node_settings":",","node_keys":"numbers"}` | `{}` after WM applies and desktopd saves the table; `node_keys` can also be `"function"` The legacy `app_grid` field is accepted for compatibility. |
 | `subscribe` | `{}` | Initial snapshot, then updates on this connection |
 | `create` | `{"domain":"Dev","description":"Backend Platform"}` (description optional) | `{}` |
+| `rename` | `{"domain":"Dev","name":"Backend"}` | `{}` after the rename commits on acknowledged Home |
 | `delete` | `{"domain":"Dev","force":true}` (`force` optional; false by default) | `{}` after removal; Force waits for WM to return live members to Inbox |
 | `assign` | `{"session":"0123456789abcdef0123456789abcdef","window_id":7,"domain":"Dev"}` | `{}` |
+| `launch.track` | `{"session":"…","token":"…"}`, both 32 hex digits | `{}` after the current WM registers the one-use activation token |
 | `unassign` | `{"session":"0123456789abcdef0123456789abcdef","window_id":7}` | `{}` after the WM applies the return to Inbox; already in Inbox is a no-op. The view does not change. |
 | `loadout.set` | `{"domain":"Dev","entries":["com.mitchellh.ghostty.desktop"]}` | `{}` after the loadout file is committed; an empty list clears it. Up to eight desktop entry IDs; repeats allowed. Publishes `node.loadout` with the same body. See [Node loadout](../software-knowledges/flows/launch-node-loadout.md). |
 | `missions.get` | `{"day":"2026-11-27"}` | `{"day":…,"lanes":[{"node":"Ops"},{"default_node":true}],"segments":[[0,start,end],…],"open":[0,start,0]}`; `merged` is set when short gaps were joined to fit one packet. See [Mission Log](../software-knowledges/flows/review-mission-log.md). |
@@ -54,6 +63,9 @@ assignment cannot be confirmed by WM, return `assignment_view_unknown`;
 refresh the snapshot to read current membership. An oversized
 snapshot or full subscription limit returns `snapshot_too_large` or
 `subscription_limit`; the server does not send partial snapshots.
+
+For automatic placement, send `"if_unassigned":true` with `assign` to
+preserve a concurrent explicit move. Repeating the same destination succeeds.
 
 In a session advertised by `ready_home_markers`, `assign` can include
 `"from_home":true`. Use it from acknowledged Home with a mapped unassigned
@@ -88,6 +100,7 @@ The subscription emits one snapshot response and then objects of the form
 | Event | Body and client action |
 | --- | --- |
 | `domain.created` | Node profile; add that name and metadata. |
+| `domain.renamed` | `domain` and `name` as in the request. Replace the old name in the catalog, its profile and every window with that membership. |
 | `domain.deleted` | `domain`; remove that name and profile. An acknowledged Force move publishes affected windows first. |
 | `window.updated` | Complete window entry; replace by window ID, or insert it. |
 | `window.closed` | `window_id`; remove that entry. |
@@ -106,6 +119,16 @@ ID/epoch pairs for a named Node; full-width decimal IDs fit within its
 512-byte packet bound for both select and assignment reprojection. The WM
 reports optional app metadata with `app WINDOW_ID APP_ID`, or
 `app WINDOW_ID` to clear it. Metadata never changes membership.
+
+A WM advertising `ready_launch_tracking` supports the Home marker
+actions and accepts `track_launch SERIAL TOKEN`. When a newly created
+Brave toplevel presents that token before its first map, the WM sends
+`new WINDOW_ID PID TOKEN`. The corresponding window carries
+`launch_token` in the snapshot and stream. The Panel uses that marker
+to assign the window to the Node captured at launch, subject to the
+same conditional assignment and capacity rules. The activation token
+expires after 12 seconds. The URL stays on the Panel's separate private
+opener connection and the browser launch path.
 
 
 Animated Connect from Home uses one private, single-use preparation ticket

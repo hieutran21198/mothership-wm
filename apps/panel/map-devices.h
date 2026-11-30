@@ -6,8 +6,9 @@
 
 // Bluetooth on the Home map: sonar pings from Mothership, Nearby bubbles and
 // planets for connected devices and, during a scan, disconnected paired
-// devices. Connected planets have a pulsing link to
-// Mothership. The state comes from the Panel's BlueZ watch. Coordinates are
+// devices. Planets hold still; a pulse runs on a dotted link to Mothership
+// only on an event (connect, battery change). Names sit in purple glass
+// tags. The state comes from the Panel's BlueZ watch. Coordinates are
 // logical px; spots are kept relative to the area, so a resize keeps them.
 // The clock advances only through map_devices_step, so a paused Home
 // freezes every effect.
@@ -16,11 +17,12 @@ struct map_devices_rect { double x,y,width,height; };
 
 struct map_devices_scene {
 	struct map_devices_rect area;   // where bubbles and planets may sit
-	double scale;                   // fleet scale
+	double scale;                   // device and map-wide effects scale
+	double mothership_scale;        // fitted Fleet size for hull decorations
 	double mx,my,heading;           // Mothership centre; heading clockwise from bow-up
 	const struct map_devices_rect *avoid; // ships, labels, board, card
 	guint avoid_count;
-	double ink[3];                  // the fleet's label colour, for device names
+	double ink[3];                  // the fleet's label colour (tags use their own ink)
 };
 
 // Read the BlueZ lists. With motion FALSE every change lands at once.

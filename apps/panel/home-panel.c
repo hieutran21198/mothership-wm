@@ -1,18 +1,20 @@
 //go:build linux && cgo && panel
 
 #include "home-panel.h"
+#include "analog-button.h"
 #include "media-player.h"
 #include "shell-type.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 struct point { double x,y; };
 static GtkWidget *dock,*rail,*telemetry,*health_lamp,*node_readout,*buttons[HOME_ACTIONS];
 static void (*on_action)(enum home_action);
-static int output,node_output,home_left;
+static int output,node_output,home_left,home_media;
 // One dock serves Home and the active Node. Each mode has a target shape;
 // the drawn shape blends between them, then toward any changed target.
-struct dock_shape { double w,wing,tray,face,gap,inset,tel_x,tel_w,tel_a; };
+struct dock_shape { double w,wing,tray,face,gap,inset,tel_x,tel_w,tel_a,status; };
 static struct dock_shape home_shape,node_shape,shape_from,drawn;
 static double mode_pos,mode_target;
 static double shape_k=1;
@@ -33,7 +35,21 @@ static enum health_level health;
 static guint health_tick_id;
 static gint64 health_started,health_last_frame;
 static double health_phase;
-static char clock_label[8]="--:--",date_label[8]="--/--";
+static char clock_label[8]="--:--",date_label[8]="--/--",day_label[48];
+// Flat analog openers below the telemetry ink: the readings paint over them.
+static GtkWidget *readout_openers[HOME_READOUTS];
+static void (*on_readout)(enum home_readout);
+static int readout_center[HOME_READOUTS]={-1,-1,-1};
+// Status slot: up to two painted items and, on Home only, a Systems opener
+// under the paint. Accessible names come with the post.
+enum { STATUS_ITEMS=2, STATUS_SLOT_WIDTH=84, STATUS_RING_US=650000 };
+static GtkWidget *status_paint,*status_opener;
+static char status_label[STATUS_ITEMS][16],status_app[STATUS_ITEMS][96];
+static int status_count;
+static gint64 status_ring_start;
+static double status_ring=-1;
+static guint status_ring_tick;
+static void (*on_status)(void),(*on_status_changed)(void);
 
 static void ink(cairo_t *cr,unsigned rgb) {
 	cairo_set_source_rgb(cr,((rgb>>16)&255)/255.,((rgb>>8)&255)/255.,(rgb&255)/255.);
@@ -236,6 +252,47 @@ static void update_health_tick(GtkWidget *w,gpointer unused) {
 	}
 }
 
+// Full-width columns in telemetry px. Every column keeps the same gutter on
+// both sides of its divider; the paint and the readout openers share them.
+struct telemetry_columns { double health,cpu,cw,ram,rw,net,nw,clock,right; };
+static struct telemetry_columns telemetry_columns(int w) {
+	const double gutter=12,edge=14,clock=58,column=2*gutter+1;
+	const int health_span=w>=HEALTH_MIN_WIDTH?HEALTH_SPAN:0;
+	struct telemetry_columns c={0};
+	c.health=health_span?edge+health_span-9:0;
+	c.cpu=health_span?c.health+1+gutter:edge;
+	c.right=w-edge;
+	double space=MAX(30.,c.right-c.cpu-clock-3*column);
+	c.cw=floor(space*.29);c.rw=floor(space*.30);c.nw=space-c.cw-c.rw;
+	c.ram=c.cpu+c.cw+column;
+	c.net=c.ram+c.rw+column;
+	c.clock=c.net+c.nw+column;
+	return c;
+}
+// An opener covers its painted readout: the columns at full width, the
+// rows when compact (NET from 165 px) and only the clock under 106 px.
+static gboolean readout_target(int w,enum home_readout r,int *x,int *y,int *tw,int *th) {
+	if(w<106) {
+		if(r!=HOME_READOUT_CLOCK || w<53) return FALSE;
+		*x=(w-44)/2;*y=5;*tw=44;*th=38;
+		return TRUE;
+	}
+	if(w<304) {
+		const int left=6+(w>=HEALTH_MIN_WIDTH?HEALTH_SPAN:0),span=MIN(70,w-50-left);
+		if(r==HOME_READOUT_CLOCK) {*x=w-48;*y=5;*tw=44;*th=38;return TRUE;}
+		*x=left;*tw=span;
+		if(r==HOME_READOUT_LOAD) {*y=3;*th=29;return span>=20;}
+		*y=32;*th=15;
+		return w>=165 && span>=20;
+	}
+	const struct telemetry_columns c=telemetry_columns(w);
+	const double pad=6;
+	double a=r==HOME_READOUT_LOAD?c.cpu:r==HOME_READOUT_NET?c.net:c.clock;
+	double b=r==HOME_READOUT_LOAD?c.ram+c.rw:r==HOME_READOUT_NET?c.net+c.nw:c.right;
+	*x=(int)floor(a-pad);*y=2;*tw=(int)ceil(b+pad)-*x;*th=46;
+	return TRUE;
+}
+
 static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user) {
 	(void)a;(void)h;(void)user;
 	PangoLayout *l=pango_cairo_create_layout(cr);
@@ -257,14 +314,11 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 		text_at(cr,l,w-40,28,date_label,9,PANGO_WEIGHT_MEDIUM,label);
 		g_object_unref(l);return;
 	}
-	// Every column keeps the same gutter on both sides of its divider and
-	// fills its content width, so the readouts sit on one even rhythm.
-	const double gutter=12,edge=14,clock=58,y=6;
-	double lead=health_span?edge+health_span-9:0;
-	if(health_span) fill(cr,lead,9,1,32,0x2b4150);
-	double x=health_span?lead+1+gutter:edge,right=w-edge;
-	double space=MAX(30.,right-x-clock-3*(2*gutter+1));
-	double cw=floor(space*.29),rw=floor(space*.30),nw=space-cw-rw;
+	// Columns fill their content width, so the readouts sit on one even rhythm.
+	const double gutter=12,y=6;
+	const struct telemetry_columns c=telemetry_columns(w);
+	if(health_span) fill(cr,c.health,9,1,32,0x2b4150);
+	double x=c.cpu,right=c.right,cw=c.cw,rw=c.rw,nw=c.nw;
 	text_at(cr,l,x,y,"CPU",9,PANGO_WEIGHT_SEMIBOLD,label);
 	if(cpu>=0) g_snprintf(buf,sizeof buf,"%d%%",cpu);else g_strlcpy(buf,"—",sizeof buf);
 	text_right(cr,l,x+cw,y,buf,9,PANGO_WEIGHT_MEDIUM,value);
@@ -298,6 +352,55 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 	text_center(cr,l,mid,7,clock_label,14,PANGO_WEIGHT_BOLD,value);
 	text_center(cr,l,mid,26,date_label,9,PANGO_WEIGHT_MEDIUM,label);
 	g_object_unref(l);
+}
+// The privacy lamp: a steady filled amber lamp with no idle motion.
+static void status_lamp(cairo_t *cr,double x,double y) {
+	cairo_pattern_t *glow=cairo_pattern_create_radial(x,y,0,x,y,7);
+	cairo_pattern_add_color_stop_rgba(glow,0,.89,.66,.34,.5);
+	cairo_pattern_add_color_stop_rgba(glow,1,.89,.66,.34,0);
+	cairo_arc(cr,x,y,7,0,2*G_PI);cairo_set_source(cr,glow);cairo_fill(cr);
+	cairo_pattern_destroy(glow);
+	cairo_arc(cr,x,y,3,0,2*G_PI);ink(cr,0xe3a857);cairo_fill(cr);
+}
+static void text_fit(cairo_t *cr,PangoLayout *l,double x,double y,const char *s,
+		int size,PangoWeight weight,unsigned color,double max) {
+	if(max<8) return;
+	pango_layout_set_width(l,(int)(max*PANGO_SCALE));
+	pango_layout_set_ellipsize(l,PANGO_ELLIPSIZE_END);
+	text_at(cr,l,x,y,s,size,weight,color);
+	pango_layout_set_width(l,-1);
+	pango_layout_set_ellipsize(l,PANGO_ELLIPSIZE_NONE);
+}
+// Display px from the left inner edge; a full slot carries the kind and app
+// as text, a compact one only the lamps. The divider closes the column.
+static void paint_status(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user) {
+	(void)a;(void)h;(void)user;
+	const int span=w-HOME_DISPLAY_INSET;
+	if(!status_count || span<20) return;
+	cairo_translate(cr,HOME_DISPLAY_INSET,HOME_DISPLAY_TOP);
+	const double lamp_y[2][2]={{12,0},{13,32}};
+	const double *ly=lamp_y[status_count>1];
+	if(span>=60) {
+		PangoLayout *l=pango_cairo_create_layout(cr);
+		if(status_count==1) {
+			text_at(cr,l,18,7,status_label[0],9,PANGO_WEIGHT_BOLD,0xe3a857);
+			text_fit(cr,l,6,23,status_app[0],11,PANGO_WEIGHT_SEMIBOLD,0xdae8ef,STATUS_SLOT_WIDTH);
+		} else for(int i=0;i<2;i++) {
+			double y=8+19*i;
+			text_at(cr,l,18,y,status_label[i],9,PANGO_WEIGHT_BOLD,0xe3a857);
+			int lw=0;pango_layout_get_pixel_size(l,&lw,NULL);
+			text_fit(cr,l,22+lw,y,status_app[i],9,PANGO_WEIGHT_SEMIBOLD,0xdae8ef,STATUS_SLOT_WIDTH-16-lw);
+		}
+		g_object_unref(l);
+	}
+	for(int i=0;i<status_count;i++) status_lamp(cr,10,ly[i]);
+	fill(cr,span-10,9,1,32,0x2b4150);
+	if(status_ring>=0 && status_ring<1) {
+		// One ring when an app starts capturing; it stays inside the glass.
+		cairo_arc(cr,10,ly[0],4+9*status_ring,0,2*G_PI);
+		cairo_set_source_rgba(cr,.89,.66,.34,.85*(1-status_ring));
+		cairo_set_line_width(cr,1.4);cairo_stroke(cr);
+	}
 }
 void home_slash_face(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer unused) {
 	(void)a;(void)unused;
@@ -516,12 +619,10 @@ static int count_slots(GtkWidget *const slots[3]) {
 	return count;
 }
 
-struct home_dock_geometry home_dock_measure(int output_width,gboolean node) {
-	const struct home_wing_fit normal={HOME_BUTTON_WIDTH,HOME_BUTTON_GAP,HOME_BUTTON_INSET};
+struct home_dock_geometry home_dock_measure(int output_width,gboolean node,gboolean node_telemetry) {
 	const int left_faces=node?count_slots(node_left):1;
 	const int right_faces=node?count_slots(node_right):HOME_NOTIFICATIONS-HOME_AUDIO+1;
 	const int max_faces=MAX(left_faces,right_faces);
-	const int normal_wing=wing_width(max_faces,normal);
 	const int preview_min=2*HOME_DISPLAY_INSET+NODE_PREVIEW_MIN_WIDTH;
 	const int full_node=preview_min+NODE_TELEMETRY_GAP+NODE_TELEMETRY_FULL_WIDTH;
 	const int available=MAX(1,output_width-24);
@@ -531,10 +632,19 @@ struct home_dock_geometry home_dock_measure(int output_width,gboolean node) {
 	const int left=wing_width(left_faces,fit),right=wing_width(right_faces,fit);
 	// Keep the bay centered, so the fuller wing limits the available span.
 	const int tray_limit=MAX(1,available-2*MAX(left,right));
+	const int normal_wing=wing_width(max_faces,(struct home_wing_fit){HOME_BUTTON_WIDTH,HOME_BUTTON_GAP,HOME_BUTTON_INSET});
 	const int wanted=node?CLAMP((int)lround(output_width*.70)-2*normal_wing,full_node,792):492;
-	const int tray=MIN(tray_limit,wanted);
+	const int base=MIN(tray_limit,wanted);
+	const int spare=tray_limit-base;
+	const int room=base-2*HOME_DISPLAY_INSET;
+	const int min_node_readout=NODE_TELEMETRY_GAP+NODE_TELEMETRY_MIN_WIDTH;
+	const int node_reserve=NODE_PREVIEW_MIN_WIDTH+
+		(node_telemetry && room>=NODE_PREVIEW_MIN_WIDTH+min_node_readout?min_node_readout:0);
+	const int reserve=node?node_reserve:MIN(145,MAX(32,room-40));
+	const int media=media_player_width(node,output_width,spare,MAX(0,room-reserve));
+	const int tray=base+MIN(spare,media);
 	const int x=MAX(0,(output_width-tray)/2-left);
-	return (struct home_dock_geometry){x,left+tray+right,left,tray,fit};
+	return (struct home_dock_geometry){x,left+tray+right,left,tray,media,fit};
 }
 
 static void place(GtkWidget *child,int x,int y,int w,int h) {
@@ -542,6 +652,8 @@ static void place(GtkWidget *child,int x,int y,int w,int h) {
 	gtk_fixed_move(GTK_FIXED(dock),child,x,y);
 }
 static void activate(GtkButton *b,gpointer d) {(void)b;on_action(GPOINTER_TO_INT(d));}
+static void readout_clicked(GtkButton *b,gpointer d) {(void)b;if(on_readout) on_readout(GPOINTER_TO_INT(d));}
+static void status_clicked(GtkButton *b,gpointer d) {(void)b;(void)d;if(on_status) on_status();}
 static void button_state(GtkWidget *w,GtkStateFlags previous,gpointer d) {
 	(void)previous;(void)d;button_refresh(w);
 }
@@ -596,6 +708,39 @@ GtkWidget *home_dock_new(void (*action)(enum home_action)) {
 		gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(areas[i]),draw[i],NULL,NULL);
 		gtk_fixed_put(GTK_FIXED(dock),areas[i],0,0);
 	}
+	// Openers rest bare between the bay and the readings; Tab reaches them
+	// left to right before the dock buttons.
+	const char *readout_names[]={"CPU and memory history","Network: open Wi-Fi","Calendar"};
+	for(int r=0;r<HOME_READOUTS;r++) {
+		GtkWidget *b=gtk_button_new();
+		gtk_button_set_child(GTK_BUTTON(b),gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0));
+		analog_button_style(b,0,0);
+		analog_button_bare(b);
+		gtk_widget_set_focus_on_click(b,FALSE);
+		gtk_accessible_update_property(GTK_ACCESSIBLE(b),GTK_ACCESSIBLE_PROPERTY_LABEL,readout_names[r],-1);
+		gtk_accessible_update_state(GTK_ACCESSIBLE(b),GTK_ACCESSIBLE_STATE_EXPANDED,FALSE,-1);
+		g_signal_connect(b,"clicked",G_CALLBACK(readout_clicked),GINT_TO_POINTER(r));
+		gtk_fixed_put(GTK_FIXED(dock),b,0,0);
+		gtk_widget_insert_after(b,dock,r?readout_openers[r-1]:rail);
+		gtk_widget_set_visible(b,FALSE);
+		readout_openers[r]=b;
+	}
+	// The Status opener rests under its paint, left of the readouts in Tab order.
+	status_opener=gtk_button_new();
+	gtk_button_set_child(GTK_BUTTON(status_opener),gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0));
+	analog_button_style(status_opener,0,0);
+	analog_button_bare(status_opener);
+	gtk_widget_set_focus_on_click(status_opener,FALSE);
+	gtk_accessible_update_state(GTK_ACCESSIBLE(status_opener),GTK_ACCESSIBLE_STATE_EXPANDED,FALSE,-1);
+	g_signal_connect(status_opener,"clicked",G_CALLBACK(status_clicked),NULL);
+	gtk_fixed_put(GTK_FIXED(dock),status_opener,0,0);
+	gtk_widget_insert_after(status_opener,dock,rail);
+	gtk_widget_set_visible(status_opener,FALSE);
+	status_paint=gtk_drawing_area_new();
+	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(status_paint),paint_status,NULL,NULL);
+	gtk_widget_set_can_target(status_paint,FALSE);
+	gtk_fixed_put(GTK_FIXED(dock),status_paint,0,0);
+	gtk_widget_set_visible(status_paint,FALSE);
 	health_lamp=gtk_drawing_area_new();
 	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(health_lamp),paint_health,NULL,NULL);
 	gtk_widget_set_can_target(health_lamp,FALSE);
@@ -629,7 +774,8 @@ static double unit(double x) {return CLAMP(x,0.,1.);}
 static struct dock_shape mix_shape(const struct dock_shape *a,const struct dock_shape *b,double x) {
 	return (struct dock_shape){mix(a->w,b->w,x),mix(a->wing,b->wing,x),mix(a->tray,b->tray,x),
 		mix(a->face,b->face,x),mix(a->gap,b->gap,x),mix(a->inset,b->inset,x),
-		mix(a->tel_x,b->tel_x,x),mix(a->tel_w,b->tel_w,x),mix(a->tel_a,b->tel_a,x)};
+		mix(a->tel_x,b->tel_x,x),mix(a->tel_w,b->tel_w,x),mix(a->tel_a,b->tel_a,x),
+		mix(a->status,b->status,x)};
 }
 static gboolean shape_equal(const struct dock_shape *a,const struct dock_shape *b) {
 	return memcmp(a,b,sizeof *a)==0;
@@ -687,10 +833,9 @@ static void apply_shape(void) {
 	// A settled Node shows telemetry on its own small paint-only layer.
 	int tel_x=(int)lround(drawn.tel_x),tel_w=(int)lround(drawn.tel_w);
 	if(mode_target==0) {
-		const int media=home_shown && settled()?media_player_width(tel_w,145,FALSE):0;
-		media_player_place(tel_x+tel_w-media,media);
-		tel_w-=media;
-	}
+		const int media=home_shown && settled()?home_media:0;
+		media_player_place(drawn_wing+drawn_tray-HOME_DISPLAY_INSET-media,media);
+	} else if(!settled())media_player_place(0,0);
 	gboolean tel=tel_w>=32 && drawn.tel_a>.01 && !home_dock_node_settled();
 	place(telemetry,tel_x,HOME_DISPLAY_TOP,tel_w,NODE_TELEMETRY_SCREEN_HEIGHT);
 	gtk_widget_set_opacity(telemetry,unit(drawn.tel_a));
@@ -699,6 +844,29 @@ static void apply_shape(void) {
 	place(health_lamp,tel_x+10,HOME_DISPLAY_TOP+12,HEALTH_LAMP_SIZE,HEALTH_LAMP_SIZE);
 	gtk_widget_set_opacity(health_lamp,unit(drawn.tel_a));
 	gtk_widget_set_visible(health_lamp,tel && tel_w>=HEALTH_MIN_WIDTH);
+	// The Status slot holds the left of the display in both modes; only
+	// settled Home adds its opener. A Node's slot takes no input or focus.
+	int status_w=(int)lround(drawn.status);
+	gboolean status=status_count>0 && status_w>=20;
+	gboolean status_home=status && home_shown && mode_target==0 && mode_pos==0;
+	gtk_widget_set_visible(status_paint,status);
+	if(status) {
+		place(status_paint,drawn_wing,0,HOME_DISPLAY_INSET+status_w,HOME_HEIGHT);
+		gtk_widget_queue_draw(status_paint);
+	}
+	gtk_widget_set_visible(status_opener,status_home);
+	if(status_home) place(status_opener,drawn_wing+HOME_DISPLAY_INSET+2,HOME_DISPLAY_TOP+2,
+		status_w>=60?STATUS_SLOT_WIDTH+8:status_w-6,43);
+	gtk_accessible_update_state(GTK_ACCESSIBLE(status_paint),GTK_ACCESSIBLE_STATE_HIDDEN,status_home,-1);
+	// Readout openers exist only on settled Home; a Node readout is paint-only.
+	gboolean readouts=tel && home_shown && mode_target==0 && mode_pos==0;
+	for(int r=0;r<HOME_READOUTS;r++) {
+		int x=0,y=0,tw=0,th=0;
+		gboolean live=readouts && readout_target(tel_w,r,&x,&y,&tw,&th);
+		gtk_widget_set_visible(readout_openers[r],live);
+		if(live) place(readout_openers[r],tel_x+x,HOME_DISPLAY_TOP+y,tw,th);
+		readout_center[r]=live?drawn_x+tel_x+x+tw/2:-1;
+	}
 
 	double out=unit(2*e),in=unit(2*e-1);
 	place_slot(buttons[HOME_RELOAD],-1,0,1-out,out,&drawn);
@@ -782,8 +950,18 @@ static void resolve_mode(void) {
 	gtk_widget_set_visible(dock,TRUE);
 	morph_run();
 }
+static void set_home_shape(gboolean snap) {
+	struct home_dock_geometry g=home_dock_measure(output,FALSE,FALSE);
+	home_left=g.x;home_media=g.media;
+	const int inner=MAX(0,g.tray-2*HOME_DISPLAY_INSET-g.media);
+	const int status=home_dock_status_span(inner,HOME_STATUS_HOME_REST);
+	struct dock_shape next={g.width,g.left_wing,g.tray,g.fit.face,g.fit.gap,g.fit.inset,
+		g.left_wing+HOME_DISPLAY_INSET+status,inner-status,1,status};
+	systems_center=g.x+g.width-g.fit.inset-g.fit.face/2-2*(g.fit.face+g.fit.gap);
+	retarget(&home_shape,&next,home_shown && !node_shown,snap);
+}
 void home_dock_media_changed(void) {
-	if(home_shown && !node_shown && settled())apply_shape();
+	if(output>0)set_home_shape(FALSE);
 }
 void home_dock_show_home(gboolean shown) {
 	if(home_shown==shown && gtk_widget_get_visible(dock)==(home_shown||node_shown)) return;
@@ -793,11 +971,12 @@ void home_dock_show_node(gboolean shown) {
 	if(node_shown==shown && gtk_widget_get_visible(dock)==(home_shown||node_shown)) return;
 	node_shown=shown;resolve_mode();
 }
-void home_dock_node_shape(struct home_dock_geometry g,int tel_w,int divider) {
+void home_dock_node_shape(struct home_dock_geometry g,int tel_w,int divider,int status) {
 	struct dock_shape next={g.width,g.left_wing,g.tray,g.fit.face,g.fit.gap,g.fit.inset,
-		g.left_wing+HOME_DISPLAY_INSET,tel_w,tel_w>0};
+		g.left_wing+HOME_DISPLAY_INSET+status,tel_w,tel_w>0,status};
 	if(node_divider!=divider) {node_divider=divider;gtk_widget_queue_draw(rail);}
-	gboolean snap=!node_ready || node_output!=output;
+	// The Status slot appears or goes at once, with the preview lane.
+	gboolean snap=!node_ready || node_output!=output || (int)lround(node_shape.status)!=status;
 	node_output=output;
 	node_ready=TRUE;
 	retarget(&node_shape,&next,mode_pos>0 || mode_target>0,snap);
@@ -820,15 +999,10 @@ void home_dock_layout(int output_width,gboolean reload) {
 	gtk_widget_set_sensitive(buttons[HOME_LOCK],g_strcmp0(g_getenv("MOTHERSHIP_NATIVE_SESSION"),"1")!=0);
 	if(output_width==output && home_shape.w>0) return;
 	output=output_width;
-	struct home_dock_geometry g=home_dock_measure(output_width,FALSE);
-	home_left=g.x;
-	home_shape=(struct dock_shape){g.width,g.left_wing,g.tray,g.fit.face,g.fit.gap,g.fit.inset,
-		g.left_wing+HOME_DISPLAY_INSET,MAX(0,g.tray-2*HOME_DISPLAY_INSET),1};
-	systems_center=g.x+g.width-g.fit.inset-g.fit.face/2-2*(g.fit.face+g.fit.gap);
 	mode_pos=mode_target;
 	shape_k=1;
+	set_home_shape(TRUE);
 	morph_run();
-	if(!gtk_widget_get_visible(dock)) apply_shape();
 }
 
 int home_dock_left(void) {return home_left;}
@@ -862,6 +1036,104 @@ void home_dock_notice_count(int unread) {
 	if(buttons[HOME_NOTIFICATIONS]) gtk_widget_queue_draw(gtk_button_get_child(GTK_BUTTON(buttons[HOME_NOTIFICATIONS])));
 }
 int home_dock_telemetry_width(void) {return (int)home_shape.tel_w;}
+
+void home_dock_readout_handler(void (*activate_readout)(enum home_readout)) {on_readout=activate_readout;}
+GtkWidget *home_dock_readout_opener(enum home_readout r) {return r<HOME_READOUTS?readout_openers[r]:NULL;}
+int home_dock_readout_center(enum home_readout r) {return r<HOME_READOUTS?readout_center[r]:-1;}
+void home_dock_readout_open(enum home_readout r,gboolean open) {
+	GtkWidget *b=home_dock_readout_opener(r);
+	if(!b) return;
+	analog_button_on(b,open);
+	gtk_accessible_update_state(GTK_ACCESSIBLE(b),GTK_ACCESSIBLE_STATE_EXPANDED,open,-1);
+}
+// Each opener's description carries its current reading and changes only
+// with a sample.
+static void readout_describe(void) {
+	static char last[HOME_READOUTS][96];
+	char text[HOME_READOUTS][96];
+	char cpu_text[16]="—",ram_text[32]="—";
+	if(cpu>=0) g_snprintf(cpu_text,sizeof cpu_text,"%d%%",cpu);
+	if(ram_total>0) g_snprintf(ram_text,sizeof ram_text,"%.1f of %.0f GiB",ram_used,ram_total);
+	g_snprintf(text[HOME_READOUT_LOAD],sizeof text[0],"CPU %s · RAM %s",cpu_text,ram_text);
+	if(network_known) g_snprintf(text[HOME_READOUT_NET],sizeof text[0],"Down %.1f · Up %.1f Mb/s",down,up);
+	else g_strlcpy(text[HOME_READOUT_NET],"No network data",sizeof text[0]);
+	if(*day_label) g_snprintf(text[HOME_READOUT_CLOCK],sizeof text[0],"%s, %s",clock_label,day_label);
+	else g_strlcpy(text[HOME_READOUT_CLOCK],clock_label,sizeof text[0]);
+	for(int r=0;r<HOME_READOUTS;r++) {
+		if(!readout_openers[r] || !strcmp(last[r],text[r])) continue;
+		g_strlcpy(last[r],text[r],sizeof last[r]);
+		gtk_accessible_update_property(GTK_ACCESSIBLE(readout_openers[r]),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,text[r],-1);
+	}
+}
+void home_dock_readout_day(const char *day) {
+	g_strlcpy(day_label,day?day:"",sizeof day_label);
+	readout_describe();
+}
+
+int home_dock_status_span(int inner,int rest) {
+	if(!status_count) return 0;
+	if(inner-HOME_STATUS_SPAN>=rest) return HOME_STATUS_SPAN;
+	return inner-HOME_STATUS_COMPACT>=MIN(rest,53)?HOME_STATUS_COMPACT:0;
+}
+void home_dock_status_handlers(void (*activate)(void),void (*changed)(void)) {
+	on_status=activate;on_status_changed=changed;
+}
+GtkWidget *home_dock_status_opener(void) {return status_opener;}
+void home_dock_status_open(gboolean open) {
+	if(!status_opener) return;
+	analog_button_on(status_opener,open);
+	gtk_accessible_update_state(GTK_ACCESSIBLE(status_opener),GTK_ACCESSIBLE_STATE_EXPANDED,open,-1);
+}
+static gboolean status_ring_step(GtkWidget *w,GdkFrameClock *clock,gpointer data) {
+	(void)data;
+	gint64 now=gdk_frame_clock_get_frame_time(clock);
+	if(!status_ring_start) status_ring_start=now;
+	status_ring=(now-status_ring_start)/(double)STATUS_RING_US;
+	gtk_widget_queue_draw(w);
+	if(status_ring<1 && gtk_widget_get_mapped(w)) return G_SOURCE_CONTINUE;
+	status_ring=-1;status_ring_tick=0;
+	return G_SOURCE_REMOVE;
+}
+// One amber ring when an app starts capturing, unless GTK animations are
+// off. Nothing repeats; the lamp then holds still.
+static void status_ring_start_once(void) {
+	gboolean allowed=TRUE;
+	g_object_get(gtk_widget_get_settings(status_paint),"gtk-enable-animations",&allowed,NULL);
+	if(!allowed || !gtk_widget_get_mapped(status_paint)) return;
+	status_ring_start=0;status_ring=0;
+	if(!status_ring_tick) status_ring_tick=gtk_widget_add_tick_callback(status_paint,status_ring_step,NULL,NULL);
+}
+void home_dock_status_post(const char *text) {
+	if(!status_paint) return;
+	int was=status_count;
+	gboolean ring=FALSE;
+	status_count=0;
+	g_auto(GStrv) lines=g_strsplit(text?text:"","\n",-1);
+	for(int i=0;lines[i];i++) {
+		g_auto(GStrv) f=g_strsplit(lines[i],"\t",3);
+		guint n=g_strv_length(f);
+		if(n==2 && !strcmp(f[0],"ring")) ring=atoi(f[1])!=0;
+		else if(n==3 && !strcmp(f[0],"item") && status_count<STATUS_ITEMS) {
+			g_strlcpy(status_label[status_count],f[1],sizeof status_label[0]);
+			g_strlcpy(status_app[status_count++],f[2],sizeof status_app[0]);
+		} else if(n==2 && !strcmp(f[0],"home"))
+			gtk_accessible_update_property(GTK_ACCESSIBLE(status_opener),GTK_ACCESSIBLE_PROPERTY_LABEL,f[1],-1);
+		else if(n==2 && !strcmp(f[0],"node"))
+			gtk_accessible_update_property(GTK_ACCESSIBLE(status_paint),GTK_ACCESSIBLE_PROPERTY_LABEL,f[1],-1);
+	}
+	if(!status_count && status_ring_tick) {
+		gtk_widget_remove_tick_callback(status_paint,status_ring_tick);
+		status_ring_tick=0;status_ring=-1;
+	}
+	if(!was != !status_count) {
+		// The slot appears or goes: telemetry and the Node lane move at once.
+		if(output>0) set_home_shape(TRUE);
+		if(on_status_changed) on_status_changed();
+		apply_shape();
+	}
+	gtk_widget_queue_draw(status_paint);
+	if(ring && status_count) status_ring_start_once();
+}
 
 static void paint_node_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
 	(void)data;
@@ -929,6 +1201,7 @@ void home_dock_sample(int busy,const int *values,int n,double used,double total,
 		}
 		rx_history[nnet]=rx;tx_history[nnet++]=tx_;
 	} else nnet=0;
+	readout_describe();
 	if(gtk_widget_get_visible(dock)) gtk_widget_queue_draw(telemetry);
 	if(node_readout && gtk_widget_get_mapped(node_readout)) gtk_widget_queue_draw(node_readout);
 }

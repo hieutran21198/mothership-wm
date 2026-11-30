@@ -4,9 +4,7 @@
 #include <gtk/gtk.h>
 #include "app-grid.h"
 
-extern char *panelLaunchGridApp(GDesktopAppInfo *,char *,char *,int);
 extern int panelGridAppSupported(char *,char *,int);
-extern void panel_home_notice(const char *);
 
 static const char *display_name(GDesktopAppInfo *info) {
 	return g_app_info_get_display_name(G_APP_INFO(info));
@@ -110,12 +108,4 @@ char *app_catalog_desktop_id_for(const char *app_id) {
 char *app_catalog_name(const char *id) {
 	g_autoptr(GDesktopAppInfo) info=id && *id?g_desktop_app_info_new(id):NULL;
 	return g_strdup(info?g_app_info_get_display_name(G_APP_INFO(info)):id);
-}
-gboolean app_catalog_launch(GDesktopAppInfo *app) {
-	GAppInfo *info=G_APP_INFO(app);
-	char *error=panelLaunchGridApp(app,(char *)app_id(app),(char *)g_app_info_get_executable(info),
-		g_desktop_app_info_get_boolean(app,"DBusActivatable"));
-	if(!error) return TRUE;
-	g_autofree char *notice=g_strdup_printf("%s: %s",display_name(app),error);
-	panel_home_notice(notice);g_free(error);return FALSE;
 }

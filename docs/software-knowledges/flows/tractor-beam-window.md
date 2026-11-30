@@ -15,7 +15,7 @@ destination. The WM reconciles the current projection and focus under
 | Targets | WM → Panel | The WM sends `beam` begin (card center), move, drop and cancel over the private shell protocol (v28), not desktopd. The Panel shows the [Node switcher strip](../system/shell-design.md#node-switcher) titled **MOVE WINDOW TO** as paint only: named Nodes by name, the window's own Node marked **Current**, and Nodes with eight windows dimmed as **Full · 8/8**. Neither can be chosen. |
 | Aim | Panel | The Panel hit-tests its own strip cells against the reported position, highlights one target and draws a dashed cyan beam from the card to it. Keep the rail and app geometry fixed. |
 | Drop | Panel → desktopd → WM | Release on an eligible tile sends `assign`, to the target Node. Release elsewhere, **Esc**, focus loss or a lost grab cancels: the strip closes and the window stays. |
-| Keys | WM → Panel → desktopd → WM | **Meta + Shift + number** on a focused app window in a Node assigns it to the Node with that number key. Number 1 clears membership into Inbox. The number group follows the 1–9 / F1–F9 shortcut setting. A missing slot changes nothing and records a System notice, like a missing Win + number. |
+| Keys | WM → Panel → desktopd → WM | **Meta + Shift + 1** returns the focused app window to the Home map. **Meta + Shift + 2–9** or **Meta + Shift + F2–F9** moves it to the named Node with that shortcut. A missing slot changes nothing and records a System notice. |
 | Settle | WM and Panel | After acknowledgement, the window leaves the current projection, the tray closes the gap and focus moves under the existing rule. With motion on, the card follows the beam into the target for about 180 ms. |
 
 ### F-BEAM-1
@@ -28,10 +28,12 @@ Use the [Home marker flow](use-home-inbox.md) to dock an unassigned window.
 
 ### F-BEAM-2
 
-Focus a window in Ops and press **Meta + Shift + 3**: it moves to the Node
-labelled 3. Press **Meta + Shift + 1** in a named Node: the window returns
-to Inbox. With F1–F9 selected, the same works with **Meta + Shift + F3**.
-**Meta + Shift + Left/Right** keeps its reorder meaning.
+Focus a window in Ops and press **Meta + Shift + 3** to move it to the
+Node labelled 3. Focus another window in Ops and press **Meta + Shift + 1**.
+Ops stays open. Press **Meta + 1** and verify the moved window appears as an
+unassigned marker on Home. With F1–F9 selected, repeat the move to Home
+with **Meta + Shift + 1** or **Meta + Shift + F1**, and the move to Node 3
+with **Meta + Shift + F3**. **Meta + Shift + Left/Right** still reorders.
 
 ### F-BEAM-3
 
@@ -49,4 +51,4 @@ reports the failure; the window stays in Ops.
   v27) with the number and window ID; the Panel submits `assign`, or the
   new [`unassign`](../../architecture/desktopd-client-ipc.md) for 1. Moving
   to the current Node, or 1 inside the Default Node, does nothing. The
-  binding is fixed to the Node number group, not a separate editable action.
+  top-row **Meta + Shift + 1** binding is available in both number groups.

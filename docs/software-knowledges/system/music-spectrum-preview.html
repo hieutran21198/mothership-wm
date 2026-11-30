@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music spectrum</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Chakra+Petch:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --fg: var(--foreground, #dfe9ec); --mute: var(--muted-foreground, #8aa3ab); --line: var(--border, #2a3a42); }
+  body { margin: 0; color: var(--fg); font: 13px/1.45 'Chakra Petch', system-ui, sans-serif; }
+  main { max-width: 1400px; margin: 0 auto; display: grid; gap: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 10px; }
+  .card { display: grid; gap: 4px; }
+  .card canvas { width: 100%; aspect-ratio: 420 / 220; display: block; border-radius: 5px; background: #05090d; }
+  .card h3 { margin: 0; font: 600 13px 'Chakra Petch', sans-serif; }
+  .card p { margin: 0; color: var(--mute); font-size: 12px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  .seg { display: inline-flex; gap: 2px; align-items: center; }
+  .seg b { font-weight: 600; margin-right: 4px; color: var(--mute); font-size: 12px; }
+  button { font: 600 12px 'Chakra Petch', sans-serif; color: var(--fg); background: transparent; border: 1px solid var(--line);
+    padding: 3px 8px; border-radius: 3px; cursor: pointer; }
+  button[aria-pressed="true"] { border-color: #8fd9e3; color: #c9f3f8; background: rgba(143,217,227,.12); }
+  .note { color: var(--mute); font-size: 12px; margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <div class="bar" id="knobs"></div>
+  <div class="grid" id="grid"></div>
+  <p class="note">Ship 02 ở Fleet 130% trên nền Blur + scrim, tag theo bản đề xuất. Nhạc mô phỏng bằng hàm procedural của native
+    (<code>zone_band</code>, 16 band, kick/snare/hat, ~112 BPM) và cùng envelope (lên nhanh, xuống chậm, giữ peak).
+    Bật <b>Xoay hull</b> để xem hiệu ứng khi ship đổi hướng lúc roaming.</p>
+</main>
+<img id="wall" src="/home/cirius/Workspaces/personal/mothership-wm/apps/panel/assets/mothership-frost-ring.png" alt="" hidden>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const DPR = Math.min(2, window.devicePixelRatio || 1);
+const TAU = Math.PI * 2;
+const rgb = (c, a = 1) => `rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const mirror = pts => pts.map(([x, y]) => [-x, y]);
+const sym = r => r.concat(mirror(r.slice(1, -1).reverse()));
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const ease3 = t => 1 - Math.pow(1 - t, 3);
+// ---- Colours ------------------------------------------------------------------
+const BASE = [.080,.168,.216], CYAN = [.56,.85,.89], IDLE = [.61,.77,.81], SEAM = [.04,.10,.13], SELECTED = [.80,.97,.98];
+const AMBER = [.97,.69,.34], GLASS = [.67,.92,.94], MARK = [.44,.70,.76];
+const LAV = [.70,.62,1], READ = [.66,.94,.97], PURPLE = [.66,.55,1], GREEN = [.43,.88,.59];
+const LIGHT = (() => { const l = Math.hypot(.55, .84); return [.55 / l, -.84 / l]; })();
+const DECK = [.065,.13,.165], P1 = [.10,.19,.235], P2 = [.14,.25,.30], P3 = [.20,.34,.39];
+const TRENCH = [.02,.05,.07], BEV_HI = [.36,.57,.63], BEV_LO = [.02,.05,.07];
+const EDGE_HI = [.68,.91,.95], EDGE_LO = [.005,.02,.035], BELL = [.28,.46,.52], BELL_D = [.15,.27,.32], THROAT = [.03,.07,.09];
+
+// ---- Approved hulls (ship-hull-preview.html) ------------------------------------
+const both = (pts, c, w, dash) => [{pts, c, w, dash}, {pts: mirror(pts), c, w, dash}];
+const pair = (pts, c, raise = 1) => [{pts, c, raise}, {pts: mirror(pts), c: mix(c, DECK, .3), raise}];
+const rib = (x0, x1, ys, c = SEAM, w = .3) => ys.flatMap(y => both([[x0, y], [x1, y]], c, w));
+const seam = (pts, w = .3) => both(pts, SEAM, w);
+function greebles(seed, zones) {
+  let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const out = [];
+  for (const [x0, y0, x1, y1, n] of zones) for (let i = 0; i < n; i++) {
+    const w = .45 + rnd() * 1.1, h = .35 + rnd() * .8;
+    const x = x0 + rnd() * Math.max(0, x1 - x0 - w), y = y0 + rnd() * Math.max(0, y1 - y0 - h);
+    const r = rnd(), c = r < .45 ? P2 : r < .8 ? P3 : TRENCH;
+    out.push(...pair([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], c, c === TRENCH ? -1 : 1));
+  }
+  return out;
+}
+const SENTINEL = {
+  outline: sym([[0,-18.6],[1.4,-17.6],[2.6,-13.4],[3.4,-12.6],[3.4,-4.4],[4.4,-3.4],[4.4,2.4],[5.6,2.4],[8.2,4.4],[8.2,11.4],[7.4,12.4],[7.7,16],[4.3,16],[4.6,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]]),
+  bevel: 1, edge: 1.1,
+  parts: [
+    ...pair([[0,-16.6],[1.6,-14.6],[2.4,-12.6],[0,-12.2]], P2),
+    ...pair([[0,-4.2],[3.9,-4.2],[3.9,12],[0,12]], P1),
+    ...pair([[0,-11.8],[2.9,-11.8],[2.9,-4.8],[0,-4.8]], P2),
+    ...pair([[0,-10.8],[2,-10.8],[2.4,-10.2],[2.4,-7.8],[0,-7.8]], P3),
+    ...pair([[1,-3.4],[3.6,-3.4],[3.6,1.8],[1,1.8]], [.05,.1,.13], -1),
+    ...pair([[4.8,2.9],[5.5,2.9],[7.7,4.6],[7.7,11.2],[4.8,11.2]], P1),
+    ...greebles(71, [[.4,2.6,3.6,11.4,8],[5,5,7.4,10.8,5]]),
+    ...pair([[4.6,12.4],[7.4,12.4],[7.7,16],[4.3,16]], BELL, 0),
+    ...pair([[5,12.9],[7,12.9],[7.25,15.7],[4.75,15.7]], THROAT, -1),
+    ...pair([[0,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]], BELL_D, 0),
+  ],
+  lines: [
+    ...[1.65,2.3,2.95].flatMap(x => both([[x,-3.4],[x,1.8]], MARK, .16)),
+    ...[-2.1,-.8,.5].flatMap(y => both([[1,y],[3.6,y]], MARK, .16)),
+    ...rib(4.8, 7.7, [6.4,8.4]), ...seam([[0,-12.2],[0,-16.6]], .25),
+    {pts: [[-1.8,-10.3],[1.8,-10.3]], c: GLASS, w: .55, dash: [.45,.25]},
+  ],
+  masts: [[0,-5.4,-7.4,1.6]], turrets: [[0,-13.6,.85]], nozzles: [[6,16,1.5],[-6,16,1.5]],
+};
+const CUTTER = {
+  outline: sym([[0,-13.8],[2.2,-12.2],[3.6,-8],[3.6,-4.4],[4.2,-3.8],[4.2,5.6],[3.2,7.4],[3.2,9],[1.9,9],[2.3,12.4],[0,12.4]]),
+  bevel: .85, edge: 1.1,
+  parts: [
+    ...pair([[0,-12.2],[1.8,-11],[2.8,-8],[0,-8]], P2),
+    ...pair([[0,-7.4],[2.9,-7.4],[2.9,-1],[0,-1]], P1),
+    ...pair([[3,-.4],[3.6,-.4],[3.6,5],[3,5]], P2),
+    ...greebles(17, [[.4,-6.8,2.6,-1.6,4],[.4,5.4,2.6,8.4,3]]),
+    ...pair([[0,0],[2,0],[2.4,.6],[2.4,4.6],[0,4.6]], P2),
+    ...pair([[0,.8],[1.4,.8],[1.7,1.3],[1.7,3],[0,3]], P3),
+    ...pair([[0,5.2],[2.8,5.2],[2.8,8.6],[0,8.6]], P1),
+    ...pair([[0,9],[1.9,9],[2.3,12.4],[0,12.4]], BELL, 0),
+    ...pair([[0,9.5],[1.45,9.5],[1.8,12.2],[0,12.2]], THROAT, -1),
+  ],
+  lines: [
+    ...rib(3, 3.6, [.6,1.6,2.6,3.6]), ...seam([[2.9,-7.4],[2.9,-1]]), ...seam([[0,-12.2],[0,-8]], .25),
+    {pts: [[-1,1.3],[1,1.3]], c: GLASS, w: .45, dash: [.4,.2]},
+  ],
+  nozzles: [[0,12.4,1.9]],
+};
+for (const h of [SENTINEL, CUTTER]) h.reach = Math.max(...h.outline.map(([x, y]) => Math.hypot(x, y)));
+
+function poly(ctx, pts) { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); }
+function signedArea(pts) { let a = 0; for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length]; a += x0 * y1 - x1 * y0; } return a >= 0 ? 1 : -1; }
+function edgesOf(pts, skipAxis) {
+  const s = signedArea(pts), out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < .01 || (skipAxis && Math.abs(x0) < .01 && Math.abs(x1) < .01)) continue;
+    const nx = s * (y1 - y0) / len, ny = -s * (x1 - x0) / len;
+    out.push({x0, y0, x1, y1, nx, ny, d: nx * LIGHT[0] + ny * LIGHT[1]});
+  }
+  return out;
+}
+function bevelBand(ctx, pts, b) {
+  for (const e of edgesOf(pts, false)) {
+    const t = Math.pow(clamp(e.d * .5 + .5, 0, 1), 1.6);
+    ctx.beginPath(); ctx.moveTo(e.x0, e.y0); ctx.lineTo(e.x1, e.y1);
+    ctx.lineTo(e.x1 - e.nx * b, e.y1 - e.ny * b); ctx.lineTo(e.x0 - e.nx * b, e.y0 - e.ny * b); ctx.closePath();
+    ctx.fillStyle = rgb(mix(BEV_LO, BEV_HI, t)); ctx.fill();
+  }
+}
+function litEdges(ctx, pts, w, raise) {
+  for (const e of edgesOf(pts, true)) {
+    const d = e.d * raise; if (Math.abs(d) < .15) continue;
+    ctx.beginPath(); ctx.moveTo(e.x0, e.y0); ctx.lineTo(e.x1, e.y1);
+    ctx.strokeStyle = d > 0 ? rgb(EDGE_HI, .2 + .6 * d) : rgb(EDGE_LO, .3 + .6 * -d); ctx.lineWidth = w; ctx.stroke();
+  }
+}
+function drawHull(ctx, hull, x, y, scale, heading, edge, thrust, cloaked) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(heading); ctx.scale(scale, scale); ctx.lineJoin = "miter";
+  if (thrust > 0 && !cloaked) for (const [nx, ny, hw] of hull.nozzles) {
+    const len = 2 + thrust * 9, g = ctx.createLinearGradient(0, ny, 0, ny + len);
+    g.addColorStop(0, rgb([.70,.96,.98], .8)); g.addColorStop(.3, rgb(CYAN, .45)); g.addColorStop(1, rgb(CYAN, 0));
+    ctx.beginPath(); ctx.moveTo(nx - hw, ny); ctx.lineTo(nx + hw, ny); ctx.lineTo(nx + hw * .35, ny + len * .6);
+    ctx.lineTo(nx, ny + len); ctx.lineTo(nx - hw * .35, ny + len * .6); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+  }
+  ctx.globalAlpha = cloaked ? .5 : 1;
+  poly(ctx, hull.outline); ctx.fillStyle = rgb(BASE); ctx.fill();
+  ctx.save(); poly(ctx, hull.outline); ctx.clip();
+  const r = hull.reach, g = ctx.createLinearGradient(r * .45, -r, -r * .45, r);
+  g.addColorStop(0, rgb(mix(DECK, [.22,.38,.44], .4))); g.addColorStop(1, rgb(mix(DECK, [0,0,0], .35)));
+  poly(ctx, hull.outline); ctx.fillStyle = g; ctx.fill();
+  bevelBand(ctx, hull.outline, hull.bevel);
+  for (const p of hull.parts) { poly(ctx, p.pts); ctx.fillStyle = rgb(p.c); ctx.fill(); if (p.raise) litEdges(ctx, p.pts, .26, p.raise); }
+  for (const l of hull.lines) {
+    ctx.beginPath(); l.pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
+    ctx.setLineDash(l.dash || []); ctx.strokeStyle = rgb(l.c); ctx.lineWidth = l.w; ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  for (const [tx, ty, tr] of hull.turrets || []) {
+    ctx.beginPath(); for (const bx of [-.38 * tr, .38 * tr]) { ctx.moveTo(tx + bx, ty - tr * .5); ctx.lineTo(tx + bx, ty - tr * 2.5); }
+    ctx.strokeStyle = rgb(EDGE_HI, .85); ctx.lineWidth = .3 * tr; ctx.stroke();
+    const hp = [[-tr,tr*.7],[-tr,-tr*.15],[-tr*.5,-tr*.75],[tr*.5,-tr*.75],[tr,-tr*.15],[tr,tr*.7]].map(([hx, hy]) => [tx + hx, ty + hy]);
+    poly(ctx, hp); ctx.fillStyle = rgb(P3); ctx.fill(); litEdges(ctx, hp, .26, 1);
+  }
+  for (const [mx, y0, y1, cw] of hull.masts || []) {
+    ctx.beginPath(); ctx.moveTo(mx, y0); ctx.lineTo(mx, y1); ctx.moveTo(mx - cw, y1 + .9); ctx.lineTo(mx + cw, y1 + .9);
+    ctx.strokeStyle = rgb(EDGE_HI, .8); ctx.lineWidth = .3; ctx.stroke();
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+  poly(ctx, hull.outline); ctx.strokeStyle = rgb(edge); ctx.lineWidth = hull.edge / scale;
+  if (cloaked) ctx.setLineDash([2.4 / scale * 2, 1.6 / scale * 2]);
+  ctx.stroke(); ctx.setLineDash([]);
+  ctx.restore();
+}
+
+
+
+// ---- Music simulation (port of map_hud.c zone_band / music_fx_step) -------------
+const NB = 16, GAIN = 1.6, BEAT = 60 / 112;
+function zoneBand(t, i) {
+  const kick = Math.exp(-(t % BEAT) / BEAT * 5);
+  const snare = Math.exp(-((t + BEAT / 2) % BEAT) / BEAT * 7) * (Math.floor(t / BEAT) % 2 ? 1 : .35);
+  const hat = Math.exp(-(t % (BEAT / 4)) / (BEAT / 4) * 9), mel = 6 + 4 * Math.sin(t * .9);
+  const v = .1 + .08 * (1 - i / 15) + .78 * kick * Math.exp(-i / 2.2) + .5 * snare * Math.exp(-(((i - 7) / 3) ** 2)) +
+    .55 * hat * Math.exp(-(((i - 13) / 2.2) ** 2)) + .45 * Math.exp(-(((i - mel) / 1.6) ** 2)) * (.7 + .3 * Math.sin(t * 6.1));
+  return clamp(v, 0, 1);
+}
+const STILL = [.86,.92,.8,.7,.6,.55,.62,.66,.56,.5,.46,.42,.46,.4,.32,.25];
+const fx = {disp: new Array(NB).fill(0), peak: new Array(NB).fill(0), sub: 0, flash: 0, waves: [], beatT: 0, kickAge: 9};
+function step(t, dt) {
+  const bands = []; for (let i = 0; i < NB; i++) bands[i] = zoneBand(t, i);
+  let kick = 0;
+  if (fx.beatT > 0 && Math.floor(t / BEAT) > Math.floor(fx.beatT / BEAT)) kick = Math.floor(t / BEAT) % 4 === 0 ? 1 : .75;
+  fx.beatT = t;
+  const sub = Math.min(1, (bands[0] + bands[1] + bands[2]) / 3 * GAIN);
+  fx.sub = sub > fx.sub ? fx.sub + (sub - fx.sub) * .7 : Math.max(sub, fx.sub - dt / .12 * .5);
+  if (kick) { const k = clamp(kick * GAIN, .3, 1); fx.flash = Math.max(fx.flash, k); fx.waves.push({age: 0, k}); fx.kickAge = 0; }
+  fx.kickAge += dt;
+  fx.flash *= Math.exp(-dt * 10);
+  for (const w of fx.waves) w.age += dt / .85;
+  fx.waves = fx.waves.filter(w => w.age < 1).slice(-6);
+  for (let i = 0; i < NB; i++) {
+    const v = Math.min(1, bands[i] * GAIN);
+    fx.disp[i] = v > fx.disp[i] ? fx.disp[i] + (v - fx.disp[i]) * .6 : Math.max(v, fx.disp[i] - dt * 1.6);
+    fx.peak[i] = Math.max(fx.disp[i], fx.peak[i] - dt * .35);
+  }
+}
+const S = {muted: false, motion: true, turn: false};
+const band = i => S.muted ? .05 : S.motion ? fx.disp[i] : STILL[i];
+const peak = i => S.motion && !S.muted ? fx.peak[i] : band(i);
+// Interpolated band at a fraction 0..1 (lows..highs).
+const bandAt = f => { const x = clamp(f, 0, 1) * (NB - 1), i = Math.floor(x), u = x - i, v0 = band(i), v1 = band(Math.min(NB - 1, i + 1)); return v0 + (v1 - v0) * (.5 - .5 * Math.cos(u * Math.PI)); };
+
+// ---- Scene ------------------------------------------------------------------------
+const CW = 420, CH = 220;
+const SC = 1.3 * 1.6 * 1.3;           // Cutter at Fleet 130%
+const REACH = CUTTER.reach * SC;
+const ZR = 26 * 1.6 * 1.3 * 1.05;      // native ZONE_RADIUS 26 at the fitted scale
+const ship = {x: 120, y: 112, h: -.69, name: "02 Mothership-wm"};
+const wall = $("wall");
+let bgCanvas = null;
+function buildBg() {
+  const W = 1600, H = 842, off = document.createElement("canvas"); off.width = W * DPR; off.height = H * DPR;
+  const o = off.getContext("2d"); o.scale(DPR, DPR);
+  const iw = wall.naturalWidth, ih = wall.naturalHeight;
+  if (!iw) { o.fillStyle = "#0b1820"; o.fillRect(0, 0, W, H); return off; }
+  const sc = Math.max(W / iw, H / ih), dw = iw * sc, dh = ih * sc;
+  o.filter = "blur(6px)"; o.drawImage(wall, (W - dw) / 2 - 24, (H - dh) / 2 - 24, dw + 48, dh + 48); o.filter = "none";
+  o.fillStyle = "rgba(3,8,14,.26)"; o.fillRect(0, 0, W, H);
+  const v = o.createRadialGradient(W * .5, H * .45, H * .25, W * .5, H * .5, W * .62);
+  v.addColorStop(0, "rgba(2,6,10,0)"); v.addColorStop(1, "rgba(2,6,10,.55)"); o.fillStyle = v; o.fillRect(0, 0, W, H);
+  return off;
+}
+
+// ---- Tag ---------------------------------------------------------------------------
+function tagPath(c, x, y, w, h, cut) {
+  c.beginPath(); c.moveTo(x + cut, y); c.lineTo(x + w, y); c.lineTo(x + w, y + h - cut);
+  c.lineTo(x + w - cut, y + h); c.lineTo(x, y + h); c.lineTo(x, y + cut); c.closePath();
+}
+// segs: [{w, fill, seam, draw(x, w, y, h)}]. Returns the tag box.
+function tag(c, x, cy, text, segs = []) {
+  const h = 24, cut = 5, px = 7, y = cy - h / 2;
+  c.font = "15px 'Black Ops One', 'Chakra Petch', sans-serif"; c.textBaseline = "middle";
+  const tw0 = px * 2 + c.measureText(text).width, tw = tw0 + segs.reduce((a, s) => a + s.w, 0);
+  tagPath(c, x, y, tw, h, cut); c.fillStyle = "rgba(6,14,20,.8)"; c.fill();
+  let sx = x + tw0;
+  for (const s of segs) {
+    c.save(); tagPath(c, x, y, tw, h, cut); c.clip(); c.fillStyle = s.fill; c.fillRect(sx, y, s.w, h); c.restore();
+    c.beginPath(); c.moveTo(sx + .5, y + 1); c.lineTo(sx + .5, y + h - 1); c.strokeStyle = s.seam; c.lineWidth = 1; c.stroke();
+    s.draw(sx, s.w, y, h); sx += s.w;
+  }
+  tagPath(c, x, y, tw, h, cut); c.strokeStyle = rgb(SELECTED, .8); c.lineWidth = 1; c.stroke();
+  c.fillStyle = "#eaffff"; c.fillRect(x + .5, y + cut, 2.5, h - cut - .5);
+  c.font = "15px 'Black Ops One', 'Chakra Petch', sans-serif"; c.fillStyle = "#eef7f9"; c.fillText(text, x + px, cy + .5);
+  return {x, y, w: tw, h};
+}
+const unreadSeg = c => ({w: 22, fill: "rgba(150,226,235,.95)", seam: "rgba(205,248,252,.9)", draw: (sx, w, y, h) => {
+  c.font = "600 12px 'Chakra Petch'"; c.textAlign = "center"; c.fillStyle = "#03161c"; c.fillText("1", sx + w / 2 - 1, y + h / 2 + .5); c.textAlign = "left"; }});
+function strike(c, x0, y0, x1, y1) { c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.strokeStyle = "rgba(220,235,240,.9)"; c.lineWidth = 1.5; c.stroke(); }
+
+// ---- Effect pieces -------------------------------------------------------------------
+function plume(c, chevrons) {
+  if (S.muted) return;
+  const len = S.motion ? 3 + 15 * fx.sub + 4 * fx.flash : 7, stern = 12.4;
+  c.save(); c.translate(ship.x, ship.y); c.rotate(ship.h); c.scale(SC / 1.3, SC / 1.3);
+  const g = c.createLinearGradient(0, stern, 0, stern + len);
+  g.addColorStop(0, rgb(CYAN, .85)); g.addColorStop(1, rgb(CYAN, 0));
+  c.beginPath(); c.moveTo(-1.9, stern); c.lineTo(1.9, stern); c.lineTo(1, stern + len * .55); c.lineTo(0, stern + len); c.lineTo(-1, stern + len * .55); c.closePath();
+  c.fillStyle = g; c.fill();
+  if (S.motion && fx.flash > .05) { c.beginPath(); c.moveTo(-.9, stern); c.lineTo(.9, stern); c.lineTo(0, stern + len * .6 * fx.flash); c.closePath(); c.fillStyle = rgb(SELECTED, .95 * fx.flash); c.fill(); }
+  if (chevrons) {
+    c.lineWidth = 1 / 1.6; c.lineCap = "round";
+    for (let i = 0; i < 2; i++) { const d = stern + len * (.45 + .3 * i); c.beginPath(); c.moveTo(-2.2 + i * .5, d - 1.6); c.lineTo(0, d); c.lineTo(2.2 - i * .5, d - 1.6); c.strokeStyle = rgb(GLASS, (.55 - .25 * i) * (.4 + .6 * fx.sub)); c.stroke(); }
+  }
+  c.restore();
+}
+function waves(c, echo, maxR = ZR) {
+  if (S.muted || !S.motion) return;
+  for (const w of fx.waves) {
+    const e = ease3(w.age), r = (REACH * .55 + (maxR - REACH * .55) * e * (.55 + .45 * w.k)), a = w.k * Math.min(1, w.age / .08) * Math.pow(1 - w.age, 1.4) * .9;
+    c.beginPath(); c.arc(ship.x, ship.y, r, 0, TAU); c.strokeStyle = w.age < .25 ? `rgba(168,242,245,${a})` : `rgba(87,212,222,${a})`;
+    c.lineWidth = Math.max(.7, (.8 + 1.8 * w.k) * (1 - w.age) * (echo ? 1.6 : 1)); c.stroke();
+    if (echo && r - 6 > REACH * .55) { c.beginPath(); c.arc(ship.x, ship.y, r - 6, 0, TAU); c.strokeStyle = `rgba(87,212,222,${a * .4})`; c.lineWidth = 1; c.stroke(); }
+  }
+}
+// Hull-relative angle helper: 0 = bow, π = stern.
+const dirOf = a => ship.h - Math.PI / 2 + a;
+
+// ---- Variants ------------------------------------------------------------------------
+const VARIANTS = [
+  {id: "cur", name: "Hiện tại (native)", desc: "Tint tròn, viền dashed trôi, kick wave có echo, plume có chevron, 32 tick tỏa đều + chấm peak. Năm lớp chồng nhau, nhìn như mặt đồng hồ gai.",
+    under(c, t) {
+      c.beginPath(); c.arc(ship.x, ship.y, ZR, 0, TAU); c.fillStyle = rgb([.34,.83,.87], S.muted ? .025 : .03 + .07 * (S.motion ? fx.sub : .5)); c.fill();
+      c.setLineDash([6 * 1.6, 5 * 1.6]); c.lineDashOffset = S.motion && !S.muted ? -t * 6 * 1.6 : 0; c.strokeStyle = rgb([.34,.83,.87], S.muted ? .3 : .42); c.lineWidth = 1.6; c.stroke(); c.setLineDash([]);
+      waves(c, true); plume(c, true);
+      const r0 = REACH * .8 + 3;
+      for (let k = 0; k < 32; k++) {
+        const a = k / 32 * TAU + Math.PI / 2 + ship.h, fromStern = Math.min(k, 32 - k) / 16, b = Math.round(fromStern * (NB - 1)), v = band(b), r1 = r0 + (.8 + 9 * v) * 1.6;
+        c.beginPath(); c.moveTo(ship.x + Math.cos(a) * r0, ship.y + Math.sin(a) * r0); c.lineTo(ship.x + Math.cos(a) * r1, ship.y + Math.sin(a) * r1);
+        c.strokeStyle = v > .75 ? rgb(GLASS, S.muted ? .35 : .92) : rgb([.34,.83,.87], S.muted ? .35 : .85); c.lineWidth = 1.2 * 1.6; c.stroke();
+        if (S.motion && !S.muted) { const rp = r0 + (.8 + 9 * peak(b) + 1.2) * 1.6; c.fillStyle = rgb(GLASS, .7); c.fillRect(ship.x + Math.cos(a) * rp - 1, ship.y + Math.sin(a) * rp - 1, 2, 2); }
+      }
+      if (S.muted) strike(c, ship.x + ZR * .55, ship.y + ZR * .85, ship.x + ZR * .85, ship.y + ZR * .55);
+    },
+    segs: c => [unreadSeg(c)]},
+  {id: "eq", name: "A · EQ trong tag", desc: "Bỏ vòng quanh ship. Spectrum là 8 vạch EQ nhỏ trong một ngăn của tag. Quanh ship chỉ còn plume theo bass và một kick wave mảnh mỗi nhịp.",
+    under(c) { waves(c, false, ZR * .9); plume(c, false); },
+    segs: c => [{w: 40, fill: "rgba(10,34,42,.92)", seam: rgb(CYAN, .45), draw: (sx, w, y, h) => {
+      const n = 8, bw = 2.4, gap = (w - 10 - n * bw) / (n - 1);
+      for (let i = 0; i < n; i++) {
+        const b = Math.round(i / (n - 1) * (NB - 1)), v = band(b), bh = 2 + v * (h - 9), x = sx + 5 + i * (bw + gap), base = y + h - 4;
+        c.fillStyle = v > .75 ? rgb(GLASS) : rgb(CYAN, .9); c.fillRect(x, base - bh, bw, bh);
+        if (S.motion && !S.muted) { c.fillStyle = rgb(GLASS, .8); c.fillRect(x, base - 2 - peak(b) * (h - 9) - 1, bw, 1); }
+      }
+      if (S.muted) strike(c, sx + 5, y + h - 5, sx + w - 5, y + 5);
+    }}, unreadSeg(c)]},
+  {id: "fan", name: "B · Quạt sau đuôi (đã chọn)", desc: "Spectrum chỉ là một quạt 13 vạch phía sau đuôi tàu (bass ở giữa, treble hai bên), đi theo hướng hull như vệt động cơ. Không có vòng tròn, không có viền dashed.",
+    under(c) {
+      waves(c, false, ZR * .9); plume(c, false);
+      if (S.muted) return;
+      const n = 13, spread = 1.05, r0 = REACH * .62;
+      for (let i = 0; i < n; i++) {
+        const u = i / (n - 1) * 2 - 1, f = Math.abs(u), v = bandAt(f), a = dirOf(Math.PI + u * spread);
+        const len = 2 + v * 15, w = 2.2 - f * .8, ca = Math.cos(a), sa = Math.sin(a);
+        c.beginPath(); c.moveTo(ship.x + ca * r0, ship.y + sa * r0); c.lineTo(ship.x + ca * (r0 + len), ship.y + sa * (r0 + len));
+        c.strokeStyle = rgb(v > .75 ? GLASS : CYAN, .35 + .55 * v); c.lineWidth = w; c.lineCap = "butt"; c.stroke();
+      }
+    },
+    segs: c => [unreadSeg(c)]},
+  {id: "wave", name: "C · Vòng sóng", desc: "Thay 32 tick bằng một đường cong khép kín, phồng ra theo spectrum (bass ở đuôi, treble ở mũi). Mỗi kick làm đường sáng lên một nhịp. Chỉ một nét, không có kick wave riêng.",
+    under(c) {
+      plume(c, false);
+      const r0 = REACH * .82, n = 96;
+      c.beginPath();
+      for (let j = 0; j <= n; j++) {
+        const a = j / n * TAU, fromStern = Math.abs(((a / TAU) % 1) * 2 - 1); // 0 at stern … 1 at bow
+        const v = S.muted ? .05 : bandAt(1 - fromStern), r = r0 + 2 + v * 13;
+        const d = dirOf(Math.PI + a), x = ship.x + Math.cos(d) * r, y = ship.y + Math.sin(d) * r;
+        j ? c.lineTo(x, y) : c.moveTo(x, y);
+      }
+      c.closePath();
+      const fl = S.motion && !S.muted ? fx.flash : 0;
+      c.fillStyle = rgb(CYAN, .07 + .06 * fl); c.fill();
+      c.strokeStyle = rgb(mix(CYAN, SELECTED, fl), S.muted ? .35 : .65 + .3 * fl); c.lineWidth = 1.2 + fl * .8; c.lineJoin = "round"; c.stroke();
+      if (S.muted) strike(c, ship.x + ZR * .5, ship.y + ZR * .8, ship.x + ZR * .8, ship.y + ZR * .5);
+    },
+    segs: c => [unreadSeg(c)]},
+  {id: "min", name: "D · Tối giản", desc: "Không vẽ spectrum. Chỉ có plume theo bass, kick wave mảnh, và một ngăn ♪ tĩnh trong tag để báo Node đang phát nhạc (gạch khi mute).",
+    under(c) { waves(c, false, ZR * .9); plume(c, false); },
+    segs: c => [{w: 24, fill: "rgba(10,34,42,.92)", seam: rgb(CYAN, .45), draw: (sx, w, y, h) => {
+      c.font = "600 14px 'Chakra Petch', sans-serif"; c.textAlign = "center"; c.fillStyle = S.muted ? "rgba(200,220,228,.55)" : rgb(GLASS); c.fillText("♪", sx + w / 2, y + h / 2 + 1); c.textAlign = "left";
+      if (S.muted) strike(c, sx + 5, y + h - 5, sx + w - 5, y + 5);
+    }}, unreadSeg(c)]},
+];
+
+// ---- Cards ---------------------------------------------------------------------------
+const grid = $("grid");
+for (const v of VARIANTS) {
+  const card = document.createElement("div"); card.className = "card";
+  card.innerHTML = `<canvas></canvas><h3>${v.name}</h3><p>${v.desc}</p>`;
+  grid.appendChild(card);
+  v.canvas = card.querySelector("canvas"); v.canvas.width = CW * DPR; v.canvas.height = CH * DPR; v.ctx = v.canvas.getContext("2d");
+}
+function renderCard(v, t) {
+  const c = v.ctx; c.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (!bgCanvas) bgCanvas = buildBg();
+  c.drawImage(bgCanvas, 440 * DPR, 360 * DPR, CW * DPR, CH * DPR, 0, 0, CW, CH);
+  // Measure the tag first so effects keep 3 px clear of it (native rule).
+  const segs = v.segs(c), tx = ship.x + REACH + 9;
+  c.font = "15px 'Black Ops One', 'Chakra Petch', sans-serif";
+  const tw = 14 + c.measureText(ship.name).width + segs.reduce((a, s) => a + s.w, 0);
+  c.save(); c.beginPath(); c.rect(0, 0, CW, CH); c.rect(tx - 3, ship.y - 15, tw + 6, 30); c.clip("evenodd");
+  v.under(c, t);
+  c.restore();
+  drawHull(c, CUTTER, ship.x, ship.y, SC, ship.h, SELECTED, 0, false);
+  tag(c, tx, ship.y, ship.name, segs);
+}
+let last = performance.now() / 1000, simT = 1;
+function loop() {
+  const now = performance.now() / 1000, dt = Math.min(.05, now - last); last = now;
+  if (S.motion) { simT += dt; step(simT, dt); }
+  if (S.turn && S.motion) ship.h = -.69 + Math.sin(simT * .35) * 1.4;
+  for (const v of VARIANTS) renderCard(v, simT);
+  requestAnimationFrame(loop);
+}
+
+// ---- Controls --------------------------------------------------------------------------
+const kn = $("knobs");
+for (const [key, label, opts] of [["muted", "Âm thanh", [[false, "Đang phát"], [true, "Mute"]]], ["motion", "Motion", [[true, "On"], [false, "Off"]]], ["turn", "Xoay hull", [[false, "Tắt"], [true, "Bật"]]]]) {
+  const g = document.createElement("span"); g.className = "seg"; g.innerHTML = `<b>${label}</b>`;
+  for (const [v, t] of opts) {
+    const b = document.createElement("button"); b.textContent = t; b.dataset.key = key; b.dataset.val = String(v);
+    b.onclick = () => { S[key] = v; if (key === "turn" && !v) ship.h = -.69; sync(); }; g.appendChild(b);
+  }
+  kn.appendChild(g);
+}
+function sync() { for (const b of kn.querySelectorAll("button")) b.setAttribute("aria-pressed", String(S[b.dataset.key]) === b.dataset.val); }
+wall.addEventListener("load", () => { bgCanvas = null; });
+sync();
+for (let i = 0; i < 40; i++) { simT += 1 / 60; step(simT, 1 / 60); }
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

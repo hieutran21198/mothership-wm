@@ -12,12 +12,13 @@
 #define DRIFT_BRAKE 42.0
 #define DRIFT_TURN 2.6
 #define DRIFT_GRAB_BRAKE .15
+#define DRIFT_DOCK_SECONDS .45
 enum { DRIFT_CANDIDATES=16 };
 
 struct ship {
 	char *name;
 	enum map_drift_phase phase;
-	double x,y,vx,vy,heading;
+	double x,y,vx,vy,heading,dock_speed;
 	double tx,ty,speed,leg; // waypoint, leg cruise speed and seconds left
 	double boost;           // music multiplier on the cruise, 1 for none
 	double t;               // summon/dismiss progress
@@ -33,6 +34,10 @@ static GRand *rng;
 static struct map_drift_area last_area;
 static gboolean have_area;
 static double grab_brake_left=DRIFT_GRAB_BRAKE;
+static gboolean docked;
+static double flight=1;
+
+static double flight_ease(void) { return flight*flight*(3-2*flight); }
 
 static void ship_free(gpointer data) {
 	struct ship *s=data;
@@ -63,7 +68,35 @@ void map_drift_clear(void) {
 	if(ships) g_ptr_array_set_size(ships,0);
 	have_area=FALSE;
 	grab_brake_left=DRIFT_GRAB_BRAKE;
+	docked=FALSE;flight=1;
 }
+
+void map_drift_remove(const char *name) {
+	struct ship *s=find(name);
+	if(s) g_ptr_array_remove(ships,s);
+}
+
+void map_drift_set_docked(gboolean value,gboolean animate) {
+	if(!animate) flight=value?0:1;
+	if(docked==value) return;
+	docked=value;
+	if(!docked) return;
+	for(guint i=0;ships && i<ships->len;) {
+		struct ship *s=g_ptr_array_index(ships,i);
+		if(s->phase==DRIFT_RETURN || (s->phase==DRIFT_RELEASE && s->jump && isnan(s->tx))) {
+			g_ptr_array_remove_index(ships,i);
+			continue;
+		}
+		s->dock_speed=hypot(s->vx,s->vy);
+		s->phase=DRIFT_CRUISE;
+		s->vx=s->vy=0;
+		s->t=0;
+		i++;
+	}
+}
+
+gboolean map_drift_settling(void) { return docked && flight>0; }
+double map_drift_engine_level(void) { return flight_ease(); }
 
 gboolean map_drift_known(const char *name) { return find(name)!=NULL; }
 
@@ -120,7 +153,11 @@ struct map_drift_return_frame map_drift_return_frame(double progress) {
 gboolean map_drift_pose(const char *name,struct map_drift_pose *pose) {
 	struct ship *s=find(name);
 	if(!s) return FALSE;
-	*pose=(struct map_drift_pose){s->x,s->y,s->heading,1,1,1,hypot(s->vx,s->vy),s->t,s->phase,
+	double ease=flight_ease();
+	double speed=hypot(s->vx,s->vy);
+	if(docked) speed=s->dock_speed*ease;
+	else if(flight<1) speed=MAX(speed,s->dock_speed*ease*(1-ease));
+	*pose=(struct map_drift_pose){s->x,s->y,s->heading*ease,1,1,1,speed,s->t,s->phase,
 		.streak=-1,.pulse=-1};
 	gboolean placed=!isnan(s->tx);
 	if(s->phase==DRIFT_RELEASE) {
@@ -228,6 +265,35 @@ static void remap(struct map_drift_area a) {
 	}
 }
 
+static void update_area(struct map_drift_area area) {
+	if(have_area && (area.x!=last_area.x || area.y!=last_area.y ||
+			area.width!=last_area.width || area.height!=last_area.height)) remap(area);
+	last_area=area;
+	have_area=TRUE;
+}
+
+void map_drift_fit(struct map_drift_area area) {
+	update_area(area);
+	for(guint i=0;ships && i<ships->len;i++) {
+		struct ship *s=g_ptr_array_index(ships,i);
+		if(s->phase!=DRIFT_CRUISE) continue;
+		double x0,x1,y0,y1;
+		bounds(s,area,&x0,&x1,&y0,&y1);
+		s->x=CLAMP(s->x,x0,x1);
+		s->y=CLAMP(s->y,y0,y1);
+	}
+}
+
+void map_drift_place_free(const char *name,struct map_drift_area area) {
+	struct ship *s=find(name);
+	if(!s) return;
+	pick_target(s,area,1,NULL,0);
+	s->x=s->tx;
+	s->y=s->ty;
+	s->tx=s->ty=NAN;
+	s->leg=0;
+}
+
 static void cruise(struct ship *s,struct map_drift_area a,double dt,double speed_scale,gboolean held,
 		const struct map_drift_area *avoid,guint avoid_count) {
 	double x0,x1,y0,y1,ax=0,ay=0;
@@ -310,9 +376,15 @@ static void bend_around(struct ship *s) {
 void map_drift_step(struct map_drift_area area,double dt,double speed_scale,
 		const char *held,gboolean window_grab,const struct map_drift_area *avoid,guint avoid_count) {
 	if(!ships || dt<=0) return;
-	if(have_area && (area.x!=last_area.x || area.y!=last_area.y ||
-			area.width!=last_area.width || area.height!=last_area.height)) remap(area);
-	last_area=area;have_area=TRUE;
+	if(docked) {
+		flight=MAX(0,flight-dt/DRIFT_DOCK_SECONDS);
+		return;
+	}
+	update_area(area);
+	if(flight<1) {
+		flight=MIN(1,flight+dt/DRIFT_DOCK_SECONDS);
+		dt*=flight_ease();
+	}
 	if(!window_grab) grab_brake_left=DRIFT_GRAB_BRAKE;
 	double brake_dt=MIN(dt,grab_brake_left);
 	double brake_scale=grab_brake_left>0?1-brake_dt/grab_brake_left:0;

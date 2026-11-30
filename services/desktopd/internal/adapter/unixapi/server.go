@@ -37,6 +37,7 @@ type wmPeer struct {
 	shortcuts     bool
 	windowFocus   bool
 	homeMarkers   bool
+	trackLaunch   bool
 	done          chan struct{}
 	applied       chan struct{}
 	pending       uint64
@@ -156,11 +157,12 @@ func (d *desktop) event(w *wmPeer, a []string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if !w.ready {
-		if len(a) != 1 || (a[0] != "ready" && a[0] != "ready_home" && a[0] != "ready_views" && a[0] != "ready_handoff" && a[0] != "ready_default_node" && a[0] != "ready_return_inbox" && a[0] != "ready_shortcuts" && a[0] != "ready_node_parity" && a[0] != "ready_window_focus" && a[0] != "ready_home_markers") {
+		if len(a) != 1 || (a[0] != "ready" && a[0] != "ready_home" && a[0] != "ready_views" && a[0] != "ready_handoff" && a[0] != "ready_default_node" && a[0] != "ready_return_inbox" && a[0] != "ready_shortcuts" && a[0] != "ready_node_parity" && a[0] != "ready_window_focus" && a[0] != "ready_home_markers" && a[0] != "ready_launch_tracking") {
 			return false
 		}
 		// WM registers before serving any Wayland clients: its initial snapshot is empty.
-		w.homeMarkers = a[0] == "ready_home_markers"
+		w.trackLaunch = a[0] == "ready_launch_tracking"
+		w.homeMarkers = w.trackLaunch || a[0] == "ready_home_markers"
 		w.windowFocus = w.homeMarkers || a[0] == "ready_window_focus"
 		w.defaultLayout = w.windowFocus || a[0] == "ready_node_parity"
 		w.shortcuts = w.defaultLayout || a[0] == "ready_shortcuts"
@@ -184,7 +186,8 @@ func (d *desktop) event(w *wmPeer, a []string) bool {
 		}
 		return w.ready
 	}
-	if len(a) != 2 && !(len(a) == 3 && (a[0] == "app" || a[0] == "new")) {
+	if len(a) != 2 && !(len(a) == 3 && (a[0] == "app" || a[0] == "new")) &&
+		!(w.trackLaunch && len(a) == 4 && a[0] == "new") {
 		return false
 	}
 	id, err := strconv.ParseUint(a[1], 10, 64)
@@ -217,14 +220,21 @@ func (d *desktop) event(w *wmPeer, a []string) bool {
 		return d.service.WindowAppID(w.session, id, appID)
 	case "new":
 		pid := 0
-		if len(a) == 3 {
+		token := ""
+		if len(a) >= 3 {
 			value, err := strconv.ParseInt(a[2], 10, 32)
 			if err != nil || value <= 0 {
 				return false
 			}
 			pid = int(value)
 		}
-		return d.service.WindowAddedWithPID(w.session, id, pid)
+		if len(a) == 4 {
+			token = a[3]
+			if !validSession(token) {
+				return false
+			}
+		}
+		return d.service.WindowAddedWithProcess(w.session, id, pid, token)
 	case "map", "unmap":
 		return d.service.WindowMapping(w.session, id, a[0] == "map")
 	case "idle":
@@ -236,6 +246,23 @@ func (d *desktop) event(w *wmPeer, a []string) bool {
 		return d.service.WindowClosed(w.session, id)
 	}
 	return false
+}
+
+func (d *desktop) trackLaunch(b domainipc.TrackLaunchBody) error {
+	d.controlMu.Lock()
+	defer d.controlMu.Unlock()
+	d.mu.Lock()
+	w := d.wm
+	if w == nil || !w.ready || !w.trackLaunch || w.session.ID != b.Session {
+		d.mu.Unlock()
+		return errors.New("WM launch tracking is unavailable for this session")
+	}
+	ack := d.beginApply(w, nil)
+	d.mu.Unlock()
+	if !d.awaitApply(w, ack, fmt.Sprintf("track_launch %d %s", ack.serial, b.Token)) {
+		return errOutcomeUnknown
+	}
+	return nil
 }
 
 func validAppID(s string) bool {
@@ -268,6 +295,20 @@ func validSession(id string) bool {
 	}
 	_, err := hex.DecodeString(id)
 	return err == nil
+}
+
+func (d *desktop) renameNode(from, to string) error {
+	d.controlMu.Lock()
+	defer d.controlMu.Unlock()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.service.RenameNode(from, to); err != nil {
+		return err
+	}
+	if d.prepared != nil && d.prepared.name == from {
+		d.prepared = nil
+	}
+	return nil
 }
 
 func (d *desktop) deleteNode(name string, force bool) error {
@@ -309,6 +350,17 @@ func (d *desktop) assign(b domainipc.AssignBody) error {
 	d.controlMu.Lock()
 	defer d.controlMu.Unlock()
 	d.mu.Lock()
+	// Placement may race an explicit move from another client.
+	if b.IfUnassigned && !b.FromHome {
+		node, err := d.service.WindowDomain(b.Session, b.WindowID)
+		if err != nil || node != "" {
+			d.mu.Unlock()
+			if err == nil && node != b.Domain {
+				return errors.New("Window already belongs to another Node")
+			}
+			return err
+		}
+	}
 	assign := d.service.Assign
 	if b.FromHome {
 		assign = d.service.AssignFromHome

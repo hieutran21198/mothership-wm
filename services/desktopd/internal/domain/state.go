@@ -83,23 +83,14 @@ type Session struct {
 }
 
 type Window struct {
+	LaunchToken        string
 	ID, Epoch          uint64
 	Domain, AppID      string
 	Mapped, HomeMarker bool
 	PID                int
 }
 
-func ValidName(s string) bool {
-	if len(s) == 0 || len(s) > 32 {
-		return false
-	}
-	for _, b := range []byte(s) {
-		if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-') {
-			return false
-		}
-	}
-	return true
-}
+func ValidName(s string) bool { return domainipc.ValidNodeName(s) }
 
 func ValidDescription(s string) bool {
 	if len(s) > 160 || !utf8.ValidString(s) {
@@ -165,17 +156,27 @@ func (s *State) Names() []string {
 
 func (s *Session) Get(id uint64) Window { return s.windows[id] }
 
+// RenameDomain updates membership labels without changing the assignment epochs.
+func (s *Session) RenameDomain(from, to string) {
+	for id, w := range s.windows {
+		if w.Domain == from {
+			w.Domain = to
+			s.windows[id] = w
+		}
+	}
+}
+
 func NewSession(id string) *Session {
 	return &Session{ID: id, windows: make(map[uint64]Window)}
 }
 
-func (s *Session) Add(id uint64) bool { return s.AddProcess(id, 0) }
+func (s *Session) Add(id uint64) bool { return s.AddProcess(id, 0, "") }
 
-func (s *Session) AddProcess(id uint64, pid int) bool {
+func (s *Session) AddProcess(id uint64, pid int, launchToken string) bool {
 	if _, exists := s.windows[id]; exists || id == 0 {
 		return false
 	}
-	s.windows[id] = Window{ID: id, PID: pid}
+	s.windows[id] = Window{ID: id, PID: pid, LaunchToken: launchToken}
 	return true
 }
 

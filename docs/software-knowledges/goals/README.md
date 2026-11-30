@@ -49,6 +49,17 @@ Design approved 2026-11-28, implemented, awaiting native acceptance:
 
 - [Control media playback from the Panel](control-media-playback.md).
 
+Design approved 2026-11-30, not implemented. See the
+[Panel additions preview](../system/panel-additions-preview.html):
+
+- [See when an app captures the microphone, camera or screen](show-privacy-lamp.md).
+- [Notice which window in a Node needs attention](notice-window-attention.md).
+- [See and switch the input method from the Panel](switch-input-method.md).
+- [Open boards from the Home readouts](open-readout-boards.md).
+- [Replace the Panel in a running session](replace-panel-live.md).
+
+Parked 2026-11-30: [Drop dragged data into any window](drop-into-any-window.md).
+
 ## Template
 
 ```markdown

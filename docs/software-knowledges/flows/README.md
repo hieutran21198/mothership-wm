@@ -51,6 +51,18 @@ Design approved 2026-11-28, implemented, awaiting native acceptance:
 
 - [Use Now Playing in the Panel](control-media-playback.md).
 
+Design approved 2026-11-30, not implemented. See the
+[Panel additions preview](../system/panel-additions-preview.html):
+
+- [Show the privacy lamp](show-privacy-lamp.md).
+- [Mark windows that need attention in the preview lane](mark-window-attention.md).
+- [Act on a window from its preview card](use-preview-card-actions.md).
+- [Switch the input method from the Panel](switch-input-method-from-panel.md).
+- [Open boards from the Home readouts](open-readout-boards.md).
+- [Replace the Panel live](replace-panel-live.md).
+
+Parked 2026-11-30: [Time a silent run](time-silent-running.md), [Drop onto a preview card](drop-onto-preview-card.md).
+
 ## Template
 
 ```markdown

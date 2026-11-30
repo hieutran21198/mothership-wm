@@ -37,6 +37,6 @@ static inline void map_relay_advance(struct map_relay_motion *m,gint64 now) {
 	}
 }
 
-void map_relay_draw(GtkSnapshot *,double hx,double hy,double tx,double ty,double first,double last,
+void map_relay_draw(GtkSnapshot *,double hx,double hy,double tx,double ty,double first,double last,double scale,
 		const struct map_relay_motion *);
 #endif

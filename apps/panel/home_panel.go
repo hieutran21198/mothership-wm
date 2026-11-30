@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -356,13 +357,13 @@ func runHomeCommand(ctx context.Context, executable string, args ...string) (str
 	return strings.TrimSpace(string(data)), err
 }
 
-func lockHost(ctx context.Context, session string, uid int, cmd homeCommand) string {
+func lockHost(ctx context.Context, session string, uid int, cmd homeCommand) (string, error) {
 	if session == "" {
 		session = "self"
 	}
 	// Reject option-like strings and do not find or guess a different session.
 	if session[0] == '-' || strings.ContainsAny(session, "/\\ \t\n") {
-		return "Lock unavailable: invalid host session."
+		return "", errors.New("Lock unavailable: invalid host session.")
 	}
 	read := func() map[string]string {
 		out, err := cmd(ctx, "loginctl", "show-session", session, "-p", "User", "-p", "Type", "-p", "Remote", "-p", "Active", "-p", "LockedHint")
@@ -378,44 +379,24 @@ func lockHost(ctx context.Context, session string, uid int, cmd homeCommand) str
 	}
 	p := read()
 	if p["User"] != strconv.Itoa(uid) || p["Type"] != "wayland" || p["Remote"] != "no" || p["Active"] != "yes" {
-		return "Lock unavailable: no active local Wayland login for this shell."
+		return "", errors.New("Lock unavailable: no active local Wayland login for this shell.")
 	}
 	if p["LockedHint"] == "yes" {
-		return "Host session is already locked."
+		return "Host session is already locked.", nil
 	}
 	if _, err := cmd(ctx, "loginctl", "lock-session", session); err != nil {
-		return "Host lock request failed."
+		return "", errors.New("Host lock request failed.")
 	}
 	ticker := time.NewTicker(120 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		if read()["LockedHint"] == "yes" {
-			return "Host session locked."
+			return "Host session locked.", nil
 		}
 		select {
 		case <-ctx.Done():
-			return "Host lock requested; confirmation unavailable."
+			return "", errors.New("Host lock requested; confirmation unavailable.")
 		case <-ticker.C:
 		}
 	}
-}
-
-func audioStatus(ctx context.Context, cmd homeCommand) string {
-	out, err := cmd(ctx, "wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@")
-	if err != nil {
-		return "Audio unavailable: no PipeWire output or wpctl."
-	}
-	f := strings.Fields(out)
-	if len(f) < 2 || f[0] != "Volume:" {
-		return "Audio level unavailable."
-	}
-	level, err := strconv.ParseFloat(f[1], 64)
-	if err != nil || level < 0 || level > 10 {
-		return "Audio level unavailable."
-	}
-	suffix := ""
-	if strings.Contains(out, "[MUTED]") {
-		suffix = " · Muted"
-	}
-	return fmt.Sprintf("Default output · %.0f%%%s", level*100, suffix)
 }

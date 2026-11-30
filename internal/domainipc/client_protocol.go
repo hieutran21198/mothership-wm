@@ -12,9 +12,12 @@ const (
 	SnapshotMethod      = "snapshot"
 	SubscribeMethod     = "subscribe"
 	CreateMethod        = "create"
+	RenameMethod        = "rename"
 	DeleteMethod        = "delete"
+	DomainRenamedEvent  = "domain.renamed"
 	DomainDeletedEvent  = "domain.deleted"
 	AssignMethod        = "assign"
+	TrackLaunchMethod   = "launch.track"
 	UnassignMethod      = "unassign"
 	FocusMethod         = "focus"
 	FocusWindowMethod   = "focus.window"
@@ -101,6 +104,11 @@ type CreateBody struct {
 	Description string `json:"description,omitempty"`
 }
 
+type RenameBody struct {
+	Domain string `json:"domain"`
+	Name   string `json:"name"`
+}
+
 type DeleteBody struct {
 	Domain string `json:"domain"`
 	Force  bool   `json:"force,omitempty"`
@@ -139,16 +147,22 @@ func IsFlow(mode string) bool {
 }
 
 type AssignBody struct {
-	Session  string `json:"session"`
-	WindowID uint64 `json:"window_id"`
-	Domain   string `json:"domain"`
-	FromHome bool   `json:"from_home,omitempty"`
+	Session      string `json:"session"`
+	WindowID     uint64 `json:"window_id"`
+	Domain       string `json:"domain"`
+	FromHome     bool   `json:"from_home,omitempty"`
+	IfUnassigned bool   `json:"if_unassigned,omitempty"`
 }
 
 // WindowRef names one live window in the current WM session.
 type WindowRef struct {
 	Session  string `json:"session"`
 	WindowID uint64 `json:"window_id"`
+}
+
+type TrackLaunchBody struct {
+	Session string `json:"session"`
+	Token   string `json:"token"`
 }
 
 type Selection struct {
@@ -160,12 +174,13 @@ type Selection struct {
 }
 
 type Window struct {
-	ID         uint64 `json:"id"`
-	Domain     string `json:"domain,omitempty"`
-	Mapped     bool   `json:"mapped"`
-	AppID      string `json:"app_id,omitempty"`
-	PID        int    `json:"pid,omitempty"`
-	HomeMarker bool   `json:"home_marker,omitempty"`
+	ID          uint64 `json:"id"`
+	Domain      string `json:"domain,omitempty"`
+	Mapped      bool   `json:"mapped"`
+	AppID       string `json:"app_id,omitempty"`
+	PID         int    `json:"pid,omitempty"`
+	HomeMarker  bool   `json:"home_marker,omitempty"`
+	LaunchToken string `json:"launch_token,omitempty"`
 }
 
 type Snapshot struct {

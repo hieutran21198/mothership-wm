@@ -37,7 +37,7 @@ GPtrArray *bt_nearby(int *unnamed);
 GPtrArray *bt_unnamed(void);
 gboolean bt_scanning(void);
 int bt_scan_seconds_left(void);
-void bt_set_power(gboolean on);
+gboolean bt_set_power(gboolean on);
 void bt_scan(gboolean on);
 void bt_connect(const char *path,gboolean on);
 void bt_cancel(const char *path);

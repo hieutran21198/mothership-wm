@@ -45,6 +45,12 @@ struct map_drift_pose {
 };
 
 void map_drift_clear(void);
+void map_drift_set_docked(gboolean docked,gboolean animate);
+gboolean map_drift_settling(void);
+double map_drift_engine_level(void);
+void map_drift_fit(struct map_drift_area area);
+void map_drift_place_free(const char *name,struct map_drift_area area);
+void map_drift_remove(const char *name);
 gboolean map_drift_known(const char *name);
 void map_drift_place(const char *name,double x,double y);
 void map_drift_release(const char *name);

@@ -82,6 +82,9 @@ static int output_height,board_left,board_bottom;
 static GArray *sinks,*sources;
 static char *sound_error,*row_error_name,*row_error;
 static gboolean sound_known;
+// The privacy watch's note beside Input: apps in use, or why it cannot run.
+static char *capture_line;
+static gboolean capture_in_use;
 static char *pending[2];
 static guint pending_timer[2];
 static int local_level[2]={-1,-1};
@@ -726,6 +729,11 @@ static void draw_sound(cairo_t *cr) {
 		double label=set?r.in_label:r.out_label,rows=set?r.in_rows:r.out_rows,mark=label;
 		ship(cr,cx+10,mark,.14);
 		text(cr,set?"INPUT":"OUTPUT",cx+GUT,label,0,10,PANGO_WEIGHT_SEMIBOLD,0x9fb3c0,1,0,FALSE);
+		if(set && capture_line) {
+			double max=cw-GUT-70,tw=MIN(max,text(cr,capture_line,cx+cw,label,max,10,PANGO_WEIGHT_SEMIBOLD,
+				capture_in_use?0xe3a857:0x9fb3c0,1,1,FALSE));
+			if(capture_in_use) {cairo_arc(cr,cx+cw-tw-8,label,3,0,2*G_PI);rgba(cr,0xe3a857,1);cairo_fill(cr);}
+		}
 		struct snd *d=snd_default(a);
 		int di=d?snd_index(a,d->name):-1;
 		gboolean waiting=pending[set]!=NULL;
@@ -1134,10 +1142,11 @@ static void choose_device(int set,int i) {
 	panelSystemsSound(set?OP_SOURCE:OP_SINK,s->name,0);
 	redraw();
 }
-static void toggle_mute(int set) {
+gboolean systems_board_toggle_sound_mute(gboolean set) {
 	struct snd *d=snd_default(set?sources:sinks);
-	if(!d) return;
+	if(!d) return FALSE;
 	panelSystemsSound(set?OP_SOURCE_MUTE:OP_SINK_MUTE,d->name,!d->muted);
+	return TRUE;
 }
 static gboolean commit_level(gpointer data) {
 	int set=GPOINTER_TO_INT(data);
@@ -1146,13 +1155,14 @@ static gboolean commit_level(gpointer data) {
 	if(d && local_level[set]>=0) panelSystemsSound(set?OP_SOURCE_VOLUME:OP_SINK_VOLUME,d->name,local_level[set]);
 	return G_SOURCE_REMOVE;
 }
-static void set_level(int set,int value) {
+gboolean systems_board_set_volume(gboolean set,int value) {
 	struct snd *d=snd_default(set?sources:sinks);
-	if(!d) return;
+	if(!d) return FALSE;
 	local_level[set]=CLAMP(value,0,100);
 	level_hold[set]=g_get_monotonic_time()+600*1000;
 	if(!level_commit[set]) level_commit[set]=g_timeout_add(120,commit_level,GINT_TO_POINTER(set));
 	redraw();
+	return TRUE;
 }
 
 /* ---------- sound post ---------- */
@@ -1214,6 +1224,12 @@ static gboolean apply_sound(gpointer data) {
 	resize();
 	redraw();
 	return G_SOURCE_REMOVE;
+}
+void systems_board_capture(const char *line) {
+	g_clear_pointer(&capture_line,g_free);
+	capture_in_use=line && g_str_has_prefix(line,"In use");
+	if(line && *line) capture_line=g_strdup(line);
+	if(canvas) gtk_widget_queue_draw(canvas);
 }
 void systems_board_sound_post(const char *t) {
 	g_idle_add_full(G_PRIORITY_DEFAULT,apply_sound,g_strdup(t?t:""),g_free);
@@ -1414,6 +1430,8 @@ static void set_module(int m) {
 	redraw();
 	gtk_accessible_update_property(GTK_ACCESSIBLE(canvas),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
 		module==SYSTEMS_SOUND?"Sound devices":module==SYSTEMS_NETWORK?"Wi-Fi networks":"Bluetooth devices",-1);
+	// The Home NET readout shows on while the board shows Network.
+	if(on_region) on_region();
 }
 static void activate(int kind,int index) {
 	switch(kind) {
@@ -1421,8 +1439,8 @@ static void activate(int kind,int index) {
 	case IT_MODULE: set_module(index);break;
 	case IT_SINK: choose_device(0,index);break;
 	case IT_SOURCE: choose_device(1,index);break;
-	case IT_OUT_MUTE: case IT_OUT_LEVEL: toggle_mute(0);break;
-	case IT_IN_MUTE: case IT_IN_LEVEL: toggle_mute(1);break;
+	case IT_OUT_MUTE: case IT_OUT_LEVEL: systems_board_toggle_sound_mute(FALSE);break;
+	case IT_IN_MUTE: case IT_IN_LEVEL: systems_board_toggle_sound_mute(TRUE);break;
 	case IT_POWER: {
 		enum bt_state st=bt_state(NULL);
 		bt_set_power(index==2?st!=BT_ON:index==1);
@@ -1514,11 +1532,11 @@ static void drag_begin(GtkGestureDrag *g,double x,double y,gpointer data) {
 	drag_level=it->kind==IT_IN_LEVEL;
 	focus_kind=it->kind;focus_index=0;
 	drag_x0=x;
-	set_level(drag_level,(int)lround(level_value(x)));
+	systems_board_set_volume(drag_level,(int)lround(level_value(x)));
 }
 static void drag_update(GtkGestureDrag *g,double dx,double dy,gpointer data) {
 	(void)g;(void)dy;(void)data;
-	if(drag_level>=0) set_level(drag_level,(int)lround(level_value(drag_x0+dx)));
+	if(drag_level>=0) systems_board_set_volume(drag_level,(int)lround(level_value(drag_x0+dx)));
 }
 static void drag_end(GtkGestureDrag *g,double dx,double dy,gpointer data) {
 	(void)g;(void)dx;(void)dy;(void)data;
@@ -1589,7 +1607,7 @@ static gboolean key(GtkEventControllerKey *k,guint keyval,guint code,GdkModifier
 			int set=focus_kind==IT_IN_LEVEL;
 			struct snd *d=snd_default(set?sources:sinks);
 			int base=local_level[set]>=0?local_level[set]:d?d->percent:0;
-			set_level(set,(base/5+(dir>0?1:(base%5?0:-1)))*5);
+			systems_board_set_volume(set,(base/5+(dir>0?1:(base%5?0:-1)))*5);
 		} else if(focus_kind==IT_POWER) bt_set_power(dir>0);
 		else if(focus_kind==IT_WPOWER) wifi_set_enabled(dir>0);
 		return TRUE;
@@ -1598,7 +1616,7 @@ static gboolean key(GtkEventControllerKey *k,guint keyval,guint code,GdkModifier
 		if(focus_kind) activate(focus_kind,focus_index);
 		return TRUE;
 	case GDK_KEY_space:
-		if(module==SYSTEMS_SOUND) toggle_mute(focus_kind==IT_SOURCE || focus_kind==IT_IN_LEVEL);
+		if(module==SYSTEMS_SOUND) systems_board_toggle_sound_mute(focus_kind==IT_SOURCE || focus_kind==IT_IN_LEVEL);
 		else if(focus_kind) activate(focus_kind,focus_index);
 		return TRUE;
 	case GDK_KEY_BackSpace:
@@ -1675,6 +1693,7 @@ void systems_board_init(GtkOverlay *root,void (*region)(void)) {
 }
 GtkWidget *systems_board_widget(void) {return pane;}
 gboolean systems_board_visible(void) {return pane && open;}
+enum systems_module systems_board_module(void) {return module;}
 
 void systems_board_open(enum systems_module m) {
 	if(!pane) return;
@@ -1774,4 +1793,3 @@ void systems_board_open_network(const char *key) {
 	glows_snap();
 	redraw();
 }
-void systems_board_toggle_mute(void) {toggle_mute(0);}

@@ -1,6 +1,7 @@
 //go:build linux && cgo && panel
 
 #include "map-guide.h"
+#include "map-tag.h"
 #include "shell-type.h"
 #include <math.h>
 
@@ -43,7 +44,7 @@ static void legend(cairo_t *cr,PangoLayout *layout,int x,int y,const char *label
 }
 
 void slash_guide_draw(cairo_t *cr,int width) {
-	const int span=165;
+	const int span=217;
 	if(width<span) return;
 	PangoLayout *layout=pango_cairo_create_layout(cr);
 	PangoFontDescription *font=shell_font_description(NULL,10,PANGO_WEIGHT_SEMIBOLD);
@@ -53,8 +54,24 @@ void slash_guide_draw(cairo_t *cr,int width) {
 	key(cr,layout,x+27,1,23,"↓",FALSE);
 	key(cr,layout,x+54,1,33,"Tab",FALSE);
 	key(cr,layout,x+91,1,38,"Enter",FALSE);
-	key(cr,layout,x+133,1,32,"Esc",FALSE);
+	key(cr,layout,x+133,1,48,"⌫ Term",FALSE);
+	key(cr,layout,x+185,1,32,"Esc",FALSE);
 	g_object_unref(layout);
+}
+
+// One Slash term chosen from the list. The marked term is the one
+// Backspace removes next.
+void slash_term_draw(cairo_t *cr,PangoLayout *layout,int width,int height,int pad,gboolean module,gboolean marked) {
+	face(cr,width,height,4,.5);
+	ink(cr,marked?0x173845:0x0f2531);
+	cairo_fill_preserve(cr);
+	ink(cr,marked?0x93eaf1:0x477886);
+	cairo_set_line_width(cr,1);
+	cairo_stroke(cr);
+	int w,h;pango_layout_get_pixel_size(layout,&w,&h);
+	ink(cr,marked?0xecffff:module?0xa4e0ea:0xdcebf4);
+	cairo_move_to(cr,pad,(height-h)*.5);
+	pango_cairo_show_layout(cr,layout);
 }
 
 // Mission Log: A/D change day; L, Q or Esc close.
@@ -68,6 +85,24 @@ void mission_log_guide_draw(cairo_t *cr,int width) {
 	key(cr,layout,width-80,1,20,"L",FALSE);
 	key(cr,layout,width-56,1,20,"Q",FALSE);
 	key(cr,layout,width-32,1,32,"Esc",FALSE);
+	g_object_unref(layout);
+}
+
+// Readout boards: A/D change the calendar month; Esc closes either board.
+void readout_board_guide_draw(cairo_t *cr,int width,gboolean calendar) {
+	if(width<120) return;
+	PangoLayout *layout=pango_cairo_create_layout(cr);
+	PangoFontDescription *font=shell_font_description(NULL,10,PANGO_WEIGHT_SEMIBOLD);
+	pango_layout_set_font_description(layout,font);pango_font_description_free(font);
+	if(calendar) {
+		key(cr,layout,0,1,19,"A",FALSE);
+		key(cr,layout,22,1,19,"D",FALSE);
+		legend(cr,layout,47,1,"Month");
+	}
+	pango_layout_set_text(layout,"Close",-1);
+	int close_width;pango_layout_get_pixel_size(layout,&close_width,NULL);
+	key(cr,layout,width-close_width-38,1,32,"Esc",FALSE);
+	legend(cr,layout,width-close_width,1,"Close");
 	g_object_unref(layout);
 }
 
@@ -111,33 +146,121 @@ void notification_log_guide_draw(cairo_t *cr,int width) {
 	g_object_unref(layout);
 }
 
-static int home_guide_columns(int width) {
-	return MAX(1,(width-2*HOME_GUIDE_INSET)/HOME_GUIDE_CELL_WIDTH);
+static const char *const home_keys[][2]={
+	{"W","Default"},{"/","Slash"},{",","Settings"},{"R","Reload"},
+	{"N","Notices"},{"L","Missions"},{"D","Systems"},
+};
+enum { GUIDE_CAP=18, GUIDE_CAP_CUT=3, GUIDE_CAPTION_GAP=6, GUIDE_ITEM_GAP=14, GUIDE_PAD=6, GUIDE_CUT=5 };
+
+// Linear metrics: the width native.c reserves matches the painted width at
+// any output scale.
+static void linear_metrics(PangoContext *context) {
+	cairo_font_options_t *options=cairo_font_options_create();
+	const cairo_font_options_t *now=pango_cairo_context_get_font_options(context);
+	if(now) cairo_font_options_merge(options,now);
+	cairo_font_options_set_hint_metrics(options,CAIRO_HINT_METRICS_OFF);
+	pango_cairo_context_set_font_options(context,options);
+	cairo_font_options_destroy(options);
+	pango_context_set_round_glyph_positions(context,FALSE);
+}
+static PangoLayout *guide_layout(cairo_t *cr,double size,PangoWeight weight) {
+	static PangoContext *measure;
+	PangoLayout *layout;
+	if(cr) {
+		layout=pango_cairo_create_layout(cr);
+		linear_metrics(pango_layout_get_context(layout));
+		pango_layout_context_changed(layout);
+	} else {
+		if(!measure) {
+			measure=pango_font_map_create_context(pango_cairo_font_map_get_default());
+			linear_metrics(measure);
+		}
+		layout=pango_layout_new(measure);
+	}
+	PangoFontDescription *font=shell_font_description(NULL,size,weight);
+	pango_layout_set_font_description(layout,font);pango_font_description_free(font);
+	return layout;
+}
+
+// Item widths (keycap, gap, caption) for the shown keys; returns the count.
+static int guide_items(gboolean default_node,int *widths,const char **key,const char **caption) {
+	PangoLayout *layout=guide_layout(NULL,12,PANGO_WEIGHT_NORMAL);
+	int n=0;
+	for(int i=0;i<(int)G_N_ELEMENTS(home_keys);i++) {
+		if(i==0 && !default_node) continue;
+		pango_layout_set_text(layout,home_keys[i][1],-1);
+		int w,h;pango_layout_get_pixel_size(layout,&w,&h);
+		widths[n]=GUIDE_CAP+GUIDE_CAPTION_GAP+w;
+		key[n]=home_keys[i][0];caption[n]=home_keys[i][1];
+		n++;
+	}
+	g_object_unref(layout);
+	return n;
+}
+
+// Wrap the items into rows no wider than width: row[i] is item i's row,
+// x[i] its left edge. Returns the widest row, and the row count in rows.
+static int guide_wrap(int width,int n,const int *widths,int *row,int *x,int *rows) {
+	int r=0,at=GUIDE_PAD,widest=0;
+	for(int i=0;i<n;i++) {
+		if(at>GUIDE_PAD && at+widths[i]+GUIDE_PAD>width) {r++;at=GUIDE_PAD;}
+		row[i]=r;x[i]=at;
+		at+=widths[i];
+		widest=MAX(widest,at+GUIDE_PAD);
+		at+=GUIDE_ITEM_GAP;
+	}
+	*rows=r+1;
+	return widest;
+}
+
+int home_guide_width(int available,gboolean default_node) {
+	int widths[G_N_ELEMENTS(home_keys)],row[G_N_ELEMENTS(home_keys)],x[G_N_ELEMENTS(home_keys)],rows;
+	const char *key[G_N_ELEMENTS(home_keys)],*caption[G_N_ELEMENTS(home_keys)];
+	int n=guide_items(default_node,widths,key,caption);
+	int widest=guide_wrap(available,n,widths,row,x,&rows);
+	// Two keys must share the first row.
+	if(n<2 || row[1]!=0 || widest>available) return 0;
+	return widest;
 }
 
 int home_guide_height(int width,gboolean default_node) {
-	int cols=home_guide_columns(width),items=home_guide_items(default_node);
-	return 2*HOME_GUIDE_INSET+HOME_GUIDE_ROW_HEIGHT*((items+cols-1)/cols);
+	int widths[G_N_ELEMENTS(home_keys)],row[G_N_ELEMENTS(home_keys)],x[G_N_ELEMENTS(home_keys)],rows;
+	const char *key[G_N_ELEMENTS(home_keys)],*caption[G_N_ELEMENTS(home_keys)];
+	int n=guide_items(default_node,widths,key,caption);
+	guide_wrap(width,n,widths,row,x,&rows);
+	return HOME_GUIDE_STRIP_HEIGHT+HOME_GUIDE_ROW_PITCH*(rows-1);
 }
 
 void home_guide_draw(cairo_t *cr,int width,gboolean default_node) {
-	int height=home_guide_height(width,default_node);
-	face(cr,width,height,8,.5);
-	ink(cr,0x0e1c25);cairo_fill_preserve(cr);
-	ink(cr,0x637f8c);cairo_set_line_width(cr,1);cairo_stroke(cr);
-	face(cr,width,height,8,3.6);
-	ink(cr,0x324e5b);cairo_stroke(cr);
-	static const char *keys[]={"W","/",",","R","N","L","D"};
-	PangoLayout *layout=pango_cairo_create_layout(cr);
-	PangoFontDescription *font=shell_font_description(NULL,10,PANGO_WEIGHT_SEMIBOLD);
-	pango_layout_set_font_description(layout,font);pango_font_description_free(font);
-	int cols=home_guide_columns(width),i=0;
-	for(int n=0;n<(int)G_N_ELEMENTS(keys);n++) {
-		if(n==0 && !default_node) continue;
-		int x=HOME_GUIDE_INSET+(i%cols)*HOME_GUIDE_CELL_WIDTH;
-		int y=HOME_GUIDE_INSET+(i/cols)*HOME_GUIDE_ROW_HEIGHT+2;
-		key(cr,layout,x+1,y,20,keys[n],FALSE);
-		i++;
+	int widths[G_N_ELEMENTS(home_keys)],row[G_N_ELEMENTS(home_keys)],x[G_N_ELEMENTS(home_keys)],rows;
+	const char *key[G_N_ELEMENTS(home_keys)],*caption[G_N_ELEMENTS(home_keys)];
+	int n=guide_items(default_node,widths,key,caption);
+	int strip=MIN(width,guide_wrap(width,n,widths,row,x,&rows));
+	int height=HOME_GUIDE_STRIP_HEIGHT+HOME_GUIDE_ROW_PITCH*(rows-1);
+	// Dark glass in the tag shape with a steel-cyan contour.
+	map_tag_path(cr,.5,.5,strip-1,height-1,GUIDE_CUT);
+	cairo_set_source_rgba(cr,6/255.,14/255.,20/255.,.82);cairo_fill_preserve(cr);
+	cairo_set_source_rgba(cr,map_tag_steel.red,map_tag_steel.green,map_tag_steel.blue,.35);
+	cairo_set_line_width(cr,1);cairo_stroke(cr);
+	PangoLayout *glyph=guide_layout(cr,11,PANGO_WEIGHT_SEMIBOLD),*label=guide_layout(cr,12,PANGO_WEIGHT_NORMAL);
+	const double inset=(HOME_GUIDE_STRIP_HEIGHT-GUIDE_CAP)*.5;
+	for(int i=0;i<n;i++) {
+		double cx=x[i]+.5,cy=inset+row[i]*HOME_GUIDE_ROW_PITCH+.5,mid=cy-.5+GUIDE_CAP*.5;
+		map_tag_path(cr,cx,cy,GUIDE_CAP-1,GUIDE_CAP-1,GUIDE_CAP_CUT);
+		cairo_set_source_rgba(cr,24/255.,44/255.,54/255.,.95);cairo_fill_preserve(cr);
+		cairo_set_source_rgba(cr,map_tag_steel.red,map_tag_steel.green,map_tag_steel.blue,.45);cairo_stroke(cr);
+		int w,h;
+		pango_layout_set_text(glyph,key[i],-1);
+		pango_layout_get_pixel_size(glyph,&w,&h);
+		ink(cr,0xe6f3f6);
+		cairo_move_to(cr,round(x[i]+(GUIDE_CAP-w)*.5),round(mid-h*.5));
+		pango_cairo_show_layout(cr,glyph);
+		pango_layout_set_text(label,caption[i],-1);
+		pango_layout_get_pixel_size(label,&w,&h);
+		ink(cr,0x9fbcc6);
+		cairo_move_to(cr,x[i]+GUIDE_CAP+GUIDE_CAPTION_GAP,round(mid-h*.5));
+		pango_cairo_show_layout(cr,label);
 	}
-	g_object_unref(layout);
+	g_object_unref(glyph);
+	g_object_unref(label);
 }

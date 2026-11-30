@@ -115,11 +115,11 @@ func TestHomeTelemetryIsDerivedFromRealCounterDeltas(t *testing.T) {
 func TestHostActionsNeverClaimLockBeforeConfirmation(t *testing.T) {
 	for _, c := range []struct {
 		name, identity, after, want string
-		callLock                    bool
+		callLock, wantError         bool
 	}{
-		{"valid", "1000", "yes", "Host session locked.", true},
-		{"foreign", "998", "yes", "Lock unavailable", false},
-		{"still open", "1000", "no", "confirmation unavailable", true},
+		{"valid", "1000", "yes", "Host session locked.", true, false},
+		{"foreign", "998", "yes", "Lock unavailable", false, true},
+		{"still open", "1000", "no", "confirmation unavailable", true, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
@@ -139,18 +139,17 @@ func TestHostActionsNeverClaimLockBeforeConfirmation(t *testing.T) {
 				}
 				return "User=" + c.identity + "\nType=wayland\nRemote=no\nActive=yes\nLockedHint=" + state, nil
 			}
-			if got := lockHost(ctx, "", 1000, mock); !strings.Contains(got, c.want) || requested != c.callLock {
-				t.Fatalf("%q requested=%v", got, requested)
+			message, err := lockHost(ctx, "", 1000, mock)
+			if (err != nil) != c.wantError {
+				t.Fatalf("request result = %v, want error %v", err, c.wantError)
+			}
+			if err != nil {
+				message = err.Error()
+			}
+			if !strings.Contains(message, c.want) || requested != c.callLock {
+				t.Fatalf("%q requested=%v", message, requested)
 			}
 		})
-	}
-	if msg := audioStatus(context.Background(), func(_ context.Context, bin string, args ...string) (string, error) {
-		if bin != "wpctl" || !reflect.DeepEqual(args, []string{"get-volume", "@DEFAULT_AUDIO_SINK@"}) {
-			t.Fatal("audio attempted a non-read path", bin, args)
-		}
-		return "Volume: 0.49 [MUTED]", nil
-	}); !strings.Contains(msg, "49% · Muted") {
-		t.Fatal(msg)
 	}
 }
 

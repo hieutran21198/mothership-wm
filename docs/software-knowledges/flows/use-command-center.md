@@ -71,13 +71,50 @@ the manager, check the remaining deletion conditions again.
 ## Slash in a Node
 
 Press **Win + /** in any Node, including Default Node. The palette uses
-the same entry and completion as Home. It offers **Apps**, **Notifications**
-for the current Node, and **Settings** for that Node. Node management,
-Display, and global Shortcuts stay on Home. Use `nodes <number>` to
-switch directly to an assigned Node. Typing a Home-only command in
-a Node does not make it available.
+the same entry and completion as Home. It offers app launch, window search, view changes, and commands for the
+current Node. Node management, Display, and global Shortcuts stay on Home.
+Use `nodes <number>` to switch directly to an assigned Node, or `home` to
+return to Home. Slash filters discovery, Tab completion and help using
+the same scope check that execution uses.
 
 Launch an app in the current Node without changing Nodes. Press Esc or
 click outside the palette to close it and return keyboard focus to the
 active window. Switching views closes the palette instead of changing the
 scope of a command being typed. A plain slash in an app remains app input.
+
+## Rename a Node
+
+| Step | Executor | Operation and outcome |
+| --- | --- | --- |
+| Complete | Panel | On Home, open Slash and enter `nodes rename <old-name> <new-name>`. Click, Tab, or Enter on an old-name suggestion fills the source name. Enter on the full command submits it. |
+| Commit | desktopd | Check acknowledged Home and apply the [rename rules](../artifacts/domain.md#rename-a-named-node). Commit the durable rename before publishing one update for the Node and its memberships. Home stays selected. |
+| Reflect | Panel | Close the command on success and show the renamed Node from the subscription. Keep the command visible and editable on failure. If apps are still launching into the source Node, ask the user to retry when they settle. |
+
+### F-COMMAND-7
+
+On Home, rename a Node with mapped and unmapped windows, a shortcut and a
+saved loadout. The fleet shows the new name, and the same shortcut opens the
+same windows in their saved session layout. Restart desktopd with the same
+state directory. The new name and loadout persist. Try an existing destination
+name and verify that both Nodes keep their original names and windows.
+
+
+### F-COMMAND-8
+
+Open Slash on Home and type `help`. Inspect a command's usage, description
+and scope. Connect to a Node and check that Home-only commands no longer
+appear and Node commands become available. Type a Home-only command in
+that Node and verify it has no effect. Use Tab or click to complete a row.
+Use Enter separately to submit. Explicit confirmation is required for
+Node deletion and clearing a log from Slash.
+
+### F-COMMAND-9
+
+Open two windows with the same title. Choose one in `windows move <node>`
+and verify its Window ID is the one moved. Close the chosen client before
+submitting a stale selection and verify no other window is affected.
+In a Node, use `windows close` with no ID to request a normal app close
+for the current focus, and use `windows restore` with a chosen window to
+restore a minimized member. Repeat window navigation from the existing
+keyboard shortcut and preview tray. Check that the active application
+receives the next key when the palette dismisses.

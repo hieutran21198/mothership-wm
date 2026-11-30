@@ -6,11 +6,13 @@ package main
 #include <stdlib.h>
 #include "notification-ui.h"
 void panel_silent_modes(const char *,int,int);
+void map_pointer_attention_quiet(int);
 */
 import "C"
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"unsafe"
@@ -28,8 +30,14 @@ var (
 func pushSilentState() {
 	names := C.CString(silentNodes(preferences.silent))
 	defer C.free(unsafe.Pointer(names))
+	C.panel_silent_modes(names, C.int(preferences.silent[silentView]), cBool(silentAudioAvailable()))
+	// A silent Node keeps attention marks but drops their arrival pulse.
+	C.map_pointer_attention_quiet(C.int(btoi(silent.node != "")))
+}
+
+func silentAudioAvailable() bool {
 	_, err := exec.LookPath("pactl")
-	C.panel_silent_modes(names, C.int(preferences.silent[silentView]), C.int(btoi(err == nil)))
+	return err == nil
 }
 
 // applySilentView moves the hold to view. Ending a hold restores audio and
@@ -62,27 +70,41 @@ func panelSilentView(view *C.char) {
 
 //export panelSaveSilentRunning
 func panelSaveSilentRunning(mode C.int) *C.char {
-	if err := preferences.saveSilentRunning(preferencePaths.user, silentView, int(mode)); err != nil {
-		return C.CString("Could not save Silent running: " + err.Error())
+	if err := saveSilentMode(silentView, int(mode)); err != nil {
+		return C.CString(err.Error())
+	}
+	return nil
+}
+
+func saveSilentMode(node string, mode int) error {
+	if err := preferences.saveSilentRunning(preferencePaths.user, node, mode); err != nil {
+		return fmt.Errorf("Could not save Silent running: %w", err)
 	}
 	if mode != silentOff {
-		silentLast[silentView] = int(mode)
+		silentLast[node] = mode
 	}
 	refreshSilentRunning()
 	return nil
+}
+
+func toggleSilentMode(node string) error {
+	mode := silentOff
+	if preferences.silent[node] == silentOff {
+		if mode = silentLast[node]; mode == silentOff {
+			mode = silentNotices
+		}
+	}
+	return saveSilentMode(node, mode)
 }
 
 // panelToggleSilentRunning switches between Off and the last enabled mode.
 //
 //export panelToggleSilentRunning
 func panelToggleSilentRunning() *C.char {
-	mode := silentOff
-	if preferences.silent[silentView] == silentOff {
-		if mode = silentLast[silentView]; mode == silentOff {
-			mode = silentNotices
-		}
+	if err := toggleSilentMode(silentView); err != nil {
+		return C.CString(err.Error())
 	}
-	return panelSaveSilentRunning(C.int(mode))
+	return nil
 }
 
 // panelToggleSilentNode switches one named Node between Off and its last
@@ -90,20 +112,9 @@ func panelToggleSilentRunning() *C.char {
 //
 //export panelToggleSilentNode
 func panelToggleSilentNode(name *C.char) *C.char {
-	node := C.GoString(name)
-	mode := silentOff
-	if preferences.silent[node] == silentOff {
-		if mode = silentLast[node]; mode == silentOff {
-			mode = silentNotices
-		}
+	if err := toggleSilentMode(C.GoString(name)); err != nil {
+		return C.CString(err.Error())
 	}
-	if err := preferences.saveSilentRunning(preferencePaths.user, node, mode); err != nil {
-		return C.CString("Could not save Silent running: " + err.Error())
-	}
-	if mode != silentOff {
-		silentLast[node] = mode
-	}
-	refreshSilentRunning()
 	return nil
 }
 

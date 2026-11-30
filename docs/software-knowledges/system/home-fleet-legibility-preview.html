@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home fleet legibility</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Chakra+Petch:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --fg: var(--foreground, #dfe9ec); --mute: var(--muted-foreground, #8aa3ab); --line: var(--border, #2a3a42); }
+  body { margin: 0; color: var(--fg); font: 13px/1.45 'Chakra Petch', system-ui, sans-serif; }
+  main { max-width: 1600px; margin: 0 auto; display: grid; gap: 10px; }
+  .stage { position: relative; width: 100%; aspect-ratio: 1600 / 842; background: #05090d; border-radius: 6px; overflow: hidden; }
+  .stage canvas { width: 100%; height: 100%; display: block; }
+  .crops { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+  .crop { display: grid; gap: 3px; }
+  .crop canvas { width: 100%; aspect-ratio: 360 / 200; display: block; border-radius: 4px; background: #05090d; }
+  .crop span, .note { color: var(--mute); font-size: 12px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  .seg { display: inline-flex; gap: 2px; align-items: center; flex-wrap: wrap; }
+  .seg b { font-weight: 600; margin-right: 4px; color: var(--mute); font-size: 12px; }
+  button { font: 600 12px 'Chakra Petch', sans-serif; color: var(--fg); background: transparent; border: 1px solid var(--line);
+    padding: 3px 8px; border-radius: 3px; cursor: pointer; }
+  button[aria-pressed="true"] { border-color: #8fd9e3; color: #c9f3f8; background: rgba(143,217,227,.12); }
+  .presets button { padding: 5px 10px; font-size: 13px; }
+  input[type=range] { width: 110px; vertical-align: middle; }
+  ul { margin: 0; padding-left: 18px; color: var(--mute); font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <p class="note" style="color:#f7b057">Đã được thay thế (2026-11-30): bản duyệt nằm ở <a href="home-map-system-preview.html">Home map system preview</a> và <a href="center-map-ui.md#hud-language">HUD language</a>. File này chỉ giữ lại để tham khảo quá trình khám phá.</p>
+  <div class="bar presets" id="presets"></div>
+  <div class="stage"><canvas id="map"></canvas></div>
+  <div class="crops">
+    <div class="crop"><canvas id="cropA"></canvas><span>Cận cảnh 1:1 · 02 (active, nhạc, unread)</span></div>
+    <div class="crop"><canvas id="cropB"></canvas><span>Phóng 1,5× · tag + unread</span></div>
+    <div class="crop"><canvas id="cropC"></canvas><span>Cận cảnh 1:1 · Wi-Fi relay beacon</span></div>
+  </div>
+  <div class="crop"><canvas id="cropG" style="aspect-ratio: 560 / 70; max-width: 840px"></canvas><span>Cận cảnh · Home guide (vùng 560×70)</span></div>
+  <div class="bar" id="knobs"></div>
+  <ul id="desc"></ul>
+  <p class="note">Viewport logical 1600×842 (ảnh chụp 2000×1053 ở scale 1.25). Wallpaper mặc định
+    <code>apps/panel/assets/mothership-frost-ring.png</code>. Dữ liệu mẫu: 3 ship, 1 unread, 02 đang phát nhạc
+    và là Node active, 1 Wi-Fi beacon. VU halo vẽ tĩnh; Drift chỉ mô phỏng roaming đơn giản.</p>
+</main>
+<img id="wall" src="/home/cirius/Workspaces/personal/mothership-wm/apps/panel/assets/mothership-frost-ring.png" alt="" hidden>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const DPR = Math.min(2, window.devicePixelRatio || 1);
+const W = 1600, H = 842;
+const rgb = (c, a = 1) => `rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const mirror = pts => pts.map(([x, y]) => [-x, y]);
+const sym = r => r.concat(mirror(r.slice(1, -1).reverse()));
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+
+// ---- Native colours (map_hud.c) and approved hulls (ship-hull-preview.html) ------
+const BASE = [.080,.168,.216], CYAN = [.56,.85,.89], IDLE = [.61,.77,.81], SEAM = [.04,.10,.13];
+const AMBER = [.97,.69,.34], GLASS = [.67,.92,.94], MARK = [.44,.70,.76];
+const LIGHT = (() => { const l = Math.hypot(.55, .84); return [.55 / l, -.84 / l]; })();
+const DECK = [.065,.13,.165], P1 = [.10,.19,.235], P2 = [.14,.25,.30], P3 = [.20,.34,.39];
+const TRENCH = [.02,.05,.07], BEV_HI = [.36,.57,.63], BEV_LO = [.02,.05,.07];
+const EDGE_HI = [.68,.91,.95], EDGE_LO = [.005,.02,.035], BELL = [.28,.46,.52], BELL_D = [.15,.27,.32], THROAT = [.03,.07,.09];
+const both = (pts, c, w, dash) => [{pts, c, w, dash}, {pts: mirror(pts), c, w, dash}];
+const pair = (pts, c, raise = 1) => [{pts, c, raise}, {pts: mirror(pts), c: mix(c, DECK, .3), raise}];
+const rib = (x0, x1, ys, c = SEAM, w = .3) => ys.flatMap(y => both([[x0, y], [x1, y]], c, w));
+const seam = (pts, w = .3) => both(pts, SEAM, w);
+function greebles(seed, zones) {
+  let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const out = [];
+  for (const [x0, y0, x1, y1, n] of zones) for (let i = 0; i < n; i++) {
+    const w = .45 + rnd() * 1.1, h = .35 + rnd() * .8;
+    const x = x0 + rnd() * Math.max(0, x1 - x0 - w), y = y0 + rnd() * Math.max(0, y1 - y0 - h);
+    const r = rnd(), c = r < .45 ? P2 : r < .8 ? P3 : TRENCH;
+    out.push(...pair([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], c, c === TRENCH ? -1 : 1));
+  }
+  return out;
+}
+const SEN_HALF = [[0,-18.6],[1.4,-17.6],[2.6,-13.4],[3.4,-12.6],[3.4,-4.4],[4.4,-3.4],[4.4,2.4],[5.6,2.4],[8.2,4.4],[8.2,11.4],[7.4,12.4],[7.7,16],[4.3,16],[4.6,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]];
+const SENTINEL = {
+  outline: sym(SEN_HALF), bevel: 1, edge: 1.1,
+  parts: [
+    ...pair([[0,-16.6],[1.6,-14.6],[2.4,-12.6],[0,-12.2]], P2),
+    ...pair([[0,-4.2],[3.9,-4.2],[3.9,12],[0,12]], P1),
+    ...pair([[0,-11.8],[2.9,-11.8],[2.9,-4.8],[0,-4.8]], P2),
+    ...pair([[0,-10.8],[2,-10.8],[2.4,-10.2],[2.4,-7.8],[0,-7.8]], P3),
+    ...pair([[1,-3.4],[3.6,-3.4],[3.6,1.8],[1,1.8]], [.05,.1,.13], -1),
+    ...pair([[4.8,2.9],[5.5,2.9],[7.7,4.6],[7.7,11.2],[4.8,11.2]], P1),
+    ...greebles(71, [[.4,2.6,3.6,11.4,8],[5,5,7.4,10.8,5]]),
+    ...pair([[4.6,12.4],[7.4,12.4],[7.7,16],[4.3,16]], BELL, 0),
+    ...pair([[5,12.9],[7,12.9],[7.25,15.7],[4.75,15.7]], THROAT, -1),
+    ...pair([[0,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]], BELL_D, 0),
+  ],
+  lines: [
+    ...[1.65,2.3,2.95].flatMap(x => both([[x,-3.4],[x,1.8]], MARK, .16)),
+    ...[-2.1,-.8,.5].flatMap(y => both([[1,y],[3.6,y]], MARK, .16)),
+    ...rib(4.8, 7.7, [6.4,8.4]), ...seam([[0,-12.2],[0,-16.6]], .25),
+    {pts: [[-1.8,-10.3],[1.8,-10.3]], c: GLASS, w: .55, dash: [.45,.25]},
+  ],
+  masts: [[0,-5.4,-7.4,1.6]], turrets: [[0,-13.6,.85]],
+  nozzles: [[6,16,1.5],[-6,16,1.5]],
+};
+const CUT_HALF = [[0,-13.8],[2.2,-12.2],[3.6,-8],[3.6,-4.4],[4.2,-3.8],[4.2,5.6],[3.2,7.4],[3.2,9],[1.9,9],[2.3,12.4],[0,12.4]];
+const CUTTER = {
+  outline: sym(CUT_HALF), bevel: .85, edge: 1.1,
+  parts: [
+    ...pair([[0,-12.2],[1.8,-11],[2.8,-8],[0,-8]], P2),
+    ...pair([[0,-7.4],[2.9,-7.4],[2.9,-1],[0,-1]], P1),
+    ...pair([[3,-.4],[3.6,-.4],[3.6,5],[3,5]], P2),
+    ...greebles(17, [[.4,-6.8,2.6,-1.6,4],[.4,5.4,2.6,8.4,3]]),
+    ...pair([[0,0],[2,0],[2.4,.6],[2.4,4.6],[0,4.6]], P2),
+    ...pair([[0,.8],[1.4,.8],[1.7,1.3],[1.7,3],[0,3]], P3),
+    ...pair([[0,5.2],[2.8,5.2],[2.8,8.6],[0,8.6]], P1),
+    ...pair([[0,9],[1.9,9],[2.3,12.4],[0,12.4]], BELL, 0),
+    ...pair([[0,9.5],[1.45,9.5],[1.8,12.2],[0,12.2]], THROAT, -1),
+  ],
+  lines: [
+    ...rib(3, 3.6, [.6,1.6,2.6,3.6]), ...seam([[2.9,-7.4],[2.9,-1]]), ...seam([[0,-12.2],[0,-8]], .25),
+    {pts: [[-1,1.3],[1,1.3]], c: GLASS, w: .45, dash: [.4,.2]},
+  ],
+  nozzles: [[0,12.4,1.9]],
+};
+for (const h of [SENTINEL, CUTTER]) h.reach = Math.max(...h.outline.map(([x, y]) => Math.hypot(x, y)));
+
+function poly(ctx, pts) { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); }
+function signedArea(pts) { let a = 0; for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length]; a += x0 * y1 - x1 * y0; } return a >= 0 ? 1 : -1; }
+function edgesOf(pts, skipAxis) {
+  const s = signedArea(pts), out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < .01 || (skipAxis && Math.abs(x0) < .01 && Math.abs(x1) < .01)) continue;
+    const nx = s * (y1 - y0) / len, ny = -s * (x1 - x0) / len;
+    out.push({x0, y0, x1, y1, nx, ny, d: nx * LIGHT[0] + ny * LIGHT[1]});
+  }
+  return out;
+}
+function bevelBand(ctx, pts, b) {
+  for (const e of edgesOf(pts, false)) {
+    const t = Math.pow(clamp(e.d * .5 + .5, 0, 1), 1.6);
+    ctx.beginPath(); ctx.moveTo(e.x0, e.y0); ctx.lineTo(e.x1, e.y1);
+    ctx.lineTo(e.x1 - e.nx * b, e.y1 - e.ny * b); ctx.lineTo(e.x0 - e.nx * b, e.y0 - e.ny * b); ctx.closePath();
+    ctx.fillStyle = rgb(mix(BEV_LO, BEV_HI, t)); ctx.fill();
+  }
+}
+function litEdges(ctx, pts, w, raise) {
+  for (const e of edgesOf(pts, true)) {
+    const d = e.d * raise; if (Math.abs(d) < .15) continue;
+    ctx.beginPath(); ctx.moveTo(e.x0, e.y0); ctx.lineTo(e.x1, e.y1);
+    ctx.strokeStyle = d > 0 ? rgb(EDGE_HI, .2 + .6 * d) : rgb(EDGE_LO, .3 + .6 * -d); ctx.lineWidth = w; ctx.stroke();
+  }
+}
+function drawHull(ctx, hull, x, y, scale, heading, edge, thrust) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(heading); ctx.scale(scale, scale); ctx.lineJoin = "miter";
+  if (thrust > 0) for (const [nx, ny, hw] of hull.nozzles) {
+    const len = 2 + thrust * 9, g = ctx.createLinearGradient(0, ny, 0, ny + len);
+    g.addColorStop(0, rgb([.70,.96,.98], .8)); g.addColorStop(.3, rgb(CYAN, .45)); g.addColorStop(1, rgb(CYAN, 0));
+    ctx.beginPath(); ctx.moveTo(nx - hw, ny); ctx.lineTo(nx + hw, ny); ctx.lineTo(nx + hw * .35, ny + len * .6);
+    ctx.lineTo(nx, ny + len); ctx.lineTo(nx - hw * .35, ny + len * .6); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+  }
+  poly(ctx, hull.outline); ctx.fillStyle = rgb(BASE); ctx.fill();
+  ctx.save(); poly(ctx, hull.outline); ctx.clip();
+  const r = hull.reach, g = ctx.createLinearGradient(r * .45, -r, -r * .45, r);
+  g.addColorStop(0, rgb(mix(DECK, [.22,.38,.44], .4))); g.addColorStop(1, rgb(mix(DECK, [0,0,0], .35)));
+  poly(ctx, hull.outline); ctx.fillStyle = g; ctx.fill();
+  bevelBand(ctx, hull.outline, hull.bevel);
+  for (const p of hull.parts) { poly(ctx, p.pts); ctx.fillStyle = rgb(p.c); ctx.fill(); if (p.raise) litEdges(ctx, p.pts, .26, p.raise); }
+  for (const l of hull.lines) {
+    ctx.beginPath(); l.pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
+    ctx.setLineDash(l.dash || []); ctx.strokeStyle = rgb(l.c); ctx.lineWidth = l.w; ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  for (const [tx, ty, tr] of hull.turrets || []) {
+    ctx.beginPath(); for (const bx of [-.38 * tr, .38 * tr]) { ctx.moveTo(tx + bx, ty - tr * .5); ctx.lineTo(tx + bx, ty - tr * 2.5); }
+    ctx.strokeStyle = rgb(EDGE_HI, .85); ctx.lineWidth = .3 * tr; ctx.stroke();
+    const hp = [[-tr,tr*.7],[-tr,-tr*.15],[-tr*.5,-tr*.75],[tr*.5,-tr*.75],[tr,-tr*.15],[tr,tr*.7]].map(([hx, hy]) => [tx + hx, ty + hy]);
+    poly(ctx, hp); ctx.fillStyle = rgb(P3); ctx.fill(); litEdges(ctx, hp, .26, 1);
+  }
+  for (const [mx, y0, y1, cw] of hull.masts || []) {
+    ctx.beginPath(); ctx.moveTo(mx, y0); ctx.lineTo(mx, y1); ctx.moveTo(mx - cw, y1 + .9); ctx.lineTo(mx + cw, y1 + .9);
+    ctx.strokeStyle = rgb(EDGE_HI, .8); ctx.lineWidth = .3; ctx.stroke();
+  }
+  ctx.restore();
+  poly(ctx, hull.outline); ctx.strokeStyle = rgb(edge); ctx.lineWidth = hull.edge / scale; ctx.stroke();
+  ctx.restore();
+}
+
+// ---- Options ------------------------------------------------------------------
+const PRESETS = {
+  cur: {name: "Hiện tại", bg: "sharp", label: "raw", fleet: 100, mother: 1.1, active: "label", hud: "raw", badge: "sep", wifi: "raw", guide: "raw",
+    desc: ["Bản dựng lại ảnh chụp: wallpaper sắc nét, nhãn không có nền đỡ, Mothership gần bằng Cutter.",
+           "02 dùng ba màu nhấn: viền + nhãn cam (active), badge tím, halo cyan."]},
+  A: {name: "A · Nền dịu", bg: "soft", label: "halo", fleet: 100, mother: 1.1, active: "label", hud: "raw", badge: "sep", wifi: "raw", guide: "raw",
+    desc: ["Thay đổi nhỏ nhất: Blur + scrim tối nhẹ + vignette (tối hơn ở mép và dải đá phía dưới).",
+           "Nhãn có viền tối mảnh (halo) để tách khỏi nền. Kích thước và màu giữ nguyên."]},
+  B: {name: "B · Glass tag", bg: "soft", label: "tag", fleet: 130, mother: 1.5, active: "mark", hud: "compact", badge: "seg", wifi: "tag", guide: "cap",
+    desc: ["Nền như A. Nhãn nằm trong tag kính tối, vát 45° (cùng họ với unread badge).",
+           "Unread là một ngăn kính tím liền trong tag, ngăn cách bằng một seam (đổi được ở nút Unread). Fleet 130%, Mothership to gấp 1,5 lần Cutter. Mọi nhãn dùng chung một màu chữ; active chỉ còn mép tag màu cam, hull vẫn viền cam.",
+           "Wi-Fi: relay beacon có burst ring, bên phải là glass tag viền xanh lá; vạch sóng nằm trong một ngăn liền, giống unread của ship. SSID dài được cắt bằng dấu …",
+           "Guide: cùng dáng tag, mỗi phím có một chữ chú thích ngắn (contract hiện tại không cho chú thích)."]},
+  C: {name: "C · Tactical", bg: "tactical", label: "halo", fleet: 145, mother: 1.5, active: "mark", hud: "compact", badge: "inline", wifi: "mini", guide: "bar",
+    desc: ["Hạ wallpaper xuống làm nền phụ: blur, giảm bão hoà, tối ~45%. HUD là lớp chính.",
+           "Fleet 145%, Mothership 1,5×, nhãn halo, active là gạch cam dưới tên.",
+           "Wi-Fi tối giản: beacon, vạch sóng sát bên, SSID một dòng có halo. Guide là một dải phím liền, không chú thích."]},
+};
+const S = {...PRESETS.B, preset: "B", drift: false, count: 1, bgColor: "#172531", unreadColor: "violet"};
+const KNOBS = [
+  {key: "bg", label: "Nền", opts: [["sharp","Sắc nét"],["blur","Blur"],["soft","Blur + scrim"],["tactical","Tactical"],["color","Color"]]},
+  {key: "label", label: "Nhãn", opts: [["raw","Thô"],["halo","Halo"],["tag","Glass tag"]]},
+  {key: "mother", label: "Mothership", opts: [[1.1,"1,1×"],[1.5,"1,5×"]]},
+  {key: "active", label: "Active", opts: [["label","Nhãn cam"],["mark","Dấu cam"]]},
+  {key: "badge", label: "Unread", opts: [["sep","Tách rời"],["seg","Ngăn liền"],["inline","Số tím"]]},
+  {key: "unreadColor", label: "Màu unread", opts: [["violet","Tím"],["cyan","Cyan sáng"],["white","Trắng"]]},
+  {key: "count", label: "Số", opts: [[1,"1"],[12,"12"],[120,"99+"]]},
+  {key: "wifi", label: "Wi-Fi", opts: [["raw","Hiện tại"],["tag","Tag + ngăn sóng"],["mini","Tối giản"]]},
+  {key: "guide", label: "Guide", opts: [["raw","Hiện tại"],["bar","Phím liền"],["cap","Phím + chú thích"]]},
+  {key: "hud", label: "Cỡ chữ", opts: [["raw","Nhỏ"],["compact","Lớn"]]},
+  {key: "drift", label: "Drift", opts: [[false,"Tắt"],[true,"Bật"]]},
+];
+
+// ---- Canvas setup ----------------------------------------------------------------
+const map = $("map"), ctx = map.getContext("2d");
+map.width = W * DPR; map.height = H * DPR;
+const crops = [
+  {c: $("cropA"), x: 470, y: 380, follow: 1},
+  {c: $("cropB"), follow: 1, zoom: 1.5, dy: -67},
+  {c: $("cropC"), x: 1150, y: 380, follow: -1},
+];
+for (const k of crops) { k.c.width = 360 * DPR; k.c.height = 200 * DPR; k.ctx = k.c.getContext("2d"); }
+const cropG = $("cropG"), gctx = cropG.getContext("2d"); cropG.width = 560 * DPR * 1.5; cropG.height = 70 * DPR * 1.5;
+
+const wall = $("wall");
+const bgCache = {};
+function buildBg(mode) {
+  const off = document.createElement("canvas"); off.width = W * DPR; off.height = H * DPR;
+  const o = off.getContext("2d"); o.scale(DPR, DPR);
+  const iw = wall.naturalWidth, ih = wall.naturalHeight;
+  if (mode === "color") { o.fillStyle = S.bgColor; o.fillRect(0, 0, W, H); return off; }
+  if (!iw) { o.fillStyle = "#0a1820"; o.fillRect(0, 0, W, H); return off; }
+  const sc = Math.max(W / iw, H / ih), dw = iw * sc, dh = ih * sc;
+  const pad = mode === "sharp" ? 0 : 24;
+  o.filter = mode === "sharp" ? "none" : mode === "tactical" ? "blur(9px) saturate(.55) brightness(.58)" : "blur(6px)";
+  o.drawImage(wall, (W - dw) / 2 - pad, (H - dh) / 2 - pad, dw + pad * 2, dh + pad * 2);
+  o.filter = "none";
+  if (mode === "soft" || mode === "tactical") {
+    o.fillStyle = mode === "soft" ? "rgba(3,8,14,.26)" : "rgba(3,8,14,.12)"; o.fillRect(0, 0, W, H);
+    const v = o.createRadialGradient(W * .5, H * .45, H * .25, W * .5, H * .5, W * .62);
+    v.addColorStop(0, "rgba(2,6,10,0)"); v.addColorStop(1, "rgba(2,6,10,.55)");
+    o.fillStyle = v; o.fillRect(0, 0, W, H);
+    const b = o.createLinearGradient(0, H * .62, 0, H);
+    b.addColorStop(0, "rgba(2,6,10,0)"); b.addColorStop(1, "rgba(2,6,10,.5)");
+    o.fillStyle = b; o.fillRect(0, 0, W, H);
+  }
+  return off;
+}
+const bg = mode => { const key = mode === "color" ? mode + S.bgColor : mode; return bgCache[key] || (bgCache[key] = buildBg(mode)); };
+
+// ---- Scene ------------------------------------------------------------------------
+const FRAME = {x: 6, y: 6, w: W - 12, h: H - 12, cut: 14};
+const AREA = {x: 80, y: 80, w: W - 160, h: H - 200};
+const ships = [
+  {name: "Mothership", mother: true, x: 238, y: 366, h: Math.PI / 2 - .05},
+  {name: "02 Mothership-wm", x: 574, y: 464, h: -.69, active: true, music: true, unread: 1},
+  {name: "03 Multimedia", x: 1014, y: 596, h: -1.14},
+];
+for (const s of ships) { s.tx = s.x; s.ty = s.y; s.th = s.h; s.v = 0; }
+const WIFI = {x: 1278, y: 458, ssid: "496/32/9 DHQ Lau1_5G", bars: 3};
+
+function k() { return 1.6 * S.fleet / 100; }
+function shipScale(s) { return s.mother ? 1.3 * k() * S.mother : 1.3 * k(); }
+
+function chamferPath(c, x, y, w, h, cut) {
+  c.beginPath(); c.moveTo(x + cut, y); c.lineTo(x + w - cut, y); c.lineTo(x + w, y + cut); c.lineTo(x + w, y + h - cut);
+  c.lineTo(x + w - cut, y + h); c.lineTo(x + cut, y + h); c.lineTo(x, y + h - cut); c.lineTo(x, y + cut); c.closePath();
+}
+function drawFrame(c) {
+  c.lineWidth = 1;
+  c.strokeStyle = "rgba(111,145,172,.62)"; chamferPath(c, FRAME.x + .5, FRAME.y + .5, FRAME.w - 1, FRAME.h - 1, FRAME.cut); c.stroke();
+  c.strokeStyle = "rgba(111,145,172,.35)"; chamferPath(c, FRAME.x + 5.5, FRAME.y + 5.5, FRAME.w - 11, FRAME.h - 11, FRAME.cut - 2.07); c.stroke();
+}
+
+function musicHalo(c, s, sc) {
+  const r = 26 * k() * 1.15;
+  c.save(); c.translate(s.x, s.y);
+  c.beginPath(); c.arc(0, 0, r, 0, 6.2832); c.fillStyle = rgb(CYAN, .07); c.fill();
+  c.strokeStyle = rgb(CYAN, .22); c.lineWidth = 1; c.stroke();
+  let seed = 9; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  c.rotate(s.h);
+  for (let i = 0; i < 32; i++) {
+    const a = i / 32 * 6.2832, len = 3 + rnd() * 7, r0 = r * .64;
+    c.beginPath(); c.moveTo(Math.cos(a) * r0, Math.sin(a) * r0); c.lineTo(Math.cos(a) * (r0 + len), Math.sin(a) * (r0 + len));
+    c.strokeStyle = rgb(CYAN, .55); c.lineWidth = 1.2; c.stroke();
+  }
+  c.setLineDash([5, 4]); c.beginPath(); c.arc(0, 0, r * 1.07, 0, 6.2832); c.strokeStyle = rgb(CYAN, .28); c.stroke(); c.setLineDash([]);
+  c.restore();
+}
+
+const compact = () => S.hud === "compact";
+function labelFont(s) { return `${compact() ? 15 : 13}px 'Black Ops One', 'Chakra Petch', sans-serif`; }
+function inkFor(s) {
+  if (s.active && S.active === "label") return rgb(AMBER);
+  if (compact() || S.label !== "raw") return s.mother ? "#d9f4f8" : "#eef7f9";
+  return s.mother ? rgb([.56,.80,.87], .95) : "#e8f1f3";
+}
+function badge(c, bx, ty, n) {
+  n = countText(n);
+  const h = 15, cut = 3; c.font = "600 11px 'Chakra Petch', sans-serif";
+  const bw = Math.max(15, c.measureText(String(n)).width + 8), by = ty - h / 2;
+  c.beginPath(); c.moveTo(bx + cut, by); c.lineTo(bx + bw, by); c.lineTo(bx + bw, by + h - cut);
+  c.lineTo(bx + bw - cut, by + h); c.lineTo(bx, by + h); c.lineTo(bx, by + cut); c.closePath();
+  c.fillStyle = S.unreadColor === "violet" ? "rgba(40,24,78,.92)" : U().fill; c.fill(); c.strokeStyle = U().edge; c.lineWidth = 1; c.stroke();
+  c.fillStyle = S.unreadColor === "violet" ? "#e7defe" : U().ink; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(n), bx + bw / 2, ty + .5); c.textAlign = "left";
+}
+function tagPath(c, x, y, w, h, cut) {
+  c.beginPath(); c.moveTo(x + cut, y); c.lineTo(x + w, y); c.lineTo(x + w, y + h - cut);
+  c.lineTo(x + w - cut, y + h); c.lineTo(x, y + h); c.lineTo(x, y + cut); c.closePath();
+}
+function haloText(c, text, x, y, ink) {
+  c.save(); c.lineJoin = "round"; c.lineWidth = 4; c.strokeStyle = "rgba(2,8,12,.78)";
+  c.shadowColor = "rgba(0,0,0,.65)"; c.shadowBlur = 8; c.strokeText(text, x, y); c.restore();
+  c.fillStyle = ink; c.fillText(text, x, y);
+}
+// Draws a label at (x, cy) whose left edge starts at x; returns its right edge.
+const UNREAD = {
+  violet: {fill: "rgba(50,30,100,.9)", seam: "rgba(179,157,255,.75)", ink: "#efe8ff", pip: "#B39DFF", soft: "#cdbfff", edge: "#B39DFF"},
+  cyan: {fill: "rgba(150,226,235,.95)", seam: "rgba(205,248,252,.9)", ink: "#03161c", pip: "#8fe3ec", soft: "#a8ecf3", edge: "#c9f6fa"},
+  white: {fill: "rgba(236,244,246,.95)", seam: "rgba(255,255,255,.9)", ink: "#071820", pip: "#eef6f8", soft: "#eef6f8", edge: "#ffffff"},
+};
+const U = () => UNREAD[S.unreadColor];
+const countText = n => n > 99 ? "99+" : String(n);
+const LAV = "#B39DFF";
+// Small 45° diamond pip, the unread mark used inside the tag.
+function pip(c, x, y, r, col) { c.beginPath(); c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath(); c.fillStyle = col; c.fill(); }
+function drawLabel(c, text, x, cy, font, ink, accent, mode, unread) {
+  c.font = font; c.textBaseline = "middle";
+  const w = c.measureText(text).width, n = unread ? countText(unread) : "";
+  const cfont = `600 ${compact() ? 12 : 11}px 'Chakra Petch', sans-serif`;
+  c.font = cfont; const cw = n ? c.measureText(n).width : 0; c.font = font;
+  if (mode === "tag") {
+    const px = 7, h = compact() ? 24 : 20, cut = 5, y = cy - h / 2, tw0 = w + px * 2;
+    const style = n ? S.badge : "none";
+    const segW = style === "seg" ? Math.max(h - 2, cw + 12) : style === "inline" ? cw + 19 : 0;
+    const tw = tw0 + segW;
+    tagPath(c, x, y, tw, h, cut); c.fillStyle = "rgba(6,14,20,.78)"; c.fill();
+    if (style === "seg") {
+      c.save(); tagPath(c, x, y, tw, h, cut); c.clip();
+      c.fillStyle = U().fill; c.fillRect(x + tw0, y, segW, h); c.restore();
+      c.beginPath(); c.moveTo(x + tw0 + .5, y + 1); c.lineTo(x + tw0 + .5, y + h - 1);
+      c.strokeStyle = U().seam; c.lineWidth = 1; c.stroke();
+      c.font = cfont; c.textAlign = "center"; c.fillStyle = U().ink;
+      c.fillText(n, x + tw0 + segW / 2 - cut * .25, cy + .5); c.textAlign = "left"; c.font = font;
+    } else if (style === "inline") {
+      c.beginPath(); c.moveTo(x + tw0 + .5, y + 6); c.lineTo(x + tw0 + .5, y + h - 6);
+      c.strokeStyle = rgb(CYAN, .25); c.lineWidth = 1; c.stroke();
+      pip(c, x + tw0 + 7, cy + .5, 2.6, U().pip);
+      c.font = cfont; c.fillStyle = U().soft; c.fillText(n, x + tw0 + 12, cy + .5); c.font = font;
+    }
+    tagPath(c, x, y, tw, h, cut);
+    c.strokeStyle = accent ? rgb(AMBER, .9) : rgb(CYAN, .35); c.lineWidth = 1; c.stroke();
+    if (accent) { c.fillStyle = rgb(AMBER); c.fillRect(x + .5, y + cut, 2, h - cut - .5); }
+    c.fillStyle = ink; c.fillText(text, x + px, cy + .5);
+    if (style === "sep") badge(c, x + tw + 6, cy, unread);
+    return x + tw;
+  }
+  if (mode === "halo") haloText(c, text, x, cy, ink); else { c.fillStyle = ink; c.fillText(text, x, cy); }
+  if (accent) { c.fillStyle = rgb(AMBER); c.fillRect(x, cy + (compact() ? 10 : 9), w, 2); }
+  if (n && S.badge === "inline") {
+    pip(c, x + w + 9, cy, 2.6, U().pip); c.font = cfont;
+    if (mode === "halo") haloText(c, n, x + w + 14, cy, U().soft); else { c.fillStyle = U().soft; c.fillText(n, x + w + 14, cy); }
+  } else if (n) badge(c, x + w + 6, cy, unread);
+  return x + w;
+}
+
+function drawShip(c, s) {
+  const hull = s.mother ? SENTINEL : CUTTER, sc = shipScale(s);
+  if (s.music) musicHalo(c, s, sc);
+  const edge = s.mother ? CYAN : s.active ? AMBER : IDLE;
+  drawHull(c, hull, s.x, s.y, sc, s.h, edge, clamp(s.v / 25, 0, 1) || (S.drift ? 0 : .55));
+  const reach = hull.reach * sc;
+  const gap = S.label === "tag" ? 8 : 6;
+  const cy = s.y - (S.label === "tag" ? 0 : 4);
+  drawLabel(c, s.name, s.x + reach + gap, cy, labelFont(s), inkFor(s),
+    s.active && S.active === "mark", S.label, s.unread ? S.count : 0);
+}
+
+function bars(c, x, y, n, sz) {
+  for (let i = 0; i < 4; i++) {
+    const h = (i + 1) * sz * .25; c.fillStyle = i < n ? "rgba(110,220,140,.95)" : "rgba(110,220,140,.25)";
+    c.fillRect(x + i * (sz * .3), y - h, sz * .2, h);
+  }
+}
+function lockIcon(c, x, y, sz, col) {
+  c.strokeStyle = col; c.lineWidth = 1;
+  c.strokeRect(x + .5, y - sz * .55 + .5, sz * .8, sz * .55);
+  c.beginPath(); c.arc(x + sz * .4 + .5, y - sz * .55, sz * .25, Math.PI, 0); c.stroke();
+}
+function fit(c, text, max) {
+  if (c.measureText(text).width <= max) return text;
+  let t = text; while (t.length > 1 && c.measureText(t + "…").width > max) t = t.slice(0, -1);
+  return t + "…";
+}
+// Relay beacon (connected network): 9 px half-diagonal diamond, inset rim, core light.
+function relayBeacon(c, x, y, r) {
+  c.beginPath(); c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath();
+  c.fillStyle = "rgba(6,26,16,.88)"; c.fill(); c.strokeStyle = "rgba(110,225,150,1)"; c.lineWidth = 1.3; c.stroke();
+  const q = r - 3.2;
+  c.beginPath(); c.moveTo(x, y - q); c.lineTo(x + q, y); c.lineTo(x, y + q); c.lineTo(x - q, y); c.closePath();
+  c.strokeStyle = "rgba(110,225,150,.45)"; c.lineWidth = 1; c.stroke();
+  const g = c.createRadialGradient(x, y, 0, x, y, 4);
+  g.addColorStop(0, "rgba(220,255,232,1)"); g.addColorStop(1, "rgba(120,230,160,0)");
+  c.fillStyle = g; c.beginPath(); c.arc(x, y, 4, 0, 6.2832); c.fill();
+}
+// One burst ring every 3.4 s (steady traffic), 2.3 s long, reaching 34 px.
+function burst(c, x, y, t) {
+  const ph = (t % 3.4) / 2.3; if (ph > 1) return;
+  const e = 1 - Math.pow(1 - ph, 3);
+  c.beginPath(); c.arc(x, y, 10 + e * 24, 0, 6.2832);
+  c.strokeStyle = `rgba(110,225,150,${(.55 * (1 - ph)).toFixed(3)})`; c.lineWidth = 1; c.stroke();
+}
+function drawWifi(c, t) {
+  const {x, y} = WIFI, green = "rgba(90,210,130,";
+  if (S.wifi === "raw") {
+    c.beginPath(); c.arc(x, y, 25, 0, 6.2832); c.strokeStyle = green + ".7)"; c.lineWidth = 1; c.stroke();
+    c.beginPath(); c.moveTo(x, y - 7); c.lineTo(x + 7, y); c.lineTo(x, y + 7); c.lineTo(x - 7, y); c.closePath();
+    c.strokeStyle = green + ".95)"; c.lineWidth = 1.2; c.stroke();
+    c.beginPath(); c.arc(x, y, 2, 0, 6.2832); c.fillStyle = "rgba(200,230,210,.9)"; c.fill();
+    c.font = "9px 'Chakra Petch', sans-serif"; c.textBaseline = "middle";
+    const w = c.measureText(WIFI.ssid).width, lx = x - (w + 24) / 2;
+    lockIcon(c, lx, y + 23, 7, "rgba(220,230,235,.8)");
+    c.fillStyle = "rgba(225,235,238,.92)"; c.fillText(WIFI.ssid, lx + 9, y + 20);
+    bars(c, lx + 13 + w, y + 24, WIFI.bars, 9);
+    return;
+  }
+  burst(c, x, y, t); relayBeacon(c, x, y, 9);
+  if (S.wifi === "tag") {
+    // Same glass tag as the ships, green contour, signal in a joined compartment.
+    const font = `600 ${compact() ? 13 : 12}px 'Chakra Petch', sans-serif`;
+    c.font = font; c.textBaseline = "middle";
+    const ssid = fit(c, WIFI.ssid, 150), w = c.measureText(ssid).width;
+    const h = compact() ? 24 : 20, cut = 5, lx = x + 17, ty = y - h / 2, px = 7;
+    const tw0 = px + 12 + w + px, segW = h + 4, tw = tw0 + segW;
+    tagPath(c, lx, ty, tw, h, cut); c.fillStyle = "rgba(6,14,20,.78)"; c.fill();
+    c.save(); tagPath(c, lx, ty, tw, h, cut); c.clip();
+    c.fillStyle = "rgba(14,52,30,.88)"; c.fillRect(lx + tw0, ty, segW, h); c.restore();
+    c.beginPath(); c.moveTo(lx + tw0 + .5, ty + 1); c.lineTo(lx + tw0 + .5, ty + h - 1);
+    c.strokeStyle = green + ".6)"; c.lineWidth = 1; c.stroke();
+    tagPath(c, lx, ty, tw, h, cut); c.strokeStyle = green + ".45)"; c.stroke();
+    lockIcon(c, lx + px, y + 4.5, 9, "rgba(200,232,214,.85)");
+    c.fillStyle = "#e9f4ee"; c.fillText(ssid, lx + px + 12, y + .5);
+    bars(c, lx + tw0 + (segW - 15) / 2 - 1, y + 6, WIFI.bars, 13);
+    return;
+  }
+  // mini: beacon plus one quiet line under it, no box.
+  c.font = `600 ${compact() ? 12 : 11}px 'Chakra Petch', sans-serif`; c.textBaseline = "middle"; c.textAlign = "center";
+  const ssid = fit(c, WIFI.ssid, 150);
+  haloText(c, ssid, x, y + 22, "#d4ecdd"); c.textAlign = "left";
+  bars(c, x + 13, y - 3, WIFI.bars, 11);
+}
+
+const GUIDE_KEYS = [["/", "Slash"], [",", "Settings"], ["R", "Reload"], ["N", "Notices"], ["L", "Missions"], ["D", "Systems"]];
+const GUIDE_X = 470;
+function hexc(n, a = 1) { return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
+function drawGuide(c) {
+  c.textBaseline = "middle";
+  if (S.guide === "raw") {
+    // Native home_guide_draw: plate 0x0e1c25, edge 0x637f8c, seam 0x324e5b, 20x17 keycaps, 10 px.
+    const n = GUIDE_KEYS.length, cell = 24, inset = 7, w = inset * 2 + n * cell - 4, h = 17 + inset * 2;
+    const x = GUIDE_X, y = H - h - 20;
+    chamferPath(c, x + .5, y + .5, w - 1, h - 1, 8); c.fillStyle = hexc(0x0e1c25); c.fill();
+    c.strokeStyle = hexc(0x637f8c); c.lineWidth = 1; c.stroke();
+    chamferPath(c, x + 3.6, y + 3.6, w - 7.2, h - 7.2, 6.5); c.strokeStyle = hexc(0x324e5b); c.stroke();
+    c.font = "600 10px 'Chakra Petch', sans-serif"; c.textAlign = "center";
+    GUIDE_KEYS.forEach(([k2], i) => {
+      const kx = x + inset + i * cell + .5, ky = y + inset + .5;
+      chamferPath(c, kx, ky, 19, 16, 4); c.fillStyle = hexc(0x162934); c.fill(); c.strokeStyle = hexc(0x425d69); c.stroke();
+      c.fillStyle = hexc(0xc0d3de); c.fillText(k2, kx + 9.5, ky + 8.5);
+    });
+    c.textAlign = "left"; return;
+  }
+  const h = compact() ? 26 : 22, cut = 5, y = H - h - 18, x = GUIDE_X;
+  if (S.guide === "bar") {
+    // One glass strip in the tag shape, keys separated by seams.
+    const cell = h + 2, w = GUIDE_KEYS.length * cell;
+    tagPath(c, x + .5, y + .5, w, h, cut); c.fillStyle = "rgba(6,14,20,.82)"; c.fill();
+    c.font = `600 ${compact() ? 12 : 11}px 'Chakra Petch', sans-serif`; c.textAlign = "center";
+    GUIDE_KEYS.forEach(([k2], i) => {
+      if (i) { c.beginPath(); c.moveTo(x + i * cell + .5, y + 6); c.lineTo(x + i * cell + .5, y + h - 5); c.strokeStyle = rgb(CYAN, .22); c.lineWidth = 1; c.stroke(); }
+      c.fillStyle = "#dcebef"; c.fillText(k2, x + i * cell + cell / 2, y + h / 2 + 1);
+    });
+    tagPath(c, x + .5, y + .5, w, h, cut); c.strokeStyle = rgb(CYAN, .35); c.lineWidth = 1; c.stroke();
+    c.textAlign = "left"; return;
+  }
+  // cap: keycap + short caption per item, in one glass strip.
+  const kf = `600 ${compact() ? 11 : 10}px 'Chakra Petch', sans-serif`, cf = `${compact() ? 12 : 11}px 'Chakra Petch', sans-serif`;
+  const ks = h - 8, gap = 14, pad = 6;
+  c.font = cf; const widths = GUIDE_KEYS.map(([, l]) => ks + 6 + c.measureText(l).width);
+  const w = pad * 2 + widths.reduce((a2, b2) => a2 + b2, 0) + gap * (GUIDE_KEYS.length - 1);
+  tagPath(c, x + .5, y + .5, w, h, cut); c.fillStyle = "rgba(6,14,20,.82)"; c.fill();
+  c.strokeStyle = rgb(CYAN, .35); c.lineWidth = 1; c.stroke();
+  let cx = x + pad;
+  GUIDE_KEYS.forEach(([k2, l], i) => {
+    const ky = y + 4.5;
+    tagPath(c, cx + .5, ky, ks, ks, 3); c.fillStyle = "rgba(24,44,54,.95)"; c.fill(); c.strokeStyle = rgb(CYAN, .45); c.stroke();
+    c.font = kf; c.textAlign = "center"; c.fillStyle = "#e6f3f6"; c.fillText(k2, cx + .5 + ks / 2, ky + ks / 2 + .5);
+    c.font = cf; c.textAlign = "left"; c.fillStyle = "#9fbcc6"; c.fillText(l, cx + ks + 6, y + h / 2 + 1);
+    cx += widths[i] + gap;
+  });
+}
+
+// ---- Drift (simplified roaming) ------------------------------------------------------
+let seedD = 4; const rndD = () => (seedD = (seedD * 16807) % 2147483647) / 2147483647;
+function step(dt) {
+  for (const s of ships) {
+    if (!S.drift) { s.v = 0; continue; }
+    if (Math.hypot(s.tx - s.x, s.ty - s.y) < 12) { s.tx = AREA.x + rndD() * AREA.w * .8; s.ty = AREA.y + rndD() * AREA.h; }
+    const want = Math.atan2(s.tx - s.x, -(s.ty - s.y));
+    let d = want - s.h; while (d > Math.PI) d -= 6.2832; while (d < -Math.PI) d += 6.2832;
+    s.h += clamp(d, -1.2 * dt, 1.2 * dt);
+    const sp = s.mother ? 15 : 24; s.v = sp;
+    s.x += Math.sin(s.h) * sp * dt; s.y -= Math.cos(s.h) * sp * dt;
+  }
+}
+
+function render(t = 0) {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.drawImage(bg(S.bg), 0, 0, W, H);
+  drawFrame(ctx);
+  drawWifi(ctx, t);
+  for (const s of ships) drawShip(ctx, s);
+  drawGuide(ctx);
+  for (const k2 of crops) {
+    let cx = k2.x, cy = k2.y;
+    const z = k2.zoom || 1, rw = 360 / z, rh = 200 / z;
+    if (k2.follow >= 0) { const s = ships[k2.follow];
+      cx = clamp(s.x + (k2.zoom ? CUTTER.reach * shipScale(s) - 4 : -110), 0, W - rw); cy = clamp(s.y + (k2.zoom ? k2.dy : -100), 0, H - rh); }
+    k2.ctx.imageSmoothingQuality = "high";
+    k2.ctx.drawImage(map, cx * DPR, cy * DPR, rw * DPR, rh * DPR, 0, 0, 360 * DPR, 200 * DPR);
+  }
+  gctx.imageSmoothingQuality = "high";
+  gctx.drawImage(map, (GUIDE_X - 20) * DPR, (H - 70) * DPR, 560 * DPR, 70 * DPR, 0, 0, cropG.width, cropG.height);
+}
+let last = performance.now(), dirty = true;
+function loop(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (S.drift) { step(dt); dirty = true; }
+  render(now / 1000); dirty = false;
+  requestAnimationFrame(loop);
+}
+
+// ---- Controls --------------------------------------------------------------------------
+function sync() {
+  for (const b of document.querySelectorAll("[data-preset]")) b.setAttribute("aria-pressed", b.dataset.preset === S.preset);
+  for (const b of document.querySelectorAll("[data-key]")) b.setAttribute("aria-pressed", String(S[b.dataset.key]) === b.dataset.val);
+  $("fleetVal").textContent = S.fleet + "%"; $("fleet").value = S.fleet;
+  const p = PRESETS[S.preset];
+  $("desc").innerHTML = (p ? p.desc : ["Tuỳ chỉnh thủ công."]).map(t => `<li>${t}</li>`).join("");
+  dirty = true;
+}
+function applyPreset(id) {
+  const p = PRESETS[id]; Object.assign(S, {bg: p.bg, label: p.label, fleet: p.fleet, mother: p.mother, active: p.active, hud: p.hud, badge: p.badge, wifi: p.wifi, guide: p.guide, preset: id});
+  for (const s of ships) if (!S.drift) { /* keep positions */ }
+  sync();
+}
+const pres = $("presets");
+for (const [id, p] of Object.entries(PRESETS)) {
+  const b = document.createElement("button"); b.textContent = p.name; b.dataset.preset = id;
+  b.onclick = () => applyPreset(id); pres.appendChild(b);
+}
+const knobs = $("knobs");
+for (const kn of KNOBS) {
+  const g = document.createElement("span"); g.className = "seg"; g.innerHTML = `<b>${kn.label}</b>`;
+  for (const [v, t] of kn.opts) {
+    const b = document.createElement("button"); b.textContent = t; b.dataset.key = kn.key; b.dataset.val = String(v);
+    b.onclick = () => { S[kn.key] = v; S.preset = null; if (kn.key === "drift" && !v) resetPositions(); sync(); };
+    g.appendChild(b);
+  }
+  knobs.appendChild(g);
+}
+const fg = document.createElement("span"); fg.className = "seg";
+fg.innerHTML = `<b>Fleet size</b><input id="fleet" type="range" min="80" max="170" step="5"><span id="fleetVal"></span>`;
+knobs.appendChild(fg);
+const cg = document.createElement("span"); cg.className = "seg";
+cg.innerHTML = `<b>Màu nền (Color)</b><input id="bgColor" type="color" value="#172531">` +
+  ["#172531", "#0b1116", "#1d2a24", "#241c2e", "#2a2f36"].map(v => `<button data-sw="${v}" style="width:22px;height:20px;padding:0;background:${v}" aria-label="${v}"></button>`).join("");
+knobs.appendChild(cg);
+const setBgColor = v => { S.bgColor = v; $("bgColor").value = v; S.bg = "color"; S.preset = null; sync(); };
+$("bgColor").oninput = e => setBgColor(e.target.value);
+for (const b of cg.querySelectorAll("[data-sw]")) b.onclick = () => setBgColor(b.dataset.sw);
+$("fleet").oninput = e => { S.fleet = +e.target.value; S.preset = null; sync(); };
+const HOME = ships.map(s => ({x: s.x, y: s.y, h: s.h}));
+function resetPositions() { ships.forEach((s, i) => Object.assign(s, HOME[i], {tx: HOME[i].x, ty: HOME[i].y, v: 0})); }
+addEventListener("keydown", e => { const m = {"0": "cur", "1": "A", "2": "B", "3": "C"}[e.key]; if (m) applyPreset(m); });
+
+const start = () => { Object.keys(bgCache).forEach(k2 => delete bgCache[k2]); sync(); };
+if (wall.complete) start(); else wall.onload = start;
+document.fonts && document.fonts.ready.then(() => { dirty = true; });
+applyPreset("B");
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

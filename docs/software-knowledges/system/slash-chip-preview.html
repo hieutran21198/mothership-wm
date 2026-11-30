@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slash Term Chips</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ink: #dcebf4; --muted: #a2bfce; --prompt: #a4e0ea; --caret: #aaf1f4;
+  --edge: rgba(125, 209, 230, .88); --glass: rgba(9, 21, 31, .78);
+  --chip: rgba(20, 44, 58, .55); --chip-edge: rgba(115, 190, 210, .55);
+  --chip-hot: #93eaf1; --key: #162934; --key-edge: #425d69; --key-ink: #c0d3de;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.scene {
+  position: relative; height: 560px; padding: 16px; border-radius: var(--radius, 8px); overflow: hidden;
+  background: radial-gradient(120% 90% at 30% 10%, #1b3442 0%, #0b1720 55%, #060c11 100%);
+  color: var(--ink); font: 14px/1.35 "Chakra Petch", sans-serif;
+  display: flex; flex-direction: column;
+}
+.note {
+  margin: 0 0 8px; max-width: 640px;
+  color: var(--muted); font-size: 12.5px;
+}
+.note b { color: var(--ink); font-weight: 600; }
+.stage { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 0 16px; }
+.slash { width: min(480px, 100%); display: flex; flex-direction: column; gap: 9px; margin-bottom: 9px; }
+.pane { position: relative; background: var(--glass); backdrop-filter: blur(14px);
+  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px); }
+.pane::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(var(--edge),var(--edge)) 7px 0/14px 1px no-repeat,
+    linear-gradient(var(--edge),var(--edge)) right 7px top 0/14px 1px no-repeat,
+    linear-gradient(var(--edge),var(--edge)) 7px 100%/14px 1px no-repeat,
+    linear-gradient(var(--edge),var(--edge)) right 7px bottom 0/14px 1px no-repeat,
+    linear-gradient(var(--edge),var(--edge)) 0 7px/1px 14px no-repeat,
+    linear-gradient(var(--edge),var(--edge)) 100% 7px/1px 14px no-repeat,
+    linear-gradient(var(--edge),var(--edge)) 0 calc(100% - 7px)/1px 14px no-repeat,
+    linear-gradient(var(--edge),var(--edge)) 100% calc(100% - 7px)/1px 14px no-repeat,
+    linear-gradient(135deg, transparent 4.6px, var(--edge) 4.6px, var(--edge) 5.6px, transparent 5.6px) 0 0/8px 8px no-repeat,
+    linear-gradient(225deg, transparent 4.6px, var(--edge) 4.6px, var(--edge) 5.6px, transparent 5.6px) 100% 0/8px 8px no-repeat,
+    linear-gradient(45deg, transparent 4.6px, var(--edge) 4.6px, var(--edge) 5.6px, transparent 5.6px) 0 100%/8px 8px no-repeat,
+    linear-gradient(315deg, transparent 4.6px, var(--edge) 4.6px, var(--edge) 5.6px, transparent 5.6px) 100% 100%/8px 8px no-repeat; }
+.body { padding: 12px 15px; }
+.rows { display: flex; flex-direction: column; gap: 6px; }
+.rows:empty { display: none; }
+.row { height: 42px; display: flex; align-items: center; gap: 11px; padding: 0 11px; cursor: pointer; position: relative; }
+.row.sel { background: rgba(5, 14, 21, .55); }
+.row.sel::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(var(--chip-hot),var(--chip-hot)) 0 0/6px 1px no-repeat, linear-gradient(var(--chip-hot),var(--chip-hot)) 0 0/1px 6px no-repeat,
+    linear-gradient(var(--chip-hot),var(--chip-hot)) 100% 0/6px 1px no-repeat, linear-gradient(var(--chip-hot),var(--chip-hot)) 100% 0/1px 6px no-repeat,
+    linear-gradient(var(--chip-hot),var(--chip-hot)) 0 100%/6px 1px no-repeat, linear-gradient(var(--chip-hot),var(--chip-hot)) 0 100%/1px 6px no-repeat,
+    linear-gradient(var(--chip-hot),var(--chip-hot)) 100% 100%/6px 1px no-repeat, linear-gradient(var(--chip-hot),var(--chip-hot)) 100% 100%/1px 6px no-repeat; }
+.row .kind { width: 64px; color: var(--muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.row .detail { margin-left: auto; color: var(--muted); font-size: 12px; }
+.hint { color: var(--muted); padding: 10px; font-size: 13px; }
+.guide { display: flex; justify-content: flex-end; gap: 4px; margin-top: 10px; font-size: 10px; font-weight: 600; }
+.key { height: 17px; padding: 0 7px; display: inline-flex; align-items: center; justify-content: center; min-width: 23px;
+  color: var(--key-ink); background: var(--key-edge);
+  clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px); position: relative; }
+.key::before { content: ""; position: absolute; inset: 1px; background: var(--key); z-index: -1;
+  clip-path: polygon(3.6px 0, calc(100% - 3.6px) 0, 100% 3.6px, 100% calc(100% - 3.6px), calc(100% - 3.6px) 100%, 3.6px 100%, 0 calc(100% - 3.6px), 0 3.6px); }
+.key { isolation: isolate; }
+.key.new { background: var(--chip-hot); color: #ecffff; }
+.key.new::before { background: #245360; }
+.prompt { display: flex; align-items: center; gap: 8px; padding: 5px 15px; min-height: 37px; color: var(--prompt); cursor: text; }
+.prompt .slash-mark { font-weight: 600; }
+.line { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+.chip { height: 23px; padding: 0 9px; display: inline-flex; align-items: center; color: var(--ink); font-size: 13.5px; font-weight: 600;
+  background: var(--chip-edge); position: relative; isolation: isolate; white-space: nowrap; max-width: 100%;
+  clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px);
+  transition: background-color 150ms ease-in-out, color 150ms ease-in-out; }
+.chip::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: #0f2531;
+  clip-path: polygon(3.6px 0, calc(100% - 3.6px) 0, 100% 3.6px, 100% calc(100% - 3.6px), calc(100% - 3.6px) 100%, 3.6px 100%, 0 calc(100% - 3.6px), 0 3.6px); }
+.chip.module { color: var(--prompt); }
+.chip.target::before { background: #173845; }
+.chip.target { background: var(--chip-hot); color: #ecffff; }
+.chip.leaving { animation: leave 120ms ease-in forwards; }
+@keyframes leave { to { opacity: 0; transform: translateX(-4px); } }
+@media (prefers-reduced-motion: reduce) { .chip, .chip.leaving { transition: none; animation: none; } }
+input { flex: 1; min-width: 60px; background: transparent; border: 0; outline: 0; color: #e1edf8; caret-color: var(--caret);
+  font: inherit; font-size: 14px; padding: 0 4px; height: 25px; }
+.status { min-height: 18px; color: var(--prompt); font-size: 12.5px; text-align: center; margin-bottom: 6px; }
+.rail { height: 58px; width: min(560px, calc(100% - 32px)); margin: 0 auto 10px; background: linear-gradient(#25323a, #141c22);
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%, 0 10px); opacity: .55; }
+.rail-label { text-align: center; color: #5f7480; font-size: 11px; margin-top: -48px; margin-bottom: 30px; position: relative; }
+</style>
+</head>
+<body>
+<div class="scene">
+<p class="note"><b>Concept preview: Slash term chips.</b> A term chosen from the list (Tab, Enter or click) becomes one chip.
+With the text field empty, <b>Backspace removes only the last chip</b>, which is highlighted before the press. Typing an exact term followed by a space also turns it into a chip.
+Sample Nodes, apps and windows; actions are simulated.</p>
+<div class="stage">
+  <div class="status" id="status" role="status"></div>
+  <div class="slash">
+    <div class="pane body">
+      <div class="rows" id="rows"></div>
+      <div class="hint" id="hint" hidden></div>
+      <div class="guide" aria-hidden="true">
+        <span class="key">↑</span><span class="key">↓</span><span class="key">Tab</span><span class="key">Enter</span><span class="key new">⌫ Term</span><span class="key">Esc</span>
+      </div>
+    </div>
+    <div class="pane prompt" id="prompt">
+      <span class="slash-mark">/</span>
+      <div class="line" id="line"><input id="input" aria-label="Slash command" autocomplete="off" spellcheck="false"></div>
+    </div>
+  </div>
+</div>
+<div class="rail"></div>
+<div class="rail-label">Home rail (placeholder)</div>
+</div>
+<script>
+const NODES = ["alpha", "bravo-7", "research_lab", "music"];
+const APPS = ["Firefox", "Files", "Visual Studio Code", "Terminal"];
+const WINDOWS = [["Inbox — Thunderbird", "Thunderbird"], ["Mothership WM — Code", "Visual Studio Code"], ["Downloads", "Files"]];
+const MODULES = ["apps", "nodes", "windows", "missions", "systems", "notifications", "settings", "screenshot"];
+const COMMANDS = {
+  nodes: ["connect", "new", "rename", "delete", "force-delete", "launch"],
+  settings: ["display", "shortcuts"],
+  systems: ["sound", "bluetooth", "scan", "network", "wifi scan", "mute"],
+};
+const NODE_ARG = ["connect", "rename", "delete", "force-delete", "launch"];
+const chips = []; // {text, kind}
+let chosen = 0, results = [];
+const $ = id => document.getElementById(id);
+const input = $("input"), line = $("line");
+
+function stage() {
+  const [m, c, n] = chips.map(x => x.text);
+  if (!m) return { list: MODULES.map(t => ({ text: t, kind: "module" })), hint: "No matching command." };
+  if (m === "apps" && chips.length === 1) return { list: APPS.map(t => ({ text: t, kind: "app" })), hint: "No matching apps." };
+  if (m === "windows" && chips.length === 1) return { list: WINDOWS.map(([t, a]) => ({ text: t, kind: "window", detail: a })), hint: "No matching windows." };
+  if (COMMANDS[m] && chips.length === 1) {
+    const list = COMMANDS[m].map(t => ({ text: t, kind: "command" }));
+    if (m === "nodes") NODES.forEach(t => list.push({ text: t, kind: "node", detail: "Connect" }));
+    return { list, hint: "No matching command." };
+  }
+  if (m === "nodes" && NODE_ARG.includes(c) && chips.length === 2)
+    return { list: NODES.map(t => ({ text: t, kind: "node" })), hint: "No matching Nodes." };
+  if (m === "nodes" && c === "new") return { list: [], free: "Type a name for the new Node.", run: v => v && `Would create Node “${v}”.` };
+  if (m === "nodes" && c === "rename" && n) return { list: [], free: "Type the new Node name.", run: v => v && `Would rename “${n}” to “${v}”.` };
+  return { list: [], free: "Press Enter to run.", run: () => `Would run: ${chips.map(x => x.text).join(" ")}` };
+}
+
+function filtered() {
+  const s = stage(), q = input.value.trim().toLowerCase();
+  return { ...s, list: s.list.filter(r => r.text.toLowerCase().includes(q)) };
+}
+
+function render() {
+  [...line.querySelectorAll(".chip")].forEach(e => e.remove());
+  chips.forEach((c, i) => {
+    const el = document.createElement("span");
+    el.className = "chip" + (i === 0 ? " module" : "") + (i === chips.length - 1 && !input.value ? " target" : "");
+    el.textContent = c.text;
+    line.insertBefore(el, input);
+  });
+  const s = filtered();
+  results = s.list;
+  if (chosen >= results.length) chosen = Math.max(0, results.length - 1);
+  const rows = $("rows"); rows.innerHTML = "";
+  results.slice(0, 5).forEach((r, i) => {
+    const el = document.createElement("div");
+    el.className = "row" + (i === chosen ? " sel" : "");
+    el.innerHTML = `<span class="kind"></span><span class="name"></span><span class="detail"></span>`;
+    el.querySelector(".kind").textContent = r.kind;
+    el.querySelector(".name").textContent = r.text;
+    el.querySelector(".detail").textContent = r.detail || "";
+    el.onmousedown = e => { e.preventDefault(); chosen = i; take(); };
+    rows.appendChild(el);
+  });
+  const hint = $("hint");
+  hint.hidden = results.length > 0;
+  hint.textContent = s.free || s.hint;
+  input.placeholder = chips.length ? "" : "Type a command";
+}
+
+function take() {
+  const r = results[chosen];
+  if (!r) return false;
+  chips.push({ text: r.text, kind: r.kind });
+  input.value = ""; chosen = 0; render();
+  return true;
+}
+
+function removeLast() {
+  const els = line.querySelectorAll(".chip");
+  const last = els[els.length - 1];
+  chips.pop();
+  if (last && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    last.classList.add("leaving");
+    setTimeout(render, 120);
+  } else render();
+}
+
+input.addEventListener("keydown", e => {
+  const s = filtered();
+  if (e.key === "Backspace" && !input.value && input.selectionStart === 0 && chips.length) {
+    e.preventDefault(); removeLast(); return;
+  }
+  if (e.key === "Tab") { e.preventDefault(); take(); return; }
+  if (e.key === "ArrowDown") { e.preventDefault(); chosen = Math.min(chosen + 1, results.length - 1); render(); return; }
+  if (e.key === "ArrowUp") { e.preventDefault(); chosen = Math.max(chosen - 1, 0); render(); return; }
+  if (e.key === "Escape") { chips.length = 0; input.value = ""; $("status").textContent = ""; render(); return; }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (results.length) { take(); return; }
+    const msg = s.run && s.run(input.value.trim());
+    if (msg) $("status").textContent = msg;
+  }
+});
+input.addEventListener("input", () => {
+  // An exact term followed by a space becomes a chip, as if chosen from the list.
+  const v = input.value;
+  if (v.endsWith(" ")) {
+    const t = v.trim().toLowerCase();
+    const hit = stage().list.find(r => r.text.toLowerCase() === t);
+    if (hit) { chips.push({ text: hit.text, kind: hit.kind }); input.value = ""; chosen = 0; }
+  }
+  chosen = 0; render();
+});
+$("prompt").addEventListener("mousedown", e => { if (e.target !== input) { e.preventDefault(); input.focus(); } });
+
+// Start on the example from the request: nodes › rename › alpha, typing a new name.
+chips.push({ text: "nodes", kind: "module" }, { text: "rename", kind: "command" }, { text: "alpha", kind: "node" });
+input.value = "xxxx";
+render();
+input.focus();
+</script>
+</body>
+</html>

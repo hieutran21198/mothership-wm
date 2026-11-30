@@ -50,8 +50,13 @@ devenv shell --offline --profile panel-native -- /path/to/candidate/mothership
 This task does not apply an update. Keep the previous known-good build
 available until the candidate passes a session test. See [Mothership Dev
 login](docs/software-knowledges/flows/use-native-dev-session.md) for TTY
-acceptance, candidate selection, and rollback. Live panel replacement is
-not supported yet.
+acceptance, candidate selection, and rollback.
+
+To try a candidate's Panel in a running session without restarting the
+WM or desktopd, run `task mothership:swap-panel CANDIDATE=/absolute/candidate`
+from a terminal in that session, or add `SESSION=/session/runtime/dir`
+from the host. A Panel that fails within 20 seconds is rolled back. See
+[Replace the Panel live](docs/software-knowledges/flows/replace-panel-live.md).
 
 ## Project layout
 

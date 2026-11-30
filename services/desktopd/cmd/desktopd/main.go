@@ -55,6 +55,7 @@ func run(ctx context.Context, args []string) error {
 			nodes[i].Loadout = loadouts[nodes[i].Name]
 		}
 		service := app.New(nodes, store.Save, func(err error) { fmt.Fprintln(os.Stderr, "mothership-desktopd: save Last active:", err) })
+		service.UseNodeRenamer(store.Rename)
 		service.UseLoadoutStore(store.SaveLoadout)
 		missions, err := missionlog.Open(os.Getenv("XDG_STATE_HOME"), os.Getenv("HOME"), time.Now(),
 			func(err error) { fmt.Fprintln(os.Stderr, "mothership-desktopd:", err) })

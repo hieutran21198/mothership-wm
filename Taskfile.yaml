@@ -45,6 +45,36 @@ tasks:
         cc -std=c11 -Wall -Wextra -Werror apps/wm/tests/flow-order.c -o "$out"
         "$out"
 
+  wm:test-attention:
+    desc: Test attention mark pulse choice and preview card geometry
+    cmds:
+      - |
+        set -eu
+        out="$(mktemp)"
+        trap 'rm -f "$out"' EXIT
+        cc -std=c11 -Wall -Wextra -Werror apps/wm/tests/window-attention.c -o "$out"
+        "$out"
+
+  wm:test-panel-identity:
+    desc: Test that the WM authenticates the latest Panel PID line
+    cmds:
+      - |
+        set -eu
+        out="$(mktemp)"
+        trap 'rm -f "$out"' EXIT
+        cc -std=c11 -Wall -Wextra -Werror apps/wm/tests/panel-identity.c -o "$out"
+        "$out"
+
+  wm:test-input-popup:
+    desc: Test input-method candidate popup placement inside the output
+    cmds:
+      - |
+        set -eu
+        out="$(mktemp)"
+        trap 'rm -f "$out"' EXIT
+        cc -std=c11 -Wall -Wextra -Werror apps/wm/tests/input-popup.c -o "$out"
+        "$out"
+
   wm:test-frost:
     desc: Test Frosted Map sample bounds in the wm-native devenv profile
     cmds:
@@ -78,9 +108,27 @@ tasks:
       - go test ./services/desktopd/... ./internal/domainipc
 
   panel:test:
-    desc: Test Command Center subscription handling
+    desc: Test Panel state, commands and subscription handling
     cmds:
       - go test ./apps/panel
+
+  panel:test-native:
+    desc: Test Panel command adapters in the panel-native devenv profile
+    cmds:
+      - ./internal/wayland/generate-map-pointer.sh panel
+      - CGO_ENABLED=1 go test -tags panel ./apps/panel
+
+  panel:test-slash:
+    desc: Test native Slash discovery and argument completion without a desktop
+    cmds:
+      - |
+        set -eu
+        out="$(mktemp)"
+        trap 'rm -f "$out"' EXIT
+        cc -std=c11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
+          apps/panel/tests/slash-query.c $(pkg-config --cflags --libs gtk4 gio-unix-2.0) \
+          -Wl,--gc-sections -o "$out"
+        "$out"
 
   panel:test-map-drift:
     desc: Test fleet position and local animation during a Home window grab
@@ -133,9 +181,9 @@ tasks:
         candidate="$(mktemp -d "$PWD/bin/candidates/build-XXXXXXXX")"
         trap 'rm -rf -- "$candidate"' EXIT
         export MOTHERSHIP_BUILD_DIR="$candidate"
-        devenv shell --offline --profile wm-native -- task wm:test wm:test-frost wm:test-flow-group wm:test-flow-order desktopd:test wm:build desktopd:build
-        devenv shell --offline --profile panel-native -- task panel:test panel:test-map-drift panel:build
-        go test ./cmd/mothership
+        devenv shell --offline --profile wm-native -- task wm:test wm:test-frost wm:test-flow-group wm:test-flow-order wm:test-attention wm:test-panel-identity wm:test-input-popup desktopd:test wm:build desktopd:build
+        devenv shell --offline --profile panel-native -- task panel:test panel:test-native panel:test-slash panel:test-map-drift panel:build
+        go test ./cmd/mothership ./internal/appbus
         go build -o "$candidate/mothership" ./cmd/mothership
         touch "$candidate/.mothership-candidate"
         trap - EXIT
@@ -152,6 +200,24 @@ tasks:
     desc: Select the previous candidate for the next Mothership Dev login
     cmds:
       - bash scripts/mothership-select rollback
+
+  mothership:swap-panel:
+    desc: Replace the Panel in a running session with a tested candidate's Panel
+    env:
+      MOTHERSHIP_CANDIDATE: '{{.CANDIDATE}}'
+      MOTHERSHIP_SESSION: '{{.SESSION}}'
+    cmds:
+      - |
+        set -eu
+        [ -n "$MOTHERSHIP_CANDIDATE" ] || { echo 'Usage: task mothership:swap-panel CANDIDATE=/absolute/candidate [SESSION=/session/runtime/dir]' >&2; exit 2; }
+        exec "$MOTHERSHIP_CANDIDATE/mothership" replace-panel "$MOTHERSHIP_CANDIDATE"
+
+  mothership:smoke-swap:
+    desc: Verify a Panel swap and a rollback in a headless candidate session with no parent
+    env:
+      MOTHERSHIP_CANDIDATE: '{{.CANDIDATE}}'
+    cmds:
+      - devenv shell --offline --profile panel-native -- bash scripts/mothership-smoke-swap "$MOTHERSHIP_CANDIDATE"
 
   mothership:smoke-native:
     desc: Verify a candidate starts and exits with a headless output and no parent

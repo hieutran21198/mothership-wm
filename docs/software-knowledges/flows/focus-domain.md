@@ -46,7 +46,7 @@ not just visuals. Covers G-WM-DOMAIN-3 and DOM-2.
 
 **Given** A2 was last focused and A1 is still eligible, **when** A2 is
 destroyed while B is active and a new A2′ opens, **then** A2 is removed,
-A2′ starts with a new unassigned ref, and returning to A restores A1. A
+A2′ receives a new ref and follows the [launch placement rules](../system/app-launch.md). Returning to A restores A1. A
 same-ID remap after unmap retains membership but only becomes eligible
 when mapped again. Covers G-WM-DOMAIN-4 and DOM-2.
 

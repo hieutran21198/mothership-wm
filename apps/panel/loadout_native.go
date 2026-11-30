@@ -13,6 +13,7 @@ void panel_loadout_offer(int missing,int total,int running);
 import "C"
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -115,38 +116,52 @@ func loadoutStatus(msg string) {
 //export panelSaveLoadout
 func panelSaveLoadout(name *C.char, shortcut C.int) {
 	node := C.GoString(name)
-	report := func(message string) {
-		if shortcut == 0 {
-			loadoutStatus(message)
-			return
-		}
-		onGTK(func() {
-			receiveNotification(notification{Source: node, App: "System", Title: node, Body: message}, notificationSnapshot())
-		})
+	saveLoadout(node, func(message string, _ error) {
+		loadoutResult(node, shortcut != 0, message)
+	})
+}
+
+func loadoutResult(node string, shortcut bool, message string) {
+	if !shortcut {
+		loadoutStatus(message)
+		return
 	}
+	onGTK(func() {
+		receiveNotification(notification{Source: node, App: "System", Title: node, Body: message}, notificationSnapshot())
+	})
+}
+
+func saveLoadout(node string, finish func(string, error)) {
 	entries, skipped := loadoutFromMembers(currentMembers(notificationSnapshot(), node))
+	message := loadoutSaveMessage(entries, skipped)
 	if len(entries) == 0 {
-		report(loadoutSaveMessage(entries, skipped))
+		finish(message, errors.New(message))
 		return
 	}
 	active.submitCommand(domainipc.LoadoutSetMethod, domainipc.LoadoutBody{Domain: node, Entries: entries}, 0, func(err error) {
 		if err != nil {
-			report("Could not save the loadout: " + err.Error())
+			message := "Could not save the loadout: " + err.Error()
+			finish(message, errors.New(message))
 			return
 		}
-		report(loadoutSaveMessage(entries, skipped))
+		finish(message, nil)
 	})
 }
 
 //export panelClearLoadout
 func panelClearLoadout(name *C.char) {
-	node := C.GoString(name)
-	active.submitCommand(domainipc.LoadoutSetMethod, domainipc.LoadoutBody{Domain: node, Entries: []string{}}, 0, func(err error) {
+	submitPanelCommand("nodes clear-loadout", []string{C.GoString(name)}, func(err error) {
 		if err != nil {
 			loadoutStatus("Could not clear the loadout: " + err.Error())
 			return
 		}
 		loadoutStatus("Loadout cleared.")
+	})
+}
+
+func clearLoadout(node string, finish func(error)) {
+	active.submitCommand(domainipc.LoadoutSetMethod, domainipc.LoadoutBody{Domain: node, Entries: []string{}}, 0, func(err error) {
+		finish(err)
 	})
 }
 
@@ -205,8 +220,15 @@ func panelLaunchOnEntry(name *C.char) C.int {
 
 //export panelSaveLaunchOnEntry
 func panelSaveLaunchOnEntry(name *C.char, on C.int) *C.char {
-	if err := preferences.saveLaunchOnEntry(preferencePaths.user, C.GoString(name), on != 0); err != nil {
-		return C.CString("Could not save Launch on entry: " + err.Error())
+	if err := saveLaunchOnEntry(C.GoString(name), on != 0); err != nil {
+		return C.CString(err.Error())
+	}
+	return nil
+}
+
+func saveLaunchOnEntry(node string, on bool) error {
+	if err := preferences.saveLaunchOnEntry(preferencePaths.user, node, on); err != nil {
+		return fmt.Errorf("Could not save Launch on entry: %w", err)
 	}
 	return nil
 }

@@ -173,7 +173,8 @@ rectangular and unblurred.
 With real Wayland clients on Stage, join two thumbnails and check that
 selecting either member moves focus without moving the tiles. Minimize from
 the frame and restore from the tray. Right-click the tray entry and check
-that it opens no toolbar. Verify that a compact output shows one member
+that it opens the [card menu](use-preview-card-actions.md) for that member,
+not a group toolbar. Verify that a compact output shows one member
 and that widening it restores the layout. Capture
 the viewport and matching header crops in Flow and Stage at 100% and 150%
 scale. Check that a sharp background edge softens across the header, gutters
@@ -255,6 +256,13 @@ final **Meta** key closes the strip and commits at most one Node
 activation. Releasing on the current Node simply closes the strip.
 **Esc** or keyboard focus leaving the session cancels the gesture.
 
+The Vector Strip uses the [Systems board unfold](control-devices.md#f-dev-1)
+anchored at its own center. The horizontal clip opens in 120 ms and reverses
+in 140 ms. Cycling keeps the current reveal running. A quick reversal starts
+at the currently painted width. Motion Off applies the final state immediately.
+Commit and cancel take effect as the strip begins to fold away. The drag-to-Node
+strip appears and disappears immediately so its drop targets stay in sync.
+
 On commit, Shell uses the existing [Fly or Home transition](use-command-center.md#f-command-3)
 to request the destination. desktopd resolves it and publishes the
 selection after WM applies it. The WM restores the eligible focus in the
@@ -267,6 +275,8 @@ reaches the destination only after commit. Cancel with Esc and by leaving
 the nested window. Verify the original view and focus, and repeat from Home. Check the bare Meta tap and window Alt+Tab
 separately. If the parent reserves Meta+Tab, use a parent that delivers the
 chord. Record a full viewport and matching strip crop at 100% and 150%.
+Check intermediate frames on open and close, a rapid close and reopen, and a
+repeat with Motion Off.
 Check physical input separately in the
 [native developer session](use-native-dev-session.md).
 

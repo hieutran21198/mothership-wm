@@ -3,41 +3,61 @@
 #include "media-player.h"
 #include "media-bus.h"
 #include "analog-button.h"
+#include "home-panel.h"
 #include <math.h>
 #include <string.h>
 
 extern void panelMediaMonitor(int,unsigned int);
 extern void panelMediaArtwork(char *,unsigned int);
+extern int panelMediaProcessInNode(int,char *);
 
 #define PLAYER_WIDTH 452
 #define PLAYER_HEIGHT 315
 #define PLAYER_MOTION_MS 165
 #define PLAY_ICON "media-playback-start-symbolic"
 #define PAUSE_ICON "media-playback-pause-symbolic"
+// The tray fills the recessed display. Its row sits above a seek strip on
+// the lower edge; the spectrum and the strip start where the labels start.
+#define TRAY_HEIGHT NODE_TELEMETRY_SCREEN_HEIGHT
+#define TRAY_ROW_HEIGHT 42
+#define TRAY_SEEK_HEIGHT 12
+#define TRAY_ART 36
+#define TRAY_INSET 7
+#define TRAY_END 10
+#define TRAY_TEXT_X (TRAY_INSET+3+TRAY_ART+10)
+#define TRAY_LABELS_MIN 170
+#define TRAY_PLAY_MIN 104
 
 struct transport {
 	GtkWidget *play,*previous,*next,*seek,*seek_ink,*scope,*elapsed,*duration;
 	guint seek_source,seek_commit;
 	char *seek_track;
-	gboolean tracking,updating,seek_dirty;
+	gboolean tracking,updating,seek_dirty,tray;
 };
 
 static GtkWidget *pane,*glass,*body,*scroller,*hero,*cover,*metadata,*title,*artist,*state,*limited,*notice;
-static GtkWidget *footer,*source_scroll,*source_list;
-static GtkWidget *compact,*compact_open,*compact_play,*compact_cover,*compact_label,*compact_title,*compact_app,*progress;
-static GtkWidget *wide,*wide_open,*wide_cover,*wide_title,*wide_artist,*wide_source,*wide_source_label;
+static GtkWidget *footer,*source_scroll,*source_list,*spectrum_clock;
+static GtkWidget *compact,*compact_open,*compact_play,*compact_cover,*compact_label,*compact_title,*compact_artist,*progress;
+static GtkWidget *wide,*wide_open,*wide_cover,*wide_title,*wide_artist;
 static struct transport board_controls,wide_controls;
 static void (*on_toggle)(void),(*on_changed)(void);
 static gboolean showing,source_selected,alternate,animations=TRUE,frozen_sample;
+static gboolean home_scope,home_source_selected;
 static int strip_width;
-static guint selected,media_count,monitor_generation,art_generation,clock_timer,close_timer,decay_timer;
+static guint selected,media_count,monitor_generation,art_generation,clock_timer,close_timer,spectrum_tick;
+static guint home_selected;
 static gint monitor_pid;
-static char *art_uri,*shown_track;
+static char *art_uri,*shown_track,*node_scope;
 static cairo_surface_t *artwork;
-static gint64 level_time;
-static double levels[MEDIA_BANDS],peaks[MEDIA_BANDS];
+static gint64 level_time,frame_time;
+static double levels[MEDIA_BANDS],peaks[MEDIA_BANDS],sample_levels[MEDIA_BANDS];
+static double bass_sample,bass_level,kick_glow;
 
 static struct media_source *current(void) {return media_bus_find(selected);}
+static gboolean source_in_scope(const struct media_source *s) {
+	return s && s->available &&
+		(home_scope || (node_scope && panelMediaProcessInNode(s->pid,node_scope)));
+}
 static gboolean wide_visible(void) {return wide && gtk_widget_get_mapped(wide);}
 
 static void chamfer(cairo_t *cr,double x,double y,double w,double h,double cut) {
@@ -155,7 +175,7 @@ static void paint_scope(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer da
 	(void)area;(void)data;
 	if(w<10 || h<3)return;
 	const int columns=MEDIA_BANDS*2-1;
-	const double pitch=w/(double)columns,width=MAX(1,round(pitch*.45));
+	const double pitch=w/(double)columns,width=MAX(1,round(pitch*.5));
 	cairo_pattern_t *ink=cairo_pattern_create_linear(0,h,0,0);
 	cairo_pattern_add_color_stop_rgb(ink,0,.117,.275,.341);
 	cairo_pattern_add_color_stop_rgb(ink,.36,.222,.500,.566);
@@ -173,27 +193,103 @@ static void paint_scope(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer da
 	cairo_set_source_rgb(cr,.655,.9,.913);cairo_fill(cr);
 }
 
+static void fill_bars(cairo_t *cr,cairo_path_t *bars,double left,double right,double base,double top,double alpha,double fade) {
+	cairo_save(cr);
+	cairo_rectangle(cr,left,0,right-left,base+1);cairo_clip(cr);
+	cairo_new_path(cr);cairo_append_path(cr,bars);
+	cairo_pattern_t *ink=cairo_pattern_create_linear(0,base,0,top);
+	cairo_pattern_add_color_stop_rgba(ink,0,.561,.875,.89,alpha);
+	cairo_pattern_add_color_stop_rgba(ink,1,.561,.875,.89,alpha*fade);
+	cairo_set_source(cr,ink);cairo_fill(cr);cairo_pattern_destroy(ink);
+	cairo_restore(cr);
+}
+
+// The full tray shows the spectrum faintly behind its glass. Bars before the
+// playhead are brighter. Sub-bass lights the floor, and a kick briefly lifts
+// the whole spectrum with the low bands highest.
+static void paint_backdrop(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
+	(void)area;(void)data;
+	const double left=TRAY_TEXT_X,right=w-TRAY_END,base=h-TRAY_SEEK_HEIGHT+3,room=30;
+	if(right-left<40 || h<TRAY_HEIGHT-4)return;
+	if(bass_level>.01) {
+		cairo_pattern_t *floor=cairo_pattern_create_linear(0,h,0,h-24);
+		cairo_pattern_add_color_stop_rgba(floor,0,.561,.875,.89,.05+.17*bass_level);
+		cairo_pattern_add_color_stop_rgba(floor,1,.561,.875,.89,0);
+		cairo_pattern_t *ends=cairo_pattern_create_linear(left,0,right,0);
+		cairo_pattern_add_color_stop_rgba(ends,0,0,0,0,0);
+		cairo_pattern_add_color_stop_rgba(ends,.12,0,0,0,1);
+		cairo_pattern_add_color_stop_rgba(ends,.88,0,0,0,1);
+		cairo_pattern_add_color_stop_rgba(ends,1,0,0,0,0);
+		cairo_set_source(cr,floor);cairo_mask(cr,ends);
+		cairo_pattern_destroy(ends);cairo_pattern_destroy(floor);
+	}
+	const int columns=MAX(16,(int)((right-left)/14));
+	const double pitch=(right-left)/columns,bar=MAX(2.,round(pitch*.5));
+	gboolean any=FALSE;
+	cairo_new_path(cr);
+	for(int c=0;c<columns;c++) {
+		const double band=c*(MEDIA_BANDS-1.)/(columns-1.),low=1.-band/(MEDIA_BANDS-1.);
+		const int i=MIN(MEDIA_BANDS-2,(int)band);
+		const double f=band-i;
+		const double level=MIN(1.,levels[i]*(1.-f)+levels[i+1]*f+kick_glow*.4*low*low);
+		const double height=round(level*room);
+		if(height<1)continue;
+		cairo_rectangle(cr,round(left+c*pitch+(pitch-bar)*.5),base-height,bar,height);
+		any=TRUE;
+	}
+	if(!any)return;
+	cairo_path_t *bars=cairo_copy_path(cr);
+	cairo_new_path(cr);
+	struct media_source *s=current();
+	const double fraction=s && s->length?CLAMP(media_bus_position(s)/(double)s->length,0.,1.):0.;
+	const double split=round(left+3+(right-left-7)*fraction),boost=1.+.8*kick_glow;
+	fill_bars(cr,bars,split,w,base,base-room,MIN(.3,.11*boost),.05);
+	fill_bars(cr,bars,0,split,base,base-room,MIN(.5,.24*boost),.1);
+	cairo_path_destroy(bars);
+}
+
 static void redraw_scopes(void) {
 	if(showing)gtk_widget_queue_draw(board_controls.scope);
 	if(wide_visible())gtk_widget_queue_draw(wide_controls.scope);
 }
 
 static void clear_levels(void) {
-	memset(levels,0,sizeof levels);memset(peaks,0,sizeof peaks);level_time=0;
+	if(spectrum_tick)gtk_widget_remove_tick_callback(spectrum_clock,spectrum_tick);
+	spectrum_tick=0;frame_time=0;level_time=0;
+	memset(levels,0,sizeof levels);memset(peaks,0,sizeof peaks);memset(sample_levels,0,sizeof sample_levels);
+	bass_sample=bass_level=kick_glow=0;
 	redraw_scopes();
 }
 
-static gboolean settle_levels(gpointer data) {
-	(void)data;
-	gboolean remaining=FALSE;
+static gboolean spectrum_step(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
+	(void)widget;(void)data;
+	const gint64 now=gdk_frame_clock_get_frame_time(clock);
+	const double dt=frame_time?CLAMP((now-frame_time)/1000000.,0.,.10):1./60.;
+	frame_time=now;
+	const gboolean live=monitor_pid && now-level_time<180000;
+	gboolean moving=FALSE,changed=FALSE;
 	for(int i=0;i<MEDIA_BANDS;i++) {
-		levels[i]=MAX(0.,levels[i]-.10);peaks[i]=MAX(0.,peaks[i]-.13);
-		remaining|=peaks[i]>0.;
+		const double target=live?sample_levels[i]:0.;
+		const double old=levels[i],peak=peaks[i];
+		levels[i]=target>old?MIN(target,old+(target-old)*dt*48.+.003):MAX(target,old-dt*2.6);
+		peaks[i]=MAX(levels[i],peak-dt*.86);
+		changed|=levels[i]!=old || peak!=peaks[i];
+		moving|=peaks[i]>0.;
 	}
-	redraw_scopes();
-	if(remaining)return G_SOURCE_CONTINUE;
-	decay_timer=0;
+	// Sub-bass rises at once and falls over about 0.6 s; a kick fades in 0.35 s.
+	const double sub=live?bass_sample:0.,old_bass=bass_level,old_kick=kick_glow;
+	bass_level=sub>bass_level?bass_level+(sub-bass_level)*MIN(1.,dt*30.):MAX(sub,bass_level-dt/.6);
+	kick_glow=MAX(0.,kick_glow-dt/.35);
+	changed|=bass_level!=old_bass || kick_glow!=old_kick;
+	moving|=bass_level>0. || kick_glow>0.;
+	if(changed)redraw_scopes();
+	if(live || moving)return G_SOURCE_CONTINUE;
+	spectrum_tick=0;frame_time=0;
 	return G_SOURCE_REMOVE;
+}
+
+static void start_spectrum(void) {
+	if(!spectrum_tick)spectrum_tick=gtk_widget_add_tick_callback(spectrum_clock,spectrum_step,NULL,NULL);
 }
 
 static void refresh_monitor(gboolean changed_source) {
@@ -205,32 +301,28 @@ static void refresh_monitor(gboolean changed_source) {
 		monitor_pid=pid;
 		panelMediaMonitor(pid,++monitor_generation);
 	}
-	g_clear_handle_id(&decay_timer,g_source_remove);
 	if(changed_source || !visible || (!animations && !frozen_sample) || (s && s->playing && !pid && !frozen_sample))clear_levels();
-	else if(!pid && level_time)decay_timer=g_timeout_add(32,settle_levels,NULL);
+	else if(!pid && level_time && animations)start_spectrum();
 }
 
 void media_player_levels(guint generation,const double *sample) {
 	if(generation!=monitor_generation || !monitor_pid || (!showing && !wide_visible()))return;
 	if(!sample) {clear_levels();return;}
-	// Reduced motion keeps a level sample until the source or play state changes.
-	if(!animations && level_time)return;
-	gint64 now=g_get_monotonic_time();
-	double dt=level_time?CLAMP((now-level_time)/1000000.,0.,.15):.032;
-	level_time=now;
-	for(int i=0;i<MEDIA_BANDS;i++) {
-		levels[i]=MAX(CLAMP(sample[i],0.,1.),levels[i]-dt*2.6);
-		peaks[i]=MAX(levels[i],peaks[i]-dt*.86);
+	level_time=g_get_monotonic_time();
+	for(int i=0;i<MEDIA_BANDS;i++)sample_levels[i]=CLAMP(sample[i],0.,1.);
+	bass_sample=CLAMP(sample[MEDIA_SUB],0.,1.);
+	if(animations) {
+		kick_glow=MAX(kick_glow,CLAMP(sample[MEDIA_KICK],0.,1.));
+		start_spectrum();return;
 	}
-	redraw_scopes();
-	if(!animations) {
-		frozen_sample=TRUE;
-		monitor_pid=0;
-		panelMediaMonitor(0,++monitor_generation);
-	}
+	// Reduced motion uses one still frame for the current source.
+	memcpy(levels,sample_levels,sizeof levels);memcpy(peaks,levels,sizeof peaks);
+	bass_level=bass_sample;kick_glow=0;
+	redraw_scopes();frozen_sample=TRUE;monitor_pid=0;
+	panelMediaMonitor(0,++monitor_generation);
 }
 
-static const char *source_title(struct media_source *s) {return *s->title?s->title:s->label;}
+static const char *source_title(struct media_source *s) {return *s->title?s->title:"Now Playing";}
 static void update_toggle(GtkWidget *button,struct media_source *s) {
 	gtk_widget_set_sensitive(button,s && (s->playing?s->pause:s->play));
 	const char *icon=s && s->playing?PAUSE_ICON:PLAY_ICON;
@@ -240,16 +332,40 @@ static void update_toggle(GtkWidget *button,struct media_source *s) {
 	gtk_accessible_update_property(GTK_ACCESSIBLE(button),GTK_ACCESSIBLE_PROPERTY_LABEL,s && s->playing?"Pause":"Play",-1);
 }
 
+static gboolean transport_command(enum media_command command) {
+	struct media_source *s=current();
+	if(!source_in_scope(s)) return FALSE;
+	switch(command) {
+	case MEDIA_PLAY: if(!s->play) return FALSE; break;
+	case MEDIA_PAUSE: if(!s->pause) return FALSE; break;
+	case MEDIA_PREVIOUS: if(!s->previous) return FALSE; break;
+	case MEDIA_NEXT: if(!s->next) return FALSE; break;
+	default: return FALSE;
+	}
+	media_bus_command(s->id,command,NULL,0);
+	return TRUE;
+}
+
 static void run_command(GtkButton *button,gpointer data) {
 	(void)button;
-	struct media_source *s=current();
-	if(s)media_bus_command(s->id,GPOINTER_TO_INT(data),NULL,0);
+	transport_command(GPOINTER_TO_INT(data));
+}
+
+gboolean media_player_transport(const char *action) {
+	if(strcmp(action,"play")==0) return transport_command(MEDIA_PLAY);
+	if(strcmp(action,"pause")==0) return transport_command(MEDIA_PAUSE);
+	if(strcmp(action,"previous")==0) return transport_command(MEDIA_PREVIOUS);
+	if(strcmp(action,"next")==0) return transport_command(MEDIA_NEXT);
+	if(strcmp(action,"toggle")==0) {
+		const struct media_source *s=current();
+		return s && transport_command(s->playing?MEDIA_PAUSE:MEDIA_PLAY);
+	}
+	return FALSE;
 }
 
 static void toggle_play(GtkButton *button,gpointer data) {
 	(void)button;(void)data;
-	struct media_source *s=current();
-	if(s)media_bus_command(s->id,s->playing?MEDIA_PAUSE:MEDIA_PLAY,NULL,0);
+	media_player_transport("toggle");
 }
 
 static void time_label(GtkWidget *label,gint64 position) {
@@ -303,7 +419,7 @@ static void start_seek(struct transport *t) {
 static gboolean commit_seek(gpointer data) {
 	struct transport *t=data;
 	t->seek_commit=0;
-	if(t->seek_source==selected && t->seek_dirty)media_bus_command(t->seek_source,MEDIA_SEEK,t->seek_track,
+	if(t->seek_source==selected && t->seek_dirty && source_in_scope(current()))media_bus_command(t->seek_source,MEDIA_SEEK,t->seek_track,
 		(gint64)llround(gtk_range_get_value(GTK_RANGE(t->seek))*1000000.));
 	forget_seek(t);
 	return G_SOURCE_REMOVE;
@@ -355,33 +471,17 @@ static void select_source(GtkButton *button,gpointer data) {
 	const guint id=GPOINTER_TO_UINT(data);
 	if(id==selected)return;
 	struct media_source *s=media_bus_find(id);
-	if(!s || !s->available)return;
+	if(!source_in_scope(s))return;
 	source_selected=TRUE;selected=id;
 	gtk_widget_set_visible(notice,FALSE);
 	refresh_monitor(TRUE);
 	media_player_changed();
 }
 
-static void cycle_source(GtkButton *button,gpointer data) {
-	(void)button;(void)data;
-	GPtrArray *sources=media_bus_sources();
-	struct media_source *first=NULL;
-	gboolean following=FALSE;
-	for(guint i=0;sources && i<sources->len;i++) {
-		struct media_source *s=g_ptr_array_index(sources,i);
-		if(!s->available)continue;
-		if(!first)first=s;
-		if(following) {select_source(NULL,GUINT_TO_POINTER(s->id));return;}
-		following=s->id==selected;
-	}
-	if(first)select_source(NULL,GUINT_TO_POINTER(first->id));
-}
-
 static void sync_sources(GPtrArray *sources) {
 	GtkWidget *button=gtk_widget_get_first_child(source_list);
 	for(guint i=0;sources && i<sources->len;i++) {
 		struct media_source *s=g_ptr_array_index(sources,i);
-		if(!s->available)continue;
 		if(!button) {
 			button=gtk_button_new_with_label("");
 			gtk_widget_add_css_class(button,"media-source");
@@ -408,17 +508,20 @@ static void sync_sources(GPtrArray *sources) {
 void media_player_changed(void) {
 	if(!pane)return;
 	GPtrArray *sources=media_bus_sources();
-	struct media_source *choice=current(),*first=NULL,*playing=NULL;
+	g_autoptr(GPtrArray) scoped=g_ptr_array_new();
+	struct media_source *choice=NULL,*first=NULL,*playing=NULL;
 	const guint old_count=media_count,old_id=selected;
 	media_count=0;
 	for(guint i=0;sources && i<sources->len;i++) {
 		struct media_source *s=g_ptr_array_index(sources,i);
-		if(!s->available)continue;
+		if(!source_in_scope(s))continue;
+		g_ptr_array_add(scoped,s);
 		media_count++;
+		if(s->id==selected)choice=s;
 		if(!first)first=s;
 		if(!playing && s->playing)playing=s;
 	}
-	if(!choice || !choice->available) {source_selected=FALSE;choice=playing?playing:first;}
+	if(!choice) {source_selected=FALSE;choice=playing?playing:first;}
 	else if(!source_selected && !choice->playing && playing)choice=playing;
 	selected=choice?choice->id:0;
 	const gboolean track_changed=old_id!=selected || g_strcmp0(shown_track,choice?choice->track:NULL)!=0;
@@ -436,24 +539,39 @@ void media_player_changed(void) {
 	gtk_label_set_text(GTK_LABEL(title),source_title(choice));
 	gtk_label_set_text(GTK_LABEL(compact_title),source_title(choice));
 	gtk_label_set_text(GTK_LABEL(wide_title),source_title(choice));
-	gtk_label_set_text(GTK_LABEL(artist),*choice->artist?choice->artist:choice->label);
-	gtk_label_set_text(GTK_LABEL(wide_artist),*choice->artist?choice->artist:choice->label);
-	gtk_label_set_text(GTK_LABEL(compact_app),choice->label);
+	gtk_label_set_text(GTK_LABEL(artist),choice->artist);
+	gtk_label_set_text(GTK_LABEL(wide_artist),choice->artist);
+	gtk_label_set_text(GTK_LABEL(compact_artist),choice->artist);
 	gtk_label_set_text(GTK_LABEL(state),choice->playing?"PLAYING":choice->paused?"PAUSED":"STOPPED");
-	gtk_label_set_text(GTK_LABEL(wide_source_label),choice->label);
-	gtk_widget_set_sensitive(wide_source,media_count>1);
 	g_autofree char *description=g_strdup_printf("%s, %s",source_title(choice),choice->label);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(compact_open),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,description,-1);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(wide_open),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,description,-1);
-	gtk_accessible_update_property(GTK_ACCESSIBLE(wide_source),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,choice->label,-1);
-	gtk_widget_set_visible(progress,choice->length>0);
+	gtk_widget_set_visible(progress,choice->length>0 && gtk_widget_get_visible(compact_label));
 	gtk_widget_set_visible(gtk_widget_get_parent(board_controls.seek),choice->length>0);
+	gtk_widget_set_visible(gtk_widget_get_parent(wide_controls.seek),choice->length>0);
 	update_toggle(compact_play,choice);
 	sync_transport(&board_controls,choice,TRUE);sync_transport(&wide_controls,choice,FALSE);
-	sync_sources(sources);
+	sync_sources(scoped);
+	gtk_widget_set_visible(source_scroll,media_count>1);
 	set_art(choice->art && *choice->art?choice->art:NULL);
 	refresh_monitor(track_changed);refresh_clock();
 	if(!old_count)on_changed();
+}
+
+void media_player_context(gboolean home,const char *node) {
+	if(home_scope!=home || g_strcmp0(node_scope,node)!=0) {
+		media_player_place(0,0);
+		if(home_scope) {
+			home_selected=selected;
+			home_source_selected=source_selected;
+		}
+		home_scope=home;
+		g_free(node_scope);
+		node_scope=g_strdup(node);
+		selected=home?home_selected:0;
+		source_selected=home && home_source_selected;
+	}
+	media_player_changed();
 }
 
 void media_player_error(guint id) {
@@ -495,11 +613,11 @@ static GtkWidget *make_art(int w,int h,gboolean hero_art) {
 	return area;
 }
 
-static GtkWidget *make_scope(int width,int height) {
+static GtkWidget *make_scope(GtkDrawingAreaDrawFunc paint,int height) {
 	GtkWidget *scope=gtk_drawing_area_new();
-	gtk_widget_set_size_request(scope,width,height);
+	gtk_widget_set_size_request(scope,-1,height);
 	gtk_widget_set_can_target(scope,FALSE);
-	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(scope),paint_scope,NULL,NULL);
+	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(scope),paint,NULL,NULL);
 	return scope;
 }
 
@@ -541,14 +659,40 @@ static GtkWidget *primary_play(void) {
 	return button;
 }
 
-static GtkWidget *make_transport(struct transport *t,gboolean expanded) {
-	GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,expanded?4:0);
-	t->previous=icon_button("media-skip-backward-symbolic","Previous track",expanded?36:26,34,
+static GtkWidget *make_transport(struct transport *t) {
+	GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
+	t->previous=icon_button("media-skip-backward-symbolic","Previous track",36,34,
 		G_CALLBACK(run_command),GINT_TO_POINTER(MEDIA_PREVIOUS));
-	t->play=expanded?primary_play():icon_button(PLAY_ICON,"Play",27,34,G_CALLBACK(toggle_play),NULL);
-	t->next=icon_button("media-skip-forward-symbolic","Next track",expanded?36:26,34,
+	t->play=primary_play();
+	t->next=icon_button("media-skip-forward-symbolic","Next track",36,34,
 		G_CALLBACK(run_command),GINT_TO_POINTER(MEDIA_NEXT));
 	gtk_box_append(GTK_BOX(row),t->previous);gtk_box_append(GTK_BOX(row),t->play);gtk_box_append(GTK_BOX(row),t->next);
+	return row;
+}
+
+// Tray controls rest bare on the glass; play keeps the cyan glyph.
+static GtkWidget *tray_button(const char *icon,const char *name,int w,GCallback callback,gpointer data) {
+	GtkWidget *button=icon_button(icon,name,w,34,callback,data);
+	analog_button_bare(button);
+	gtk_widget_set_valign(button,GTK_ALIGN_CENTER);
+	return button;
+}
+
+static GtkWidget *tray_play(void) {
+	GtkWidget *button=tray_button(PLAY_ICON,"Play",38,G_CALLBACK(toggle_play),NULL);
+	gtk_widget_add_css_class(button,"media-play-glyph");
+	return button;
+}
+
+static GtkWidget *make_tray_transport(struct transport *t) {
+	GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,2);
+	t->previous=tray_button("media-skip-backward-symbolic","Previous track",32,
+		G_CALLBACK(run_command),GINT_TO_POINTER(MEDIA_PREVIOUS));
+	t->play=tray_play();
+	t->next=tray_button("media-skip-forward-symbolic","Next track",32,
+		G_CALLBACK(run_command),GINT_TO_POINTER(MEDIA_NEXT));
+	gtk_box_append(GTK_BOX(row),t->previous);gtk_box_append(GTK_BOX(row),t->play);gtk_box_append(GTK_BOX(row),t->next);
+	gtk_widget_set_valign(row,GTK_ALIGN_CENTER);
 	return row;
 }
 
@@ -562,13 +706,19 @@ static void paint_seek(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer dat
 	double fraction=upper>0?CLAMP(gtk_range_get_value(range)/upper,0.,1.):0.;
 	const double x=round(3+(w-7)*fraction),baseline=floor(h*.5);
 	GtkStateFlags flags=gtk_widget_get_state_flags(t->seek);
-	cairo_set_source_rgb(cr,.216,.341,.388);
+	if(t->tray)cairo_set_source_rgb(cr,.137,.243,.282);
+	else cairo_set_source_rgb(cr,.216,.341,.388);
 	cairo_rectangle(cr,0,baseline-1,w,2);cairo_fill(cr);
 	cairo_set_source_rgb(cr,.55,.86,.89);
 	cairo_rectangle(cr,0,baseline-1,x,2);cairo_fill(cr);
 	if(!(flags&GTK_STATE_FLAG_INSENSITIVE)) {
 		cairo_set_source_rgb(cr,.72,.94,.94);
-		cairo_rectangle(cr,x-3,baseline-4,7,8);cairo_fill(cr);
+		// The tray marks the playhead with a 45° diamond.
+		if(t->tray) {
+			cairo_move_to(cr,x+.5,baseline-4);cairo_line_to(cr,x+4.5,baseline);
+			cairo_line_to(cr,x+.5,baseline+4);cairo_line_to(cr,x-3.5,baseline);cairo_close_path(cr);
+		} else cairo_rectangle(cr,x-3,baseline-4,7,8);
+		cairo_fill(cr);
 	}
 	if(flags&GTK_STATE_FLAG_FOCUS_VISIBLE) {
 		cairo_rectangle(cr,.5,.5,w-1,h-1);
@@ -577,14 +727,11 @@ static void paint_seek(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer dat
 	}
 }
 
-static GtkWidget *make_timeline(struct transport *t,gboolean expanded) {
-	GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
-	gtk_widget_set_hexpand(box,TRUE);
-	t->scope=make_scope(expanded?-1:94,expanded?64:18);
-	gtk_box_append(GTK_BOX(box),t->scope);
+static GtkWidget *make_seek(struct transport *t) {
 	t->seek=gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL,0.,1.,1.);
 	gtk_scale_set_draw_value(GTK_SCALE(t->seek),FALSE);
 	gtk_widget_add_css_class(t->seek,"media-seek");
+	if(t->tray)gtk_widget_add_css_class(t->seek,"media-tray-seek");
 	gtk_accessible_update_property(GTK_ACCESSIBLE(t->seek),GTK_ACCESSIBLE_PROPERTY_LABEL,"Playback position",-1);
 	GtkWidget *seek_overlay=gtk_overlay_new();
 	gtk_overlay_set_child(GTK_OVERLAY(seek_overlay),t->seek);
@@ -593,36 +740,73 @@ static GtkWidget *make_timeline(struct transport *t,gboolean expanded) {
 	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(t->seek_ink),paint_seek,t,NULL);
 	gtk_overlay_add_overlay(GTK_OVERLAY(seek_overlay),t->seek_ink);
 	gtk_widget_set_hexpand(seek_overlay,TRUE);
-	gtk_box_append(GTK_BOX(box),seek_overlay);
 	g_signal_connect(t->seek,"value-changed",G_CALLBACK(seek_moved),t);
 	g_signal_connect_object(t->seek,"state-flags-changed",G_CALLBACK(refresh_face),t->seek_ink,0);
 	GtkEventController *events=gtk_event_controller_legacy_new();
 	gtk_event_controller_set_propagation_phase(events,GTK_PHASE_CAPTURE);
 	g_signal_connect(events,"event",G_CALLBACK(seek_event),t);
 	gtk_widget_add_controller(t->seek,events);
+	return seek_overlay;
+}
+
+static GtkWidget *make_timeline(struct transport *t) {
+	GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+	gtk_widget_set_hexpand(box,TRUE);
+	t->scope=make_scope(paint_scope,64);
+	gtk_box_append(GTK_BOX(box),t->scope);
+	gtk_box_append(GTK_BOX(box),make_seek(t));
 	GtkWidget *times=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
-	t->elapsed=label("",expanded?"media-time":"media-inline-time",0);
-	t->duration=label("",expanded?"media-time":"media-inline-time",0);
+	t->elapsed=label("","media-time",0);
+	t->duration=label("","media-time",0);
 	gtk_widget_set_hexpand(t->elapsed,TRUE);
 	gtk_box_append(GTK_BOX(times),t->elapsed);gtk_box_append(GTK_BOX(times),t->duration);
 	gtk_box_append(GTK_BOX(box),times);
 	return box;
 }
 
+// The opener holds the artwork, track and artist. It rests bare and opens
+// the expanded player.
 static GtkWidget *make_art_label(GtkWidget **button,GtkWidget **image,GtkWidget **main,GtkWidget **secondary) {
-	GtkWidget *line=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
-	*button=gtk_button_new();*image=make_art(27,27,FALSE);
-	GtkWidget *texts=gtk_box_new(GTK_ORIENTATION_VERTICAL,1);
-	*main=label("","media-tray-track",13);*secondary=label("","media-tray-app",13);
+	GtkWidget *line=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,10);
+	*button=gtk_button_new();*image=make_art(TRAY_ART,TRAY_ART,FALSE);
+	GtkWidget *texts=gtk_box_new(GTK_ORIENTATION_VERTICAL,3);
+	*main=label("","media-tray-track",40);*secondary=label("","media-tray-app",40);
 	gtk_box_append(GTK_BOX(texts),*main);gtk_box_append(GTK_BOX(texts),*secondary);
 	gtk_box_append(GTK_BOX(line),*image);gtk_box_append(GTK_BOX(line),texts);
 	gtk_widget_set_valign(texts,GTK_ALIGN_CENTER);
 	gtk_button_set_child(GTK_BUTTON(*button),line);analog_button_style(*button,3,0);
-	gtk_widget_set_size_request(*button,30,38);
+	analog_button_bare(*button);
+	gtk_widget_set_size_request(*button,TRAY_ART+6,TRAY_ROW_HEIGHT);
+	gtk_widget_set_valign(*button,GTK_ALIGN_CENTER);
+	gtk_widget_set_hexpand(*button,TRUE);
 	gtk_widget_set_focus_on_click(*button,FALSE);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(*button),GTK_ACCESSIBLE_PROPERTY_LABEL,"Now Playing",-1);
 	g_signal_connect(*button,"clicked",G_CALLBACK(toggle_clicked),NULL);
 	return texts;
+}
+
+// The row clears the seek strip on the lower edge of the display.
+static GtkWidget *tray_row(GtkWidget *strip) {
+	GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
+	gtk_widget_set_margin_start(row,TRAY_INSET);gtk_widget_set_margin_end(row,TRAY_END);
+	gtk_widget_set_margin_bottom(row,TRAY_HEIGHT-TRAY_ROW_HEIGHT);
+	gtk_overlay_add_overlay(GTK_OVERLAY(strip),row);
+	return row;
+}
+
+static GtkWidget *tray_strip(GtkFixed *dock,GtkWidget *backdrop) {
+	GtkWidget *strip=gtk_overlay_new();
+	gtk_widget_add_css_class(strip,"media-tray");
+	gtk_overlay_set_child(GTK_OVERLAY(strip),backdrop);
+	gtk_fixed_put(dock,strip,0,0);
+	gtk_widget_set_visible(strip,FALSE);
+	return strip;
+}
+
+static void tray_strip_seek(GtkWidget *strip,GtkWidget *seek) {
+	gtk_widget_set_valign(seek,GTK_ALIGN_END);
+	gtk_widget_set_margin_start(seek,TRAY_TEXT_X);gtk_widget_set_margin_end(seek,TRAY_END);
+	gtk_overlay_add_overlay(GTK_OVERLAY(strip),seek);
 }
 
 static void strip_mapping(GtkWidget *w,gpointer data) {
@@ -639,47 +823,42 @@ static void animation_setting(GObject *object,GParamSpec *spec,gpointer data) {
 }
 
 void media_player_init(GtkOverlay *root,GtkFixed *dock,void (*toggle)(void),void (*changed)(void)) {
-	on_toggle=toggle;on_changed=changed;
-	compact=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3);
-	gtk_widget_add_css_class(compact,"media-tray");
-	compact_label=make_art_label(&compact_open,&compact_cover,&compact_title,&compact_app);
-	GtkWidget *tile=gtk_overlay_new();
-	gtk_overlay_set_child(GTK_OVERLAY(tile),compact_open);
-	progress=gtk_progress_bar_new();
-	gtk_widget_set_valign(progress,GTK_ALIGN_END);
-	gtk_widget_set_margin_start(progress,5);gtk_widget_set_margin_end(progress,5);
-	gtk_widget_set_can_target(progress,FALSE);
-	gtk_overlay_add_overlay(GTK_OVERLAY(tile),progress);
-	gtk_widget_set_hexpand(tile,TRUE);
-	gtk_box_append(GTK_BOX(compact),tile);
-	compact_play=icon_button(PLAY_ICON,"Play",30,38,G_CALLBACK(toggle_play),NULL);
+	on_toggle=toggle;on_changed=changed;spectrum_clock=GTK_WIDGET(root);
+	// Compact tray: artwork, labels and play, with progress under the labels.
+	compact=tray_strip(dock,gtk_drawing_area_new());
+	GtkWidget *row=tray_row(compact);
+	compact_label=make_art_label(&compact_open,&compact_cover,&compact_title,&compact_artist);
+	gtk_box_append(GTK_BOX(row),compact_open);
+	compact_play=tray_play();
 	gtk_widget_set_focus_on_click(compact_play,FALSE);
-	gtk_box_append(GTK_BOX(compact),compact_play);
-	gtk_fixed_put(dock,compact,0,0);
-	gtk_widget_set_visible(compact,FALSE);
+	gtk_widget_set_margin_start(compact_play,4);
+	gtk_box_append(GTK_BOX(row),compact_play);
+	progress=gtk_progress_bar_new();
+	gtk_widget_set_can_target(progress,FALSE);
+	gtk_widget_set_margin_bottom(progress,(TRAY_SEEK_HEIGHT-2)/2);
+	tray_strip_seek(compact,progress);
 
-	wide=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,5);
-	gtk_widget_add_css_class(wide,"media-tray");
+	// Full tray: the spectrum behind the glass, the row, and the seek strip.
+	wide_controls.tray=TRUE;
+	wide_controls.scope=make_scope(paint_backdrop,-1);
+	wide=tray_strip(dock,wide_controls.scope);
+	row=tray_row(wide);
 	make_art_label(&wide_open,&wide_cover,&wide_title,&wide_artist);
-	gtk_widget_set_size_request(wide_open,114,38);
-	gtk_box_append(GTK_BOX(wide),wide_open);
-	gtk_box_append(GTK_BOX(wide),make_transport(&wide_controls,FALSE));
-	GtkWidget *timeline=make_timeline(&wide_controls,FALSE);
-	gtk_widget_set_valign(timeline,GTK_ALIGN_CENTER);
-	gtk_box_append(GTK_BOX(wide),timeline);
-	wide_source=gtk_button_new_with_label("");
-	wide_source_label=gtk_button_get_child(GTK_BUTTON(wide_source));
-	gtk_label_set_max_width_chars(GTK_LABEL(wide_source_label),8);
-	gtk_label_set_ellipsize(GTK_LABEL(wide_source_label),PANGO_ELLIPSIZE_END);
-	gtk_widget_add_css_class(wide_source,"media-source");
-	gtk_widget_set_size_request(wide_source,65,30);
-	gtk_widget_set_valign(wide_source,GTK_ALIGN_CENTER);
-	gtk_widget_set_focus_on_click(wide_source,FALSE);
-	gtk_accessible_update_property(GTK_ACCESSIBLE(wide_source),GTK_ACCESSIBLE_PROPERTY_LABEL,"Switch media player",-1);
-	g_signal_connect(wide_source,"clicked",G_CALLBACK(cycle_source),NULL);
-	gtk_box_append(GTK_BOX(wide),wide_source);
-	gtk_fixed_put(dock,wide,0,0);
-	gtk_widget_set_visible(wide,FALSE);
+	gtk_box_append(GTK_BOX(row),wide_open);
+	GtkWidget *controls=make_tray_transport(&wide_controls);
+	gtk_widget_set_margin_start(controls,8);
+	gtk_box_append(GTK_BOX(row),controls);
+	GtkWidget *clock=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3);
+	gtk_widget_add_css_class(clock,"media-clock");
+	wide_controls.elapsed=label("","media-clock-elapsed",0);
+	wide_controls.duration=label("","media-clock-total",0);
+	gtk_box_append(GTK_BOX(clock),wide_controls.elapsed);
+	gtk_box_append(GTK_BOX(clock),label("/","media-clock-divider",0));
+	gtk_box_append(GTK_BOX(clock),wide_controls.duration);
+	gtk_widget_set_valign(clock,GTK_ALIGN_CENTER);
+	gtk_widget_set_margin_start(clock,10);
+	gtk_box_append(GTK_BOX(row),clock);
+	tray_strip_seek(wide,make_seek(&wide_controls));
 
 	pane=gtk_overlay_new();
 	gtk_widget_set_halign(pane,GTK_ALIGN_START);gtk_widget_set_valign(pane,GTK_ALIGN_END);
@@ -721,13 +900,13 @@ void media_player_init(GtkOverlay *root,GtkFixed *dock,void (*toggle)(void),void
 	gtk_overlay_set_child(GTK_OVERLAY(hero),metadata);
 	gtk_widget_set_can_target(metadata,FALSE);
 	gtk_box_append(GTK_BOX(body),hero);
-	gtk_box_append(GTK_BOX(body),make_timeline(&board_controls,TRUE));
+	gtk_box_append(GTK_BOX(body),make_timeline(&board_controls));
 	limited=label("Seeking unavailable","media-time",0);
 	gtk_box_append(GTK_BOX(body),limited);
 
 	footer=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
 	gtk_widget_add_css_class(footer,"media-footer");
-	gtk_box_append(GTK_BOX(footer),make_transport(&board_controls,TRUE));
+	gtk_box_append(GTK_BOX(footer),make_transport(&board_controls));
 	source_scroll=gtk_scrolled_window_new();
 	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(source_scroll),GTK_POLICY_AUTOMATIC,GTK_POLICY_NEVER);
 	gtk_scrolled_window_set_max_content_width(GTK_SCROLLED_WINDOW(source_scroll),205);
@@ -750,14 +929,22 @@ void media_player_init(GtkOverlay *root,GtkFixed *dock,void (*toggle)(void),void
 		".media-narrow .media-title { font-size: 25px; }"
 		".media-artist { color: #acc4cf; font-size: 13px; }"
 		".media-time { color: #adc7d0; font-size: 10px; }"
-		".media-inline-time { color: #9cb6c1; font-size: 8px; }"
 		".media-footer { margin-top: 10px; }"
 		".media-tray { color: #d9e9ed; border-left: 1px solid #28434d; }"
-		".media-tray-track { font-size: 11px; font-weight: bold; }"
-		".media-tray-app { font-size: 9px; color: #a2bbc6; }"
-		".media-tray progressbar trough, .media-tray progressbar progress { min-height: 1px; min-width: 0; border: 0; margin: 0; padding: 0; }"
-		".media-tray progressbar trough { background: #28434d; }"
-		".media-tray progressbar progress { background: #77c9d0; }"
+		".media-tray-track { color: #eef8fa; font-size: 12px; font-weight: bold; }"
+		".media-tray-app { color: #9db6c1; font-size: 10px; }"
+		".media-tray-track, .media-tray-app, .media-clock { text-shadow: 0 0 3px #0b161d, 0 0 6px #0b161d; }"
+		".media-clock { font-size: 10px; font-feature-settings: \"tnum\"; }"
+		".media-clock-elapsed { color: #d4e6ec; font-weight: 600; }"
+		".media-clock-divider { color: #4f6a75; }"
+		".media-clock-total { color: #87a1ac; }"
+		"button.analog-button.media-play-glyph { color: #a3f2f1; }"
+		"button.analog-button.media-play-glyph:hover, button.analog-button.media-play-glyph:active,"
+		" button.analog-button.media-play-glyph:focus-visible { color: #d8fbfa; }"
+		"button.analog-button.media-play-glyph:disabled { color: #728693; }"
+		".media-tray progressbar trough, .media-tray progressbar progress { min-height: 2px; min-width: 0; border: 0; margin: 0; padding: 0; }"
+		".media-tray progressbar trough { background: #233e48; }"
+		".media-tray progressbar progress { background: #8cdce2; }"
 		"button.media-source { min-width: 0; min-height: 26px; color: #abc4ce; background: transparent; border: 0; "
 		"border-radius: 0; padding: 0 6px; box-shadow: none; font-size: 11px; }"
 		"button.media-source:checked { color: #c1eff1; box-shadow: inset 0 -1px #75c8d0; }"
@@ -767,6 +954,7 @@ void media_player_init(GtkOverlay *root,GtkFixed *dock,void (*toggle)(void),void
 		"scale.media-seek trough, scale.media-seek highlight, scale.media-seek slider { background: transparent; background-image: none; border: 0; margin: 0; padding: 0; box-shadow: none; }"
 		"scale.media-seek trough, scale.media-seek highlight { min-height: 2px; min-width: 0; }"
 		"scale.media-seek slider { min-width: 7px; min-height: 8px; }"
+		"scale.media-seek.media-tray-seek { min-height: 12px; }"
 		"@keyframes media-reveal { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }"
 		"@keyframes media-reveal-again { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }"
 		"@keyframes media-dismiss { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(12px); } }"
@@ -804,7 +992,7 @@ static void set_board_input(gboolean active) {
 }
 
 gboolean media_player_open(void) {
-	if(showing || !current() || !strip_width)return FALSE;
+	if(showing || !strip_width || !source_in_scope(current()))return FALSE;
 	showing=TRUE;
 	reset_motion();
 	if(animations) {
@@ -834,13 +1022,16 @@ gboolean media_player_close(void) {
 
 int media_player_tray_width(void) {return strip_width;}
 
-int media_player_width(int room,int reserve,gboolean full) {
-	if(!media_count || room<34)return 0;
-	const int free=room-reserve;
-	if(full && free>=MEDIA_FULL_WIDTH)return MEDIA_FULL_WIDTH;
-	if(free>=125)return MIN(174,free);
-	if(free>=72)return 72;
-	return MIN(room,38);
+int media_player_width(gboolean node,int output,int spare,int shareable) {
+	if(!media_count || (node?!node_scope:!home_scope))return 0;
+	const int full_room=spare+MIN(72,shareable);
+	if(full_room>=MEDIA_FULL_WIDTH)
+		return MIN(full_room,MEDIA_FULL_WIDTH+CLAMP((output-1280)/16,0,40));
+	const int compact_room=MAX(spare,MIN(214,shareable));
+	if(compact_room>=TRAY_PLAY_MIN)return MIN(260,compact_room);
+	// The narrowest tray keeps only the artwork, which opens the player.
+	const int opener=TRAY_INSET+TRAY_ART+6+TRAY_END;
+	return compact_room>=opener?opener:0;
 }
 
 void media_player_place(int x,int width) {
@@ -857,14 +1048,21 @@ void media_player_place(int x,int width) {
 	if(!width) {
 		gtk_widget_set_visible(strip,FALSE);
 		media_player_close();
+		if(close_timer) {
+			reset_motion();
+			gtk_widget_set_visible(pane,FALSE);
+		}
 		return;
 	}
 	if(!full) {
-		gtk_widget_set_visible(compact_label,width>=125);
-		gtk_widget_set_visible(compact_play,width>=72);
+		struct media_source *s=current();
+		const gboolean labels=width>=TRAY_LABELS_MIN;
+		gtk_widget_set_visible(compact_label,labels);
+		gtk_widget_set_visible(compact_play,width>=TRAY_PLAY_MIN);
+		gtk_widget_set_visible(progress,labels && s && s->length>0);
 	}
-	gtk_widget_set_size_request(strip,width,full?44:40);
-	gtk_fixed_move(GTK_FIXED(gtk_widget_get_parent(strip)),strip,x,full?8:10);
+	gtk_widget_set_size_request(strip,width,TRAY_HEIGHT);
+	gtk_fixed_move(GTK_FIXED(gtk_widget_get_parent(strip)),strip,x,HOME_DISPLAY_TOP);
 	gtk_widget_set_visible(strip,TRUE);
 	if(showing)analog_button_on(media_player_opener(),TRUE);
 }

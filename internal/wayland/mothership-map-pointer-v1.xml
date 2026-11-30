@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="35">
+  <interface name="mothership_map_pointer_v1" version="38">
     <description summary="nested Home fleet and shell input">
       Route primary-button sequences inside the focused Home frame to the
       shell. Coordinates are logical and local to the viewport. Arcade can
@@ -417,5 +417,109 @@
       </description>
       <arg name="corner" type="int"/>
     </request>
+    <event name="strip_card_menu" since="36">
+      <description summary="open or dismiss the window actions menu of one card">
+        Sent after a secondary click on a Node preview lane card, Meta+M on
+        the focused window, or a card_menu request. The box is the card's
+        logical resting box, or its +N grid tile. A zero window ID dismisses
+        the open menu because its window unmapped or left the active Node.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="x" type="int"/><arg name="y" type="int"/>
+      <arg name="width" type="int"/><arg name="height" type="int"/>
+      <arg name="pinned" type="uint"/>
+      <arg name="title" type="string"/><arg name="app_id" type="string"/>
+    </event>
+    <request name="card_menu" since="36">
+      <description summary="ask for, or release, the window actions menu target">
+        A nonzero window ID asks for strip_card_menu for a mapped member of
+        the active Node. Zero reports that the shell closed its menu.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+    </request>
+    <request name="close_node_window" since="36">
+      <description summary="request the normal close of a window in the active Node">
+        Only the authenticated Panel can request close. The window must be a
+        mapped member of the active projection. Focus does not change.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+    </request>
+    <request name="set_window_pin" since="36">
+      <description summary="pin or unpin a window in the active Node by ID">
+        Applies the rules of Meta+P to a mapped member of the active
+        projection without focusing it, and emits the usual pin events.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="pinned" type="uint"/>
+    </request>
+    <event name="window_attention" since="37">
+      <description summary="a window's attention mark started or cleared">
+        A window asked for attention without receiving focus, or its mark
+        cleared because it gained keyboard focus, unmapped or closed. On
+        watch, the compositor replays current marks oldest first. Only the
+        window ID and state leave the compositor.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="marked" type="uint"/>
+    </event>
+    <event name="window_overflow_attention" since="37">
+      <description summary="marked windows without a visible preview card">
+        Counted with window_overflow. Pulse is 1 when a hidden window of the
+        active Node just started attention while motion is on and the shell
+        has not asked for quiet marks; a card scrolling out of view never
+        pulses.
+      </description>
+      <arg name="count" type="uint"/><arg name="pulse" type="uint"/>
+    </event>
+    <request name="mark_window_attention" since="37">
+      <description summary="mark one window from a notification">
+        Only the authenticated Panel can mark. The compositor ignores a
+        focused, unmapped or unknown window and an existing mark.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+    </request>
+    <request name="set_attention_quiet" since="37">
+      <description summary="hold new attention marks still">
+        While nonzero, new marks appear without the arrival pulse. The
+        shell sets it while the current Node runs silent.
+      </description>
+      <arg name="quiet" type="uint"/>
+    </request>
+    <enum name="window_action_kind" since="38">
+      <entry name="close" value="0"/>
+      <entry name="minimize" value="1"/>
+      <entry name="toggle_maximize" value="2"/>
+      <entry name="toggle_float" value="3"/>
+      <entry name="pin" value="4"/>
+      <entry name="unpin" value="5"/>
+      <entry name="reorder_left" value="6"/>
+      <entry name="reorder_right" value="7"/>
+      <entry name="reorder_up" value="8"/>
+      <entry name="reorder_down" value="9"/>
+      <entry name="restore" value="10"/>
+      <entry name="minimize_group" value="11"/>
+    </enum>
+    <enum name="window_action_status" since="38">
+      <entry name="applied" value="0" summary="action applied, or normal app close requested"/>
+      <entry name="unavailable" value="1" summary="action unavailable in this view, layout or transition"/>
+      <entry name="stale_target" value="2" summary="no live target in the active Node"/>
+      <entry name="no_change" value="3" summary="already in the requested state or no eligible neighbor"/>
+    </enum>
+    <request name="window_action" since="38">
+      <description summary="apply a semantic action to a live window in the active Node">
+        The authenticated Panel addresses a mapped member of the active
+        projection. A zero window ID addresses its focused app, including
+        the active dialog for close. An explicit close targets only the
+        supplied window and leaves focus alone. The compositor sends one
+        result with the supplied nonzero serial. The app may decline close.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="action" type="uint" enum="window_action_kind"/>
+    </request>
+    <event name="window_action_result" since="38">
+      <arg name="serial" type="uint"/>
+      <arg name="status" type="uint" enum="window_action_status"/>
+    </event>
   </interface>
 </protocol>

@@ -14,7 +14,7 @@ same 62 logical px height, bottom anchor and housing. Leave at least 12
 logical px of output clearance on either side.
 
 Home fits a 492 logical px telemetry bay, including a 7 px inset at each
-side. The two fitted wings make the rail 736 logical px wide at full size.
+side. The fitted wings make the base rail 736 logical px wide.
 On a narrow output, reduce the bay before compacting the buttons, gaps and
 insets equally. Keep every control reachable.
 
@@ -22,7 +22,7 @@ insets equally. Keep every control reachable.
 | --- | --- |
 | Rail | The Node Panel silhouette: one opaque graphite outline with paired, parallel thin strokes that climbs from each wing into the raised center display with one 45° shoulder. Each cut has equal horizontal and vertical runs. Keep the positive end and seam gaps from the [shell design system](shell-design.md). |
 | Actions | Reload sits on the left. Systems, Lock and Notification Log sit on the right. Each button face is 44 × 36 logical px at full size. Leave 13 px at both ends of each wing and 8 px between its buttons. |
-| Readout | 51 px high, painted directly in the recessed display with no box of its own, at the same vertical offset as the Node telemetry. Quiet ink. Separate Health, CPU, RAM, NET, and time/date; the display does not acquire focus. |
+| Readout | 51 px high, painted directly in the recessed display with no box of its own, at the same vertical offset as the Node telemetry. Quiet ink. Separate Health, CPU, RAM, NET, and time/date. On Home, CPU / RAM, NET and the time are [readout openers](#actions-and-readouts); the Health lamp and Node telemetry stay paint-only and never take focus. |
 | Frame gap | The Home Panel anchor does not move. The Home fleet frame ends 16 logical px above the painted top of the panel, at every supported width. |
 
 ### Shared dock motion
@@ -46,10 +46,29 @@ the dock width changes. Dock controls and open overlays take input above it.
 
 ## Now Playing
 
-[Now Playing](../flows/control-media-playback.md) appears at the right end
-of the analog tray when an app has media. A wide Node displays the full
-player next to its window previews. The track control opens the expanded
-player in either view.
+[Now Playing](../flows/control-media-playback.md) adds a section at the right
+end of the analog tray when the view has an eligible source. Expand the rail
+into available output space before sharing the existing bay. The full section is
+424 logical px and grows by up to 40 px on wide outputs. The track opens the
+expanded player, which offers a source chooser when several players are
+available. When the last eligible source clears, the rail returns to its base
+width. Source windows stay in their Nodes and appear in the normal preview lane.
+
+The section fills the 51 px display height. Use the Ambient design
+(owner-approved 2026-11-30):
+
+- One row holds 36 px artwork with the track and artist, then previous,
+  play or pause, and next, then elapsed and total time. Play keeps a cyan
+  glyph. The artwork opener and transport rest bare on the glass, without
+  the analog tint; hover, focus, press and on keep [Open Corners](shell-design.md#open-corners-buttons).
+- A full-width seek strip runs along the lower edge from the start of the
+  labels. It marks the playhead with a 45° diamond.
+- The spectrum paints faintly behind the glass over the same span. Bars
+  before the playhead are brighter. Sub-bass lights the floor of the glass,
+  and each kick briefly lifts the bars, with the low bands highest.
+- On a narrow output, the compact section keeps the artwork, labels and play
+  with a progress line under the labels. Drop the labels, then play, before
+  the section covers telemetry or the Node preview lane.
 
 ## Home Panel Settings
 
@@ -107,8 +126,13 @@ The controls require a local PulseAudio-compatible playback server
 ## Home keyboard guide
 
 Show a small, noninteractive key strip inside the fleet frame above the
-left side of the dock. Render only the **A**, **W**, **/**, **,**,
-**R**, **N**, **L** and **D** keycaps, without text captions. Wrap at
+left side of the dock. Render the **W**, **/**, **,**, **R**, **N**, **L**
+and **D** keycaps (W only while Default Node is enabled), each followed by a
+short caption: **Default**, **Slash**, **Settings**, **Reload**,
+**Notices**, **Missions**, **Systems** (owner-approved 2026-11-30 in the
+[Home map system preview](home-map-system-preview.html); captions replace the
+earlier caption-free strip). Use one glass strip in the map tag shape, 26
+logical px tall, with 18 px keycaps and 12 px shell-font captions. Wrap at
 narrow widths, and hide it when arcade, Settings, Slash, the Mission
 Log or Command Center is open. The guide is on by default. Save **Keyboard guide** under
 `home_panel.show_keyboard_guide`; Cancel leaves the old value. This setting
@@ -126,6 +150,7 @@ never changes the actual shortcuts or the guides in other views.
 | `N` | Toggle the Notification Log on focused Home. Retain normal typing in Slash. |
 | `L` | Toggle the [Mission Log](../flows/review-mission-log.md) on focused Home. It and the Notification Log replace each other. |
 | `/` | Open the Slash palette on focused Home. It is not a global shortcut or a terminal. |
+| Readouts | On Home, CPU / RAM opens the Load history, NET the Systems board on Network (as `systems network`) and the time a read-only calendar. Flat analog openers over the unchanged readings, with Open Corners on hover, focus, press and on; Tab reaches them before the dock buttons. See [Open boards from the Home readouts](../flows/open-readout-boards.md). |
 
 ## Slash palette
 
@@ -156,9 +181,12 @@ sampling the display.
 - `nodes <number>` uses the same assignment as the Node shortcut keys on
   Home and inside a Node.
 - On Home, `nodes connect <name>` focuses an existing named Node. `nodes new
-  <name>` creates a Node and leaves Home selected. `nodes delete <name>` and `nodes
+  <name>` creates a Node and leaves Home selected.
+  [Rename](../flows/use-command-center.md#rename-a-node) uses
+  `nodes rename <old-name> <new-name>`. `nodes delete <name>` and `nodes
   force-delete <name>` show confirmation before submission and report the
   service result. Force delete returns open windows to the Home map.
+- On Home, `calendar` and `telemetry` open the [readout boards](../flows/open-readout-boards.md).
 - Use `notifications` to open the Notification Log and `screenshot` to open
   the capture tool. `settings`, `settings display` and
   `settings shortcuts` open the same panes as their Home controls without
@@ -167,14 +195,21 @@ sampling the display.
 - Click or Tab completes only. Enter on `maps`, `notifications`,
   `screenshot` or `settings` opens it; Enter on `apps`, `nodes` or an
   incomplete command fills the next stage. Enter on an app or Node result launches or connects;
-  Enter on a selected view command opens it. While Connect or New is in
+  Enter on a selected view command opens it. While Connect, New or Rename is in
   progress, keep the command visible and ignore repeated submissions.
-  Close after desktopd confirms creation or acknowledges the Node selection. On failure, show the
+  Close after desktopd confirms the change or acknowledges the Node selection. On failure, show the
   desktop service error and keep the typed command editable. Esc dismisses
   the palette without cancelling a submitted request. Clicking outside both
   the entry and dropdown also dismisses it without activating the dock or
   background underneath. Leave key handling to the input method while it
   composes text.
+- Each term chosen from the list (click, Tab, or Enter on a stage) becomes
+  one chamfered chip before the typed text, for example `nodes` `rename`
+  `alpha`. App and window names stay one chip. Typing a term that exactly
+  matches a list term, then Space, makes the same chip. When the typed text is
+  empty, the last chip is marked and Backspace removes only that chip.
+  The key guide lists this as `⌫ Term`. See the
+  [concept preview](slash-chip-preview.html).
 
 Sample physical CPU cores (combine SMT siblings when topology is available)
 and RAM from kernel counters once per second. Display
@@ -182,7 +217,9 @@ RAM as total less available. NET is traffic in decimal Mb/s on the physical
 IPv4 default interface with the lowest metric, not capacity or per-app
 internet usage. Show unavailable or warming counters as a dash, and keep zero
 a valid sample. Show local 24-hour time and day/month below it. Refresh only
-the telemetry widget from samples, never use animation ticks for readings.
+the telemetry widget from samples, never use animation ticks for readings. The
+sampler also keeps the last 60 CPU and RAM samples in memory for the Load
+board; nothing is saved.
 
 ### Health
 
@@ -207,6 +244,34 @@ Sampling keeps the existing one-second cadence; only the lamp widget is
 invalidated by animation. Stop animation when hidden or when GTK animations
 are disabled.
 
+### Privacy lamp
+
+The [privacy lamp](../flows/show-privacy-lamp.md) lives in the **Status
+slot**, an 84 px column at the left of the display's inner area, closed by
+an inset divider (108 px in all). The slot exists only while an app
+captures the microphone or a camera, so the resting dock is unchanged.
+While it shows, Home telemetry takes the remaining width and the Node
+telemetry and preview lane start after it; the rail, wings and buttons
+stay put. Where the display cannot keep the telemetry's 106 px compact
+minimum (Home) or the 208 px preview minimum (Node), the slot shows the
+lamps alone in 30 px; telemetry gives way first in a Node.
+
+Each item is a steady filled amber lamp, its kind (**MIC**, **CAM** or
+**MIC + CAM**) and the app's name, newest first. Two items stack; a third
+app and beyond collapse into **+N apps**. A newly capturing app sends one
+amber ring from the lamp (650 ms, as in the
+[preview](panel-additions-preview.html)); none with GTK animations off.
+No blinking or idle redraw. The slot goes at once when the last capture
+ends.
+
+On Home the slot is a flat analog opener, before the readouts in Tab
+order, that toggles the [Systems board](../flows/control-devices.md) on
+Sound. Its accessible name is, for example, **Microphone in use by
+Browser. Open Systems.** Sound's **Input** heading then reads **In use by
+Browser (microphone)**, or names why the camera watch cannot run. In a
+Node the slot is paint-only: no pointer input, focus or action, read as
+**Microphone in use by Browser.**
+
 ## Visual review
 
 Use the dock geometry above and the [Home fleet contract](center-map-ui.md)
@@ -225,10 +290,8 @@ just for automated evidence.
 
 A named Node or the active Default Node uses the same bottom anchor and
 rail height as Home. The left wing fits three mechanical controls. The
-right wing fits Volume and Notification Log. The centered bay grows with
-logical output width up to 792 logical px, with a target of 618 px or
-more when space permits. Its width stays fixed as the window count or
-Telemetry setting changes. The outer panel is
+right wing fits Volume and Notification Log. The centered bay targets 618
+logical px where space permits and grows with the output up to 792 px. Window count and Telemetry do not set its width. The outer panel is
 mechanical hardware; the preview tray and controls inside it are one small
 analog screen. Use display ink and tint inside, not mechanical button depth. The outer double contour climbs from each wing directly
 into the raised center with one 45° shoulder; do not put a V-notch or
@@ -289,6 +352,25 @@ Show only window previews without headers or visible text; preserve the
 window title as an accessible name. Click a preview to focus it. Use
 W/A/S/D to move between cells or Enter to focus. Click outside or press
 Escape to dismiss without activating the underlying window.
+
+[Card actions](../flows/use-preview-card-actions.md) act on a window
+without focusing it. Middle-click a card or `+N` tile to send the normal
+close request. Right-click it, press **Meta + M** for the focused window,
+or press **M**, **Menu** or **Shift + F10** on a selected grid tile, to open
+a small analog menu centered over the card, 16 logical px above the dock:
+**Move to Node…**, **Pin as comms** or **Unpin**, and **Close**, with the
+[analog item highlight](shell-design.md#analog-item-highlights) and a
+W/S, Enter and Esc key guide. The card stays lifted while its menu is open.
+A pinned card shows a small cyan 45° diamond in its lower-left corner.
+When a window leaves the Node, the remaining cards slide on the reorder
+ease; with reduced motion they move at once.
+
+A window that [asks for attention](../flows/mark-window-attention.md)
+without receiving focus shows a solid amber 45° corner in its card's
+top-right. A hidden window puts the same corner on `+N` and on its grid
+tile; `+N` is described as, for example, **3 more windows, 1 needs
+attention**. A new mark sweeps once, then holds still; Motion Off and a
+silent Node show only the mark. Focusing the window clears it.
 
 Use the level projection during held Alt+Tab. A quick swap does not start it.
 On further Tab presses while holding Alt, scroll the carousel only

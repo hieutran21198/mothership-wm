@@ -10,8 +10,6 @@ void panel_home_notice(const char *);
 import "C"
 
 import (
-	"unsafe"
-
 	"mothership-wm/internal/domainipc"
 )
 
@@ -56,11 +54,9 @@ func panelPinActivate(id C.uint64_t) {
 	active.mu.Lock()
 	session := active.state.Session
 	active.mu.Unlock()
-	active.submitCommand(domainipc.FocusWindowMethod, domainipc.WindowRef{Session: session, WindowID: uint64(id)}, 0, func(err error) {
-		if err = windowCommandError(err); err != nil {
-			c := C.CString("Could not open the window: " + err.Error())
-			C.panel_home_notice(c)
-			C.free(unsafe.Pointer(c))
+	focusPanelWindow(domainipc.WindowRef{Session: session, WindowID: uint64(id)}, func(err error) {
+		if err != nil {
+			panelNotice("Could not open the window: " + err.Error())
 		}
 	})
 }

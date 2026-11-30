@@ -3,10 +3,16 @@
 
 #include <gtk/gtk.h>
 
-#define MEDIA_FULL_WIDTH 396
+// The full tray starts at MEDIA_FULL_WIDTH and grows slightly on wide outputs.
+#define MEDIA_FULL_WIDTH 424
 #define MEDIA_BANDS 24
+// A level frame holds MEDIA_BANDS bands, then the sub-bass level and the
+// strength of a kick that started in that hop.
+#define MEDIA_SUB MEDIA_BANDS
+#define MEDIA_KICK (MEDIA_BANDS + 1)
 
 void media_player_init(GtkOverlay *root, GtkFixed *dock, void (*toggle)(void), void (*changed)(void));
+void media_player_context(gboolean home, const char *node);
 void media_player_changed(void);
 void media_player_error(guint id);
 void media_player_levels(guint generation, const double *levels);
@@ -17,7 +23,8 @@ GtkWidget *media_player_strip(void);
 gboolean media_player_visible(void);
 gboolean media_player_open(void);
 gboolean media_player_close(void);
-int media_player_width(int room, int reserve, gboolean full);
+gboolean media_player_transport(const char *action);
+int media_player_width(gboolean node, int output, int spare, int shareable);
 int media_player_tray_width(void);
 void media_player_place(int x, int width);
 void media_player_layout(int output_width, int output_height, int center, int bottom);
