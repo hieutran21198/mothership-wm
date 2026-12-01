@@ -101,6 +101,18 @@ func (d *desktop) request(ctx context.Context, c *net.UnixConn, packet string) {
 			return
 		}
 		_ = sendBody(c, req.ID, domainipc.PreviewModels{Models: models})
+	case domainipc.CoordinatorArtifactGet:
+		b, err := domainipc.Decode[domainipc.PreviewArtifactQuery](req.Body)
+		if err != nil || !domain.ValidName(b.Node) {
+			badBody()
+			return
+		}
+		location, err := d.service.CoordinatorArtifact(b)
+		if err != nil {
+			sendCommandError(c, req.ID, err)
+			return
+		}
+		_ = sendBody(c, req.ID, location)
 	case domainipc.CoordinatorPreviewCommand:
 		b, err := domainipc.Decode[domainipc.PreviewCommand](req.Body)
 		if err != nil || (b.Node != "" && !domain.ValidName(b.Node)) {

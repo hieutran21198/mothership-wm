@@ -31,6 +31,12 @@ Copy [the Atlas manifest](atlas/pack.json) or [the Classic manifest](classic/pac
 | `shell.css` | GTK4 CSS for Panel widgets. Take colors from the `@mht_*` roles, so a palette edit reaches these rules too. The [base stylesheet](panel-base.css) identifies selectors. The compositor reads the same manifest directly. |
 | `gtk-4.0/gtk.css` | The client theme entry point. Use standard GTK4 selectors. Import `mothership-palette.css` here to use the same color roles. Validation and installation generate that file. |
 
+Atlas and Classic also import `mothership-widgets/mothership-widgets.css`.
+The theme tool includes the [shared GTK4 styles and symbolic artwork](gtk-widgets)
+in the installed snapshot when a pack uses that import and has no local copy.
+Edit the palette in `pack.json` for color changes and the shared stylesheet for
+changes that apply to both packs. A pack can also supply its own GTK styles.
+
 Set `gtk_scheme` to `light` or `dark`, and provide single font family names for `ui_font` and `display_font`.
 
 ### Finish

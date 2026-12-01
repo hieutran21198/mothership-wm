@@ -25,13 +25,23 @@ void coordinator_preview_settings(gboolean show, gboolean reset, const char *mod
 	const char *mode, const char *speed);
 gboolean coordinator_preview_visible(void);
 gboolean coordinator_preview_show(const char *prefill);
+gboolean panel_coordinator_present(void);
 gboolean coordinator_preview_hide(void);
 gboolean coordinator_preview_composing(void);
 
-void coordinator_preview_begin(const char *scope, gboolean home, gboolean follow_thread);
+void coordinator_preview_begin(const char *scope, const char *draft_key, gboolean home, gboolean follow_thread);
 void coordinator_preview_message(const char *sender,const char *time,const char *text,const char *style);
 void coordinator_preview_line(const char *text, const char *style);
-void coordinator_preview_composer(const char *mode);
+void coordinator_preview_excerpt(const char *text);
+GdkTexture *coordinator_file_texture(const guchar *pixels,int width,int height,int stride);
+GtkWidget *coordinator_file_text_new(const char *text);
+GtkWidget *coordinator_file_image_new(GdkTexture *texture,gboolean full_size);
+void coordinator_file_mount(GtkWidget *widget);
+void coordinator_preview_focus_action(const char *action,const char *value);
+void coordinator_preview_question(const char *text);
+void coordinator_preview_decision(gboolean show);
+void coordinator_preview_composer(const char *mode, const char *hint, const char *send, gboolean enabled);
+const char *coordinator_preview_completion(void);
 void coordinator_preview_clear_entry(const char *submitted);
 void coordinator_preview_restore_entry(const char *submitted);
 void coordinator_preview_set_entry(const char *text);

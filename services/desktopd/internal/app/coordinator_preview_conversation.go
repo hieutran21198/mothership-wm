@@ -39,7 +39,7 @@ func (p *coordinatorPreview) conversation(before uint64) domainipc.PreviewView {
 		m := domainipc.PreviewMessage{
 			Sequence: e.Sequence, At: e.At, Kind: e.Kind, Objective: e.Objective, Node: e.Node, Attempt: e.Attempt,
 		}
-		if e.Kind == "approval.requested" {
+		if e.Kind == "approval.requested" || e.Kind == "goal.blocked" || e.Kind == "goal.ready" {
 			m.Request = e.Sequence
 		}
 		if e.Kind == "redirected" && len(e.Targets) == 1 {
@@ -68,6 +68,12 @@ func (p *coordinatorPreview) conversation(before uint64) domainipc.PreviewView {
 
 func previewEventReply(e domainipc.PreviewEvent) string {
 	switch e.Kind {
+	case "goal.blocked", "goal.ready":
+		return e.Text
+	case "goal.accepted":
+		return "You accepted the goal's result."
+	case "goal.completion":
+		return "Completion for this goal is now set to " + e.Completion + "."
 	case "approval.requested":
 		return fmt.Sprintf("%s needs a decision. %s", e.Node, e.Text)
 	case "result":
@@ -101,10 +107,21 @@ func (s *Service) sayPreview(c domainipc.PreviewCommand) (domainipc.PreviewRecei
 	if err != nil {
 		return domainipc.PreviewReceipt{}, err
 	}
+	if c.Completion != "" && !validGoalCompletion(c.Completion) {
+		return domainipc.PreviewReceipt{}, errors.New("choose a valid completion mode")
+	}
 	chat := previewConversation{service: s, event: domainipc.PreviewEvent{
-		Kind: "said", Source: "mock coordinator", Key: c.Key, Prompt: text,
+		Kind: "said", Source: "mock coordinator", Key: c.Key, Prompt: text, Completion: c.Completion,
 	}}
 	intent := previewIntent(text)
+	if script := mockAnnouncementScript(intent); script != "" {
+		for _, name := range []string{"Docs", "Ops"} {
+			if !s.names.Exists(name) {
+				return chat.reply("This simulated release needs the Docs and Ops ships.")
+			}
+		}
+		return chat.dispatch(script, []string{"Docs"}, "")
+	}
 	if intent == "" {
 		return chat.reply("I'm here. Tell me what you want to work on, or ask about the fleet.")
 	}
@@ -246,10 +263,19 @@ func (c previewConversation) dispatch(script string, nodes []string, prefix stri
 	description := map[string]string{
 		"Draft with approval": "review the draft", "Parallel comparison": "compare the evidence independently",
 		"Handoff with recovery": "check the handoff", "Workspace handoff": "outline the handoff",
+		mockReleaseDraft: "draft the release announcement for Ops to check",
 	}[script]
 	e.Reply = prefix + fmt.Sprintf("I asked %s to %s. I'll bring the findings back here.", strings.Join(nodes, " and "), description)
+	mode := e.Completion
+	if mode == "" {
+		mode = "automatic"
+		if script == "Draft with approval" || script == mockReleaseDraft || previewHasPhrase(previewIntent(e.Prompt), "for my review") {
+			mode = "review"
+		}
+	}
 	r, err := s.commitPreviewEvents(domainipc.PreviewEvent{
 		Kind: "interpreted", Source: "mock coordinator", Text: e.Prompt, Script: script, Targets: targets,
+		Goal: s.coordinatorPreview.revision() + 1, GoalText: e.Prompt, Completion: mode,
 	}, e)
 	if err == nil {
 		for _, node := range nodes {

@@ -144,10 +144,11 @@ static void apply_item_opacity(struct item_motion *state,double opacity) {
 	gtk_widget_set_visible(state->glass,opacity>0);
 }
 static gboolean item_frame(GtkWidget *item,GdkFrameClock *clock,gpointer data) {
-	(void)item;
 	struct item_motion *state=data;
 	const double duration=state->to>state->from?150000.:180000.;
-	double t=CLAMP((gdk_frame_clock_get_frame_time(clock)-state->started)/duration,0.,1.);
+	gboolean animations;
+	g_object_get(gtk_widget_get_settings(item),"gtk-enable-animations",&animations,NULL);
+	double t=animations?CLAMP((gdk_frame_clock_get_frame_time(clock)-state->started)/duration,0.,1.):1;
 	double eased=t*t*(3.-2.*t);
 	apply_item_opacity(state,state->from+(state->to-state->from)*eased);
 	if(t<1) return G_SOURCE_CONTINUE;

@@ -73,7 +73,10 @@ static void contour(cairo_t *cr,int w,int h,double inset,int cut) {
 }
 static struct wlr_box minimize_box(const struct group_chrome *g) {
 	int x=g->w-GROUP_BUTTON_EDGE-GROUP_BUTTON_SIZE;
-	return (struct wlr_box){x,(GROUP_FRAME_RAIL-GROUP_BUTTON_SIZE)/2,GROUP_BUTTON_SIZE,GROUP_BUTTON_SIZE};
+	int y=(GROUP_FRAME_RAIL-GROUP_BUTTON_SIZE)/2;
+	if(shell.machined)
+		return (struct wlr_box){x-3,y,GROUP_BUTTON_SIZE+6,GROUP_BUTTON_SIZE+1};
+	return (struct wlr_box){x,y,GROUP_BUTTON_SIZE,GROUP_BUTTON_SIZE};
 }
 static PangoFontMap *group_font_map;
 
@@ -109,8 +112,8 @@ static void text(cairo_t *cr,const char *value,const char *font,double size,int 
 static void paint_minimize(cairo_t *cr,struct wlr_box box) {
 	cairo_save(cr);
 	unsigned glyph=shell.metal_ink;
-	if(shell.machined) glyph=shell_key(cr,box.x-3,box.y,box.width+6,box.height+1,3.5,0);
-	cairo_translate(cr,box.x+box.width*.5,box.y+box.height*.5-(shell.machined?1:0));
+	if(shell.machined) glyph=shell_key(cr,box.x,box.y,box.width,box.height,3.5,0);
+	cairo_translate(cr,box.x+box.width*.5,box.y+box.height*.5-(shell.machined?1.5:0));
 	shell_ink(cr,glyph,1);
 	cairo_set_line_width(cr,1.25);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_SQUARE);

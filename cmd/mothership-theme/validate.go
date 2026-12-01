@@ -21,6 +21,8 @@ var references = regexp.MustCompile(`(?i)url\(\s*["']?([^"')]+?)["']?\s*\)|@impo
 var roleReference = regexp.MustCompile(`@mht_([A-Za-z0-9_-]+)`)
 var comments = regexp.MustCompile(`(?s)/\*.*?\*/`)
 
+const gtkWidgetsImport = "mothership-widgets/mothership-widgets.css"
+
 // Snapshot only pack data. Author tools and unrelated files never get installed.
 func snapshot(from, to string) (string, error) {
 	root, err := os.OpenRoot(from)
@@ -30,6 +32,16 @@ func snapshot(from, to string) (string, error) {
 	defer root.Close()
 	digest := sha256.New()
 	total, count := 0, 0
+	write := func(path string, data []byte) error {
+		total += len(data)
+		count++
+		if total > 64<<20 || count > 1024 {
+			return errors.New("pack exceeds 64 MiB or 1024 files")
+		}
+		fmt.Fprintf(digest, "%d:%s:%d:", len(path), path, len(data))
+		digest.Write(data)
+		return os.WriteFile(filepath.Join(to, filepath.FromSlash(path)), data, 0644)
+	}
 	err = fs.WalkDir(root.FS(), ".", func(path string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -59,16 +71,51 @@ func snapshot(from, to string) (string, error) {
 		if err != nil {
 			return err
 		}
-		total += len(data)
-		count++
-		if total > 64<<20 || count > 1024 {
-			return errors.New("pack exceeds 64 MiB or 1024 files")
-		}
-		fmt.Fprintf(digest, "%d:%s:%d:", len(path), path, len(data))
-		digest.Write(data)
-		return os.WriteFile(dest, data, 0644)
+		return write(path, data)
 	})
+	if err == nil {
+		err = addGTKWidgets(to, write)
+	}
 	return hex.EncodeToString(digest.Sum(nil)), err
+}
+
+func addGTKWidgets(dir string, write func(string, []byte) error) error {
+	gtkDir := filepath.Join(dir, "gtk-4.0")
+	entry, err := os.ReadFile(filepath.Join(gtkDir, "gtk.css"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // The required-file check reports this.
+	}
+	if err != nil {
+		return err
+	}
+	requested := false
+	for _, reference := range references.FindAllStringSubmatch(comments.ReplaceAllString(string(entry), ""), -1) {
+		if reference[1] == gtkWidgetsImport || reference[2] == gtkWidgetsImport {
+			requested = true
+			break
+		}
+	}
+	if !requested {
+		return nil
+	}
+	// Local copies stay portable, including packs exported after installation.
+	if _, err := os.Stat(filepath.Join(gtkDir, "mothership-widgets")); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return fs.WalkDir(themes.GTKWidgets, "gtk-widgets", func(path string, file fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := "gtk-4.0/mothership-widgets" + strings.TrimPrefix(path, "gtk-widgets")
+		if file.IsDir() {
+			return os.MkdirAll(filepath.Join(dir, filepath.FromSlash(name)), 0755)
+		}
+		data, err := themes.GTKWidgets.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return write(name, data)
+	})
 }
 
 func check(dir string) (themes.Pack, error) {

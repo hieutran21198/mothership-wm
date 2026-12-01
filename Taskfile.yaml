@@ -26,13 +26,13 @@ tasks:
       - go test ./apps/wm
 
   wm:test-theme:
-    desc: Render compact and large Atlas member frames with the compositor paint code
+    desc: Check member-frame rendering and group controls with the compositor paint code
     cmds:
       - |
         set -eu
         out="$(mktemp)"
         trap 'rm -f "$out"' EXIT
-        cc -std=gnu11 -DWLR_USE_UNSTABLE apps/wm/tests/theme-frame.c internal/shellpaint/paint.c \
+        cc -std=gnu11 -DWLR_USE_UNSTABLE apps/wm/tests/theme-frame.c apps/wm/group-chrome.c internal/shellpaint/paint.c \
           $(pkg-config --cflags --libs wlroots-0.20 wayland-server pangocairo libdrm) -lm -o "$out"
         colors="$(python3 -c 'import json; c=json.load(open("themes/atlas/pack.json"))["shell"]["colors"]; print(" ".join(c[k][1:] for k in ("active_header","header","member_edge","well")))')"
         "$out" $colors

@@ -35,6 +35,7 @@ type coordinatorPreview struct {
 	path       string
 	events     []domainipc.PreviewEvent
 	objectives []domainipc.PreviewObjective
+	goals      []domainipc.PreviewGoal
 	schedule   func(time.Duration, func())
 	native     *coordinatorProviders
 	transient  uint64
@@ -111,6 +112,12 @@ func (s *Service) openCoordinator(path string, native *coordinatorProviders) err
 			}
 		}
 	}
+	for _, g := range p.goals {
+		if err := s.blockStoppedMockGoal(g.ID); err != nil {
+			s.coordinatorPreview = nil
+			return err
+		}
+	}
 	return nil
 }
 
@@ -178,15 +185,34 @@ func (p *coordinatorPreview) apply(e domainipc.PreviewEvent) error {
 		p.events = append(p.events, e)
 		return nil
 	}
+	if strings.HasPrefix(e.Kind, "goal.") {
+		if err := p.applyGoalDecision(e); err != nil {
+			return err
+		}
+		p.events = append(p.events, e)
+		return nil
+	}
 	o := p.find(e.Objective)
 	if e.Kind == "interpreted" {
 		if o != nil || e.Sequence != e.Objective {
 			return errors.New("coordinator preview journal has a duplicate objective")
 		}
-		p.objectives = append(p.objectives, domainipc.PreviewObjective{ID: e.Objective, Text: e.Text, Script: e.Script, State: previewPlan})
+		if e.Goal != 0 {
+			if err := p.registerGoal(e); err != nil {
+				return err
+			}
+		}
+		p.objectives = append(p.objectives, domainipc.PreviewObjective{ID: e.Objective, Goal: e.Goal, Text: e.Text, Script: e.Script, State: previewPlan})
 		o = &p.objectives[len(p.objectives)-1]
 	} else if o == nil {
 		return errors.New("coordinator preview journal refers to an unknown objective")
+	}
+	if g := p.findGoal(o.Goal); g != nil {
+		g.Revision = e.Sequence
+		if e.Kind == "result" || e.Kind == "failed" || e.Kind == "interrupted" {
+			g.From, g.To, g.Cause = e.Node, "Home", e.Sequence
+			g.FromHome, g.ToHome = false, true
+		}
 	}
 	switch e.Kind {
 	case "interpreted", "retargeted":
@@ -233,6 +259,7 @@ func (p *coordinatorPreview) apply(e domainipc.PreviewEvent) error {
 			a.State, a.Request, a.Question = previewWaiting, e.Sequence, e.Text
 		case "result":
 			a.State, a.Result = "Result returned", e.Text
+			a.Artifacts = slices.Clone(e.Artifacts)
 		case "failed":
 			a.State = "Failed"
 		case "interrupted":
@@ -241,6 +268,7 @@ func (p *coordinatorPreview) apply(e domainipc.PreviewEvent) error {
 			a.State = previewCancelled
 		case "retried":
 			a.State, a.Attempt, a.Result = "Queued", e.Attempt, ""
+			a.Artifacts = nil
 		case "redirected":
 			if len(e.Targets) != 1 {
 				return errors.New("coordinator preview journal has an invalid redirect target")
@@ -323,6 +351,7 @@ func (s *Service) commitPreviewEvents(events ...domainipc.PreviewEvent) (domaini
 	next := *p
 	next.events = slices.Clone(p.events)
 	next.objectives = slices.Clone(p.objectives)
+	next.goals = slices.Clone(p.goals)
 	for i := range next.objectives {
 		next.objectives[i].Assignments = slices.Clone(next.objectives[i].Assignments)
 	}
@@ -344,7 +373,7 @@ func (s *Service) commitPreviewEvents(events ...domainipc.PreviewEvent) (domaini
 		return domainipc.PreviewReceipt{}, fmt.Errorf("save coordinator preview: %w", err)
 	}
 	committed := next.events[len(p.events):]
-	p.events, p.objectives = next.events, next.objectives
+	p.events, p.objectives, p.goals = next.events, next.objectives, next.goals
 	for _, e := range committed {
 		s.publish(Update{Kind: domainipc.CoordinatorPreviewEvent, CoordinatorRevision: e.Sequence + p.transient})
 	}
@@ -364,6 +393,20 @@ func (s *Service) CoordinatorPreviewView(q domainipc.PreviewQuery) (domainipc.Pr
 	p := s.coordinatorPreview
 	if p == nil {
 		return domainipc.PreviewView{}, ErrCoordinatorPreviewDisabled
+	}
+	if q.Attempt < 0 || (q.Attempt > 0 && (q.Node == "" || q.Objective == 0)) {
+		return domainipc.PreviewView{}, errors.New("choose the ship task for this attempt")
+	}
+	if q.Goal != 0 || q.GoalsOnly {
+		if q.Node != "" || q.Objective != 0 || q.Conversation || (q.GoalsOnly && q.Goal != 0) {
+			return domainipc.PreviewView{}, errors.New("choose a single goal query")
+		}
+		if q.Goal != 0 {
+			return p.goalView(q.Goal, q.Before)
+		}
+		v := domainipc.PreviewView{Revision: p.viewRevision()}
+		p.appendGoalPage(&v, q.Before)
+		return v, nil
 	}
 	if q.Conversation {
 		if q.Node != "" || q.Objective != 0 {
@@ -386,6 +429,12 @@ func (s *Service) CoordinatorPreviewView(q domainipc.PreviewQuery) (domainipc.Pr
 		}
 		v.Objective = &detail
 		p.providerView(&v, q.Objective)
+		past := q.Attempt > 0 && q.Attempt != detail.Assignments[0].Attempt
+		if past {
+			v.Streaming, v.Pending = "", nil
+			detail.Assignments[0].Artifacts = nil
+			detail.Assignments[0].Result = ""
+		}
 		if p.native != nil {
 			v.Objective.Text = providerPacketText(v.Objective.Text, 2800)
 			for i := range v.Objective.Assignments {
@@ -395,8 +444,20 @@ func (s *Service) CoordinatorPreviewView(q domainipc.PreviewQuery) (domainipc.Pr
 		}
 		for i := len(p.events) - 1; i >= 0 && len(v.Events) < 18; i-- {
 			e := p.events[i]
+			if q.Attempt != 0 && e.Attempt != q.Attempt {
+				continue
+			}
 			if e.Kind != "said" && !strings.HasPrefix(e.Kind, "native.") && e.Objective == q.Objective && (q.Node == "" || e.Node == "" || e.Node == q.Node) {
 				e.Prompt, e.Reply, e.Key, e.Workspace = "", "", "", ""
+				e.GoalText = ""
+				if !past && len(e.Artifacts) > 0 {
+					if current := previewAssignment(o, e.Node); current != nil && current.Attempt == e.Attempt {
+						e.Artifacts = nil
+					}
+				}
+				if p.native != nil {
+					e.Text = providerPacketText(e.Text, 2800)
+				}
 				if p.native == nil || packetFitsDetail(v, e) {
 					v.Events = append(v.Events, e)
 				} else {
@@ -425,6 +486,7 @@ func (s *Service) CoordinatorPreviewView(q domainipc.PreviewQuery) (domainipc.Pr
 			o.Assignments[j].Result = ""
 			o.Assignments[j].Question = ""
 			o.Assignments[j].Guidance = ""
+			o.Assignments[j].Artifacts = nil
 		}
 		// Limit the wire size independently of the full objective text.
 		runes := []rune(o.Text)
@@ -432,6 +494,9 @@ func (s *Service) CoordinatorPreviewView(q domainipc.PreviewQuery) (domainipc.Pr
 			o.Text = string(runes[:92]) + "…"
 		}
 		v.Objectives = append(v.Objectives, o)
+	}
+	if q.Node == "" {
+		p.appendGoalPage(&v, 0)
 	}
 	return v, nil
 }
@@ -485,6 +550,9 @@ func (s *Service) CoordinatorPreviewCommand(c domainipc.PreviewCommand) (domaini
 	p := s.coordinatorPreview
 	if p == nil {
 		return domainipc.PreviewReceipt{}, ErrCoordinatorPreviewDisabled
+	}
+	if strings.HasPrefix(c.Op, "goal.") {
+		return s.commandGoal(c)
 	}
 	if p.native != nil {
 		return s.commandProvider(c)
@@ -598,7 +666,11 @@ func (s *Service) commandPreviewAttempt(o *domainipc.PreviewObjective, c domaini
 	case "approve", "deny":
 		if a.State == previewWaiting && a.Request != 0 && a.Request == c.Request {
 			if c.Op == "deny" {
-				return commit("approval.denied", "Operator denied the simulated write.")
+				r, err := commit("approval.denied", "Operator denied the simulated write.")
+				if err == nil {
+					err = s.blockStoppedMockGoal(o.Goal)
+				}
+				return r, err
 			}
 			if !s.previewTargetCurrent(a.Target) {
 				return domainipc.PreviewReceipt{}, fmt.Errorf("Node %s changed. Cancel this attempt and create a new plan.", a.Target.Node)
@@ -611,7 +683,11 @@ func (s *Service) commandPreviewAttempt(o *domainipc.PreviewObjective, c domaini
 		}
 	case "cancel":
 		if previewExecuting(a.State) {
-			return commit("cancelled", "Operator cancelled this attempt.")
+			r, err := commit("cancelled", "Operator cancelled this attempt.")
+			if err == nil {
+				err = s.blockStoppedMockGoal(o.Goal)
+			}
+			return r, err
 		}
 	case "retry":
 		if (a.State == "Failed" || a.State == "Interrupted" || a.State == previewCancelled) && a.Attempt < 3 {
@@ -619,7 +695,15 @@ func (s *Service) commandPreviewAttempt(o *domainipc.PreviewObjective, c domaini
 				return domainipc.PreviewReceipt{}, err
 			}
 			e.Attempt++
-			r, err := commit("retried", "Operator started a new attempt in the same mock session.")
+			e.Kind, e.Text = "retried", "Operator started a new attempt in the same mock session."
+			var facts []domainipc.PreviewEvent
+			if g := s.coordinatorPreview.findGoal(o.Goal); g != nil && g.State != previewRunning {
+				if g.State != goalInput {
+					return domainipc.PreviewReceipt{}, errors.New("the goal already has a result")
+				}
+				facts = append(facts, domainipc.PreviewEvent{Kind: "goal.answered", Objective: g.ID, Goal: g.ID, Source: "operator", Cause: g.Revision, Text: "Retry " + c.Node})
+			}
+			r, err := s.commitPreviewEvents(append(facts, e)...)
 			if err == nil {
 				s.schedulePreviewAssignment(o.ID, c.Node, "start")
 			}
@@ -662,6 +746,9 @@ func (s *Service) schedulePreview(id uint64, a domainipc.PreviewAssignment, phas
 			return
 		}
 		kind, message, next := previewProviderFact(phase, o.Script, a.Target.Node, a.Attempt)
+		if kind == "result" {
+			message = mockReport(*o, message)
+		}
 		if !s.previewTargetCurrent(a.Target) {
 			kind, message, next = "interrupted", "The assigned Node no longer exists in this context.", ""
 		}
@@ -680,6 +767,16 @@ func (s *Service) schedulePreview(id uint64, a domainipc.PreviewAssignment, phas
 			}
 			return
 		}
+		if kind == "result" && o.Goal != 0 {
+			if err := s.finishMockGoal(*p.find(id), fact); err != nil && s.reportPersistence != nil {
+				s.reportPersistence(err)
+			}
+		}
+		if kind == "failed" || kind == "interrupted" {
+			if err := s.blockStoppedMockGoal(o.Goal); err != nil && s.reportPersistence != nil {
+				s.reportPersistence(err)
+			}
+		}
 		if next != "" {
 			s.schedulePreviewAssignment(id, a.Target.Node, next)
 		}
@@ -694,6 +791,8 @@ func previewResultReply(o domainipc.PreviewObjective, result domainipc.PreviewEv
 		}
 	}
 	switch o.Script {
+	case mockReleaseDraft, mockReleaseCheck, mockReleaseDate, mockReleaseRevise, mockReleaseVerify, mockGoalRevision:
+		return reply
 	case "Parallel comparison":
 		return reply + " Both ships flagged an example. I'd check the two examples before revising the release notes."
 	case "Handoff with recovery", "Workspace handoff":

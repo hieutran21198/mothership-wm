@@ -1,5 +1,6 @@
 // Exercise the production retained strip rasterizer without a display.
 #include "../window-chrome.c"
+#include "../group-chrome.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -19,6 +20,24 @@ static unsigned alpha_at(struct chrome_pixels *strip, double x, double y, double
 
 static double tone(uint32_t pixel) {
  return (((pixel>>16)&255)*.2126+((pixel>>8)&255)*.7152+(pixel&255)*.0722)/255.;
+}
+
+static void check_group_minimize(void) {
+ struct wlr_scene *scene=wlr_scene_create();
+ assert(scene);
+ struct group_chrome *group=group_chrome_create(&scene->tree);
+ assert(group);
+ const double scales[]={1,1.5,2};
+ for(size_t i=0;i<sizeof scales/sizeof scales[0];i++) {
+  group_chrome_place(group,0,0,420,300,scales[i],1,true);
+  assert(group_chrome_minimize_at(group,378,22));
+  assert(group_chrome_minimize_at(group,392,22));
+  assert(group_chrome_minimize_at(group,405,22));
+  assert(!group_chrome_minimize_at(group,376,22));
+  assert(!group_chrome_minimize_at(group,407,22));
+ }
+ group_chrome_destroy(group);
+ wlr_scene_node_destroy(&scene->tree.node);
 }
 
 int main(int argc, char **argv) {
@@ -56,5 +75,6 @@ int main(int argc, char **argv) {
    wlr_buffer_drop(&strip->buffer);
   }
  }
- puts("Verified drawn active and inactive member frames, focus inlay and 45-degree cuts at 1x and 2x.");
+ check_group_minimize();
+ puts("Verified member frames at 1x and 2x, and Atlas group key hit bounds at 1x, 1.5x and 2x.");
 }

@@ -13,17 +13,21 @@ Notification Log and the Node app list.
    registering process, so the Panel can mark the owning Node as
    [needing attention](../system/center-map-ui.md#hud-language).
 3. On Home the Panel mounts the tray in the [fleet frame](../system/center-map-ui.md#system-tray)
-   when at least one item is registered and the strip fits. Click the strip
-   to open it. Escape, an outside click or changing view dismisses it.
-   Escape returns focus to the strip when Home stays active.
-4. The mounted tray opens inward and shows named rows, with items that
-   need attention first. **Open** invokes the app's default action.
-   Right click an action (or press the
-   context-menu key while focused) to see the app's DBusMenu. A menu-only item
-   opens its menu on either click. Choose an enabled menu entry to send that
-   choice to the application. If no DBusMenu is supplied, ask the application
-   to show its own menu.
-5. If an application's registration disappears, remove its icon and close
+   when at least one item is registered and the strip fits. Each icon
+   activates its app. The chevron and any remaining count share a button
+   that opens all registered apps in registration order.
+4. In the list, activate an app from its row. Use **⋯**, right-click or
+   the context-menu key to open its menu. A menu-only item opens its menu
+   from either click on its icon or row. The app's menu and submenus use
+   the same card. **Back** returns focus to the item that opened the next
+   page. Choosing an enabled menu entry sends that choice to the app.
+   If the app has no DBusMenu, Panel asks it to show its own menu.
+   Panel shows errors from failed actions in the card.
+5. Escape, an outside click, successful activation or changing view
+   dismisses the card. When Home remains active, closing returns focus
+   to the strip button that opened it and releases the layer's keyboard
+   grab. The next click on the fleet selects a ship normally.
+6. If an application's registration disappears, remove its icon and close
    any open menu for it. When the last item is gone, close the tray and hide
    the button. A delayed reply to a dismissed menu does not reopen it.
 
@@ -36,13 +40,16 @@ the tray uses its native controls.
 
 ### F-TRAY-1
 
-In a disposable Mothership session, start with no registrants. Register two
-fixtures, change one icon, and toggle its attention state. The strip stays
-closed while the affected cell changes. Open the tray, activate an item and
-choose an entry from both a root menu and a submenu. Close one fixture while
-its menu is open; the other remains. Close the last and check that the strip
-and its recess disappear without moving the dock. With items present, open
-the tray and enter a Node. Check that the tray closes, Volume and
+In a disposable Mothership session, start with no registrants. Register four
+fixtures, change one icon and toggle its attention state. The strip stays
+closed while the affected cell changes. Activate a visible app from its
+icon, then open a menu-only item from its icon. Open the full list from
+the remaining count. Verify the attention mark on the appropriate row and
+choose from a root menu and a submenu. Check Back and Escape with the
+keyboard, then click the fleet and connect to a Node. Close one fixture
+while its menu is open and verify the remaining entries. Close the last
+and check that the strip and recess disappear without moving the dock.
+With items present, entering a Node closes the tray. Volume and
 Notification Log remain available on the Node rail, and returning to
 Home shows the same registrations.
 

@@ -20,6 +20,7 @@
 #include "map-guide.h"
 #include "slash-ui.h"
 #include "coordinator-preview.h"
+#include "goal-map.h"
 #include "analog-glass.h"
 #include "analog-button.h"
 #include "mission-log.h"
@@ -316,7 +317,7 @@ static gboolean set_input_region(gpointer data) {
 	}
 	GtkWidget *part[]={dock,node_dock,node_settings,entry_button,form,notice_log_visible()?notice_log_widget():NULL,
 		coordinator_preview_visible()?coordinator_preview_widget():NULL,
-		coordinator_preview_detail_widget(),coordinator_preview_opener_widget(),
+		coordinator_preview_detail_widget(),coordinator_preview_opener_widget(),goal_map_widget(),
 		mission_log_visible()?mission_log_widget():NULL,systems_board_visible()?systems_board_widget():NULL,
 		readout_board_shown()?readout_board_widget():NULL,
 		notice_toast_target(),notice_close_target(),node_volume_widget(),
@@ -400,7 +401,7 @@ static void dismiss_popup_press(GtkGestureClick *click,int count,double x,double
 		(popup==node_volume_widget() && popup_click_inside(node_speaker,x,y)) ||
 		(popup==media_player_widget() && popup_click_inside(media_player_strip(),x,y)) ||
 		(popup==systems_board_widget() && popup_click_inside(home_dock_systems_button(),x,y)) ||
-		(popup==system_tray_widget() && (popup_click_inside(system_tray_map_button(),x,y) ||
+		(popup==system_tray_widget() && (popup_click_inside(system_tray_strip(),x,y) ||
 			popup_click_inside(home_dock_notice_button(),x,y))) ||
 		(popup==window_picker && (popup_click_inside(picker_button,x,y) ||
 			popup_click_inside(node_hover,x,y)))) return;
@@ -431,7 +432,7 @@ static void settings_motion_reset(GtkWidget *pane) {
 static gboolean settings_motion_allowed(GtkWidget *pane) {
 	gboolean allowed=FALSE;
 	g_object_get(gtk_widget_get_settings(pane),"gtk-enable-animations",&allowed,NULL);
-	return allowed && (pane!=map_settings_form || saved_map.animation!=MAP_ANIMATION_OFF);
+	return allowed && (pane!=map_settings_form || map_animation!=MAP_ANIMATION_OFF);
 }
 static void settings_motion_open(GtkWidget *pane) {
 	settings_motion_reset(pane);
@@ -746,10 +747,12 @@ static void loadout_action(GtkButton *button,gpointer data) {
 void panel_map_click(double x,double y) {
 	if (!home_fleet_pointer() || map_hud_arcade_active()) return;
 	// Wayland fleet contacts bypass GTK's normal click-to-focus handling.
-	if(gtk_window_get_focus(window)==system_tray_map_button()) gtk_window_set_focus(window,NULL);
+	GtkWidget *focused=gtk_window_get_focus(window);
+	if(focused && gtk_widget_is_ancestor(focused,system_tray_strip())) gtk_window_set_focus(window,NULL);
 	map_hud_click(x,y,connect_map_selection);
 	if(home_split_comms() && coordinator_preview_visible())
 		panelCoordinatorMapSelected((char *)map_hud_selected());
+	else if (!coordinator_preview_visible()) panelGoalMapContact((char *)map_hud_selected());
 }
 
 // The WM sends the contact sequence only on uncovered Home background.
@@ -859,6 +862,7 @@ static gboolean shell_key_repeat(GtkEventControllerKey *keys,guint key,guint cod
 	}
 	if(screenshot_visible()) return screenshot_key(key,mods);
 	if((settings_comma_held && key==GDK_KEY_comma) || (planet_key_held && key==planet_key_held)) return TRUE;
+	if(goal_map_has_focus()) return FALSE;
 	// Resolve the Home target before a dock widget handles Tab or Enter.
 	if(!home_fleet_input() || !map_hud_device_key(key,mods)) return FALSE;
 	if(key==GDK_KEY_Escape || key==GDK_KEY_Return || key==GDK_KEY_KP_Enter || key==GDK_KEY_space)
@@ -872,6 +876,12 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
 	if(screenshot_visible()) return FALSE;
 	const GdkModifierType commands=GDK_SHIFT_MASK|GDK_CONTROL_MASK|GDK_ALT_MASK|GDK_SUPER_MASK|GDK_META_MASK|GDK_HYPER_MASK;
 	guint lower=gdk_keyval_to_lower(key);
+	if(goal_map_has_focus()) {
+		if(key==GDK_KEY_Escape && goal_map_escape()) return TRUE;
+		if(key==GDK_KEY_Return || key==GDK_KEY_KP_Enter || key==GDK_KEY_space ||
+				key==GDK_KEY_Tab || key==GDK_KEY_ISO_Left_Tab) return FALSE;
+	}
+	if(lower==GDK_KEY_o && !(mods & commands) && home_fleet_input() && goal_map_focus()) return TRUE;
 	if(coordinator_preview_visible()) {
 		if(key==GDK_KEY_Escape) {
 			if(coordinator_preview_composing()) return FALSE;
@@ -1282,7 +1292,9 @@ static int selected_map_animation(void) {
 }
 
 static void apply_map_settings(const struct panel_map_settings *settings) {
-	map_animation=settings->animation;
+	gboolean animate=TRUE;
+	g_object_get(gtk_widget_get_settings(GTK_WIDGET(window)),"gtk-enable-animations",&animate,NULL);
+	map_animation=animate?settings->animation:MAP_ANIMATION_OFF;
 	tray_corner=settings->tray_corner;
 	map_hud_motion(map_animation);
 	map_hud_set_preferences(settings->outer,settings->inner,settings->background,
@@ -1390,6 +1402,19 @@ static gboolean finish_settings_close(gpointer data) {
 	(void)data;settings_close_id=0;
 	set_expanded(FALSE);
 	return G_SOURCE_REMOVE;
+}
+static void animations_changed(GObject *settings,GParamSpec *property,gpointer data) {
+	(void)property;(void)data;
+	gboolean animate;
+	g_object_get(settings,"gtk-enable-animations",&animate,NULL);
+	if(!animate && settings_close_id) {
+		g_clear_handle_id(&settings_close_id,g_source_remove);
+		finish_settings_close(NULL);
+	}
+	if(!saved_map.background_color[0]) return;
+	struct panel_map_settings current=map_settings_active?map_settings_from_controls():saved_map;
+	apply_map_settings(&current);
+	update_dock();
 }
 static void request_settings_close(GtkWidget *pane) {
 	if(settings_close_id) return;
@@ -1529,6 +1554,7 @@ static void init_map_settings(void) {
 	gtk_box_append(GTK_BOX(head),heading);
 	GtkWidget *comma=gtk_label_new(",");
 	gtk_widget_add_css_class(comma,"shell-settings-key");
+	gtk_accessible_update_property(GTK_ACCESSIBLE(comma),GTK_ACCESSIBLE_PROPERTY_LABEL,"Comma",-1);
 	gtk_box_append(GTK_BOX(head),comma);
 	GtkWidget *esc=gtk_button_new_with_label("Esc");
 	analog_button_style(esc,9,5);
@@ -1717,7 +1743,7 @@ static void update_dock(void) {
 	if(!visible || in_node || expanded || slash_open || relay_target) readout_board_close();
 	if((!visible && !in_node) || expanded || slash_open) notice_log_dismiss(TRUE);
 	system_tray_place(output_height,frame,active_corner,settings_motion_allowed(map_settings_form));
-	gtk_widget_set_sensitive(system_tray_map_button(),enabled && !expanded && !slash_open && !relay_target);
+	gtk_widget_set_sensitive(system_tray_strip(),enabled && !expanded && !slash_open && !relay_target);
 	if(tray_keys && (expanded || slash_open || active_corner==MAP_TRAY_HIDDEN)) system_tray_close();
 	if(map_settings_active) {
 		int inset,width,height;
@@ -1764,8 +1790,20 @@ static void update_dock(void) {
 		int start=MAX(home_dock_left(),map_hud_outer_margin()+MAP_PANEL_GAP);
 		int left=gtk_widget_get_direction(home_guide)==GTK_TEXT_DIR_RTL ? output_width-start-width : start;
 		int comms=coordinator_preview_reserved();
+		int board_x=comms?comms+4:map.x+18;
+		int board_y=comms_top;
+		if(!comms && coordinator_preview_opener_widget() && gtk_widget_get_visible(coordinator_preview_opener_widget())) {
+			int h=0;
+			gtk_widget_measure(coordinator_preview_opener_widget(),GTK_ORIENTATION_VERTICAL,-1,&h,NULL,NULL,NULL);
+			board_y+=MAX(24,h-comms_top)+6;
+		}
+		int board_bottom=goal_map_layout(home_visible && visible && !expanded && !slash_open &&
+			!relay_target && !map_hud_arcade_active() && !turn_back_target && !picker_serial &&
+			!mission_log_visible() && !notice_log_visible() && !systems_board_visible() && !readout_board_shown() &&
+			!screenshot_visible() && !media_keys && !tray_keys && (!coordinator_preview_visible() || split),
+			board_x,board_y,map.x+map.width-18,map.y+map.height-15);
 		map_hud_viewport(output_width,output_height,comms?0:guide_space,left,
-			comms?0:guide_space?width:0,comms);
+			comms?0:guide_space?width:0,comms,board_bottom);
 		if(comms) coordinator_preview_position_detail(map_hud_selected());
 		gtk_widget_set_visible(home_guide,show && !map_hud_arcade_active());
 		gtk_widget_set_margin_bottom(home_guide,HOME_HEIGHT+HOME_BOTTOM+16+MAP_PANEL_GAP+lift);
@@ -2343,10 +2381,9 @@ static void tray_region_changed(void) {
 		if(!expanded && !slash_open) {
 			// The WM routes fleet contacts only with layer keyboard mode off.
 			return_keys();
-			GtkWidget *button=system_tray_map_button();
 			if(home_actions_available() && system_tray_has_items() &&
-					gtk_window_is_active(window) && gtk_widget_get_mapped(button))
-				gtk_widget_grab_focus(button);
+					gtk_window_is_active(window))
+				system_tray_restore_focus();
 		}
 	}
 	update_dock();
@@ -3226,6 +3263,7 @@ static void node_panel_init(GtkOverlay *overlay) {
 	gtk_overlay_set_child(GTK_OVERLAY(node_settings),back);
 	GtkWidget *body=gtk_box_new(GTK_ORIENTATION_VERTICAL,12);
 	gtk_widget_add_css_class(body,"shell-settings-content");
+	if(shell.machined)gtk_widget_add_css_class(body,"shell-settings-plate");
 	gtk_overlay_add_overlay(GTK_OVERLAY(node_settings),body);
 	gtk_overlay_set_measure_overlay(GTK_OVERLAY(node_settings),body,TRUE);
 	GtkWidget *head=gtk_label_new("Node Panel Settings");
@@ -3368,6 +3406,7 @@ static void init_home_controls(GtkOverlay *overlay) {
 	gtk_overlay_add_overlay(overlay,slash_box);
 	notice_init(overlay,notice_region_changed);
 	mission_log_init(overlay,schedule_region);
+	goal_map_init(overlay,update_dock);
 	coordinator_preview_init(overlay,close_coordinator,open_coordinator_button,schedule_region);
 	node_volume_init(overlay,volume_region_changed);
 	systems_board_init(overlay,systems_region_changed);
@@ -3375,7 +3414,7 @@ static void init_home_controls(GtkOverlay *overlay) {
 	readout_board_init(overlay,readout_region_changed);
 	home_dock_readout_handler(readout_activated);
 	home_dock_status_handlers(status_activated,status_changed);
-	system_tray_init(overlay,tray_region_changed);
+	system_tray_init(overlay,tray_region_changed,show_system_tray);
 	media_player_init(overlay,GTK_FIXED(dock),toggle_media_player,media_region_changed);
 	g_signal_connect(system_tray_map_button(),"clicked",G_CALLBACK(open_system_tray),NULL);
 	map_hud_tray_visibility_handler(home_tray_visibility);
@@ -3389,6 +3428,7 @@ static void init_home_controls(GtkOverlay *overlay) {
 	gtk_overlay_set_child(GTK_OVERLAY(home_settings),settings_face);
 	GtkWidget *content=home_settings_body=gtk_box_new(GTK_ORIENTATION_VERTICAL,9);
 	gtk_widget_add_css_class(content,"shell-settings-content");
+	if(shell.machined)gtk_widget_add_css_class(content,"shell-settings-plate");
 	gtk_overlay_add_overlay(GTK_OVERLAY(home_settings),content);
 	gtk_overlay_set_measure_overlay(GTK_OVERLAY(home_settings),content,TRUE);
 	gtk_widget_set_vexpand(home_settings,TRUE);
@@ -3402,6 +3442,7 @@ static void init_home_controls(GtkOverlay *overlay) {
 	gtk_box_append(GTK_BOX(head),heading);
 	GtkWidget *comma=gtk_label_new(",");
 	gtk_widget_add_css_class(comma,"shell-settings-key");
+	gtk_accessible_update_property(GTK_ACCESSIBLE(comma),GTK_ACCESSIBLE_PROPERTY_LABEL,"Comma",-1);
 	gtk_box_append(GTK_BOX(head),comma);
 	GtkWidget *esc=gtk_button_new_with_label("Esc");
 	home_mechanical_button(esc,FALSE);
@@ -3702,6 +3743,7 @@ int panel_init(const char *css) {
 	g_signal_connect(repeat_guard,"key-released",G_CALLBACK(key_released),NULL);
 	gtk_widget_add_controller(GTK_WIDGET(window), keys);
 	g_signal_connect(window, "close-request", G_CALLBACK(close_window), NULL);
+	g_signal_connect(gtk_settings_get_default(),"notify::gtk-enable-animations",G_CALLBACK(animations_changed),NULL);
 	refresh_actions();
 	set_expanded(FALSE);
 	gtk_window_set_focus(window,viewport);

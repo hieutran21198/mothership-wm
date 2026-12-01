@@ -1,26 +1,6 @@
 /* Atlas shell: an ivory machined chassis with smoked displays. Every colour is
    a pack palette role, so editing pack.json re-skins these rules too. */
 
-/* Settings sit on the chassis: dark lettering, displays for the fields. */
-.home-settings-motion .shell-settings-content {
-  background-color: transparent;
-  color: @mht_metal_ink;
-}
-.home-settings-motion .shell-settings-title,
-.home-settings-motion .shell-settings-content label {
-  color: @mht_metal_ink;
-}
-.home-settings-motion .shell-settings-content separator {
-  background: mix(@mht_metal, black, .3);
-}
-.home-settings-motion .shell-settings-section { color: mix(@mht_metal_ink, @mht_metal, .3); }
-.home-settings-motion .shell-settings-hint { color: @mht_metal_ink; }
-.home-settings-motion .shell-settings-content button label,
-.home-settings-motion .shell-settings-key {
-  color: @mht_text;
-}
-.home-settings-motion .shell-settings-content entry,
-.home-settings-motion .shell-settings-content spinbutton text,
 .home-slash entry {
   background-color: @mht_glass;
   color: @mht_text;
@@ -28,20 +8,16 @@
 }
 
 /* Mechanical keys: dark lettering on the cap, lit lettering when latched. */
-.home-mechanical-label,
-.home-settings-motion .shell-settings-content button.home-mechanical-button label {
+.home-mechanical-label {
   color: @mht_metal_ink;
 }
-.home-mechanical-button:checked .home-mechanical-label,
-.home-settings-motion .shell-settings-content button.home-mechanical-button:checked label {
+.home-mechanical-button:checked .home-mechanical-label {
   color: @mht_accent;
 }
-.home-mechanical-button.home-mechanical-primary .home-mechanical-label,
-.home-settings-motion .shell-settings-content button.home-mechanical-primary label {
+.home-mechanical-button.home-mechanical-primary .home-mechanical-label {
   color: mix(@mht_text, white, .5);
 }
-.home-mechanical-button:disabled .home-mechanical-label,
-.home-settings-motion .shell-settings-content button.home-mechanical-button:disabled label {
+.home-mechanical-button:disabled .home-mechanical-label {
   color: mix(@mht_metal, black, .32);
 }
 .node-dock-action:checked .home-mechanical-label { color: @mht_accent; }
@@ -52,8 +28,7 @@
   color: mix(@mht_accent, @mht_glass, .34);
 }
 .notification-group, .notification-unread { color: @mht_accent; }
-.shell-settings-content button:focus-visible,
-button.analog-button:focus-visible {
+.shell-settings-content button:not(.home-mechanical-button):not(.analog-button):focus-visible {
   outline: 2px solid @mht_focus;
   outline-offset: -2px;
 }
@@ -82,6 +57,6 @@ button.analog-button:focus-visible {
   color: @mht_text;
   caret-color: @mht_accent;
   border: 1px solid alpha(@mht_accent, .7);
-  border-radius: 2px;
-  padding: 1px 8px;
+  border-radius: 0;
+  padding: 1px var(--mht-inset-control);
 }

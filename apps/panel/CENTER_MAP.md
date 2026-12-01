@@ -54,9 +54,11 @@ display refresh (default) or 15, 30, 60 or 120. `background` accepts
 `transparent`, `blur` (default) or `color`. Enter `background_color` as
 `#RRGGBB` in Color mode. Older `frosted` values still select Blur or Transparent
 when `background` is absent. The shell theme owns the frame color.
-`text` sets the label color. `font_family`
-and `font_size` (8–28 logical px) apply to fleet labels. The default is
-Black Ops One at 13 px, with the shell font as fallback. `icons` maps exact Node names to local SVGs.
+`text` sets the label color. `font_family` selects the fleet label font.
+The default is the selected pack's display family at 15 logical px. Existing
+configurations may still contain `font_size`; ship tags use the size in the
+[Home fleet contract](../../docs/software-knowledges/system/center-map-ui.md#hud-language).
+`icons` maps exact Node names to local SVGs.
 Relative paths resolve beside the configuration file. If an icon cannot
 load, Panel uses the standard single-engine ship. The [sample
 theme](testdata/map-override/override.json) demonstrates overrides.

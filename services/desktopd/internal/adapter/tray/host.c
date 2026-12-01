@@ -159,7 +159,15 @@ static void item_read(GObject *sender,GAsyncResult *result,gpointer data) {
 		g_autoptr(GVariant) pixels=icon_pixels(props,attention?"AttentionIconPixmap":"IconPixmap",&w,&h);
 		if(attention && !pixels)pixels=icon_pixels(props,"IconPixmap",&w,&h);
 		gboolean changed=!i->ready;
-		changed |= set_string(&i->title,str(props,"Title",str(props,"Id","Application")));
+		const char *title=str(props,"Title","");
+		const char *id=str(props,"Id","");
+		g_autoptr(GVariant) tip=g_variant_lookup_value(props,"ToolTip",G_VARIANT_TYPE("(sa(iiay)ss)"));
+		if(tip && (!*title || g_str_equal(title,id))) {
+			const char *tip_title;
+			g_variant_get_child(tip,2,"&s",&tip_title);
+			if(*tip_title)title=tip_title;
+		}
+		changed |= set_string(&i->title,*title?title:*id?id:"Application");
 		changed |= set_string(&i->status,status);
 		changed |= set_string(&i->icon,icon);
 		const char *menu="";

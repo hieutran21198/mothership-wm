@@ -1007,7 +1007,9 @@ bool window_chrome_pip(struct wlr_scene_buffer *target,int width,int height,doub
 	int text_width=width-28-PIP_CONTROL*(has_origin?2:1);
 	if(text_width>0) {
 		PangoLayout *layout=pango_cairo_create_layout(cr);
-		PangoFontDescription *font=pango_font_description_from_string("Chakra Petch Medium");
+		PangoFontDescription *font=pango_font_description_new();
+		pango_font_description_set_family(font,shell_ui_font);
+		pango_font_description_set_weight(font,PANGO_WEIGHT_MEDIUM);
 		pango_font_description_set_absolute_size(font,12*PANGO_SCALE);
 		pango_layout_set_font_description(layout,font);
 		pango_layout_set_single_paragraph_mode(layout,TRUE);

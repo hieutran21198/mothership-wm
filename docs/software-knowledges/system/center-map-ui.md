@@ -42,7 +42,8 @@ previews disagree on labels, badges, colors or idle motion, these rules win.
   kicks, jumps, sonar while a scan runs and the entity events below. Nothing
   circles or loops on an idle map; the Void and the Wi-Fi connect relay move
   only during their own gesture or connection.
-- **Entity events.** Motion Off shows each end state at once.
+- **Entity events.** Motion Off or disabled GTK animations show each end
+  state at once.
   - *Appear and leave:* tags and cards unfold from the tag's left edge (about
     220 ms, cubic ease-out) and fold back (about 180 ms).
   - *Arrival:* anything delivered to an entity (a window, a command, a
@@ -140,6 +141,28 @@ to restore the fleet's full frame. The draft stays in the composer.
 On narrow outputs, Comms uses its compact layout. See
 [Home Comms](../flows/work-with-agents.md#home-comms).
 
+### Goals on the fleet
+
+A goal appears above the fleet when desktopd has recorded work. Its title
+and current step remain visible with Comms closed. Open the title to see
+the participating ships and their tasks, or choose **Goals** to switch goals.
+When work needs attention, the control shows the number waiting on the
+current page and opens the requests. Older goals and tasks remain reachable
+from the list. On focused Home, **O** focuses the goal title. Tab moves
+between its controls and Escape closes the expanded list.
+
+Each participating ship carries its latest task state for the selected goal
+in a joined compartment. The compartment uses a short mark when the full
+state does not fit. Select the ship or open the goal title to read the task
+and state. A new Node with the same name starts without the old ship's state.
+
+A new recorded handoff sends one packet between the two known ship positions.
+The status keeps both endpoint names after the packet arrives. Motion Off
+shows the same status immediately. Reopening Home shows the saved state.
+Select a task to inspect that ship and attempt, or open the whole goal in
+Comms to read its report and respond. See the
+[Home Comms flow](../flows/work-with-agents.md#home-comms).
+
 Click a hull or its label to select it, open Detail and draw the named
 Node's dashed route to Mothership. Escape or a blank click clears the
 selection. Dragging across a ship cancels the click. Shell popups and the
@@ -186,17 +209,23 @@ previews defaults, Cancel or Escape rolls back, and Save writes the values.
 On settled Home with registered apps, mount a 34 logical px high analog
 strip in the selected corner of the frame. Top right is the default. Fit
 one straight 45° shoulder to its inboard edge and carry both frame strokes
-through the recess. Mirror the cuts and the outside chevron for the other
-corners. Keep the dock anchor and the rest of the frame in place.
+through the recess. Mirror the cuts and put the disclosure button at the
+outside end. Keep the dock anchor and the rest of the frame in place.
 
-Show up to three app cells. If more apps are present, use the third cell
-for the remaining count and give attention items priority. Give a cell an
-amber edge and an exclamation mark while its app needs attention. A new
-attention state sweeps the strip once when motion is enabled. The tray
-button has a visible focus rim and the unfolded controls open toward the
-map interior. Hide the strip while the frame is too small or
-picture-in-picture occupies the chosen corner. The
-[System Tray flow](../flows/use-system-tray.md) owns actions and settings.
+Show up to two app buttons and a separate disclosure button. When more
+apps are registered, place the remaining count on the disclosure button
+and give attention items priority for the visible slots. Give a flagged
+slot a thin amber edge and a small warning triangle. A new attention state
+sweeps the strip once when motion is enabled.
+
+Open one opaque analog card inward from the strip, with clearance from
+the inner frame. Keep the icon and name aligned on one row. Put the amber
+warning triangle at the trailing end of the app action, with a separate
+space for the menu button. Keep the same row height, text color and hover
+state for flagged apps. Each action has visible keyboard focus. Hide the
+strip while the frame is too small or picture-in-picture occupies the
+chosen corner. The [System Tray flow](../flows/use-system-tray.md) owns
+actions and settings.
 
 ## Home window markers
 
@@ -394,8 +423,9 @@ Devices are machine state, so they appear on Home only.
 - **Sonar scan:** only while the Panel's own discovery runs. Every 2.4 s
   a thin ring leaves Mothership and runs across the whole frame at
   360 logical px/s, fading with distance; four still transponder ticks mark
-  the hull. Rings are drawn as GPU borders, never as a frame-sized Cairo
-  surface, and take precedence over any Mothership music effect
+  the hull. The leading edge has a purple center and a dark rim so the
+  ring stays legible over light and dark backgrounds. Rings use GPU
+  borders and take precedence over any Mothership music effect
   (Mothership has no Music zone today).
 - **Nearby bubbles:** a bubble pops up at a random free spot when a sonar
   ring reaches it, and stays still. Named bubbles carry the class
@@ -561,12 +591,15 @@ against this contract. Use matched zoom for geometry comparisons.
 | Select, Connect and Disconnect | One opaque Detail card opens and the dashed route stops short of both hulls. Connect waits for the WM. Disconnect restores selection with Detail closed. |
 | Turn back an empty Node at 100% and 150% | The amber return arrow clears the empty-state label, crescent and rocket. Confirm and observe the dismiss motion: the ship jumps out at the nearest edge. Follow [F-MAP-7](../flows/show-center-map.md#f-map-7) for eligibility and recovery. |
 | Select a Bluetooth planet and use its actions | The card clears the planet and Home guide. Both actions wait for BlueZ. Outside a scan, disconnect removes the planet and closes its card. Forget starts on Cancel and removes the planet after confirmation from BlueZ. Check the [device flow](../flows/control-devices.md#f-dev-5) at 100% and 150%. |
-| Start and finish a Bluetooth or Wi-Fi scan | Connected markers remain. Disconnected paired planets and saved beacons appear during their radio's scan, leave when it ends, and clear any open card and keyboard focus. |
+| Start and finish a Bluetooth or Wi-Fi scan | Read the purple and green ring fronts over light and dark map backgrounds, including with Motion Off. Connected markers remain. Disconnected paired planets and saved beacons appear during their radio's scan, leave when it ends, and clear any open card and keyboard focus. |
 | Pin windows in two Nodes, select a ship and resize | Tiles stay by their ships and clear of Detail, fleet labels, the guide and the frame. The small tile cuts are 45° and the steel-cyan pin stripes stay inset. Compare the full Home fleet and matching crops at 100% and 150%. Follow the [pin acceptance flow](../flows/pin-comms-window.md#f-pin-3). |
 | Hover, select and dock an unassigned window, then minimize it | Compare the full map and marker crops at 100% and 150%. Check the installed icon and fallback. With motion on the rim traces once per pointer entry, and Motion Off draws the static rim and selection marks. The window preview is read-only. The dashed line follows the pointer, snaps to the highlighted ship, and clears on release or cancel. The acknowledged drop sends the same icon into the ship. Minimize returns to Home and the window remains in its Node. |
 | Hold a window-marker drag over open space, then aim at a ship or its name | Eligible Nodes brighten and settle in about 150 ms. Their hull and label hit positions hold while local activity and the Void orbit continue. A full Node stays dim. The aimed Node shows its ring. Release, Escape and focus loss clear the cues and let the fleet resume. Repeat with Motion Off. |
 | Drop a marker into the Void | Check the text-free aperture, fixed drop area, warning corners and shudder at 100% and 150%. Only the grabbed window gets a close request. After unmap, its icon spirals fully into the center before the rim and orbit collapse in place. Check cancellation and Motion Off. See [F-HOME-4](../flows/use-home-inbox.md#f-home-4). |
+| Open four concurrent ship requests, including two attempts on the same ship | All four remain individually reachable. Open a row and check the exact task and attempt. Repeat using the keyboard with Comms initially closed. |
+| Transfer work from one ship to another, open its goal, then turn Motion Off | The handoff plays once while Home is visible. The step and both endpoint names persist. Compare full Home and the selected Detail at 100% and 150%, including a compact frame and a long goal title. Reconnecting shows the current state. |
 | Open Slash, Settings and arcade | Each owns its keys. Dismissal restores Home. The arcade keeps its own movement and aim within the playfield. |
+| Open the System Tray in each frame corner | Compare full Home and detail crops at 100% and 150%. The shoulder and tip cuts line up with the pocket, and the card clears the inner frame. Follow [F-TRAY-1](../flows/use-system-tray.md#f-tray-1) for input and dismissal. |
 | Exercise Fleet Settings at 100% and 150% output scale | Slide Fleet size from 50% to 150% and verify attached rings and effects follow the hulls. Check the label hit targets and route clearance at both ends of the slider. Toggle Docked and Freely while moving and verify the same anchors throughout settling and departure. Check Transparent, Blur and Color, a 15 FPS cap while roaming, and Save, Reset and Cancel. |
 | Exercise the HUD language at 100% and 150% over the bundled wallpaper, Blur and Color | Every name is a tag with the approved cuts and compartments. Hover, select and clear a ship; dock a window; deliver a notice; raise and clear a tray attention item owned by one Node; connect a headset and drop its battery below 20%; lose and regain internet; open and close a window. Each event plays once and settles, nothing loops on the idle map, and Motion Off shows each end state at once. Compare against the [entity events preview](home-entity-events-preview.html). |
 | Inspect activity and background blur | Live status, custom icons, motion settings, the relay and both radar backends follow the [visual invariants](#visual-invariants). Check actual frames for each effect under review. |

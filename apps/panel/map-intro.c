@@ -97,36 +97,34 @@ static double engrave(cairo_t *cr,const char *text,double x,double mid,double si
 static void machined_frame(cairo_t *cr,struct map_frame_box box,struct map_frame_box open,
 		struct map_frame_bands bands,enum map_tray_corner tray) {
 	struct shell_point outer[8],inner[8];
+	const double inner_bevel=4;
 	shell_octagon(outer,box.x+.5,box.y+.5,box.width-1,box.height-1,MAP_FRAME_CUT);
 	shell_octagon(inner,open.x,open.y,open.width,open.height,MAP_FRAME_CUT);
-	shell_metal(cr,outer,8,inner,8,shell.metal,4,SHELL_SHADOW);
+	shell_metal(cr,outer,8,inner,8,shell.metal,inner_bevel,SHELL_SHADOW);
 	shell_inner_shadow(cr,inner,8,10,.22);
 	const struct map_frame_box seat=map_tray_box(box,tray);
 	const gboolean left=seat.width>0 && map_tray_left(tray),low=seat.width>0 && map_tray_bottom(tray);
 	if(seat.width>0) {
-		// The strip's own contour, mirrored to its corner in clockwise order.
-		const double w=seat.width,h=seat.height;
-		struct shell_point pocket[5]={{0,0},{w-8,0},{w,8},{w,h},{h,h}};
-		for(int i=0;i<5;i++) {
-			if(left) pocket[i].x=w-pocket[i].x;
-			if(low) pocket[i].y=h-pocket[i].y;
-			pocket[i].x+=seat.x;pocket[i].y+=seat.y;
-		}
-		if(left!=low) for(int i=0;i<2;i++) {
-			struct shell_point swap=pocket[i];pocket[i]=pocket[4-i];pocket[4-i]=swap;
-		}
+		struct shell_point pocket[6];
+		map_tray_profile(pocket,seat,tray);
 		cairo_save(cr);
 		shell_contour(cr,outer,8,2);
 		cairo_clip(cr);
-		shell_bevel(cr,pocket,5,-2.4,0,shell.metal,TRUE,.78,.55);
+		shell_bevel(cr,pocket,6,-2.4,0,shell.metal,TRUE,.78,.55);
 		cairo_restore(cr);
 	}
-	// Fasteners at the bar ends, except under the tray.
-	const double top=box.y+bands.top*.5,foot=box.y+box.height-bands.bottom*.5;
-	for(int side=0;side<2;side++) for(int row=0;row<2;row++) {
-		if(seat.width>0 && (side==0)==left && (row==1)==low) continue;
-		const double band=row?bands.bottom:bands.top;
-		shell_fastener(cr,side?box.x+box.width-24:box.x+24,row?foot:top,band>=32?4.8:3.6,TRUE);
+	// The head fasteners share the lettering axis. Each bottom fastener
+	// sits between the two chamfers, clear of the lip and opening bevel.
+	const double top=box.y+bands.top*.5;
+	for(int side=0;side<2;side++) {
+		gboolean under_tray=seat.width>0 && (side==0)==left;
+		if(!(under_tray && !low))
+			shell_fastener(cr,side?box.x+box.width-24:box.x+24,top,4.8,TRUE);
+		if(!(under_tray && low)) {
+			int diagonal=side?3:5;
+			struct shell_point center=shell_metal_face_center(outer,inner,8,diagonal,inner_bevel);
+			shell_fastener(cr,center.x,center.y,bands.bottom>=32?4.8:3.6,TRUE);
+		}
 	}
 	if(box.width<520) return;
 	double x=box.x+(shell.fasteners?52:28);

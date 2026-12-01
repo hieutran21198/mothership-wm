@@ -99,15 +99,14 @@ A typed operator command or a scoped provider tool commits intent before
 running a provider effect. Provider session IDs, starts, approvals and
 outcomes return as facts. Text deltas are coalesced into an in-memory
 projection and published at most five times a second per active turn.
-A detail query reads the selected task. Rendering and input stay off this
-stream. After restart, active runs are recorded as interrupted with unknown
+Goal, task and conversation queries share this journal. A goal groups delegated attempts under the first task ID and keeps the operator’s intent, completion mode, causal handoff and last decision revision. A scoped goal query pages its member tasks. The Panel can read earlier pending goals by cursor. A task’s returned file locator is scoped to its original workspace, attempt, path and recorded digest. Panel reads and verifies the file locally on demand. Rendering and input stay off this stream. After restart, active runs are recorded as interrupted with unknown
 outcomes. Starting another turn is an explicit decision.
 
 | Boundary | Owner |
 | --- | --- |
 | Runtime | Codex App Server uses stdio JSON-RPC. The optional Claude runner uses the official Agent SDK and in-process MCP tools. Both retain native permission and session semantics. Provider processes are bounded to a turn in this candidate. |
-| Coordination | desktopd checks a provider tool against the active operator-initiated Home turn, configured workspace and concurrency limits. A result or failure can trigger one Home follow-up. A follow-up cannot delegate. |
-| Switch | Home chooses a provider between turns. The visible conversation remains continuous, with a bounded handoff of up to six recent messages when needed. Each provider resumes its own history. Each ship attempt and retry stays bound to its original provider and workspace. |
+| Coordination | An operator turn creates a goal when Home delegates work. Terminal ship events and operator feedback queue a scoped Home turn for that goal. Home can try a distinct check, send a revision to another ship, request the missing information or deliver the result. desktopd checks the goal, cause, workspace and live work before committing each effect. Older journal entries without a goal keep their summary-only behavior. |
+| Switch | Home chooses a provider between turns. The visible conversation remains continuous, with a bounded handoff of up to six recent messages when needed. Each provider resumes its own history. Each ship attempt and retry stays bound to its original provider and workspace. A Codex Home thread with an older persistent tool schema keeps its operator conversation. Evaluations that need the updated tool set use a separate native thread scoped to that goal. |
 | Trust | Only Home has desktop delegation tools. Ship runtime processes cannot speak to the private desktop socket as the operator. Provider sandboxes and permission modes govern filesystem, shell and network behavior. |
 | Recovery | A local private bounded journal stores orchestration facts, provider session locators, visible messages and compact results. Provider history remains in the runtime's own store. No separate broker, database, or inference service is required. |
 

@@ -24,6 +24,13 @@ static inline void shell_stop(cairo_pattern_t *pattern, double offset,
 #define SHELL_RGBA_F(rgb, alpha)                                               \
   {(((rgb) >> 16) & 255) / 255.f, (((rgb) >> 8) & 255) / 255.f,                \
    ((rgb) & 255) / 255.f, (alpha)}
+// Scene rectangles with opacity use premultiplied color.
+static inline void shell_premultiplied_rgba(float out[4], unsigned rgb, float alpha) {
+  out[0] = (((rgb) >> 16) & 255) * alpha / 255.f;
+  out[1] = (((rgb) >> 8) & 255) * alpha / 255.f;
+  out[2] = ((rgb) & 255) * alpha / 255.f;
+  out[3] = alpha;
+}
 extern const char *shell_ui_font, *shell_display_font;
 void shell_fonts(const char *ui, const char *display);
 
@@ -54,6 +61,9 @@ enum { SHELL_SHADOW = 1, SHELL_FLAT = 2, SHELL_NO_GRAIN = 4 };
 void shell_metal(cairo_t *cr, const struct shell_point *outer, int n,
                  const struct shell_point *inner, int m, unsigned base,
                  double inner_bevel, unsigned flags);
+// Center of the flat face between corresponding edges of a machined frame.
+struct shell_point shell_metal_face_center(const struct shell_point *outer,
+    const struct shell_point *inner, int n, int edge, double inner_bevel);
 void shell_inner_shadow(cairo_t *cr, const struct shell_point *p, int n,
                         double reach, double strength);
 // A display or sheet set into the metal. A collar is cut around it on request.
@@ -70,8 +80,9 @@ enum {
 // A raised key in a fixed outer box. Returns the ink for its glyph or label.
 unsigned shell_key(cairo_t *cr, double x, double y, double w, double h,
                    double cut, unsigned state);
-// Vertical travel of the cap for the given state, for the caller's glyph.
-double shell_key_travel(unsigned state);
+// Draw the same face during a press or release, with travel from 0 to 1.
+unsigned shell_key_with_travel(cairo_t *cr, double x, double y, double w,
+                              double h, double cut, unsigned state, double travel);
 void shell_keycap(cairo_t *cr, double x, double y, double w, double h);
 void shell_fastener(cairo_t *cr, double x, double y, double r, bool bore);
 void shell_groove(cairo_t *cr, double x, double y, double w);

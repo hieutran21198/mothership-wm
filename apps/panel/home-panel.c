@@ -495,6 +495,8 @@ struct button_travel {
 	guint tick;
 };
 
+enum { KEY_PRESS_MS=60, KEY_RELEASE_MS=105 };
+
 static void button_refresh(GtkWidget *button) {
 	GtkWidget *child=gtk_button_get_child(GTK_BUTTON(button));
 	if(GTK_IS_OVERLAY(child)) child=gtk_overlay_get_child(GTK_OVERLAY(child));
@@ -503,8 +505,11 @@ static void button_refresh(GtkWidget *button) {
 
 static gboolean advance_button_travel(GtkWidget *button,GdkFrameClock *clock,gpointer data) {
 	struct button_travel *travel=data;
-	double duration=travel->to?60000.:105000.;
-	double t=CLAMP((gdk_frame_clock_get_frame_time(clock)-travel->start)/duration,0.,1.);
+	const int duration=travel->to?KEY_PRESS_MS:KEY_RELEASE_MS;
+	gboolean animations;
+	g_object_get(gtk_widget_get_settings(button),"gtk-enable-animations",&animations,NULL);
+	double elapsed=(gdk_frame_clock_get_frame_time(clock)-travel->start)/1000.;
+	double t=animations?CLAMP(elapsed/duration,0.,1.):1;
 	double u=1-pow(1-t,3);
 	travel->lift=mix(travel->from,travel->to,u);
 	button_refresh(button);
@@ -565,10 +570,10 @@ static void mechanical_face(cairo_t *cr,int w,int h,GtkWidget *button,
 	double cut=MIN(5,(MIN(w,h)-2)*.5);
 	if(shell.machined) {
 		// A raised cap in a fixed box: only the cap and its lip move.
-		unsigned key=(safe?0:SHELL_KEY_OFF)|(hover?SHELL_KEY_HOVER:0)|(travel>=.5?SHELL_KEY_DOWN:0)|
+		unsigned key=(safe?0:SHELL_KEY_OFF)|(hover?SHELL_KEY_HOVER:0)|
 			(toggled?SHELL_KEY_ON:0)|(primary?SHELL_KEY_PRIMARY:0);
 		if(safe && gtk_widget_has_visible_focus(button) && MIN(w,h)>14) key|=SHELL_KEY_FOCUS;
-		shell_key(cr,0,0,w,h,MIN(cut,h>32?5.:3.5),key);
+		shell_key_with_travel(cr,0,0,w,h,MIN(cut,h>32?5.:3.5),key,travel);
 		return;
 	}
 	struct point p[]={{cut,0},{w-cut,0},{w,cut},{w,h-cut},{w-cut,h},{cut,h},{0,h-cut},{0,cut}};
@@ -612,7 +617,7 @@ static void draw_icon(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
 	cairo_save(cr);
 	const double depression=safe?button_depression(widget):0;
 	// The machined cap is shorter than its box by the lower lip.
-	cairo_translate(cr,w*.5,h*.5+(shell.machined?(selected||depression>=.5?0:-1.5):depression));
+	cairo_translate(cr,w*.5,h*.5+(shell.machined? -1.5+1.5*(selected?1:depression):depression));
 	if(w<30) {double scale=CLAMP((w-3)/17.,.1,.85);cairo_scale(cr,scale,scale);}
 	if(shell.machined) ink(cr,!safe?shell_mix(shell.metal,SHELL_BLACK,.32):selected?shell.accent:shell.metal_ink);
 	else ink(cr,!safe?shell_mix(shell.edge,shell.glass,.2):active?shell.active_ink:shell.metal_ink);

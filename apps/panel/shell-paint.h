@@ -3,6 +3,7 @@
 
 #include <gtk/gtk.h>
 #include <math.h>
+#include "../../internal/shellpaint/paint.h"
 #include "../../internal/wayland/map-tray-frame.h"
 
 GtkWindow *paint_only_layer(const char *name, const char *title,
@@ -41,6 +42,20 @@ static inline GdkRGBA map_frame_inner_color(const GdkRGBA *outer) {
 // carries the scope label and the tray, a narrower opposite bar and sides.
 // Map content, clips and overlays live in the plate's opening.
 struct map_frame_bands { double top,side,bottom; };
+
+// The mounting pocket and the strip face share one clockwise contour.
+static inline void map_tray_profile(struct shell_point points[6],struct map_frame_box box,
+		enum map_tray_corner corner) {
+	double w=box.width,h=box.height;
+	const struct shell_point shape[]={{0,0},{w-MAP_TRAY_TIP,0},{w,MAP_TRAY_TIP},
+		{w,h-MAP_TRAY_TIP},{w-MAP_TRAY_TIP,h},{h,h}};
+	gboolean left=map_tray_left(corner),bottom=map_tray_bottom(corner);
+	for(int i=0;i<6;i++) {
+		struct shell_point p=shape[left!=bottom?5-i:i];
+		points[i]=(struct shell_point){box.x+(left?w-p.x:p.x),box.y+(bottom?h-p.y:p.y)};
+	}
+}
+
 static inline struct map_frame_bands map_frame_bands(gboolean machined,enum map_tray_corner tray) {
 	if(!machined) return (struct map_frame_bands){0,0,0};
 	gboolean low=tray!=MAP_TRAY_HIDDEN && map_tray_bottom(tray);

@@ -18,6 +18,7 @@ export GSK_RENDERER=cairo
 export GTK_A11Y=none
 export G_DEBUG=fatal-warnings
 export GSETTINGS_BACKEND=keyfile
+export GDK_DEBUG=default-settings
 
 mkdir -p "$XDG_CONFIG_HOME/gtk-4.0"
 settings="$XDG_CONFIG_HOME/gtk-4.0/settings.ini"
@@ -43,15 +44,39 @@ if command -v gsettings >/dev/null &&
     test "$(gsettings get "$interface" gtk-theme)" = "'Mothership-Analog'"
 fi
 
-GTK_THEME=Mothership-Analog-Framed "$tmp/smoke" framed
+smoke() {
+    pack="$1"
+    shift
+    # Read the expected colors from the source, independently of GTK CSS.
+    colors="$(python3 -c 'import json,sys; colors=json.load(open(sys.argv[1]))["shell"]["colors"]; print(colors["well"],colors["glass"],colors["focus"])' "$pack/pack.json")"
+    "$tmp/smoke" "$@" $colors
+}
+
+GTK_THEME=Mothership-Analog-Framed smoke "$theme_dir" framed
 rm -- "$settings"
-GTK_THEME=Mothership-Analog "$tmp/smoke" analog
-GTK_THEME=Mothership-Analog:dark "$tmp/smoke" analog
-GTK_THEME=Mothership-Analog-Framed "$tmp/smoke" framed
+GTK_THEME=Mothership-Analog smoke "$theme_dir" analog
+GTK_THEME=Mothership-Analog:dark smoke "$theme_dir" analog
+GTK_THEME=Mothership-Analog-Framed smoke "$theme_dir" framed
 cp -- "$tmp/expected.ini" "$settings"
-(unset GTK_THEME; "$tmp/smoke" analog)
-GTK_THEME=Adwaita "$tmp/smoke" normal
+(unset GTK_THEME; smoke "$theme_dir" analog)
+GTK_THEME=Adwaita smoke "$theme_dir" normal
 "$tmp/theme" apply "$theme_dir/../atlas"
-GTK_THEME=Mothership-Atlas "$tmp/smoke" atlas
-GTK_THEME=Mothership-Atlas-Framed "$tmp/smoke" atlas-framed
-printf '%s\n' 'Verified GTK4 theme discovery, dark appearance, the applied default, the Framed layout, native rendering, menu transparency, and the stock GTK baseline.'
+GTK_THEME=Mothership-Atlas THEME_TEST_MOTION=1 smoke "$theme_dir/../atlas" analog
+GTK_THEME=Mothership-Atlas-Framed GDK_SCALE=2 smoke "$theme_dir/../atlas" framed
+
+# Confirm the shared stylesheet and artwork follow an edited pack palette.
+cp -R "$theme_dir" "$tmp/custom"
+python3 - "$tmp/custom/pack.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+manifest = Path(sys.argv[1])
+pack = json.loads(manifest.read_text())
+pack.update(id="theme-smoke", gtk_theme="Mothership-Theme-Smoke")
+pack["shell"]["colors"].update(glass="#232038", focus="#F29DFF")
+manifest.write_text(json.dumps(pack))
+PY
+"$tmp/theme" install "$tmp/custom"
+GTK_THEME=Mothership-Theme-Smoke smoke "$tmp/custom" analog
+printf '%s\n' 'Verified GTK4 discovery, Framed layout, palette rendering, popup fill and transparency, spinner motion, and the stock baseline.'

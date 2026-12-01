@@ -83,7 +83,7 @@ static gboolean on_home, showing_map;
 static int map_background=MAP_BACKGROUND_BLUR, map_ship_mode=MAP_SHIPS_FREELY;
 static int fleet_size_percent=130,animation_max_fps;
 static GdkRGBA map_background_color;
-static int view_w,view_h,guide_height,guide_x,guide_width,comms_right;
+static int view_w,view_h,guide_height,guide_x,guide_width,comms_right,goal_bottom;
 static PangoFontDescription *label_font;
 static GdkRGBA text_color, border_color;
 static void clear_marker_labels(void);
@@ -349,6 +349,9 @@ static char *unselected_ship;
 static gint64 detail_start,detail_fold_start;
 static char *detail_fold;
 static guint fx_tick;
+static char *handoff_from,*handoff_to;
+static gint64 handoff_start;
+enum { HANDOFF_DURATION_US=700000 };
 static void set_hover_ship(const char *name);
 static void reconcile_unread(const char *name);
 static void reconcile_unread_all(void);
@@ -400,6 +403,7 @@ static gboolean fx_running(gint64 start,gint64 now,gint64 us) {
 }
 
 static gboolean fx_active(gint64 now) {
+	if(fx_running(handoff_start,now,HANDOFF_DURATION_US)) return TRUE;
 	if(hover_ship && fx_running(hover_start,now,FX_TRACE_US)) return TRUE;
 	if(selected_node && fx_running(select_start,now,MAX(FX_ROUTE_IN_US,FX_RCS_US))) return TRUE;
 	if(unselected_ship && fx_running(unselect_start,now,MAX(FX_RING_OUT_US,FX_ROUTE_OUT_US))) return TRUE;
@@ -425,6 +429,11 @@ static void fx_redraw(void) {
 
 // Drop finished one-shot state; a folded Detail hides its layer.
 static void fx_settle(gint64 now,gboolean all) {
+	if(handoff_start && (all || !fx_running(handoff_start,now,HANDOFF_DURATION_US))) {
+		handoff_start=0;
+		g_clear_pointer(&handoff_from,g_free);
+		g_clear_pointer(&handoff_to,g_free);
+	}
 	if(unselected_ship && (all || !fx_running(unselect_start,now,MAX(FX_RING_OUT_US,FX_ROUTE_OUT_US))))
 		g_clear_pointer(&unselected_ship,g_free);
 	if(detail_fold && (all || !fx_running(detail_fold_start,now,FX_DETAIL_OUT_US))) {
@@ -525,6 +534,11 @@ static struct plane node_plane(int w,int h) {
 	p.height-=MIN(guide_height,p.height*.33);
 	p.y+=tray_top_space();
 	p.height=MAX(1,p.height-tray_top_space()-tray_bottom_space());
+	if(goal_bottom>p.y) {
+		double occupied=MIN(goal_bottom-p.y,p.height-1);
+		p.y+=occupied;
+		p.height-=occupied;
+	}
 	p.height=pip_safe_height(p.y,p.height);
 	return p;
 }
@@ -584,10 +598,10 @@ void map_hud_tray_corner(enum map_tray_corner corner) {
 	if(canvas) gtk_widget_queue_draw(canvas);
 }
 
-void map_hud_viewport(int width,int height,int guide,int guide_left,int guide_w,int comms) {
+void map_hud_viewport(int width,int height,int guide,int guide_left,int guide_w,int comms,int board_bottom) {
 	if (view_w==width && view_h==height && guide_height==guide &&
-			guide_x==guide_left && guide_width==guide_w && comms_right==comms) return;
-	gboolean fleet_changed=view_w!=width || view_h!=height || guide_height!=guide || comms_right!=comms;
+			guide_x==guide_left && guide_width==guide_w && comms_right==comms && goal_bottom==board_bottom) return;
+	gboolean fleet_changed=view_w!=width || view_h!=height || guide_height!=guide || comms_right!=comms || goal_bottom!=board_bottom;
 	view_w=width;
 	view_h=height;
 	guide_height=guide;
@@ -595,6 +609,7 @@ void map_hud_viewport(int width,int height,int guide,int guide_left,int guide_w,
 	guide_width=guide_w;
 	gboolean changed_projection=(comms_right!=0)!=(comms!=0);
 	comms_right=comms;
+	goal_bottom=board_bottom;
 	if(!fleet_changed) {
 		if(wifi_layer) gtk_widget_queue_draw(wifi_layer);
 		return;
@@ -982,7 +997,67 @@ struct map_label {
 	PangoLayout *layout;
 	double text_w; // painted text width, ellipsized to fit the slot
 	double segs;   // settled compartment width the text was fitted beside
+	double work_width;
 };
+
+struct work_mark {
+	gint64 created;
+	const char *label,*glyph;
+	double width;
+	gboolean attention,returned;
+};
+static GHashTable *goal_work;
+
+void map_hud_work_clear(void) {
+	if(goal_work) g_hash_table_remove_all(goal_work);
+}
+
+void map_hud_work_ship(const char *name,gint64 created,const char *state) {
+	static const struct {const char *state,*label,*glyph;} states[]={
+		{"Proposed","Proposed","·"},{"Queued","Queued","…"},{"Working","Working","▶"},
+		{"Needs approval","Permission","?"},{"Result returned","Returned","✓"},
+		{"Failed","Failed","!"},{"Interrupted","Interrupted","Ⅱ"},
+		{"Stopping","Stopping","Ⅱ"},{"Cancelled","Cancelled","×"}
+	};
+	if(!goal_work) goal_work=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,(GDestroyNotify)g_array_unref);
+	for(guint i=0;i<G_N_ELEMENTS(states);i++) {
+		if(!g_str_equal(state,states[i].state)) continue;
+		GArray *entries=g_hash_table_lookup(goal_work,name);
+		if(!entries) {
+			entries=g_array_new(FALSE,FALSE,sizeof(struct work_mark));
+			g_hash_table_insert(goal_work,g_strdup(name),entries);
+		}
+		struct work_mark mark={.created=created,.label=states[i].label,.glyph=states[i].glyph,
+			.attention=g_str_equal(state,"Needs approval") || g_str_equal(state,"Failed") || g_str_equal(state,"Interrupted"),
+			.returned=g_str_equal(state,"Result returned")};
+		g_autoptr(PangoLayout) layout=map_tag_name_layout(NULL,mark.label,0);
+		int width;
+		pango_layout_get_pixel_size(layout,&width,NULL);
+		mark.width=width+2*MAP_TAG_PAD;
+		g_array_append_val(entries,mark);
+		return;
+	}
+}
+
+void map_hud_work_finish(void) {
+	clear_marker_labels();
+	if(annotations) redraw_fleet();
+}
+
+gint64 map_hud_node_created(const char *name) {
+	const struct profile_data *record=profile_for(name);
+	return record?record->created_at:-1;
+}
+
+static const struct work_mark *work_for(const char *name) {
+	GArray *entries=goal_work?g_hash_table_lookup(goal_work,name):NULL;
+	gint64 created=map_hud_node_created(name);
+	for(guint i=0;entries && i<entries->len;i++) {
+		const struct work_mark *mark=&g_array_index(entries,struct work_mark,i);
+		if(mark->created==created) return mark;
+	}
+	return NULL;
+}
 
 static struct map_label *mothership_label;
 
@@ -1072,13 +1147,31 @@ static struct map_label *map_label_for(const char *name) {
 		map_labels=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,free_map_label);
 	double segs=tag_segments(name);
 	struct map_label *label=g_hash_table_lookup(map_labels,name);
+	const struct work_mark *work=work_for(name);
+	double reach=annotation_reach(name),work_width=0;
+	if(work) {
+		double available=fleet.cell_w-fleet.offset-reach-MAP_TAG_GAP-2*MAP_TAG_PAD-segs-4;
+		// Leave room for a readable Node name before spending it on a word.
+		work_width=available>=work->width+3*MAP_TAG_HEIGHT?work->width:MAP_TAG_MARK_WIDTH;
+	}
+	segs+=work_width;
 	if(label && label->segs==segs) return label;
 	struct profile_data *record=profile_for(name);
 	g_autofree char *title=g_strdup(name);
 	title[0]=g_ascii_toupper(title[0]);
 	g_autofree char *with_slot=record && record->shortcut?
 		g_strdup_printf("%02d  %s",record->shortcut,title):NULL;
-	label=new_marker_label(with_slot?with_slot:title,annotation_reach(name),segs);
+	double room=fleet.cell_w-fleet.offset-reach-MAP_TAG_GAP-2*MAP_TAG_PAD-segs-4;
+	if(with_slot && room<2*MAP_TAG_HEIGHT) {
+		// The shortcut is the stable contact ID in a crowded slot.
+		g_autofree char *shortcut=g_strdup_printf("%02d",record->shortcut);
+		label=new_marker_label(shortcut,reach,segs);
+		pango_layout_set_width(label->layout,-1);
+		int w;
+		pango_layout_get_pixel_size(label->layout,&w,NULL);
+		label->text_w=w;
+	} else label=new_marker_label(with_slot?with_slot:title,reach,segs);
+	label->work_width=work_width;
 	g_hash_table_replace(map_labels,g_strdup(name),label);
 	return label;
 }
@@ -1093,9 +1186,18 @@ static double draw_label(cairo_t *cr,const char *name,double x,double y,double r
 		gboolean receiving,double reveal,gint64 now) {
 	const struct map_label *label=map_label_for(name);
 	const struct ship_fx *fx=ship_fx_get(name);
-	struct map_tag_seg segs[2];
+	struct map_tag_seg segs[3];
 	char count_text[8],previous_text[8];
 	int n=0;
+	const struct work_mark *work=work_for(name);
+	if(work && label->work_width>0) {
+		GdkRGBA color=work->attention?map_tag_amber:work->returned?map_tag_green:map_tag_read;
+		GdkRGBA fill=color,ink=color;
+		fill.alpha=shell.machined?.86:.16;
+		if(shell.machined) ink=(GdkRGBA){((shell.metal_ink>>16)&255)/255.,((shell.metal_ink>>8)&255)/255.,(shell.metal_ink&255)/255.,1};
+		ink.alpha=1;
+		map_tag_seg_text(&segs[n++],label->work_width==work->width?work->label:work->glyph,label->work_width,fill,color,ink);
+	}
 	if(fx && fx->count) {
 		double open=fx_progress(fx->unfold,now,FX_UNFOLD_US);
 		double roll=fx_progress(fx->roll,now,FX_ROLL_US);
@@ -1566,6 +1668,10 @@ static gboolean profile_layout_for(const char *name,int w,int h,struct profile_l
 	struct profile_rect safe={frame.x+margin,frame.y+margin,frame.width-2*margin,frame.height-2*margin-MIN(guide_height,frame.height*.33)};
 	safe.y+=tray_top_space();
 	safe.h-=tray_top_space()+tray_bottom_space();
+	if(goal_bottom>safe.y && safe.h-(goal_bottom-safe.y)>=profile_height(profile_for(name))) {
+		safe.h-=goal_bottom-safe.y;
+		safe.y=goal_bottom;
+	}
 	*record=profile_for(name);
 	// Keep the card next to the selected Node on the right when it fits.
 	// Its painted rim must clear the whole tag as well as the symbol.
@@ -1664,6 +1770,7 @@ static void sync_route_motion(void) {
 void map_hud_allow_route(gboolean enable) {
 	route_allowed=enable;
 	if(!enable) {
+		if(handoff_start) {handoff_start=0;g_clear_pointer(&handoff_from,g_free);g_clear_pointer(&handoff_to,g_free);fx_redraw();}
 		stop_home_trace();
 		set_hover_ship(NULL);
 	}
@@ -1778,6 +1885,21 @@ static gboolean contact_anchor(const char *name,double *x,double *y) {
 	return TRUE;
 }
 
+// The internal @home endpoint identifies the flagship even if a Node is named Home.
+static gboolean handoff_anchor(const char *name,double *x,double *y) {
+	return name && *name && contact_anchor(g_str_equal(name,"@home")?"":name,x,y);
+}
+void map_hud_handoff(const char *from,const char *to) {
+	double x,y;
+	if(!fx_animate() || !from || !to || g_str_equal(from,to) ||
+			!handoff_anchor(from,&x,&y) || !handoff_anchor(to,&x,&y)) return;
+	g_free(handoff_from);g_free(handoff_to);
+	handoff_from=g_strdup(from);
+	handoff_to=g_strdup(to);
+	handoff_start=fx_start();
+	fx_kick();
+}
+
 static graphene_rect_t contact_bounds(const char *name,double x,double y) {
 	gboolean flagship=!*name;
 	double reach=flagship?FLEET_MOTHERSHIP_REACH*fleet.hull_scale:annotation_reach(name);
@@ -1792,6 +1914,7 @@ static graphene_rect_t contact_bounds(const char *name,double x,double y) {
 gboolean map_hud_place_contact_detail(const char *name,int width,int height,
 		int left,int top,int right,int bottom,int *x,int *y) {
 	double ax,ay;
+	top=MIN(MAX(top,goal_bottom),MAX(top,bottom-height));
 	if(!contact_anchor(name,&ax,&ay)) return FALSE;
 	graphene_rect_t anchor=contact_bounds(name,ax,ay);
 	double edge_x=anchor.origin.x+anchor.size.width;
@@ -3845,22 +3968,20 @@ static void sonar_circle(GtkSnapshot *snap,double x,double y,double r,float widt
 	gtk_snapshot_append_border(snap,&circle,widths,colors);
 }
 
-// A sonar ring: bright front, a faint echo 6 px inside and a light tint
-// that fades in over the 40 px behind the front. Each radio has its color:
-// Bluetooth purple, Wi-Fi green.
-#define bt_ring_hi shell_rgba(shell_mix(shell.link,SHELL_WHITE,.55),1)
-#define bt_ring_lo shell_rgba(shell.link,1)
-#define wifi_ring_hi shell_rgba(shell_mix(shell.ok,SHELL_WHITE,.55),1)
-#define wifi_ring_lo shell_rgba(shell_mix(shell.ok,shell.well,.2),1)
-static void sonar_ring(GtkSnapshot *snap,double x,double y,double r,double alpha,double k,GdkRGBA hi,GdkRGBA lo) {
-	sonar_circle(snap,x,y,r,1.3,(GdkRGBA){hi.red,hi.green,hi.blue,alpha});
-	sonar_circle(snap,x,y,r-6*k,1,(GdkRGBA){lo.red,lo.green,lo.blue,alpha*.4});
+// A dark edge and colored center keep the wave front readable over both
+// light and dark wallpaper. The echo and trailing tint still fade faster.
+static void sonar_ring(GtkSnapshot *snap,double x,double y,double r,double alpha,double k,unsigned signal) {
+	double front=sqrt(alpha);
+	sonar_circle(snap,x,y,r,3.5,shell_rgba(shell_mix(shell.well,signal,.35),front));
+	sonar_circle(snap,x,y,r-1,1.5,shell_rgba(shell_mix(signal,SHELL_WHITE,.18),front));
+	GdkRGBA tint=shell_rgba(signal,alpha*.4);
+	sonar_circle(snap,x,y,r-6*k,1,tint);
 	if(r<4) return;
 	graphene_rect_t box=GRAPHENE_RECT_INIT(x-r,y-r,2*r,2*r);
 	GskRoundedRect circle;
 	gsk_rounded_rect_init_from_rect(&circle,&box,r);
 	gtk_snapshot_push_rounded_clip(snap,&circle);
-	const GskColorStop stops[2]={{0,{lo.red,lo.green,lo.blue,0}},{1,{lo.red,lo.green,lo.blue,alpha*.12}}};
+	const GskColorStop stops[2]={{0,{tint.red,tint.green,tint.blue,0}},{1,{tint.red,tint.green,tint.blue,alpha*.12}}};
 	gtk_snapshot_append_radial_gradient(snap,&box,&GRAPHENE_POINT_INIT(x,y),r,r,MAX(0,(r-40*k)/r),1,stops,2);
 	gtk_snapshot_pop(snap);
 }
@@ -3882,7 +4003,7 @@ static void devices_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 			MAX(0,border.width-2*inset),MAX(0,border.height-2*inset));
 		gtk_snapshot_push_clip(snap,&inside);
 		for(guint i=0;i<ring_count;i++)
-			sonar_ring(snap,scene.mx,scene.my,rings[i].radius,rings[i].alpha,MAX(.6,fleet.scale),bt_ring_hi,bt_ring_lo);
+			sonar_ring(snap,scene.mx,scene.my,rings[i].radius,rings[i].alpha,MAX(.6,fleet.scale),shell.link);
 		gtk_snapshot_pop(snap);
 	}
 	struct map_devices_rect parts[1+2*48];
@@ -4360,7 +4481,7 @@ static void wifi_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 			MAX(0,border.width-2*inset),MAX(0,border.height-2*inset));
 		gtk_snapshot_push_clip(snap,&inside);
 		for(guint i=0;i<ring_count;i++)
-			sonar_ring(snap,scene.map.mx,scene.map.my,rings[i].radius,rings[i].alpha,MAX(.6,fleet.scale),wifi_ring_hi,wifi_ring_lo);
+			sonar_ring(snap,scene.map.mx,scene.map.my,rings[i].radius,rings[i].alpha,MAX(.6,fleet.scale),shell.ok);
 		gtk_snapshot_pop(snap);
 	}
 	struct map_devices_rect parts[2+3*64];
@@ -5044,10 +5165,31 @@ G_DEFINE_TYPE(MapRoute,map_route_layer,GTK_TYPE_WIDGET)
 
 static void route_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
-	if((!selected_node && !unselected_ship) || !map_frame_available(w,h)) return;
+	if((!selected_node && !unselected_ship && !handoff_start) || !map_frame_available(w,h)) return;
 	double inset;
 	struct plane frame=border_plane(w,h,&inset);
 	map_route(snap,node_plane(w,h),frame,inset);
+	double ax,ay,bx,by;
+	if(!handoff_start || !fx_animate() || !handoff_anchor(handoff_from,&ax,&ay) ||
+			!handoff_anchor(handoff_to,&bx,&by)) return;
+	double t=fx_progress(handoff_start,fx_now(),HANDOFF_DURATION_US);
+	if(t>=1) return;
+	double dx=bx-ax,dy=by-ay,length=hypot(dx,dy);
+	if(length<1) return;
+	double sx=ax+dx*t,sy=ay+dy*t,tail=MIN(.12,t);
+	graphene_rect_t area=GRAPHENE_RECT_INIT(MIN(ax,bx)-6,MIN(ay,by)-6,fabs(dx)+12,fabs(dy)+12);
+	push_route_clip(snap,frame,inset);
+	cairo_t *cr=gtk_snapshot_append_cairo(snap,&area);
+	double width=MAX(1.,fleet.hull_scale),alpha=MIN(1.,(1.-t)*10.);
+	signal_ink(cr,.4,alpha);
+	cairo_set_line_width(cr,2*width);
+	cairo_move_to(cr,sx-dx*tail,sy-dy*tail);
+	cairo_line_to(cr,sx,sy);
+	cairo_stroke(cr);
+	cairo_arc(cr,sx,sy,3*width,0,2*G_PI);
+	cairo_fill(cr);
+	cairo_destroy(cr);
+	gtk_snapshot_pop(snap);
 }
 static void map_route_layer_class_init(MapRouteClass *c) { GTK_WIDGET_CLASS(c)->snapshot=route_snapshot; }
 static void route_layer_mapped(GtkWidget *widget,gpointer unused) {

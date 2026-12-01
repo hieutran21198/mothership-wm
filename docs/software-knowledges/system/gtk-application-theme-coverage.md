@@ -1,8 +1,9 @@
-# Mothership Analog GTK4 widget coverage
+# Mothership GTK4 widget coverage
 
 This extends the [GTK application theme appearance](../flows/use-gtk-application-theme.md#appearance).
-Standard GTK4 widgets use dark navy surfaces, straight tracks, and cyan
-corner marks.
+Classic and Atlas share GTK4 control spacing, straight tracks and Open
+Corners states. The selected [pack](../../../themes/README.md) supplies the
+surface and signal colors. Atlas keeps its own title bar treatment.
 
 | Widget family | Treatment |
 | --- | --- |
@@ -25,7 +26,9 @@ selection, the message dialog, and the emoji picker. The indicator and spinner
 checks also ran at 2×. A small native fixture covered the GTK file chooser,
 column view, and tooltip.
 
-The native smoke test samples the transparent arrow margin and opaque menu
-body. Uncomposited X11 captures can display clear pixels as black. Portal
+The native smoke test samples the transparent arrow margins and compares the
+menu body at its edge and inside. It checks a palette-colored switch thumb and
+an active spinner with GTK animations on and off, including a run at 2×.
+Uncomposited X11 captures can display clear pixels as black. Portal
 dialogs, GTK3, libadwaita, and application-drawn widgets require their own
 review. The Panel follows its [separate theme settings](../../architecture/README.md#gtk-theme-boundary).

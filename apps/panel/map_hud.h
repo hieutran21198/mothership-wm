@@ -14,7 +14,12 @@ void map_hud_arcade_stop(void);
 void map_hud_arcade_focus(gboolean);
 gboolean map_hud_arcade_key(guint,gboolean);
 void map_hud_pip_home_area(int x,int y,int width,int height);
-void map_hud_viewport(int width,int height,int guide_height,int guide_x,int guide_width,int comms_right);
+void map_hud_viewport(int width,int height,int guide_height,int guide_x,int guide_width,int comms_right,int goal_bottom);
+void map_hud_handoff(const char *from,const char *to);
+void map_hud_work_clear(void);
+void map_hud_work_ship(const char *name,gint64 created,const char *state);
+void map_hud_work_finish(void);
+gint64 map_hud_node_created(const char *name);
 void map_hud_contact_art(cairo_t *cr,gboolean flagship,double x,double y,double width,double height);
 void map_hud_select_contact(const char *name);
 gboolean map_hud_place_contact_detail(const char *name,int width,int height,

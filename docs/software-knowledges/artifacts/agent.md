@@ -97,9 +97,7 @@ opaque and never moves between providers. Home has its own independent
 session per provider. The operator can switch Home between turns. A ship
 can keep working through the switch.
 
-- The authorization boundary is the current operator-initiated Home turn.
-  Its scoped tools can discover configured ships and delegate. Ship
-  sessions cannot delegate. At most four ship turns run at a time, and a
+- Home may start work during an operator turn or extend that same goal when a ship reports back. A follow-up is bound to the source event, original goal and current evaluation. Ship reports count as evidence. Only Home can delegate. At most four ship turns run at a time, and a
   canonical work directory admits one managed turn at a time.
 - A native provider permission request identifies one live attempt and one
   decision. A stopped, replaced, expired or recovered request cannot
@@ -109,6 +107,8 @@ can keep working through the switch.
   within the original provider and workspace.
 - Model and reasoning settings remain provider-native. The application
   stores choices by provider and passes supported values through.
+
+A goal decision records the exact revision the operator saw. Acceptance keeps the returned evidence. Feedback and answers append to the journal and resume that goal. A returned text artifact can include a bounded snapshot and digest from the assigned workspace. Later edits leave that recorded version intact.
 
 [Home Comms flow](../flows/work-with-agents.md#home-comms) ·
 [Technical contract](../../architecture/README.md#home-comms)

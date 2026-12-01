@@ -20,6 +20,7 @@ session and its model.
 | G-AGENT-5 | The person sees an agent arrive, need them, finish, fail and leave on the surfaces they already use, and answers, steers, stops or dismisses it from Slash in any view. | [F-AGENT-5](../flows/work-with-agents.md#f-agent-5) |
 | G-AGENT-6 | A stalled, flooding or vanished agent, a restarted Panel and a restarted WM leave the desktop usable and the agent's record truthful. | [F-AGENT-6](../flows/work-with-agents.md#f-agent-6) |
 | G-AGENT-7 | One real runtime completes the whole path. | [F-AGENT-7](../flows/work-with-agents.md#f-agent-7) |
+| G-AGENT-8 | A person gives Home one goal, follows the participating Nodes and their handoffs on the Map, and accepts or revises the exact result when the goal requires review. | [Home Comms](../flows/work-with-agents.md#home-comms) |
 
 Rules and permissions: [Agent](../artifacts/agent.md). In Home Comms, the
 operator can talk to a provider-backed personal agent, inspect delegated

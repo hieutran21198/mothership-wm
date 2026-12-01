@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home · Comms và Map</title>
+<style>
+@font-face{font-family:Chakra;src:url(../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-Regular.ttf)}
+@font-face{font-family:Chakra;src:url(../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-SemiBold.ttf);font-weight:600}
+@font-face{font-family:BlackOps;src:url(../../../internal/shellfonts/fonts/black-ops-one/BlackOpsOne-Regular.ttf)}
+:root{--canvas:#171c1c;--glass:#252c28;--ink:#f3efe4;--muted:#cbcec0;--line:#708077;--command:#b1dedb;--attention:#ffd078;--cut:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--canvas);color:var(--ink);font:16px/1.4 Chakra,system-ui,sans-serif}
+main{max-width:1520px;margin:auto;padding:20px clamp(12px,2.4vw,38px)}
+header,nav,.actions,.sim,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:12px}
+h1{font:clamp(24px,2.5vw,36px)/1.15 BlackOps,system-ui;margin:0}
+h2,h3,p{margin:0}h2{font-size:22px;line-height:1.2}h3{font-size:17px}
+button,textarea,select{font:inherit}button,select{background:#26312c;color:var(--ink);border:1px solid var(--line);padding:6px 12px}
+button{cursor:pointer} button[aria-pressed=true],button:hover,button:focus-visible{border-color:var(--command);background:#34443c}
+:focus-visible{outline:3px solid var(--command);outline-offset:2px}
+.primary{border-color:var(--command);color:var(--command);font-weight:600}
+nav,.sim,.foot{font-size:14px}.sim{gap:14px;margin:0 0 12px}.sim p,.foot{color:var(--muted)}.foot{margin-top:10px}
+.frame{position:relative;width:100%;aspect-ratio:1440/850;overflow:hidden}
+.native{width:100%;height:auto;display:block}
+.bay{position:absolute;left:0;top:0;width:1440px;height:850px;transform-origin:top left;pointer-events:none}
+[hidden]{display:none!important}
+.plate{position:absolute;left:108px;top:84px;width:330px;height:44px;padding:0 6px;background:linear-gradient(#eadfc9,#d8ccb5);color:#28291f;font:25px/36px BlackOps,system-ui}
+.comms{position:absolute;left:95px;top:130px;width:392px;height:554px;pointer-events:auto;background:linear-gradient(145deg,#29322b,#1b211e 75%);padding:16px;display:flex;flex-direction:column;gap:14px;border:1px solid #58615a;overflow:auto}
+.conversation{display:grid;gap:13px;align-content:start;flex:1;overflow:auto;min-height:70px}.compose form{display:grid;gap:6px}.message{padding-left:10px;border-left:2px solid var(--line)}
+.message strong,.mapHead small,.detail small,.speaker{display:block;color:var(--muted);font-weight:600;font-size:13px;letter-spacing:.05em}
+.message.home{border-color:var(--command)}.message.home strong{color:var(--command)}
+.message p{margin-top:3px}.compose{margin-top:auto;border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px}
+textarea{display:block;width:100%;resize:vertical;min-height:48px;background:#121916;color:var(--ink);border:1px solid var(--line);padding:7px}
+label,summary{font-size:14px}label textarea{margin-top:4px}summary{cursor:pointer} .actions{margin-top:4px}
+.map{position:absolute;left:509px;top:72px;width:876px;height:642px;pointer-events:auto;isolation:isolate;display:flex;flex-direction:column;padding:16px 18px;color:var(--ink)}
+.map::before{content:"";position:absolute;inset:-3px;z-index:-1;background:linear-gradient(180deg,#fff4df40,#e6d8bd60),url(../../../themes/atlas/assets/wallpaper.png) 62% 45%/auto 125%}
+.card,.nodeTag{background:var(--glass);color:var(--ink);border:1px solid var(--line);clip-path:var(--cut)}
+.mapHead,.detail{position:relative;padding:10px 14px}
+.mapHead{align-self:flex-start;max-width:100%;border-left:3px solid var(--command)}
+.mapHead p{margin-top:3px;color:var(--muted)}
+.mapHead.attention{border-left-color:var(--attention)}.mapHead.attention small{color:var(--attention)}
+.field{position:relative;flex:1;min-height:180px}
+.paths{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.route{stroke:#344d4d;stroke-width:2;stroke-dasharray:6 5;vector-effect:non-scaling-stroke}
+.packet{fill:#173e42;stroke:#ddffff;stroke-width:2}
+@media(prefers-reduced-motion:reduce){.packet{display:none}}
+.ship{position:absolute;transform:translate(-50%,-50%);border:0;background:transparent;padding:0;display:flex;align-items:center;justify-content:center;width:46px;height:75px}
+.ship:hover,.ship:focus-visible,.ship[aria-pressed=true]{background:transparent}
+.hull{flex:none;background-image:url(evidence/home-atlas.webp);background-size:1440px 850px;background-repeat:no-repeat;width:48px;height:108px;background-position:-879px -127px;clip-path:polygon(48% 11%,61% 16%,73% 30%,77% 32%,77% 80%,69% 83%,66% 94%,32% 94%,31% 82%,22% 79%,19% 34%,25% 30%,34% 16%);transform:scale(.83)}
+.flagship .hull{width:100px;height:190px;background-position:-564px -292px;clip-path:polygon(50% 5%,59% 8%,64% 17%,69% 21%,69% 43%,74% 47%,74% 61%,81% 62%,93% 67%,93% 86%,89% 89%,91% 98%,71% 98%,72% 92%,30% 92%,30% 98%,11% 98%,13% 88%,8% 85%,8% 66%,22% 61%,28% 61%,28% 47%,32% 43%,32% 21%,38% 17%,44% 8%);transform:scale(.67)}
+.nodeTag{position:absolute;left:calc(50% + 18px);display:flex;align-items:center;border-color:var(--command);font-weight:600;white-space:nowrap;min-height:26px;padding:2px 7px;font-size:15px}
+.flagship .nodeTag{left:calc(50% + 33px)}.ship small{font-size:12px;font-weight:400;padding-left:6px;margin-left:6px;border-left:1px solid var(--line)}
+.ship.attention .nodeTag{border-color:var(--attention);color:var(--attention)}.ship:focus-visible .nodeTag,.ship[aria-pressed=true] .nodeTag{background:#102c2d;color:white;outline:2px solid var(--command)}
+.detail{margin-top:4px;align-self:stretch;min-height:84px}.detail p{margin-top:4px}.detail .row{justify-content:space-between}.detail details{margin-top:5px}.detail button{padding:4px 8px;font-size:14px}
+@media(max-width:1099px){.frame:has(.bay:not([hidden])){aspect-ratio:auto}.bay:not([hidden]){position:relative;display:grid;grid-template-columns:minmax(250px, .8fr) minmax(0,1.4fr);width:100%;height:auto;transform:none!important;background:#d5cbb6;padding:7px;gap:7px}.frame:has(.bay:not([hidden]))>.native{display:none}.plate{display:none}.comms,.map{position:relative;inset:auto;width:auto;height:auto;min-height:465px}.comms::before{content:"Comms";font:20px BlackOps}.conversation{max-height:330px}.map{overflow:hidden;padding:10px}.ship small{display:block;padding:0;margin:0;border:none}.nodeTag{display:block;text-align:left}.field{min-height:230px}}
+@media(max-width:740px){main{padding:12px}nav button{padding:6px 8px}.bay:not([hidden]){grid-template-columns:minmax(0,1fr)}.comms,.map{min-height:0}.map{min-height:380px}.field{min-height:194px}.comms{padding:10px}.mapHead{width:100%}.nodeTag{font-size:13px}.flagship .nodeTag{left:calc(50% + 14px)}.ship .hull{transform:scale(.55)}.ship.flagship .hull{transform:scale(.37)}.nodeTag{left:calc(50% + 10px)}}
+</style>
+<main>
+<header><h1>Home · Comms và Map</h1><nav aria-label="Kịch bản">
+<button id="handoff">Một mục tiêu, hai Node</button><button id="proposal">Bốn yêu cầu cùng lúc</button><button id="today">Ảnh phiên thật</button></nav></header>
+<div class="sim" id="simulation"><p id="hint"></p><button id="advance" hidden>Sự kiện tiếp theo →</button><button id="restart" hidden>Thử lại</button></div>
+<div class="frame">
+<img class="native" src="evidence/home-atlas.webp" alt="Phiên Atlas thực tế với bốn Node chờ cấp quyền">
+<div class="bay"><div class="plate">Comms</div>
+<section class="comms" aria-label="Comms"><div class="conversation" role="log" aria-live="polite" aria-relevant="additions"></div><div class="compose"></div></section>
+<section class="map" aria-label="Map"><div class="card mapHead" aria-live="polite"></div>
+<div class="field"><svg class="paths" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none"></svg></div>
+<section class="detail card" aria-label="Chi tiết trên Map"></section></section></div></div>
+<p class="foot">Bản thử tương tác trên khung Atlas. Các sự kiện và nội dung chat được mô phỏng.</p>
+</main>
+<script>
+const $=selector=>document.querySelector(selector)
+function el(tag,text,cls){const item=document.createElement(tag);if(text!==undefined)item.textContent=text;if(cls)item.className=cls;return item}
+function action(label,handler,cls){const item=el('button',label,cls);item.type='button';item.onclick=handler;return item}
+function svg(tag,attrs){const item=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [name,value] of Object.entries(attrs))item.setAttribute(name,value);return item}
+const draft='Soạn thông báo cập nhật app. Cho mình xem bản cuối trước khi gửi.'
+const sampleGoal='Thông báo cập nhật app'
+const nodeNames=['Docs','Ops','Research','Design']
+const purposes=['Soạn ghi chú phát hành','Kiểm các bước bàn giao','So sánh hai phương án','Kiểm thứ tự focus']
+const files=['release-notes.md','handoff.md','comparison.md','focus-review.md']
+const excerpts=['Bản nháp nêu các thay đổi. Mục người phụ trách còn trống.','Các bước bàn giao đã có người phụ trách và cách kiểm lại.','Hai phương án đã có ước tính. Nguồn chi phí còn thiếu.','Thứ tự Tab đã được kiểm trong bản thử. Kiểm bàn phím thật đang chờ.']
+const checkpoints={
+ idle:['Map','Đội đang sẵn sàng','Chờ mục tiêu từ Comms.','Sẵn sàng','Sẵn sàng'],
+ writing:['Đang thực hiện',sampleGoal,'Home đã giao Docs soạn bản nháp.','Đang soạn','Chờ bản nháp'],
+ checking:['Đang thực hiện',sampleGoal,'Docs đã giao bản nháp. Ops đang kiểm ngày phát hành.','Đã giao bản 1','Đang kiểm'],
+ source:['Đang thực hiện',sampleGoal,'Bản nháp thiếu ngày. Ops đang đối chiếu lịch phát hành.','Đã giao bản 1','Đang đối chiếu'],
+ blocked:['Chờ bạn trả lời',sampleGoal,'Cả bản nháp và lịch phát hành đều thiếu ngày.','Đã kiểm bản nháp','Đã kiểm lịch'],
+ fixing:['Đang sửa',sampleGoal,'Docs đang cập nhật bản nháp theo thông tin trong Comms.','Đang sửa','Chờ bản sửa'],
+ recheck:['Đang kiểm lại',sampleGoal,'Docs đã giao bản sửa. Ops đang kiểm phiên bản mới.','Đã giao bản sửa','Đang kiểm lại'],
+ review:['Chờ bạn duyệt',sampleGoal,'Ops đã kiểm xong. Bản thông báo sẵn sàng để bạn đọc.','Đã nộp bản cuối','Đã kiểm xong'],
+ done:['Hoàn thành',sampleGoal,'Đã ghi nhận bản thông báo cuối cùng.','Hoàn thành','Hoàn thành']
+}
+const bundleLabels={permission:'! Xin quyền',working:'Đang soạn',review:'! Chờ duyệt',completed:'Hoàn thành',denied:'Đã từ chối',revision:'Đang sửa'}
+let scenario='handoff',step='idle',selected=null,messages=[],release='',version=1,latestNote='',revisionNote='',completion='review',bundle=[],bundleChat=null
+function say(who,body){messages.push([who,body])}
+function chat(){
+ const log=$('.conversation')
+ const shown=Number(log.dataset.shown)||0
+ if(messages.length===shown)return
+ log.append(...messages.slice(shown).map(([who,body])=>{
+  const msg=el('div',undefined,'message '+(who==='Home'?'home':'user'))
+  msg.append(el('strong',who),el('p',body));return msg
+ }));log.dataset.shown=String(messages.length);log.scrollTop=log.scrollHeight
+}
+function write(label,value,sendLabel,submit){
+ const form=el('form'),prompt=el('label',label),field=el('textarea')
+ field.rows=2;field.value=value;field.required=true;prompt.append(field)
+ const send=el('button',sendLabel,'primary');send.type='submit'
+ field.oninput=()=>field.setCustomValidity('')
+ form.append(prompt,send);form.onsubmit=e=>{
+  e.preventDefault();const answer=field.value.trim()
+  if(!answer){field.setCustomValidity('Nhập nội dung trước khi gửi.');field.reportValidity();return}
+  submit(answer)
+ };return form
+}
+function modeSelect(initial,agreed){
+ const label=el('label','Nghiệm thu '),select=el('select')
+ ;[['agent','Để Home chọn'],['review','Chờ tôi duyệt'],['automatic','Tự hoàn thành khi đủ đầu ra']].forEach(([value,text])=>select.add(new Option(text,value)))
+ select.value=initial;select.onchange=()=>agreed(select.value);label.append(select);return label
+}
+function excerpt(text){const d=el('details');d.append(el('summary','Đọc bản được giao'),el('p',text));return d}
+function output(){return 'Bản '+version+' · Ứng dụng sẽ được cập nhật vào '+release+'. Bạn có thể xem các thay đổi sau khi cập nhật.'+(revisionNote?' Ghi chú đã bổ sung: '+revisionNote:'')}
+function start(){
+ selected=null;bundleChat=null;step='idle';release='';version=1;latestNote='';revisionNote='';completion='review';messages=[]
+ bundle=nodeNames.map((_,i)=>({state:'permission',mode:'agent',defaultMode:i===1?'automatic':'review',note:'',version:1}))
+ $('.conversation').replaceChildren();$('.conversation').dataset.shown='0'
+ if(scenario==='proposal')say('Home','Bốn Node đang xin phép lưu bản nháp. Chọn một tàu trên Map để xem yêu cầu.')
+ render()
+}
+function singleComms(box){
+ if(step==='idle'){
+  const label=el('label','Tin nhắn mẫu'),field=el('textarea')
+  field.value=draft;field.readOnly=true;label.append(field)
+  let mode='agent'
+  box.append(label,modeSelect(mode,v=>{
+   mode=v
+   field.value=v==='automatic'?'Soạn thông báo cập nhật app. Khi đủ bản đã kiểm thì tự hoàn thành.':draft
+  }),action('Giao việc',()=>{
+   const text=field.value
+   completion=mode==='agent'?'review':mode
+   say('Bạn',text);say('Home','Mình giao Docs soạn và Ops kiểm. '+(completion==='review'?'Mình sẽ đưa bản cuối cho bạn duyệt.':'Mình sẽ khép mục tiêu khi Ops kiểm đạt.'))
+   step='writing';render(['Home','Docs'])
+  },'primary'))
+ }else if(step==='blocked'){
+  box.append(write('Trả lời Home','','Gửi trả lời',answer=>{
+   release=answer;latestNote=answer;version++;say('Bạn',answer);say('Home','Mình đã chuyển ngày phát hành cho Docs để sửa bản nháp.')
+   step='fixing';render(['Home','Docs'])
+  }))
+ }else if(step==='review'){
+  box.append(action('Chấp thuận bản '+version,()=>{
+   say('Bạn','Mình duyệt bản '+version+'.');say('Home','Đã ghi nhận bản bạn duyệt.');step='done';render()
+  },'primary'),write('Góp ý cho Docs','','Gửi yêu cầu sửa',answer=>{
+   latestNote=answer;revisionNote=answer;version++;say('Bạn',answer);say('Home','Mình đã giao Docs sửa và sẽ nhờ Ops kiểm lại.')
+   step='fixing';render(['Home','Docs'])
+  }))
+ }else{
+  box.append(action('Hỏi Home · Ai đang làm?',()=>{
+   say('Bạn','Ai đang làm?');say('Home',checkpoints[step][2]);chat()
+  }))
+ }
+}
+function bundleComms(box){
+ if(bundleChat===null){box.hidden=true;return}
+ const i=bundleChat,b=bundle[i]
+ if(b.state==='permission'){
+  box.append(modeSelect(b.mode,v=>{b.mode=v}),el('p','Cho '+nodeNames[i]+' tạo '+files[i]+' trong workspace của Node này?'),
+   action('Cho phép lưu',()=>{b.state='working';say('Bạn','Cho '+nodeNames[i]+' lưu '+files[i]+'.');render(['Home',nodeNames[i]])},'primary'),
+   action('Từ chối',()=>{b.state='denied';say('Bạn','Từ chối yêu cầu của '+nodeNames[i]+'.');render()}))
+ }else if(b.state==='review'){
+  box.append(el('p',nodeNames[i]+' chờ bạn duyệt '+files[i]+' · bản '+b.version+'.'),
+   action('Chấp thuận',()=>{b.state='completed';say('Bạn','Chấp thuận bản '+b.version+' của '+nodeNames[i]+'.');render()},'primary'),
+   write('Nhận xét cho '+nodeNames[i],'','Trả sửa',answer=>{b.note=answer;b.state='revision';say('Bạn',answer);render(['Home',nodeNames[i]])}))
+ }else{box.hidden=true}
+}
+function coords(){
+ if(scenario==='handoff')return {Home:[10,50],Docs:[47,22],Ops:[47,77]}
+ return {Home:[7,48],Docs:[37,18],Ops:[70,33],Research:[32,78],Design:[66,85]}
+}
+function route(from,to,event=false){
+ const points=coords(),a=points[from],b=points[to]
+ if(!a||!b)return
+ const surface=$('.paths')
+ surface.append(svg('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],class:'route'}))
+ if(!event||matchMedia('(prefers-reduced-motion:reduce)').matches)return
+ const dot=svg('circle',{r:'.8',class:'packet',cx:a[0],cy:a[1]})
+ for(const [axis,i] of [['cx',0],['cy',1]])dot.append(svg('animate',{attributeName:axis,from:a[i],to:b[i],dur:'.45s',begin:'indefinite',fill:'freeze'}))
+ surface.append(dot);for(const a of dot.children)a.beginElement()
+ setTimeout(()=>dot.remove(),480)
+}
+function renderMap(event){
+ const field=$('.field'),head=$('.mapHead'),detail=$('.detail'),single=scenario==='handoff',cp=checkpoints[step]
+ const waiting=bundle.filter(b=>['permission','review'].includes(b.state)).length
+ const title=single?cp[1]:'Quyết định đang chờ',summary=single?cp[2]:waiting+' yêu cầu chờ bạn. Chọn một Node để xem việc tương ứng.'
+ head.replaceChildren(el('small',single?cp[0]:'Map'),el('h2',title),el('p',summary))
+ head.classList.toggle('attention',single?['blocked','review'].includes(step):waiting>0)
+ field.querySelectorAll('button').forEach(b=>b.remove());$('.paths').replaceChildren()
+ if(event)route(...event,true)
+ else if(selected)route('Home',selected)
+ else if(single){
+  const path={writing:['Home','Docs'],fixing:['Home','Docs'],checking:['Docs','Ops'],recheck:['Docs','Ops'],source:['Home','Ops'],blocked:['Ops','Home'],review:['Ops','Home']}[step]
+  if(path)route(...path)
+ }
+ for(const [name,[x,y]] of Object.entries(coords())){
+  const flagship=name==='Home',i=nodeNames.indexOf(name)
+  const status=flagship?'':single?cp[name==='Docs'?3:4]:bundleLabels[bundle[i].state]
+  const ship=action('',()=>{
+   selected=flagship?null:name;renderMap()
+   const focusTarget=selected?$('.detail h3'):$('.ship.flagship');focusTarget.focus()
+  },'ship'+(flagship?' flagship':''))
+  ship.dataset.node=name;ship.style.left=x+'%';ship.style.top=y+'%';ship.setAttribute('aria-pressed',String(selected===name))
+  ship.classList.toggle('attention',status.startsWith('!')||(flagship&&single&&['review','blocked'].includes(step)))
+  const tag=el('span',flagship?'Home':name,'nodeTag');if(status)tag.append(el('small',status))
+  ship.append(el('span',undefined,'hull'),tag);ship.setAttribute('aria-label',name+(status?' · '+status:' · mục tiêu'));field.append(ship)
+ }
+ detail.replaceChildren();detail.hidden=true
+ function addDetail(label,body){
+  detail.hidden=false;const row=el('div',undefined,'row'),h=el('h3',label);h.tabIndex=-1;row.append(h)
+  if(selected)row.append(action('Về mục tiêu',()=>closeDetail()))
+  detail.append(row,el('p',body))
+ }
+ if(selected&&single){
+  const which=selected==='Docs'?3:4
+  const facts={
+   idle:'Node sẵn sàng nhận việc trong Comms.',writing:selected==='Docs'?'Home đã giao soạn thông báo.':'Ops sẽ kiểm khi Docs trả bản nháp.',
+   checking:selected==='Docs'?'Đã bàn giao bản 1 cho Ops.':'Đang so ngày trong bản nháp với tài liệu phát hành.',
+   source:selected==='Docs'?'Bản nháp thiếu ngày phát hành.':'Còn một nguồn để kiểm là lịch phát hành.',
+   blocked:selected==='Docs'?'Đã kiểm bản nháp. Không có ngày phát hành.':'Đã kiểm lịch phát hành. Không có ngày được xác nhận.',
+   fixing:selected==='Docs'?'Thông tin cần cập nhật: '+latestNote:'Chờ Docs giao bản '+version+'.',
+   recheck:selected==='Docs'?'Đã giao bản '+version+' cho Ops.':'Đang kiểm bản '+version+' do Docs vừa giao.',
+   review:'Bản '+version+' đã qua lượt kiểm của Ops.',done:'Đã ghi nhận kết quả của mục tiêu.'
+  }
+  addDetail(selected+' · '+cp[which],facts[step])
+  if(['review','done'].includes(step))detail.append(excerpt(output()))
+ }else if(single&&['review','done'].includes(step)){
+  addDetail('Thông báo cập nhật · bản '+version,'Ops đã đối chiếu ngày phát hành do bạn cung cấp.');detail.append(excerpt(output()))
+ }else if(selected){
+  const i=nodeNames.indexOf(selected),b=bundle[i]
+  addDetail(selected+' · '+purposes[i],bundleLabels[b.state]+' · '+files[i]+' · bản '+b.version)
+  if(['review','completed','revision'].includes(b.state))detail.append(excerpt(excerpts[i]+(b.note?' Góp ý: '+b.note:'')))
+
+  if(['permission','review'].includes(b.state))detail.append(action('Mở yêu cầu trong Comms',()=>{
+   bundleChat=i;render();const target=$('.compose button');target?.focus()
+  }))
+ }
+}
+function closeDetail(){const old=selected;selected=null;renderMap();$('.ship[data-node="'+old+'"]')?.focus()}
+function advance(){
+ if(scenario==='proposal'){
+  const i=bundle.findIndex(b=>['working','revision'].includes(b.state));if(i<0)return
+  const b=bundle[i];if(b.state==='revision')b.version++
+  b.state=(b.mode==='agent'?b.defaultMode:b.mode)==='review'?'review':'completed'
+  say('Home',nodeNames[i]+' đã giao '+files[i]+'. '+(b.state==='review'?'Bản này chờ bạn duyệt.':'Mục tiêu đã đủ đầu ra.'));render([nodeNames[i],'Home']);return
+ }
+ const next={writing:'checking',checking:'source',source:'blocked',fixing:'recheck',recheck:completion==='review'?'review':'done'}[step]
+ if(!next)return
+ step=next
+ if(step==='blocked')say('Home','Docs đã kiểm bản nháp, Ops đã kiểm lịch. Cả hai đều thiếu ngày. App sẽ phát hành ngày nào?')
+ if(step==='review')say('Home','Ops đã kiểm bản '+version+'. Bạn có thể mở bản thông báo trên Map rồi phản hồi ở đây.')
+ if(step==='done')say('Home','Ops đã kiểm bản cuối. Mục tiêu đã đủ đầu ra.')
+ render(step==='source'?['Home','Ops']:['checking','recheck'].includes(step)?['Docs','Ops']:['Ops','Home'])
+}
+function render(event){
+ const real=scenario==='today';$('.bay').hidden=real;$('#simulation').hidden=real
+ for(const id of ['today','handoff','proposal'])$('#'+id).setAttribute('aria-pressed',String(scenario===id))
+ if(real)return
+ const single=scenario==='handoff',box=$('.compose');chat();box.hidden=false;box.replaceChildren()
+ if(single)singleComms(box);else bundleComms(box)
+ renderMap(event)
+ const canAdvance=single?['writing','checking','source','fixing','recheck'].includes(step):bundle.some(b=>['working','revision'].includes(b.state))
+ $('#advance').hidden=!canAdvance;$('#restart').hidden=single&&step==='idle'
+ $('#hint').textContent=single?step==='idle'?'Thử giao mục tiêu trong Comms.':canAdvance?'Bấm để mô phỏng sự kiện tiếp theo từ Node.':step==='done'?'Mục tiêu đã khép lại.':step==='review'?'Đọc bản cuối trên Map, rồi phản hồi trong Comms.':'Trả lời câu hỏi trong Comms để tiếp tục.':'Chọn tàu có dấu ! để xem yêu cầu.'
+}
+$('#advance').onclick=advance;$('#restart').onclick=start
+let previousScenario=null
+for(const id of ['today','handoff','proposal'])$('#'+id).onclick=()=>{
+ if(id===scenario)return
+ if(id==='today'){previousScenario=scenario;scenario=id;render();return}
+ if(scenario==='today'&&previousScenario===id){
+  scenario=id;$('.bay').hidden=false;$('#simulation').hidden=false
+  $('#today').setAttribute('aria-pressed','false');$('#'+id).setAttribute('aria-pressed','true')
+  return
+ }
+ scenario=id;start()
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&selected&&$('.map').contains(document.activeElement))closeDetail()})
+function fit(){if($('.frame').clientWidth>0)$('.bay').style.transform='scale('+$('.frame').clientWidth/1440+')'}
+new ResizeObserver(fit).observe($('.frame'));start();fit()
+</script>
+</html>

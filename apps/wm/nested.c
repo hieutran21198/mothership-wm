@@ -47,6 +47,7 @@
 #include "nested-seat.h"
 #include "nested-parent.h"
 #include "generated-map-pointer.h"
+#include "../../internal/shellpaint/paint.h"
 #include "../../internal/wayland/map-frame.h"
 #include "nested-layout.h"
 #include "flow-group.h"
@@ -1150,7 +1151,8 @@ static void strip_focus_marks(struct wlr_scene_rect *marks[9],const struct wlr_b
 		int x,int y,int w,int h,double opacity) {
 	const int short_edge=w<h?w:h;
 	const int leg=clamp_int(short_edge/3,3,9),underline=clamp_int(w-6,4,18);
-	const float ink[4]={.49f*opacity,.83f*opacity,.90f*opacity,opacity};
+	float ink[4];
+	shell_premultiplied_rgba(ink,shell.focus,opacity);
 	const struct wlr_box pieces[]={
 		{x-1,y-1,leg,1},{x-1,y,1,leg-1},
 		{x+w+1-leg,y-1,leg,1},{x+w,y,1,leg-1},
@@ -1319,9 +1321,9 @@ static void strip_pin_mark(struct wlr_scene_rect *mark[4],const struct wlr_box *
 // A marked card holds a solid amber 45° corner in its top-right; a new mark
 // first sends one amber band across the card. Both clip with the card at
 // the lane edges. Returns whether the sweep still needs frames.
-static const float attention_amber[3]={.97f,.69f,.34f};
 static void attention_ink(struct wlr_scene_rect *r,double alpha) {
-	const float ink[4]={attention_amber[0]*alpha,attention_amber[1]*alpha,attention_amber[2]*alpha,alpha};
+	float ink[4];
+	shell_premultiplied_rgba(ink,shell.warn,alpha);
 	wlr_scene_rect_set_color(r,ink);
 }
 static void attention_corner_paint(struct wlr_scene_rect *mark[ATTENTION_ROWS],const struct wlr_box *lane,
@@ -1453,7 +1455,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 	}
 	start+=lead;
 	wlr_scene_node_set_enabled(&wm->node_strip_tree->node,true);
-	const float outline[4]={.28f,.41f,.48f,1};
+	const float outline[4]=SHELL_RGBA_F(shell.member_edge,1);
 	for(int i=0;i<NODE_WINDOWS;i++) {
 		__typeof__(wm->preview[0]) *p=&wm->preview[i];
 		if(!p->image) continue;
@@ -1636,7 +1638,8 @@ static void picker_focus_draw(struct nested *wm,struct timespec now) {
 	wlr_scene_node_set_enabled(&wm->picker_focus_tree->node,true);
 	struct wlr_box lane={0,0,wm->parent_window.width,wm->parent_window.height};
 	preview_projection_update(&wm->picker_beam,source,box,opened);
-	const float glass[4]={.022*opacity,.052*opacity,.072*opacity,.92*opacity};
+	float glass[4];
+	shell_premultiplied_rgba(glass,shell.glass,.92*opacity);
 	wlr_scene_rect_set_color(wm->picker_focus_face,glass);
 	strip_rect(wm->picker_focus_face,&lane,box.x,box.y,box.width,box.height);
 
@@ -2083,8 +2086,8 @@ static void place_view(struct xdg_view *view) {
 		else window_chrome_show(view->chrome,false);
 	}
 	if (floating && !flow && view->bar == NULL) {
-		const float title_color[4] = {0.19f, 0.32f, 0.46f, 1.0f};
-		const float grip_color[4] = {0.42f, 0.68f, 0.87f, 1.0f};
+		const float title_color[4]=SHELL_RGBA_F(shell.header,1);
+		const float grip_color[4]=SHELL_RGBA_F(shell.focus,1);
 		view->bar = wlr_scene_rect_create(view->frame, r.width, FLOAT_BAR, title_color);
 		view->grip = wlr_scene_rect_create(view->frame, FLOAT_GRIP, FLOAT_GRIP, grip_color);
 		wlr_scene_node_raise_to_top(&view->popups->node);
@@ -6739,7 +6742,7 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 		goto done;
 	}
 	wm.scene_output = wlr_scene_output_create(wm.scene, wm.output);
-	const float color[4] = {0.07f, 0.10f, 0.14f, 1.0f};
+	const float color[4]=SHELL_RGBA_F(shell.well,1);
 	wm.background = wlr_scene_rect_create(&wm.scene->tree, 800, 600, color);
 	if (wm.scene_output == NULL || wm.background == NULL) {
 		goto done;
@@ -6766,10 +6769,12 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 	if(!wm.node_strip_tree)goto done;
 	wm.node_switcher_tree = wlr_scene_tree_create(&wm.scene->tree);
 	if (!wm.node_switcher_tree) goto done;
-	const float preview_fallback[4]={.045f,.08f,.116f,1},preview_mark[4]={.29f,.42f,.48f,1};
-	const float group_ink[4]={.23f,.42f,.49f,1},pin_ink[4]={.69f,.94f,.95f,1};
+	const float preview_fallback[4]=SHELL_RGBA_F(shell.well,1);
+	const float preview_mark[4]=SHELL_RGBA_F(shell.member_edge,1);
+	const float pin_ink[4]=SHELL_RGBA_F(shell.focus,1);
+	const float warning_ink[4]=SHELL_RGBA_F(shell.warn,1);
 	for(int i=0;i<NODE_WINDOWS;i++) {
-		wm.group_tray_ring[i]=wlr_scene_rect_create(wm.node_strip_tree,1,1,group_ink);
+		wm.group_tray_ring[i]=wlr_scene_rect_create(wm.node_strip_tree,1,1,preview_mark);
 		if(!wm.group_tray_ring[i])goto done;
 		wlr_scene_node_set_enabled(&wm.group_tray_ring[i]->node,false);
 	}
@@ -6791,11 +6796,11 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 			if(!wm.preview[i].pin_mark[j])goto done;
 			wlr_scene_node_set_enabled(&wm.preview[i].pin_mark[j]->node,false);
 		}
-		wm.preview[i].attention_sweep=wlr_scene_rect_create(tile,1,1,pin_ink);
+		wm.preview[i].attention_sweep=wlr_scene_rect_create(tile,1,1,warning_ink);
 		if(!wm.preview[i].attention_sweep)goto done;
 		wlr_scene_node_set_enabled(&wm.preview[i].attention_sweep->node,false);
 		for(int j=0;j<ATTENTION_ROWS;j++) {
-			wm.preview[i].attention[j]=wlr_scene_rect_create(tile,1,1,pin_ink);
+			wm.preview[i].attention[j]=wlr_scene_rect_create(tile,1,1,warning_ink);
 			if(!wm.preview[i].attention[j])goto done;
 			wlr_scene_node_set_enabled(&wm.preview[i].attention[j]->node,false);
 		}
@@ -6811,7 +6816,7 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 		wm.picker_preview[i]=wlr_scene_buffer_create(wm.picker_tree,NULL);
 		if(!wm.picker_preview[i]) goto done;
 		for(int j=0;j<ATTENTION_ROWS;j++) {
-			wm.picker_attention[i][j]=wlr_scene_rect_create(wm.picker_tree,1,1,pin_ink);
+			wm.picker_attention[i][j]=wlr_scene_rect_create(wm.picker_tree,1,1,warning_ink);
 			if(!wm.picker_attention[i][j]) goto done;
 			wlr_scene_node_set_enabled(&wm.picker_attention[i][j]->node,false);
 		}
@@ -6824,7 +6829,7 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 	wm.picker_opened_at=-1;
 	wm.picker_beam.scene=wlr_scene_buffer_create(wm.picker_focus_tree,NULL);
 	if(!wm.picker_beam.scene) goto done;
-	const float focus_background[4]={.027f,.064f,.091f,1};
+	const float focus_background[4]=SHELL_RGBA_F(shell.glass,1);
 	wm.picker_focus_face=wlr_scene_rect_create(wm.picker_focus_tree,1,1,focus_background);
 	if(!wm.picker_focus_face)goto done;
 	for(int i=0;i<FLOW_GROUP_MAX;i++) {
@@ -6839,7 +6844,7 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 	if(!wm.group_ghost)goto done;
 	wlr_scene_node_set_enabled(&wm.group_ghost->node,false);
 	for(int i=0;i<9;i++) {
-		wm.group_marks[i]=wlr_scene_rect_create(&wm.scene->tree,1,1,group_ink);
+		wm.group_marks[i]=wlr_scene_rect_create(&wm.scene->tree,1,1,preview_mark);
 		if(!wm.group_marks[i])goto done;
 		wlr_scene_node_set_enabled(&wm.group_marks[i]->node,false);
 	}

@@ -159,9 +159,11 @@ delegated directly from the conversation to configured workspaces.
 | Delegate | Home tool → desktopd → ship provider | Desktopd commits an attempt before starting the provider. The row in Comms selects the same Node and route as its tag on the fleet. Up to four ships can run while Home accepts more messages. |
 | Inspect | Operator → Panel | Select a ship to see its Detail. Open its activity to review the assignment and provider events. Draft text stays in Home. |
 | Decide | Operator → desktopd → provider | Allow or deny the exact live request. Stop one turn independently. Retry a failed or interrupted attempt, or send guidance for a new turn in the same workspace. |
-| Review | Provider → desktopd → Home | Results and failures appear in context. Home may summarize them when idle. Progress events update the view without waking Home. |
+| Follow a goal | Operator → Map | Open the goal, select a participating ship and inspect its exact task, attempt and returned report. The handoff and state remain readable with motion off. |
+| Evaluate | Ship → desktopd → Home | A returned result or failure wakes Home for the original goal. Home can delegate another distinct check or send a revision for verification. Progress alone updates the view. Once the available checks are exhausted, Home records the evidence and asks for the missing information in Comms. |
+| Finish | Home → operator | Choose the completion mode at dispatch or let Home choose. A goal set to automatic can close on a ready evaluation. For human review, read the returned version, accept it or give feedback in Comms. An answer or revision continues the same goal. Tool permission applies only to the requested action. |
 | Switch | Operator → desktopd | After Home settles, select the other provider. Home keeps its conversation, each provider keeps its native history and ships finish with their original provider. |
 | Restart | desktopd → Panel | Restore the conversation and attempts. A cut-off turn reports an unknown outcome and waits for the operator to retry. |
 
 [Candidate setup](../../../services/desktopd/README.md#home-chat) ·
-[Approved visual preview](../../explorations/personal-agent-split-preview.html)
+[Approved Comms and Map flow](../../explorations/home-operations-audit/concept.html)

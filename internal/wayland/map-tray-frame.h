@@ -12,7 +12,7 @@ enum map_tray_corner {
 
 enum {
 	MAP_TRAY_HEIGHT=34, MAP_TRAY_DEPTH=40, MAP_TRAY_END=12,
-	MAP_TRAY_MIN_WIDTH=142, MAP_TRAY_WIDTH=211,
+	MAP_TRAY_MIN_WIDTH=142, MAP_TRAY_WIDTH=160, MAP_TRAY_TIP=6,
 };
 
 static inline bool map_tray_left(enum map_tray_corner corner) {return (corner&1)!=0;}

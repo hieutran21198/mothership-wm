@@ -115,7 +115,7 @@ func (t *turnStream) invokeTool(ctx context.Context, raw json.RawMessage) (strin
 	if err := json.Unmarshal(raw, &params); err != nil {
 		return "", fmt.Errorf("invalid Codex tool request: %w", err)
 	}
-	if t.request.Mode == "plan" {
+	if t.request.Mode == "plan" && params.Tool != "get_work" && params.Tool != "list_ships" {
 		return "", fmt.Errorf("Mothership tool %q is unavailable in Codex plan mode", params.Tool)
 	}
 	if params.Namespace != "" || t.request.CallTool == nil || !slices.ContainsFunc(t.request.Tools, func(tool agentprovider.Tool) bool {

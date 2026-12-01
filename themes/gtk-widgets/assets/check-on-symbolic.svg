@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
+  <path class="warning-fill" d="M4 1H16L19 4V16L16 19H4L1 16V4Z"/>
+  <path class="success-fill" d="M4.5 2.2h11l2.3 2.3v11l-2.3 2.3h-11l-2.3-2.3v-11z"/>
+  <path class="transparent-fill error-stroke" d="m5.5 10 2.7 2.7 6-6" stroke-width="1.65" stroke-opacity="1" stroke-linecap="butt" stroke-linejoin="miter"/>
+</svg>

@@ -11,15 +11,18 @@
 extern void panelCoordinatorOpen(char *);
 extern void panelCoordinatorAction(char *, char *);
 extern void panelCoordinatorClosed(void);
+extern void panelCoordinatorLayoutChanged(void);
 extern void panelCoordinatorSettings(char *,char *,char *,char *);
 
 static GtkWidget *slide,*pane,*title_label,*scope_label,*scroll,*body,*actions,*entry;
 static GtkWidget *composer,*work_button,*first,*opener,*provider,*provider_options,*provider_settings;
 static GtkWidget *delegation,*delegation_body,*detail,*detail_title,*detail_status,*detail_body;
 static GtkWidget *current_body;
+static GtkWidget *decision_bar,*send_button,*send_label,*completion;
 static char *prior_focus;
 static double prior_scroll;
 static gboolean was_at_tail,follow_thread;
+static gboolean focus_outside;
 static gboolean composing;
 static guint scroll_pending;
 static char *draft_scope;
@@ -33,6 +36,7 @@ static gboolean detail_compact;
 // rest in a display set into it. Layout and behaviour are the shared ones.
 static GtkWidget *case_head;
 enum { CASE_FLANGE=32, CASE_EDGE=14, CASE_FOOT=16 };
+enum { COMMS_SECTION_GAP=8, COMMS_ROW_GAP=4 };
 
 static GtkWidget *make_label(const char *text,const char *style) {
 	GtkWidget *label=gtk_label_new(text);
@@ -399,7 +403,7 @@ void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(
 	gtk_widget_set_focusable(pane,TRUE);
 	gtk_overlay_set_child(GTK_OVERLAY(pane),surface_new(16));
 
-	GtkWidget *content=gtk_box_new(GTK_ORIENTATION_VERTICAL,12);
+	GtkWidget *content=gtk_box_new(GTK_ORIENTATION_VERTICAL,COMMS_SECTION_GAP);
 	gtk_widget_add_css_class(content,"coordinator-content");
 	if(shell.machined) gtk_widget_add_css_class(content,"comms-case");
 	gtk_overlay_add_overlay(GTK_OVERLAY(pane),content);
@@ -421,9 +425,17 @@ void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(
 	scope_label=make_label("Mothership","coordinator-meta");
 	gtk_box_append(GTK_BOX(titles),scope_label);
 	title_label=make_label("Comms","coordinator-title");
+	gtk_label_set_wrap(GTK_LABEL(title_label),FALSE);
+	gtk_label_set_ellipsize(GTK_LABEL(title_label),PANGO_ELLIPSIZE_END);
+	gtk_label_set_wrap(GTK_LABEL(scope_label),FALSE);
+	gtk_label_set_ellipsize(GTK_LABEL(scope_label),PANGO_ELLIPSIZE_END);
 	gtk_widget_add_css_class(title_label,"shell-system-title");
 	if(shell.machined) {
 		gtk_box_prepend(GTK_BOX(titles),title_label);
+		gtk_label_set_width_chars(GTK_LABEL(title_label),5);
+		gtk_widget_set_hexpand(scope_label,TRUE);
+		gtk_widget_set_valign(title_label,GTK_ALIGN_CENTER);
+		gtk_widget_set_valign(scope_label,GTK_ALIGN_CENTER);
 		GtkWidget *rule=gtk_separator_new(GTK_ORIENTATION_VERTICAL);
 		gtk_widget_set_valign(rule,GTK_ALIGN_CENTER);
 		gtk_widget_set_size_request(rule,1,18);
@@ -439,14 +451,14 @@ void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(
 	g_signal_connect(close_button,"clicked",G_CALLBACK(close_clicked),NULL);
 	gtk_box_append(GTK_BOX(head),close_button);
 
-	GtkWidget *provider_bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+	GtkWidget *provider_bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,COMMS_SECTION_GAP);
 	provider=button_new("Simulated provider","provider-options","");
 	gtk_box_append(GTK_BOX(provider_bar),provider);
 	provider_settings=button_new("Options","settings","");
 	gtk_widget_set_visible(provider_settings,FALSE);
 	gtk_box_append(GTK_BOX(provider_bar),provider_settings);
 	gtk_box_append(GTK_BOX(content),provider_bar);
-	provider_options=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
+	provider_options=gtk_box_new(GTK_ORIENTATION_VERTICAL,COMMS_ROW_GAP);
 	gtk_widget_set_halign(provider_options,GTK_ALIGN_START);
 	gtk_box_append(GTK_BOX(content),provider_options);
 	gtk_widget_set_visible(provider_options,FALSE);
@@ -464,12 +476,24 @@ void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(
 	delegation=gtk_box_new(GTK_ORIENTATION_VERTICAL,5);
 	gtk_widget_add_css_class(delegation,"coordinator-rule");
 	gtk_box_append(GTK_BOX(delegation),make_label("Delegated","coordinator-meta"));
-	delegation_body=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
-	gtk_box_append(GTK_BOX(delegation),delegation_body);
+	GtkWidget *delegation_scroll=scroll_new(&delegation_body,COMMS_ROW_GAP);
+	gtk_widget_set_vexpand(delegation_scroll,FALSE);
+	gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(delegation_scroll),108);
+	gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(delegation_scroll),TRUE);
+	gtk_box_append(GTK_BOX(delegation),delegation_scroll);
 	gtk_box_append(GTK_BOX(content),delegation);
 
-	composer=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
+	decision_bar=gtk_box_new(GTK_ORIENTATION_VERTICAL,COMMS_ROW_GAP);
+	gtk_box_append(GTK_BOX(content),decision_bar);
+	composer=gtk_box_new(GTK_ORIENTATION_VERTICAL,COMMS_ROW_GAP);
 	gtk_box_append(GTK_BOX(content),composer);
+	const char *policies[]={"Home chooses completion","Review before completion","Complete automatically",NULL};
+	completion=gtk_drop_down_new_from_strings(policies);
+	gtk_widget_add_css_class(completion,"coordinator-completion");
+	gtk_widget_set_halign(completion,GTK_ALIGN_START);
+	gtk_widget_set_name(completion,"coordinator-completion");
+	gtk_accessible_update_property(GTK_ACCESSIBLE(completion),GTK_ACCESSIBLE_PROPERTY_LABEL,"Completion policy for the next goal",-1);
+	gtk_box_append(GTK_BOX(composer),completion);
 	GtkWidget *input_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
 	gtk_widget_add_css_class(input_row,"home-slash");
 	gtk_widget_add_css_class(input_row,"coordinator-composer");
@@ -482,7 +506,8 @@ void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(
 	GtkEditable *inner=gtk_editable_get_delegate(GTK_EDITABLE(entry));
 	if(GTK_IS_TEXT(inner)) g_signal_connect(inner,"preedit-changed",G_CALLBACK(preedit_changed),NULL);
 	gtk_box_append(GTK_BOX(input_row),entry);
-	GtkWidget *send_button=gtk_button_new_with_label("Send");
+	send_button=gtk_button_new_with_label("Send");
+	send_label=gtk_button_get_child(GTK_BUTTON(send_button));
 	if(shell.machined) home_mechanical_button(send_button,TRUE);
 	else analog_button_style(send_button,10,4);
 	gtk_widget_set_name(send_button,"coordinator-send");
@@ -496,7 +521,7 @@ void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(
 	gtk_widget_set_halign(detail,GTK_ALIGN_START);
 	gtk_widget_set_valign(detail,GTK_ALIGN_START);
 	gtk_overlay_set_child(GTK_OVERLAY(detail),surface_new(12));
-	GtkWidget *detail_content=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);
+	GtkWidget *detail_content=gtk_box_new(GTK_ORIENTATION_VERTICAL,COMMS_SECTION_GAP);
 	gtk_widget_add_css_class(detail_content,"coordinator-content");
 	gtk_overlay_add_overlay(GTK_OVERLAY(detail),detail_content);
 	gtk_overlay_set_measure_overlay(GTK_OVERLAY(detail),detail_content,TRUE);
@@ -530,8 +555,7 @@ void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(
 
 void coordinator_preview_layout(int width,int height,int x,int y,int right,int bottom,gboolean split) {
 	if(!pane) return;
-	if(split_mode!=split && coordinator_preview_visible())
-		gtk_widget_set_visible(detail,split && *gtk_label_get_text(GTK_LABEL(detail_title)));
+	gboolean reflow=split_mode!=split && coordinator_preview_visible();
 	split_mode=split;
 	int pane_w=split?MIN(MAX(1,(right-x)-160),CLAMP((int)(width*.32),330,445)):MIN(600,MAX(1,width-32));
 	int pane_h=split?MAX(1,bottom-y):MIN(500,MAX(1,height-145));
@@ -553,6 +577,7 @@ void coordinator_preview_layout(int width,int height,int x,int y,int right,int b
 	gtk_widget_set_size_request(detail,detail_w,detail_compact?124:detail_h);
 	gtk_widget_set_margin_start(opener,x);
 	gtk_widget_set_margin_top(opener,y);
+	if(reflow) panelCoordinatorLayoutChanged();
 }
 
 GtkWidget *coordinator_preview_widget(void) {return pane;}
@@ -567,7 +592,10 @@ void coordinator_preview_opener(gboolean visible) {
 void coordinator_preview_position_detail(const char *node) {
 	if(!detail || !gtk_widget_get_visible(detail)) return;
 	int left,top,height=detail_compact?124:detail_h;
-	if(!map_hud_place_contact_detail(node,detail_w,height,detail_left,detail_top,detail_right,detail_bottom,&left,&top)) return;
+	if(!map_hud_place_contact_detail(node,detail_w,height,detail_left,detail_top,detail_right,detail_bottom,&left,&top)) {
+		left=MAX(detail_left,detail_right-detail_w);
+		top=MAX(detail_top,detail_bottom-height);
+	}
 	if(gtk_widget_get_margin_start(detail)==left && gtk_widget_get_margin_top(detail)==top) return;
 	gtk_widget_set_margin_start(detail,left);
 	gtk_widget_set_margin_top(detail,top);
@@ -576,6 +604,11 @@ void coordinator_preview_position_detail(const char *node) {
 
 gboolean coordinator_preview_visible(void) {return slide && gtk_revealer_get_reveal_child(GTK_REVEALER(slide));}
 gboolean coordinator_preview_composing(void) {return composing;}
+
+gboolean panel_coordinator_present(void) {
+	if(!coordinator_preview_visible() && open_pane) open_pane();
+	return coordinator_preview_visible();
+}
 
 gboolean coordinator_preview_show(const char *prefill) {
 	if(!pane) return FALSE;
@@ -599,6 +632,8 @@ static void remember_focus(void) {
 	g_clear_pointer(&prior_focus,g_free);
 	GtkRoot *root=gtk_widget_get_root(pane);
 	GtkWidget *focused=root?gtk_root_get_focus(root):NULL;
+	focus_outside=focused && focused!=pane && !gtk_widget_is_ancestor(focused,pane) &&
+		focused!=detail && !gtk_widget_is_ancestor(focused,detail);
 	for(GtkWidget *w=focused;w && w!=pane;w=gtk_widget_get_parent(w)) {
 		if(g_str_has_prefix(gtk_widget_get_name(w),"coordinator-")) {
 			prior_focus=g_strdup(gtk_widget_get_name(w));
@@ -612,7 +647,7 @@ static void clear_box(GtkWidget *box) {
 	while((child=gtk_widget_get_first_child(box))) gtk_box_remove(GTK_BOX(box),child);
 }
 
-void coordinator_preview_begin(const char *scope,gboolean home,gboolean follow) {
+void coordinator_preview_begin(const char *scope,const char *draft_key,gboolean home,gboolean follow) {
 	remember_focus();
 	GtkAdjustment *adj=gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
 	prior_scroll=gtk_adjustment_get_value(adj);
@@ -620,17 +655,19 @@ void coordinator_preview_begin(const char *scope,gboolean home,gboolean follow) 
 	follow_thread=follow;
 	clear_box(body);
 	clear_box(delegation_body);
+	clear_box(decision_bar);
+	gtk_widget_set_visible(decision_bar,FALSE);
 	current_body=body;
 	actions=first=NULL;
 	gtk_label_set_text(GTK_LABEL(title_label),home?"Comms":"Ship agent");
 	gtk_label_set_text(GTK_LABEL(scope_label),home?"Mothership":scope);
-	if(g_strcmp0(draft_scope,scope)!=0) {
+	if(g_strcmp0(draft_scope,draft_key)!=0) {
 		if(!drafts) drafts=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
 		const char *text=gtk_editable_get_text(GTK_EDITABLE(entry));
 		if(draft_scope && *text) g_hash_table_replace(drafts,g_strdup(draft_scope),g_strdup(text));
 		else if(draft_scope) g_hash_table_remove(drafts,draft_scope);
 		g_free(draft_scope);
-		draft_scope=g_strdup(scope);
+		draft_scope=g_strdup(draft_key);
 		const char *draft=g_hash_table_lookup(drafts,draft_scope);
 		gtk_editable_set_text(GTK_EDITABLE(entry),draft?draft:"");
 		gtk_editable_set_position(GTK_EDITABLE(entry),-1);
@@ -740,23 +777,111 @@ void coordinator_preview_line(const char *text,const char *style) {
 	gtk_box_append(GTK_BOX(current_body),make_label(text,style));
 }
 
+void coordinator_preview_excerpt(const char *text) {
+	GtkWidget *label=make_label(text,"coordinator-message");
+	gtk_label_set_selectable(GTK_LABEL(label),TRUE);
+	actions=NULL;
+	gtk_box_append(GTK_BOX(current_body),label);
+}
+
+GdkTexture *coordinator_file_texture(const guchar *pixels,int width,int height,int stride) {
+	g_autoptr(GBytes) bytes=g_bytes_new(pixels,(gsize)stride*height);
+	return gdk_memory_texture_new(width,height,GDK_MEMORY_R8G8B8A8,bytes,stride);
+}
+
+static GtkWidget *file_view(GtkWidget *child,gboolean horizontal) {
+	GtkWidget *view=gtk_scrolled_window_new();
+	gtk_widget_add_css_class(view,"notification-log-scroll");
+	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(view),horizontal?GTK_POLICY_AUTOMATIC:GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
+	gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(view),140);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(view),child);
+	return g_object_ref_sink(view);
+}
+
+GtkWidget *coordinator_file_text_new(const char *text) {
+	GtkWidget *reader=gtk_text_view_new();
+	gtk_widget_set_name(reader,"coordinator-file-reader");
+	gtk_widget_add_css_class(reader,"coordinator-file-text");
+	gtk_accessible_update_property(GTK_ACCESSIBLE(reader),GTK_ACCESSIBLE_PROPERTY_LABEL,"Returned file contents",-1);
+	gtk_text_view_set_editable(GTK_TEXT_VIEW(reader),FALSE);
+	gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(reader),GTK_WRAP_WORD_CHAR);
+	gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(reader)),text,-1);
+	return file_view(reader,FALSE);
+}
+
+GtkWidget *coordinator_file_image_new(GdkTexture *texture,gboolean full_size) {
+	GtkWidget *picture=gtk_picture_new_for_paintable(GDK_PAINTABLE(texture));
+	gtk_picture_set_alternative_text(GTK_PICTURE(picture),"Image returned by this attempt");
+	gtk_picture_set_can_shrink(GTK_PICTURE(picture),!full_size);
+	gtk_picture_set_content_fit(GTK_PICTURE(picture),GTK_CONTENT_FIT_CONTAIN);
+	if(!full_size) {
+		// Measure the viewport independently of the image's intrinsic dimensions.
+		GtkWidget *frame=gtk_overlay_new(),*space=gtk_drawing_area_new();
+		gtk_widget_set_size_request(space,-1,MAX(140,detail_h*2/3));
+		gtk_overlay_set_child(GTK_OVERLAY(frame),space);
+		gtk_overlay_add_overlay(GTK_OVERLAY(frame),picture);
+		gtk_picture_set_content_fit(GTK_PICTURE(picture),GTK_CONTENT_FIT_SCALE_DOWN);
+		return g_object_ref_sink(frame);
+	}
+	gtk_widget_set_halign(picture,GTK_ALIGN_START);
+	gtk_widget_set_valign(picture,GTK_ALIGN_START);
+	gtk_widget_set_size_request(picture,gdk_texture_get_width(texture),gdk_texture_get_height(texture));
+	return file_view(picture,TRUE);
+}
+
+void coordinator_file_mount(GtkWidget *widget) {
+	GtkWidget *parent=gtk_widget_get_parent(widget);
+	if(parent==current_body) return;
+	if(parent) gtk_box_remove(GTK_BOX(parent),widget);
+	actions=NULL;
+	gtk_box_append(GTK_BOX(current_body),widget);
+}
+
+void coordinator_preview_question(const char *text) {
+	GtkWidget *question_scroll=gtk_scrolled_window_new();
+	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(question_scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
+	gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(question_scroll),64);
+	gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(question_scroll),TRUE);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(question_scroll),make_label(text,"coordinator-message"));
+	gtk_box_append(GTK_BOX(current_body),question_scroll);
+	actions=NULL;
+}
+
 void coordinator_preview_message(const char *sender,const char *time,const char *text,const char *style) {
 	g_autofree char *label=g_strdup_printf("%s · %s",sender,time);
 	coordinator_preview_line(label,style);
 	coordinator_preview_line(text,"coordinator-message");
 }
 
-void coordinator_preview_composer(const char *mode) {
+void coordinator_preview_decision(gboolean show) {
+	gtk_widget_set_visible(decision_bar,show);
+	current_body=show?decision_bar:body;
+	actions=NULL;
+}
+
+const char *coordinator_preview_completion(void) {
+	switch(gtk_drop_down_get_selected(GTK_DROP_DOWN(completion))) {
+	case 1: return "review";
+	case 2: return "automatic";
+	default: return "";
+	}
+}
+
+void coordinator_preview_composer(const char *mode,const char *hint,const char *send,gboolean enabled) {
 	gboolean shown=mode && *mode;
 	gtk_widget_set_visible(composer,shown);
 	if(!shown) return;
+	gtk_widget_set_visible(completion,g_str_equal(mode,"say"));
+	gtk_widget_set_sensitive(send_button,enabled);
+	gtk_widget_set_sensitive(entry,TRUE);
+	gtk_label_set_text(GTK_LABEL(send_label),send);
+	gtk_accessible_update_property(GTK_ACCESSIBLE(send_button),GTK_ACCESSIBLE_PROPERTY_LABEL,send,-1);
 	const char *previous=g_object_get_data(G_OBJECT(entry),"coordinator-mode");
 	if(g_strcmp0(previous,mode)!=0) {
 		g_object_set_data_full(G_OBJECT(entry),"coordinator-mode",g_strdup(mode),g_free);
 	}
-	const char *label=g_str_equal(mode,"say")?"Talk to Mothership…":"Give this ship a new instruction…";
-	gtk_entry_set_placeholder_text(GTK_ENTRY(entry),label);
-	gtk_accessible_update_property(GTK_ACCESSIBLE(entry),GTK_ACCESSIBLE_PROPERTY_LABEL,label,-1);
+	gtk_entry_set_placeholder_text(GTK_ENTRY(entry),hint);
+	gtk_accessible_update_property(GTK_ACCESSIBLE(entry),GTK_ACCESSIBLE_PROPERTY_LABEL,hint,-1);
 }
 
 void coordinator_preview_clear_entry(const char *submitted) {
@@ -811,6 +936,13 @@ static GtkWidget *find_named(GtkWidget *widget,const char *name) {
 	return NULL;
 }
 
+void coordinator_preview_focus_action(const char *action,const char *value) {
+	g_autofree char *name=g_strdup_printf("coordinator-%s-%s",action,value);
+	GtkWidget *target=gtk_widget_get_visible(detail)?find_named(detail,name):NULL;
+	if(!target) target=find_named(pane,name);
+	if(target) gtk_widget_grab_focus(target);
+}
+
 static gboolean scroll_to_tail(gpointer unused) {
 	(void)unused;
 	scroll_pending=0;
@@ -828,7 +960,7 @@ void coordinator_preview_finish(gboolean transfer_focus) {
 		next=focused;
 	if(!next || !gtk_widget_get_mapped(next))
 		next=follow_thread?entry:first?first:work_button;
-	if(focused!=next && (!focused || !gtk_widget_is_ancestor(focused,next))) {
+	if((transfer_focus || !focus_outside) && focused!=next && (!focused || !gtk_widget_is_ancestor(focused,next))) {
 		if(next==entry) gtk_entry_grab_focus_without_selecting(GTK_ENTRY(entry));
 		else gtk_widget_grab_focus(next);
 	}

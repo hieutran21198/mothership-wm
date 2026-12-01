@@ -13,6 +13,7 @@ void shell_fonts(const char *ui, const char *display) {
 struct shell_palette shell;
 
 enum { WHITE = SHELL_WHITE, BLACK = SHELL_BLACK };
+enum { METAL_BEVEL=2, METAL_LIP=2, METAL_OPENING_GAP=1 };
 // Toward the light, in screen coordinates: above and a little to the left.
 static const double light_x = -.5, light_y = -.866;
 
@@ -51,6 +52,19 @@ static struct shell_point offset(const struct shell_point *p, int n, int i,
   double vx = -(c.y - b.y) / bl, vy = (c.x - b.x) / bl;
   double k = 1 + ux * vx + uy * vy;
   return (struct shell_point){b.x + d * (ux + vx) / k, b.y + d * (uy + vy) / k};
+}
+
+struct shell_point shell_metal_face_center(const struct shell_point *outer,
+    const struct shell_point *inner, int n, int edge, double inner_bevel) {
+  int next = (edge + 1) % n;
+  double rim = METAL_BEVEL + METAL_LIP;
+  double opening = -(inner_bevel + METAL_OPENING_GAP);
+  struct shell_point a = offset(outer, n, edge, rim);
+  struct shell_point b = offset(outer, n, next, rim);
+  struct shell_point c = offset(inner, n, edge, opening);
+  struct shell_point d = offset(inner, n, next, opening);
+  return (struct shell_point){(a.x + b.x + c.x + d.x) / 4,
+                              (a.y + b.y + c.y + d.y) / 4};
 }
 static void add_contour(cairo_t *cr, const struct shell_point *p, int n,
                         double inset) {
@@ -167,7 +181,7 @@ void shell_metal(cairo_t *cr, const struct shell_point *outer, int n,
                  double inner_bevel, unsigned flags) {
   double x, y, w, h;
   bounds(outer, n, &x, &y, &w, &h);
-  const double edge = 2;
+  const double edge = METAL_BEVEL;
   cairo_save(cr);
   cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
   if (flags & SHELL_SHADOW) {
@@ -193,7 +207,7 @@ void shell_metal(cairo_t *cr, const struct shell_point *outer, int n,
 
   shell_contour(cr, outer, n, edge);
   if (inner)
-    add_contour(cr, inner, m, -1);
+    add_contour(cr, inner, m, -METAL_OPENING_GAP);
   cairo_pattern_t *face;
   if (flags & SHELL_FLAT) {
     face = sheen(x, y, w, h, 180);
@@ -218,9 +232,10 @@ void shell_metal(cairo_t *cr, const struct shell_point *outer, int n,
     cairo_fill(cr);
   }
   // Light top edge and dark lower lip, on one band inside the edge.
-  shell_bevel(cr, outer, n, edge, edge + 2, base, false, .86, .34);
+  shell_bevel(cr, outer, n, edge, edge + METAL_LIP, base, false, .86, .34);
   if (inner)
-    shell_bevel(cr, inner, m, -(inner_bevel + 1), -1, base, true, .7, .5);
+    shell_bevel(cr, inner, m, -(inner_bevel + METAL_OPENING_GAP),
+                -METAL_OPENING_GAP, base, true, .7, .5);
   cairo_restore(cr);
 }
 
@@ -283,17 +298,20 @@ void shell_well(cairo_t *cr, const struct shell_point *p, int n, unsigned fill,
   cairo_restore(cr);
 }
 
-double shell_key_travel(unsigned state) {
-  return state & (SHELL_KEY_DOWN | SHELL_KEY_ON) ? 1 : 0;
-}
 unsigned shell_key(cairo_t *cr, double x, double y, double w, double h,
                    double cut, unsigned state) {
+  return shell_key_with_travel(cr, x, y, w, h, cut, state,
+                               (state & SHELL_KEY_DOWN) != 0);
+}
+
+unsigned shell_key_with_travel(cairo_t *cr, double x, double y, double w,
+                              double h, double cut, unsigned state, double travel) {
   const unsigned m = shell.metal;
   bool off = state & SHELL_KEY_OFF, on = !off && (state & SHELL_KEY_ON);
-  bool press = !off && (state & SHELL_KEY_DOWN);
   bool hover = !off && (state & SHELL_KEY_HOVER);
   bool primary = !off && (state & SHELL_KEY_PRIMARY);
-  bool down = press || on;
+  double press = off ? 0 : travel;
+  double depth = on ? 1 : press;
   // top, middle and bottom of the cap, its border, lower lip and inner ring
   unsigned top, mid, low, border, lip, ring, ink = shell.metal_ink;
   if (off) {
@@ -327,12 +345,12 @@ unsigned shell_key(cairo_t *cr, double x, double y, double w, double h,
     lip = shell_mix(m, BLACK, .6);
     ring = shell_mix(m, WHITE, .55);
   }
-  if (press && !on) {
-    top = shell_mix(top, BLACK, .17);
-    mid = shell_mix(mid, BLACK, .17);
-    low = shell_mix(low, BLACK, .17);
+  if (press > 0 && !on) {
+    top = shell_mix(top, BLACK, .17 * press);
+    mid = shell_mix(mid, BLACK, .17 * press);
+    low = shell_mix(low, BLACK, .17 * press);
   }
-  const double lip_h = down || off ? 1 : 3, dy = down ? 1 : 0;
+  const double lip_h = off ? 1 : 3 - 2 * depth, dy = depth;
   struct shell_point box[8], cap[8];
   shell_octagon(box, x, y, w, h, cut);
   cairo_save(cr);
@@ -367,8 +385,8 @@ unsigned shell_key(cairo_t *cr, double x, double y, double w, double h,
   shell_ink(cr, ring, 1);
   cairo_set_line_width(cr, 1);
   cairo_stroke(cr);
-  if (down)
-    shell_inner_shadow(cr, cap, 8, 4, .45);
+  if (depth > 0)
+    shell_inner_shadow(cr, cap, 8, 4, .45 * depth);
   if (state & SHELL_KEY_FOCUS) {
     // Inside the cap, so it survives a widget that clips to its own box.
     shell_contour(cr, cap, 8, 2.75);

@@ -38,6 +38,13 @@ var coordinatorUI struct {
 	generation, objective, before                                  uint64
 	mode, node, selectedNode, key, keyText, message                string
 	summary, detail, conversation                                  domainipc.PreviewView
+	goalReport                                                     domainipc.PreviewView
+	goal                                                           uint64
+	memberBefore                                                   uint64
+	connectionEpoch                                                uint64
+	attempt                                                        int
+	reply                                                          domainipc.PreviewCommand
+	replyGoal                                                      *domainipc.PreviewGoal
 }
 
 func coordinatorCall[T any](method string, body any) (T, error) {
@@ -56,12 +63,17 @@ func coordinatorChanged(available bool) {
 	onGTK(func() {
 		coordinatorUI.online = available
 		if !available {
+			closeCoordinatorFile()
 			coordinatorUI.ready = false
 			coordinatorUI.summary = domainipc.PreviewView{}
 			coordinatorUI.catalog = nil
 			coordinatorUI.detail = domainipc.PreviewView{}
+			coordinatorUI.goalReport = domainipc.PreviewView{}
+			coordinatorUI.replyGoal = nil
 			coordinatorUI.conversation = domainipc.PreviewView{}
 			coordinatorUI.generation++
+			coordinatorUI.connectionEpoch++
+			updateGoalMap(coordinatorUI.summary)
 			if coordinatorUI.open {
 				coordinatorUI.message = "Mothership is offline. Reconnecting…"
 				renderCoordinator()
@@ -84,27 +96,52 @@ func refreshCoordinator() {
 	}
 	ui.fetching = true
 	generation, id, node, mode, before := ui.generation, ui.objective, ui.node, ui.mode, ui.before
+	goal, memberBefore, replyID := ui.goal, ui.memberBefore, ui.reply.Objective
+	attempt := ui.attempt
+	epoch := ui.connectionEpoch
 	if node == "" {
 		node = ui.selectedNode
 	}
 	open := ui.open
 	go func() {
 		summary, summaryErr := coordinatorCall[domainipc.PreviewView](domainipc.CoordinatorPreviewGet, domainipc.PreviewQuery{})
-		var detail, conversation domainipc.PreviewView
-		var detailErr, conversationErr error
+		var detail, conversation, report domainipc.PreviewView
+		var detailErr, conversationErr, reportErr error
+		if summaryErr == nil && open && goal != 0 {
+			report, reportErr = coordinatorCall[domainipc.PreviewView](domainipc.CoordinatorPreviewGet, domainipc.PreviewQuery{Goal: goal, Before: memberBefore})
+		}
+		var replyGoal *domainipc.PreviewGoal
+		if summaryErr == nil && open && replyID != 0 && replyID != goal {
+			for i := range summary.Goals {
+				if summary.Goals[i].ID == replyID {
+					replyGoal = &summary.Goals[i]
+					break
+				}
+			}
+			if replyGoal == nil {
+				replyView, err := coordinatorCall[domainipc.PreviewView](domainipc.CoordinatorPreviewGet, domainipc.PreviewQuery{Goal: replyID})
+				if err == nil {
+					replyGoal = replyView.Goal
+				}
+			}
+		}
 		if summaryErr == nil && open && id != 0 {
-			detail, detailErr = coordinatorCall[domainipc.PreviewView](domainipc.CoordinatorPreviewGet, domainipc.PreviewQuery{Objective: id, Node: node})
+			if node == "" {
+				attempt = 0
+			}
+			detail, detailErr = coordinatorCall[domainipc.PreviewView](domainipc.CoordinatorPreviewGet, domainipc.PreviewQuery{Objective: id, Node: node, Attempt: attempt})
 		}
 		if summaryErr == nil && open && mode == "conversation" {
 			conversation, conversationErr = coordinatorCall[domainipc.PreviewView](domainipc.CoordinatorPreviewGet, domainipc.PreviewQuery{Conversation: true, Before: before})
 		}
 		onGTK(func() {
 			ui.fetching = false
-			if ui.online && summaryErr == nil {
+			if ui.online && epoch == ui.connectionEpoch && summaryErr == nil {
 				if ui.ready && summary.Revision > ui.summary.Revision {
 					coordinatorNotices(ui.summary, summary)
 				}
 				ui.summary, ui.ready = summary, true
+				updateGoalMap(summary)
 				syncNodeAttention()
 			}
 			if generation == ui.generation && ui.open {
@@ -113,6 +150,8 @@ func refreshCoordinator() {
 					ui.message = summaryErr.Error()
 				case detailErr != nil:
 					ui.message = detailErr.Error()
+				case reportErr != nil:
+					ui.message = reportErr.Error()
 				case conversationErr != nil:
 					ui.message = conversationErr.Error()
 				case ui.message == "Mothership is offline. Reconnecting…":
@@ -123,6 +162,16 @@ func refreshCoordinator() {
 				}
 				if id != 0 && summaryErr == nil && detailErr == nil {
 					ui.detail = detail
+				}
+				if goal != 0 && summaryErr == nil {
+					ui.goalReport = report
+				}
+				if replyID != 0 && ui.reply.Objective == replyID {
+					if replyID == goal {
+						ui.replyGoal = report.Goal
+					} else {
+						ui.replyGoal = replyGoal
+					}
 				}
 				renderCoordinator()
 			}
@@ -177,10 +226,13 @@ func coordinatorNotices(before, after domainipc.PreviewView) {
 
 //export panelCoordinatorOpen
 func panelCoordinatorOpen(prefill *C.char) {
+	closeCoordinatorFile()
 	ui := &coordinatorUI
 	ui.open, ui.focus = true, true
 	ui.node = panelCommandContext().Node
 	ui.mode, ui.objective, ui.before, ui.message = "conversation", 0, 0, ""
+	ui.goal, ui.attempt, ui.selectedNode = 0, 0, ""
+	ui.reply = domainipc.PreviewCommand{}
 	ui.selected, ui.inspect, ui.providerOptions = false, false, false
 	ui.settingsOpen = false
 	if ui.node != "" {
@@ -197,13 +249,19 @@ func panelCoordinatorOpen(prefill *C.char) {
 
 //export panelCoordinatorClosed
 func panelCoordinatorClosed() {
+	closeCoordinatorFile()
 	coordinatorUI.open = false
 	coordinatorUI.selected = false
 	coordinatorUI.selectedNode = ""
 	coordinatorUI.objective = 0
+	coordinatorUI.goal, coordinatorUI.attempt = 0, 0
+	coordinatorUI.reply = domainipc.PreviewCommand{}
 	coordinatorUI.mode = ""
 	coordinatorUI.generation++
 }
+
+//export panelCoordinatorLayoutChanged
+func panelCoordinatorLayoutChanged() { renderCoordinator() }
 
 //export panelCoordinatorMapSelected
 func panelCoordinatorMapSelected(name *C.char) {
@@ -212,22 +270,37 @@ func panelCoordinatorMapSelected(name *C.char) {
 	if !ui.open || ui.node != "" || (ui.selected == (name != nil) && ui.selectedNode == node) {
 		return
 	}
-	coordinatorSelect(node, name != nil, 0)
+	coordinatorSelect(node, name != nil)
 }
 
-func coordinatorSelect(node string, selected bool, objective uint64) {
-	ui := &coordinatorUI
-	if selected && node != "" && objective == 0 {
-		for _, work := range ui.summary.Objectives {
-			if slices.ContainsFunc(work.Assignments, func(a domainipc.PreviewAssignment) bool { return a.Target.Node == node }) {
-				objective = work.ID
-				break
+func coordinatorSelect(node string, selected bool) {
+	if selected && node != "" {
+		if ref, ok := goalMapChoiceForNode(node); ok {
+			coordinatorSelectWork(ref.Goal, ref.Objective, ref.Node, ref.Attempt, true)
+			return
+		}
+		live := mapLiveShip(node)
+		for _, work := range coordinatorUI.summary.Objectives {
+			for _, a := range work.Assignments {
+				if a.Target == live {
+					coordinatorSelectWork(work.Goal, work.ID, node, a.Attempt, true)
+					return
+				}
 			}
 		}
 	}
+	coordinatorSelectWork(0, 0, node, 0, selected)
+}
+
+func coordinatorSelectWork(goal, objective uint64, node string, attempt int, selected bool) {
+	closeCoordinatorFile()
+	ui := &coordinatorUI
 	ui.selectedNode, ui.selected, ui.objective = node, selected, objective
+	ui.goal, ui.attempt = goal, attempt
+	ui.memberBefore = 0
 	ui.inspect, ui.message = false, ""
 	ui.detail = domainipc.PreviewView{}
+	ui.goalReport = domainipc.PreviewView{}
 	ui.generation++
 	renderCoordinator()
 	refreshCoordinator()
@@ -237,6 +310,9 @@ func coordinatorSelect(node string, selected bool, objective uint64) {
 func panelCoordinatorAction(action, value *C.char) {
 	ui := &coordinatorUI
 	op, arg := C.GoString(action), C.GoString(value)
+	if handleGoalMapAction(op, arg) || handleCoordinatorGoalAction(op, arg) || handleCoordinatorFileAction(op, arg) {
+		return
+	}
 	switch op {
 	case "provider-options":
 		ui.providerOptions = !ui.providerOptions
@@ -266,21 +342,22 @@ func panelCoordinatorAction(action, value *C.char) {
 		}
 		renderCoordinator()
 	case "locate":
-		var command domainipc.PreviewCommand
+		var command coordinatorTaskChoice
 		if json.Unmarshal([]byte(arg), &command) == nil {
-			withCoordinatorText([]string{command.Node}, func(v []*C.char) { C.panel_coordinator_select(v[0]) })
-			coordinatorSelect(command.Node, true, command.Objective)
+			showCoordinatorAssignment(command.Goal, command.Objective, command.Node, command.Attempt)
 		}
 	case "close-detail":
 		C.panel_coordinator_select(nil)
-		coordinatorSelect("", false, 0)
+		coordinatorSelect("", false)
 	case "ship-conversation":
+		closeCoordinatorFile()
 		ui.inspect = !ui.inspect
 		ui.objective, _ = strconv.ParseUint(arg, 10, 64)
 		ui.generation++
 		renderCoordinator()
 		refreshCoordinator()
 	case "list", "conversation", "earlier":
+		closeCoordinatorFile()
 		if op == "earlier" {
 			if len(ui.conversation.Messages) == 0 {
 				return
@@ -290,7 +367,11 @@ func panelCoordinatorAction(action, value *C.char) {
 		} else {
 			ui.before = 0
 		}
-		ui.mode, ui.objective, ui.message = op, 0, ""
+		ui.mode, ui.message = op, ""
+		if ui.node != "" || op != "conversation" {
+			ui.objective, ui.goal, ui.attempt = 0, 0, 0
+			ui.reply = domainipc.PreviewCommand{}
+		}
 		ui.focus = true
 		ui.generation++
 		renderCoordinator()
@@ -305,7 +386,16 @@ func panelCoordinatorAction(action, value *C.char) {
 			sendCoordinator(domainipc.PreviewCommand{Op: "steer", Objective: o.ID, Node: ui.node, Attempt: a.Attempt, Text: arg})
 		}
 	case "inspect":
+		closeCoordinatorFile()
 		id, _ := strconv.ParseUint(arg, 10, 64)
+		ui.goal = 0
+		for _, work := range ui.summary.Objectives {
+			if work.ID == id {
+				ui.goal = work.Goal
+				break
+			}
+		}
+		ui.goalReport = domainipc.PreviewView{}
 		ui.mode, ui.objective, ui.message = "detail", id, ""
 		ui.detail = domainipc.PreviewView{}
 		ui.focus = true
@@ -348,10 +438,12 @@ func submitCoordinatorMessage(text string) {
 	if ui.node != "" || ui.busy || ui.summary.Busy || strings.TrimSpace(text) == "" {
 		return
 	}
-	if text != ui.keyText || ui.key == "" {
-		ui.key, ui.keyText = rand.Text(), text
+	completion := C.GoString(C.coordinator_preview_completion())
+	request := completion + "\n" + text
+	if request != ui.keyText || ui.key == "" {
+		ui.key, ui.keyText = rand.Text(), request
 	}
-	sendCoordinator(domainipc.PreviewCommand{Op: "say", Key: ui.key, Text: text})
+	sendCoordinator(domainipc.PreviewCommand{Op: "say", Key: ui.key, Text: text, Completion: completion})
 }
 
 func sendCoordinator(cmd domainipc.PreviewCommand) {
@@ -369,7 +461,13 @@ func sendCoordinator(cmd domainipc.PreviewCommand) {
 		_, err := coordinatorCall[domainipc.PreviewReceipt](domainipc.CoordinatorPreviewCommand, cmd)
 		onGTK(func() {
 			ui.busy = false
-			if ui.open && ui.generation == generation {
+			replyMatch := ui.reply.Op != "" && cmd.Op == ui.reply.Op && cmd.Objective == ui.reply.Objective && cmd.Request == ui.reply.Request
+			if err == nil && replyMatch {
+				withCoordinatorText([]string{cmd.Text}, func(v []*C.char) { C.coordinator_preview_clear_entry(v[0]) })
+				ui.reply = domainipc.PreviewCommand{}
+				ui.focus = true
+			}
+			if ui.open && (ui.generation == generation || replyMatch) {
 				if err != nil {
 					ui.message = err.Error()
 					renderCoordinator()
@@ -425,10 +523,16 @@ func renderCoordinator() {
 		scope = "Node " + ui.node
 	}
 	conversation := ui.mode == "conversation"
-	withCoordinatorText([]string{scope}, func(v []*C.char) {
-		C.coordinator_preview_begin(v[0], cBool(ui.node == ""), cBool(conversation))
+	draftKey := scope
+	if ui.reply.Op != "" {
+		draftKey = fmt.Sprintf("decision-%s-%d-%d", ui.reply.Op, ui.reply.Objective, ui.reply.Request)
+	} else if ui.node != "" && ui.objective != 0 {
+		draftKey = fmt.Sprintf("ship-%s-%d", ui.node, ui.objective)
+	}
+	withCoordinatorText([]string{scope, draftKey}, func(v []*C.char) {
+		C.coordinator_preview_begin(v[0], v[1], cBool(ui.node == ""), cBool(conversation))
 	})
-	if ui.message != "" {
+	if ui.message != "" && ui.reply.Op == "" {
 		coordinatorLine(ui.message, "notification-body")
 	}
 	renderCoordinatorProvider()
@@ -439,19 +543,35 @@ func renderCoordinator() {
 		renderCoordinatorConversation()
 		renderCoordinatorDelegations()
 		renderCoordinatorShip()
+		renderCoordinatorDecision()
 	case "detail":
 		if ui.node == "" {
 			coordinatorButton("Back to conversation", "conversation", "")
 		}
 		renderCoordinatorDetail()
-		if o := ui.detail.Objective; ui.node != "" && o != nil && len(o.Assignments) == 1 && o.Assignments[0].State == "Working" {
+		if o := ui.detail.Objective; ui.node != "" && o != nil && coordinatorGoalCanRun(o.Goal) && len(o.Assignments) == 1 && coordinatorCanSteer(o.Assignments[0]) {
 			composer = "steer"
 		}
 	default:
 		renderCoordinatorList()
 	}
-	withCoordinatorText([]string{composer}, func(v []*C.char) {
-		C.coordinator_preview_composer(v[0])
+	hint, send, enabled := "Talk to Mothership…", "Send", ui.online && !ui.busy
+	if composer == "steer" {
+		hint = "Give this ship a new instruction…"
+	}
+	if composer == "say" {
+		enabled = enabled && !ui.summary.Busy
+	}
+	if reply := ui.reply; reply.Op != "" && conversation {
+		composer, enabled = "goal.reply", enabled && validCoordinatorReply(reply)
+		if reply.Op == "goal.answer" {
+			hint, send = "Answer the question for this goal…", "Answer"
+		} else {
+			hint, send = "Describe what needs to change…", "Return for changes"
+		}
+	}
+	withCoordinatorText([]string{composer, hint, send}, func(v []*C.char) {
+		C.coordinator_preview_composer(v[0], v[1], v[2], cBool(enabled))
 	})
 	C.coordinator_preview_finish(cBool(ui.focus))
 	if ui.mode != "detail" || ui.detail.Objective != nil {
@@ -577,15 +697,16 @@ func renderCoordinatorConversation() {
 		withCoordinatorText([]string{who, time.Unix(m.At, 0).Format("15:04"), m.Text, style}, func(v []*C.char) {
 			C.coordinator_preview_message(v[0], v[1], v[2], v[3])
 		})
-		if m.Role != "operator" && m.Objective != 0 && latest[m.Objective] == m.Sequence {
-			if m.Request != 0 && coordinatorRequestOpen(m) {
+		if m.Role != "operator" && m.Objective != 0 {
+			pending := m.Request != 0 && coordinatorRequestOpen(m)
+			if pending {
 				cmd := domainipc.PreviewCommand{Op: "approve", Objective: m.Objective, Node: m.Node, Attempt: m.Attempt, Request: m.Request}
 				coordinatorCommandButton("Approve", cmd)
 				cmd.Op = "deny"
 				coordinatorCommandButton("Deny", cmd)
 			}
-			if m.Node != "" {
-				coordinatorLocate("Locate "+m.Node, m.Objective, m.Node)
+			if m.Node != "" && (pending || latest[m.Objective] == m.Sequence) {
+				coordinatorLocate("Locate "+m.Node, 0, m.Objective, m.Node, m.Attempt)
 			}
 		}
 	}
@@ -603,37 +724,29 @@ func renderCoordinatorConversation() {
 	}
 }
 
-func coordinatorLocate(label string, objective uint64, node string) {
-	if C.coordinator_preview_reserved() == 0 {
-		coordinatorButton(label, "inspect", strconv.FormatUint(objective, 10))
-		return
-	}
-	value, _ := json.Marshal(domainipc.PreviewCommand{Objective: objective, Node: node})
+func coordinatorLocate(label string, goal, objective uint64, node string, attempt int) {
+	value, _ := json.Marshal(coordinatorTaskChoice{Goal: goal, Objective: objective, Node: node, Attempt: attempt})
 	coordinatorButton(label, "locate", string(value))
 }
 
 func renderCoordinatorDelegations() {
 	ui := &coordinatorUI
-	seen := map[string]bool{}
+	count := 0
 	for _, objective := range ui.summary.Objectives {
 		for _, a := range objective.Assignments {
 			node := a.Target.Node
-			if seen[node] || !slices.Contains(ui.summary.Nodes, node) {
+			if node == "" {
 				continue
 			}
-			if len(seen) == 0 {
+			if count == 0 {
 				C.coordinator_preview_delegations(1)
 			}
-			seen[node] = true
+			count++
 			mark := "↗"
 			if a.State == "Needs approval" || a.State == "Failed" || a.State == "Interrupted" {
 				mark = "!"
 			}
-			coordinatorLocate(mark+"   "+node+"   ·   "+a.State, objective.ID, node)
-			if len(seen) == 3 {
-				C.coordinator_preview_left()
-				return
-			}
+			coordinatorLocate(fmt.Sprintf("%s  %s · %s · #%d", mark, node, a.State, objective.ID), objective.Goal, objective.ID, node, a.Attempt)
 		}
 	}
 	C.coordinator_preview_left()
@@ -645,12 +758,16 @@ func renderCoordinatorShip() {
 		C.coordinator_preview_detail(nil, nil, 0, 0)
 		return
 	}
+	if ui.goal != 0 && ui.objective == 0 {
+		renderCoordinatorGoalReport()
+		return
+	}
 	node, title, state := ui.selectedNode, ui.selectedNode, "No recent delegation"
 	var objective *domainipc.PreviewObjective
 	var assignment *domainipc.PreviewAssignment
 	for i := range ui.summary.Objectives {
 		o := &ui.summary.Objectives[i]
-		if ui.objective != 0 && o.ID != ui.objective {
+		if o.ID != ui.objective {
 			continue
 		}
 		if j := slices.IndexFunc(o.Assignments, func(a domainipc.PreviewAssignment) bool { return a.Target.Node == node }); j >= 0 {
@@ -663,10 +780,16 @@ func renderCoordinatorShip() {
 	} else if assignment != nil {
 		state = assignment.State
 	}
-	if o := ui.detail.Objective; o != nil && objective != nil && o.ID == objective.ID {
+	if o := ui.detail.Objective; o != nil && o.ID == ui.objective && (ui.goal == 0 || ui.goal == o.Goal) {
 		if j := slices.IndexFunc(o.Assignments, func(a domainipc.PreviewAssignment) bool { return a.Target.Node == node }); j >= 0 {
 			objective, assignment = o, &o.Assignments[j]
 		}
+	}
+	stale := assignment != nil && ui.attempt != 0 && assignment.Attempt != ui.attempt
+	if stale {
+		state = fmt.Sprintf("Attempt %d is no longer current", ui.attempt)
+	} else if assignment != nil {
+		state = assignment.State
 	}
 	withCoordinatorText([]string{title, state, node}, func(v []*C.char) {
 		attention := state == "Needs approval" || state == "Failed" || state == "Interrupted"
@@ -677,7 +800,25 @@ func renderCoordinatorShip() {
 		C.coordinator_preview_left()
 		return
 	}
-	if assignment == nil {
+	if C.coordinator_preview_reserved() == 0 {
+		coordinatorLine(title+" · "+state, "notification-title")
+	}
+	if renderOpenCoordinatorFile() {
+		C.coordinator_preview_left()
+		return
+	}
+	if stale {
+		coordinatorLine("This ship has moved to another attempt.", "notification-meta")
+		if o := ui.detail.Objective; o != nil && o.ID == ui.objective {
+			var history []domainipc.PreviewEvent
+			for _, e := range ui.detail.Events {
+				if e.Node == node && e.Attempt == ui.attempt {
+					history = append(history, e)
+				}
+			}
+			renderCoordinatorEvents(*o, history, node, "")
+		}
+	} else if assignment == nil {
 		coordinatorButton("Enter Node", "open-node", node)
 	} else if !ui.inspect {
 		coordinatorLine(objective.Text, "coordinator-message")
@@ -693,7 +834,32 @@ func renderCoordinatorShip() {
 			coordinatorLine("Opening ship session…", "coordinator-meta")
 		}
 	}
+	if objective != nil && objective.Goal != 0 {
+		coordinatorButton("Goal report", "goal.report", strconv.FormatUint(objective.Goal, 10))
+	}
 	C.coordinator_preview_left()
+}
+
+func coordinatorCanSteer(a domainipc.PreviewAssignment) bool {
+	if a.Provider == "" {
+		return a.State == "Working"
+	}
+	return a.Attempt < 3 && (a.State == "Failed" || a.State == "Interrupted" || a.State == "Cancelled" || a.State == "Result returned")
+}
+
+func coordinatorGoalCanRun(id uint64) bool {
+	if id == 0 {
+		return true
+	}
+	if g := coordinatorUI.goalReport.Goal; g != nil && g.ID == id {
+		return g.State == "Running"
+	}
+	for _, g := range coordinatorUI.summary.Goals {
+		if g.ID == id {
+			return g.State == "Running"
+		}
+	}
+	return false
 }
 
 func coordinatorRequestOpen(message domainipc.PreviewMessage) bool {
@@ -746,6 +912,9 @@ func renderCoordinatorList() {
 func renderCoordinatorDetail() {
 	ui := &coordinatorUI
 	o := ui.detail.Objective
+	if renderOpenCoordinatorFile() {
+		return
+	}
 	if o == nil {
 		if ui.message == "" {
 			coordinatorLine("Loading objective…", "notification-meta")
@@ -754,6 +923,9 @@ func renderCoordinatorDetail() {
 	}
 	coordinatorLine(o.Text, "notification-title")
 	coordinatorLine(o.State+" · "+o.Script, "notification-meta")
+	if ui.node != "" && !coordinatorGoalCanRun(o.Goal) {
+		coordinatorLine(fmt.Sprintf("See goal #%d on Home for its report and next steps.", o.Goal), "notification-meta")
+	}
 	if o.State == "Plan ready" && ui.node == "" {
 		coordinatorLine(coordinatorPlan(o.Script), "notification-body")
 		coordinatorCommandButton("Dispatch", domainipc.PreviewCommand{Op: "dispatch", Objective: o.ID})
@@ -804,6 +976,14 @@ func renderCoordinatorEvents(objective domainipc.PreviewObjective, events []doma
 		}
 		coordinatorLine(who+" · "+time.Unix(event.At, 0).Format("15:04"), "coordinator-sender")
 		coordinatorLine(line, "coordinator-message")
+		renderCoordinatorArtifacts(objective.ID, event.Node, event.Attempt, event.Artifacts)
+		if event.Kind == "result" && len(event.Artifacts) == 0 {
+			for _, a := range objective.Assignments {
+				if a.Target.Node == event.Node && a.Attempt == event.Attempt {
+					renderCoordinatorArtifacts(objective.ID, a.Target.Node, a.Attempt, a.Artifacts)
+				}
+			}
+		}
 	}
 	if streaming != "" {
 		coordinatorLine(streaming, "coordinator-message")
@@ -836,6 +1016,7 @@ func renderCoordinatorAssignmentActions(o domainipc.PreviewObjective, a domainip
 	if a.Result != "" {
 		coordinatorLine(a.Result, "notification-body")
 	}
+	renderCoordinatorArtifacts(o.ID, a.Target.Node, a.Attempt, a.Artifacts)
 	if a.Request != 0 {
 		coordinatorLine(a.Question, "notification-body")
 	}
@@ -852,7 +1033,7 @@ func renderCoordinatorAssignmentActions(o domainipc.PreviewObjective, a domainip
 	case "Working", "Queued":
 		button("Cancel attempt", "cancel")
 	case "Failed", "Interrupted", "Cancelled":
-		if a.Attempt < 3 {
+		if a.Attempt < 3 && coordinatorGoalCanRun(o.Goal) {
 			button("Retry attempt", "retry")
 		}
 	}

@@ -114,6 +114,24 @@ the left or the corresponding ship on the map to inspect that attempt,
 respond to an approval, stop work, or retry a failed attempt. Close Comms
 to restore the full fleet.
 
+The Map also tracks work by goal. Open a goal and its participating Node
+to inspect the report behind a handoff. In Comms, choose whether Home
+should finish on verified delivery or wait for your review, or let the
+agent choose when delegating. Return feedback or answer a blocked goal
+from that goal’s current report. Each response addresses a specific version.
+
+Ships can return one `Artifact: relative/path` line per file in the result.
+desktopd records up to three regular files inside the configured workspace.
+Text has a bounded excerpt and SHA-256 digest. Binary files have a digest.
+Choose **Open returned file** in the task Detail to read the full text or
+inspect a PNG or JPEG. Panel verifies the recorded digest against the original
+workspace before displaying the bytes. If the file changed or disappeared,
+the captured excerpt and digest remain available. The 4 MiB size limit
+and missing files appear as evidence limitations.
+The simulated review profile includes a repeatable example. Send
+“Draft the release announcement” with Docs and Ops available, follow the
+handoff on the Map, then answer the question about the release date.
+
 The profile stores visible messages, task results and opaque session
 references. Provider runtimes keep full transcripts and credentials.
 Availability in the selector describes local setup. It does not assert

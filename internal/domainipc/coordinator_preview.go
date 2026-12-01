@@ -7,6 +7,7 @@ const (
 	CoordinatorPreviewEnv     = "MOTHERSHIP_COORDINATOR_PREVIEW"
 	CoordinatorPreviewGet     = "coordinator-preview.get"
 	CoordinatorModelsGet      = "coordinator-preview.models"
+	CoordinatorArtifactGet    = "coordinator-preview.artifact"
 	CoordinatorPreviewCommand = "coordinator-preview.command"
 	CoordinatorPreviewEvent   = "coordinator-preview.changed"
 )
@@ -21,6 +22,9 @@ type PreviewTarget struct {
 }
 
 type PreviewQuery struct {
+	Attempt      int    `json:"attempt,omitempty"`
+	Goal         uint64 `json:"goal,omitempty"`
+	GoalsOnly    bool   `json:"goals_only,omitempty"`
 	Objective    uint64 `json:"objective,omitempty"`
 	Node         string `json:"node,omitempty"`
 	Conversation bool   `json:"conversation,omitempty"`
@@ -64,6 +68,7 @@ type PreviewProviderApproval struct {
 }
 
 type PreviewCommand struct {
+	Completion    string `json:"completion,omitempty"`
 	ResetSettings bool   `json:"reset_settings,omitempty"`
 	Provider      string `json:"provider,omitempty"`
 	Model         string `json:"model,omitempty"`
@@ -85,18 +90,41 @@ type PreviewReceipt struct {
 }
 
 type PreviewAssignment struct {
-	Provider string        `json:"provider,omitempty"`
-	Target   PreviewTarget `json:"target"`
-	Session  string        `json:"session"`
-	State    string        `json:"state"`
-	Attempt  int           `json:"attempt"`
-	Request  uint64        `json:"request,omitempty"`
-	Question string        `json:"question,omitempty"`
-	Result   string        `json:"result,omitempty"`
-	Guidance string        `json:"guidance,omitempty"`
+	Artifacts []PreviewArtifact `json:"artifacts,omitempty"`
+	Provider  string            `json:"provider,omitempty"`
+	Target    PreviewTarget     `json:"target"`
+	Session   string            `json:"session"`
+	State     string            `json:"state"`
+	Attempt   int               `json:"attempt"`
+	Request   uint64            `json:"request,omitempty"`
+	Question  string            `json:"question,omitempty"`
+	Result    string            `json:"result,omitempty"`
+	Guidance  string            `json:"guidance,omitempty"`
+}
+
+type PreviewArtifact struct {
+	Path    string `json:"path"`
+	Status  string `json:"status"`
+	Excerpt string `json:"excerpt,omitempty"`
+	Digest  string `json:"sha256,omitempty"`
+}
+
+type PreviewArtifactQuery struct {
+	Objective uint64 `json:"objective"`
+	Node      string `json:"node"`
+	Attempt   int    `json:"attempt"`
+	Path      string `json:"path"`
+	Digest    string `json:"sha256"`
+}
+
+type PreviewArtifactLocation struct {
+	Workspace string `json:"workspace"`
+	Path      string `json:"path"`
+	Digest    string `json:"sha256"`
 }
 
 type PreviewObjective struct {
+	Goal        uint64              `json:"goal,omitempty"`
 	ID          uint64              `json:"id"`
 	Text        string              `json:"text"`
 	Script      string              `json:"script"`
@@ -104,25 +132,49 @@ type PreviewObjective struct {
 	Assignments []PreviewAssignment `json:"assignments"`
 }
 
+// PreviewGoal groups the ship tasks that serve one operator request. Revision
+// identifies the exact state the operator reviewed. Cause identifies the
+// journal event behind the latest handoff.
+type PreviewGoal struct {
+	ID         uint64 `json:"id"`
+	Revision   uint64 `json:"revision"`
+	Text       string `json:"text"`
+	Completion string `json:"completion"`
+	State      string `json:"state"`
+	Evidence   string `json:"evidence,omitempty"`
+	Cause      uint64 `json:"cause,omitempty"`
+	From       string `json:"from,omitempty"`
+	To         string `json:"to,omitempty"`
+	FromHome   bool   `json:"from_home,omitempty"`
+	ToHome     bool   `json:"to_home,omitempty"`
+}
+
 type PreviewEvent struct {
-	Run       uint64                   `json:"run,omitempty"`
-	Provider  string                   `json:"provider,omitempty"`
-	Settings  *PreviewProviderSettings `json:"settings,omitempty"`
-	Session   string                   `json:"session,omitempty"`
-	Workspace string                   `json:"workspace,omitempty"`
-	Sequence  uint64                   `json:"sequence"`
-	Objective uint64                   `json:"objective"`
-	Kind      string                   `json:"kind"`
-	At        int64                    `json:"at"`
-	Source    string                   `json:"source"`
-	Node      string                   `json:"node,omitempty"`
-	Attempt   int                      `json:"attempt,omitempty"`
-	Text      string                   `json:"text,omitempty"`
-	Script    string                   `json:"script,omitempty"`
-	Targets   []PreviewTarget          `json:"targets,omitempty"`
-	Key       string                   `json:"key,omitempty"`
-	Prompt    string                   `json:"prompt,omitempty"`
-	Reply     string                   `json:"reply,omitempty"`
+	ToolVersion int                      `json:"tool_version,omitempty"`
+	Artifacts   []PreviewArtifact        `json:"artifacts,omitempty"`
+	Goal        uint64                   `json:"goal,omitempty"`
+	GoalText    string                   `json:"goal_text,omitempty"`
+	Completion  string                   `json:"completion,omitempty"`
+	Cause       uint64                   `json:"cause,omitempty"`
+	Check       string                   `json:"check,omitempty"`
+	Run         uint64                   `json:"run,omitempty"`
+	Provider    string                   `json:"provider,omitempty"`
+	Settings    *PreviewProviderSettings `json:"settings,omitempty"`
+	Session     string                   `json:"session,omitempty"`
+	Workspace   string                   `json:"workspace,omitempty"`
+	Sequence    uint64                   `json:"sequence"`
+	Objective   uint64                   `json:"objective"`
+	Kind        string                   `json:"kind"`
+	At          int64                    `json:"at"`
+	Source      string                   `json:"source"`
+	Node        string                   `json:"node,omitempty"`
+	Attempt     int                      `json:"attempt,omitempty"`
+	Text        string                   `json:"text,omitempty"`
+	Script      string                   `json:"script,omitempty"`
+	Targets     []PreviewTarget          `json:"targets,omitempty"`
+	Key         string                   `json:"key,omitempty"`
+	Prompt      string                   `json:"prompt,omitempty"`
+	Reply       string                   `json:"reply,omitempty"`
 }
 
 type PreviewMessage struct {
@@ -138,6 +190,10 @@ type PreviewMessage struct {
 }
 
 type PreviewView struct {
+	Goals      []PreviewGoal            `json:"goals,omitempty"`
+	Goal       *PreviewGoal             `json:"goal,omitempty"`
+	NextGoal   uint64                   `json:"next_goal,omitempty"`
+	NextMember uint64                   `json:"next_member,omitempty"`
 	Provider   string                   `json:"provider,omitempty"`
 	Providers  []PreviewProvider        `json:"providers,omitempty"`
 	Settings   PreviewProviderSettings  `json:"settings,omitempty"`

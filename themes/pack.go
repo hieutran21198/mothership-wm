@@ -3,7 +3,7 @@ package themes
 
 import (
 	"bytes"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -249,6 +249,11 @@ func Runtime() Pack {
 
 //go:embed panel-base.css
 var panelBase string
+
+// GTKWidgets supplies the shared controls when a pack imports them.
+//
+//go:embed gtk-widgets
+var GTKWidgets embed.FS
 
 func (p Pack) PaletteCSS() string {
 	var css strings.Builder
