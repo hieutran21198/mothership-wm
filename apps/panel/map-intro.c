@@ -3,6 +3,7 @@
 #include "../../internal/shellpaint/paint.h"
 #include "map-intro.h"
 #include "shell-paint.h"
+#include "shell-type.h"
 #include <math.h>
 
 static void solid(GtkSnapshot *snap,const GdkRGBA *color,double x,double y,double w,double h) {
@@ -61,19 +62,89 @@ static void frame_open(GtkSnapshot *snap,double x,double y,double w,double h,dou
 	}
 }
 
+// Engraved lettering on the plate: a light copy one pixel lower, then the ink.
+static double engrave(cairo_t *cr,const char *text,double x,double mid,double size,double spacing,
+		PangoWeight weight,double slant,double alpha) {
+	PangoLayout *layout=pango_cairo_create_layout(cr);
+	PangoFontDescription *font=shell_font_description(NULL,size,weight);
+	pango_layout_set_font_description(layout,font);
+	pango_font_description_free(font);
+	PangoAttrList *attrs=pango_attr_list_new();
+	pango_attr_list_insert(attrs,pango_attr_letter_spacing_new((int)(spacing*PANGO_SCALE)));
+	pango_layout_set_attributes(layout,attrs);
+	pango_attr_list_unref(attrs);
+	pango_layout_set_text(layout,text,-1);
+	int w,h;
+	pango_layout_get_pixel_size(layout,&w,&h);
+	cairo_save(cr);
+	// Shear about the text's own middle so slanted capitals stay on the bar's axis.
+	cairo_matrix_t shear;
+	cairo_matrix_init(&shear,1,0,-slant,1,slant*mid,0);
+	cairo_transform(cr,&shear);
+	cairo_set_source_rgba(cr,1,1,1,.6*alpha);
+	cairo_move_to(cr,x,mid-h*.5+1);
+	pango_cairo_show_layout(cr,layout);
+	shell_ink(cr,shell.metal_ink,alpha);
+	cairo_move_to(cr,x,mid-h*.5);
+	pango_cairo_show_layout(cr,layout);
+	cairo_restore(cr);
+	g_object_unref(layout);
+	return w;
+}
+
+// The machined map frame: one plate around the opening. Its bar carries the
+// scope label; the tray strip is seated in a pocket at its own corner.
+static void machined_frame(cairo_t *cr,struct map_frame_box box,struct map_frame_box open,
+		struct map_frame_bands bands,enum map_tray_corner tray) {
+	struct shell_point outer[8],inner[8];
+	shell_octagon(outer,box.x+.5,box.y+.5,box.width-1,box.height-1,MAP_FRAME_CUT);
+	shell_octagon(inner,open.x,open.y,open.width,open.height,MAP_FRAME_CUT);
+	shell_metal(cr,outer,8,inner,8,shell.metal,4,SHELL_SHADOW);
+	shell_inner_shadow(cr,inner,8,10,.22);
+	const struct map_frame_box seat=map_tray_box(box,tray);
+	const gboolean left=seat.width>0 && map_tray_left(tray),low=seat.width>0 && map_tray_bottom(tray);
+	if(seat.width>0) {
+		// The strip's own contour, mirrored to its corner in clockwise order.
+		const double w=seat.width,h=seat.height;
+		struct shell_point pocket[5]={{0,0},{w-8,0},{w,8},{w,h},{h,h}};
+		for(int i=0;i<5;i++) {
+			if(left) pocket[i].x=w-pocket[i].x;
+			if(low) pocket[i].y=h-pocket[i].y;
+			pocket[i].x+=seat.x;pocket[i].y+=seat.y;
+		}
+		if(left!=low) for(int i=0;i<2;i++) {
+			struct shell_point swap=pocket[i];pocket[i]=pocket[4-i];pocket[4-i]=swap;
+		}
+		cairo_save(cr);
+		shell_contour(cr,outer,8,2);
+		cairo_clip(cr);
+		shell_bevel(cr,pocket,5,-2.4,0,shell.metal,TRUE,.78,.55);
+		cairo_restore(cr);
+	}
+	// Fasteners at the bar ends, except under the tray.
+	const double top=box.y+bands.top*.5,foot=box.y+box.height-bands.bottom*.5;
+	for(int side=0;side<2;side++) for(int row=0;row<2;row++) {
+		if(seat.width>0 && (side==0)==left && (row==1)==low) continue;
+		const double band=row?bands.bottom:bands.top;
+		shell_fastener(cr,side?box.x+box.width-24:box.x+24,row?foot:top,band>=32?4.8:3.6,TRUE);
+	}
+	if(box.width<520) return;
+	double x=box.x+(shell.fasteners?52:28);
+	if(seat.width>0 && left && !low) x=seat.x+seat.width+seat.height+18;
+	x+=engrave(cr,"MOTHERSHIP",x,top,16,3.4,PANGO_WEIGHT_SEMIBOLD,.2,1)+12;
+	x+=engrave(cr,"/",x,top,14,0,PANGO_WEIGHT_MEDIUM,0,.7)+14;
+	engrave(cr,"HOME",x,top+.5,11,3,PANGO_WEIGHT_SEMIBOLD,0,1);
+}
+
 static void steady_frame_piece(GtkSnapshot *s,graphene_rect_t frame,graphene_rect_t bounds,
 		const GdkRGBA *border,enum map_tray_corner tray) {
 	if (bounds.size.width<=0 || bounds.size.height<=0) return;
 	cairo_t *cr=gtk_snapshot_append_cairo(s,&bounds);
-	if(shell.machined) {
-  cairo_save(cr);
-  map_frame_outline_tray(cr,frame.origin.x,frame.origin.y,frame.size.width,frame.size.height,0,tray);
-  cairo_clip(cr);
-  cairo_translate(cr,frame.origin.x,frame.origin.y);
-  shell_frame_material(cr,frame.size.width,frame.size.height,4,4,4);
-  cairo_restore(cr);
- }
- map_frame_strokes_tray(cr,frame.origin.x,frame.origin.y,frame.size.width,frame.size.height,border,tray);
+	const struct map_frame_box box={frame.origin.x,frame.origin.y,frame.size.width,frame.size.height};
+	const struct map_frame_bands bands=map_frame_bands(shell.machined,tray);
+	const struct map_frame_box open=map_frame_opening(box,bands);
+	if(open.width<box.width) machined_frame(cr,box,open,bands,tray);
+	else map_frame_strokes_tray(cr,frame.origin.x,frame.origin.y,frame.size.width,frame.size.height,border,tray);
 	cairo_destroy(cr);
 }
 void map_frame_snapshot(GtkSnapshot *snap,graphene_rect_t frame,const GdkRGBA *border,enum map_tray_corner tray) {
@@ -81,6 +152,18 @@ void map_frame_snapshot(GtkSnapshot *snap,graphene_rect_t frame,const GdkRGBA *b
 	double t=frame.origin.y,b=t+frame.size.height;
 	// Disjoint integer-aligned boxes; no full-view Cairo raster target.
 	double xl=l+16,xr=r-16,yt=t+16,yb=b-16;
+	const struct map_frame_box box={l,t,frame.size.width,frame.size.height};
+	const struct map_frame_bands bands=map_frame_bands(shell.machined,tray);
+	if(map_frame_opening(box,bands).width<box.width) {
+		// Four disjoint pieces around the opening. Each reaches past the plate for
+		// its contact shadow and into the opening for the wall's shadow.
+		const double out=8,in=10,top=bands.top+in,foot=bands.bottom+in,side=bands.side+in;
+		steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(l-out,t-out,frame.size.width+2*out,top+out),border,tray);
+		steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(l-out,b-foot,frame.size.width+2*out,foot+out),border,tray);
+		steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(l-out,t+top,side+out,b-t-top-foot),border,tray);
+		steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(r-side,t+top,side+out,b-t-top-foot),border,tray);
+		return;
+	}
 	if(tray==MAP_TRAY_HIDDEN) {
 		steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(xl,t-2,xr-xl,9),border,tray);
 		steady_frame_piece(snap,frame,GRAPHENE_RECT_INIT(xl,b-7,xr-xl,9),border,tray);
@@ -122,7 +205,7 @@ struct map_radar_sample map_radar_sample_at(graphene_rect_t frame,gint64 elapsed
 }
 
 GdkRGBA map_radar_lock_color(gint64 elapsed,const GdkRGBA *border) {
-	return (GdkRGBA){.47,.86,.95,.32*MIN(1,border->alpha/.62)*MAX(0,1-elapsed/100000.)};
+	return shell_rgba(shell.focus,.32*MIN(1,border->alpha/.62)*MAX(0,1-elapsed/100000.));
 }
 
 static void band(GtkSnapshot *snap,double x,double y,double r,double b,double tail,double head) {

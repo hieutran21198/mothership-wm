@@ -12,7 +12,7 @@ Install Mothership Analog and its opt-in Framed variant from the repository root
 task theme:install
 ```
 
-Run the task in the panel-native profile. It prints the registered GTK name. The [pack guide](../README.md) covers validation, shell selection and the Atlas pack.
+The task prints the registered GTK name. The [pack guide](../README.md) covers validation, shell selection and the Atlas pack.
 
 ## Apply as the user GTK4 default
 

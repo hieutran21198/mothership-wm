@@ -2,6 +2,12 @@
 
 #include <math.h>
 #include "map-void.h"
+#include "../../internal/shellpaint/paint.h"
+
+// Void crimson is the pack's danger role, lit toward white and shaded toward
+// black.
+static unsigned lit(double t) {return shell_mix(shell.danger,SHELL_WHITE,t);}
+static unsigned shade(double t) {return shell_mix(shell.danger,SHELL_BLACK,t);}
 
 static void ellipse(cairo_t *cr,double rx,double ry) {
 	cairo_save(cr);
@@ -15,10 +21,10 @@ static void halo(cairo_t *cr,bool armed) {
 	cairo_save(cr);
 	cairo_scale(cr,62,43);
 	cairo_pattern_t *glow=cairo_pattern_create_radial(0,0,0,0,0,1);
-	cairo_pattern_add_color_stop_rgba(glow,.42,1,.10,.25,0);
-	cairo_pattern_add_color_stop_rgba(glow,.58,1,.17,.32,armed?.34:.23);
-	cairo_pattern_add_color_stop_rgba(glow,.78,.66,.14,.42,armed?.22:.14);
-	cairo_pattern_add_color_stop_rgba(glow,1,.44,.11,.52,0);
+	shell_stop(glow,.42,shell.danger,0);
+	shell_stop(glow,.58,shell.danger,armed?.34:.23);
+	shell_stop(glow,.78,shade(.34),armed?.22:.14);
+	shell_stop(glow,1,shade(.56),0);
 	cairo_set_source(cr,glow);
 	cairo_arc(cr,0,0,1,0,2*M_PI);
 	cairo_fill(cr);
@@ -39,7 +45,7 @@ static void lens(cairo_t *cr,cairo_pattern_t *stream,bool near,bool armed) {
 		cairo_curve_to(cr,18,-33,42,-24,44,-11);
 	}
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
-	cairo_set_source_rgba(cr,.97,.14,.34,armed?.19:.12);
+	shell_ink(cr,shell.danger,armed?.19:.12);
 	cairo_set_line_width(cr,near?5:4);
 	cairo_stroke_preserve(cr);
 	cairo_set_source(cr,stream);
@@ -55,7 +61,7 @@ static void particles(cairo_t *cr,double orbit,bool armed) {
 	cairo_rotate(cr,-M_PI/12);
 	for(unsigned i=0;i<sizeof angle/sizeof *angle;i++) {
 		double a=orbit+angle[i];
-		cairo_set_source_rgba(cr,1,.38+(i%3)*.17,.54,armed?.88:.62);
+		shell_ink(cr,lit(.3+(i%3)*.12),armed?.88:.62);
 		cairo_new_sub_path(cr);
 		cairo_arc(cr,radii[i]*cos(a),.49*radii[i]*sin(a),i%3==0?1.4:.85,0,2*M_PI);
 		cairo_fill(cr);
@@ -66,17 +72,17 @@ static void particles(cairo_t *cr,double orbit,bool armed) {
 void map_void_paint(cairo_t *cr,double orbit,bool bright,bool warning) {
 	halo(cr,bright);
 	cairo_pattern_t *stream=cairo_pattern_create_linear(-56,21,56,-21);
-	cairo_pattern_add_color_stop_rgba(stream,0,.43,.18,.53,.13);
-	cairo_pattern_add_color_stop_rgba(stream,.27,.78,.19,.47,.74);
-	cairo_pattern_add_color_stop_rgb(stream,.55,1,.22,.35);
-	cairo_pattern_add_color_stop_rgb(stream,.77,1,.72,.69);
-	cairo_pattern_add_color_stop_rgba(stream,1,1,.23,.38,.08);
+	shell_stop(stream,0,shade(.5),.13);
+	shell_stop(stream,.27,shade(.2),.74);
+	shell_stop(stream,.55,shell.danger,1);
+	shell_stop(stream,.77,lit(.63),1);
+	shell_stop(stream,1,shell.danger,.08);
 	lens(cr,stream,false,bright);
 
 	ellipse(cr,MAP_VOID_RADIUS_X,MAP_VOID_RADIUS_Y);
-	cairo_set_source_rgb(cr,.003,.001,.017);
+	shell_ink(cr,SHELL_BLACK,1);
 	cairo_fill_preserve(cr);
-	cairo_set_source_rgb(cr,bright?1:.89,bright?.53:.33,bright?.61:.43);
+	shell_ink(cr,bright?lit(.42):shell_mix(lit(.2),SHELL_BLACK,.1),1);
 	cairo_set_line_width(cr,bright?1.75:1.25);
 	cairo_stroke(cr);
 
@@ -84,7 +90,7 @@ void map_void_paint(cairo_t *cr,double orbit,bool bright,bool warning) {
 	cairo_pattern_destroy(stream);
 	particles(cr,orbit,bright);
 	if(!warning) return;
-	cairo_set_source_rgba(cr,1,.48,.57,.92);
+	shell_ink(cr,lit(.35),.92);
 	cairo_set_line_width(cr,1.2);
 	for(int side=-1;side<=1;side+=2) {
 		for(int edge=-1;edge<=1;edge+=2) {

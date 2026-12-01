@@ -3,33 +3,58 @@
 #include <assert.h>
 #include <stdio.h>
 
-static uint32_t sample(struct chrome_pixels *strip, int x, int y) {
+static uint32_t sample(struct chrome_pixels *strip, double x, double y, double scale) {
  cairo_surface_t *s=strip->image;
- unsigned char *row=cairo_image_surface_get_data(s)+y*cairo_image_surface_get_stride(s);
- return ((uint32_t *)row)[x];
+ unsigned char *row=cairo_image_surface_get_data(s)+(int)(y*scale)*cairo_image_surface_get_stride(s);
+ return ((uint32_t *)row)[(int)(x*scale)];
+}
+
+static unsigned alpha_at(struct chrome_pixels *strip, double x, double y, double scale, int mirror) {
+ cairo_surface_t *s=strip->image;
+ int column=(int)(x*scale);
+ if(mirror) column=cairo_image_surface_get_width(s)-1-column;
+ unsigned char *row=cairo_image_surface_get_data(s)+(int)(y*scale)*cairo_image_surface_get_stride(s);
+ return ((uint32_t *)row)[column]>>24;
+}
+
+static double tone(uint32_t pixel) {
+ return (((pixel>>16)&255)*.2126+((pixel>>8)&255)*.7152+(pixel&255)*.0722)/255.;
 }
 
 int main(int argc, char **argv) {
  if(argc!=5) return 2;
- shell.machined=true;
+ shell=(struct shell_palette){.machined=true,.fasteners=true,.grain=true,
+  .metal=0xded2b9,.metal_ink=0x28291f,.glass=0x23261c,.text=0xf5e3bb,.edge=0xa49a81,
+  .header_ink=0xf2f3e8,.active_ink=0x242b25,.focus=0x99dbd4,.focus_metal=0x2c7a76,
+  .accent=0xffc766,.primary=0xb4480f}; // theme-lint: allow test palette
  shell.active_header=strtoul(argv[1],NULL,16);
  shell.header=strtoul(argv[2],NULL,16);
  shell.member_edge=strtoul(argv[3],NULL,16);
  shell.well=strtoul(argv[4],NULL,16);
  shell_fonts("Sans","Sans");
- shell_load_materials("themes/atlas/assets/frame.png","themes/atlas/assets/key.png");
- assert(shell.header!=shell.active_header && shell.member_edge!=shell.well);
+ assert(tone(shell.active_header)>tone(shell.header) && shell.member_edge!=shell.well);
+ const uint32_t mark=0xff000000u|shell.focus_metal;
  for(int focused=0;focused<2;focused++) {
   for(int scale=1;scale<=2;scale++) {
    struct window_chrome c={.w=scale==1?360:1440,.h=720,.scale=scale,
     .small_actions=true,.focused=focused,.title="Atlas",.hints="Win+Q Close"};
-   struct wlr_box top={0,0,c.w,WINDOW_CHROME_TOP};
+   struct wlr_box top={0,0,c.w,WINDOW_CONTENT_TOP};
    struct chrome_pixels *strip=draw_strip(&c,top,TOP);
    assert(strip);
-   uint32_t expected=focused?shell.active_header:shell.header;
-   assert(sample(strip,c.w/2*scale,20*scale)==(0xff000000u|expected));
+   // The focused frame is the lit title metal; an unfocused one is the dark header.
+   double title=tone(sample(strip,c.w/2,20,scale));
+   assert(focused?title>.6:title<.45);
+   // One centered dash run inlaid on the edge marks focus. Gaps show the metal.
+   assert((sample(strip,c.w/2,3.4,scale)==mark)==(focused!=0));
+   assert(sample(strip,c.w/2-6,3.4,scale)!=mark);
+   // The member cut is drawn, not scaled: equal runs on both axes at every
+   // output scale, mirrored on both top corners.
+   for(int side=0;side<2;side++) {
+    assert(alpha_at(strip,1,3,scale,side)==0 && alpha_at(strip,3,1,scale,side)==0);
+    assert(alpha_at(strip,4.5,5.5,scale,side)==255 && alpha_at(strip,5.5,4.5,scale,side)==255);
+   }
    wlr_buffer_drop(&strip->buffer);
   }
  }
- puts("Verified native active and inactive member headers at 1x and 2x.");
+ puts("Verified drawn active and inactive member frames, focus inlay and 45-degree cuts at 1x and 2x.");
 }

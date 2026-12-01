@@ -8,6 +8,11 @@
 GtkWindow *paint_only_layer(const char *name, const char *title,
 	GtkDrawingAreaDrawFunc draw, GtkWidget **canvas);
 
+// A pack palette role (0xRRGGBB, internal/shellpaint/paint.h) as a GdkRGBA.
+static inline GdkRGBA shell_rgba(unsigned rgb,double alpha) {
+	return (GdkRGBA){((rgb>>16)&255)/255.f,((rgb>>8)&255)/255.f,(rgb&255)/255.f,alpha};
+}
+
 // Grow toward the outside so the interior painted edge and content clearance
 // remain unchanged on straight segments and on the 45-degree corners.
 #define MAP_PERIMETER_WIDTH 1.5
@@ -27,9 +32,24 @@ static inline double map_frame_content_inset(double inset) {
 }
 
 static inline GdkRGBA map_frame_inner_color(const GdkRGBA *outer) {
-	// The default steel #7895A5 gives #263F4C; carry custom RGB and alpha.
+	// The default steel gives a dark slate; carry custom RGB and alpha.
 	return (GdkRGBA){outer->red*(38./120.),outer->green*(63./149.),
 		outer->blue*(76./165.),outer->alpha};
+}
+
+// The machined finish frames the map with a plate: a bar on the tray's side that
+// carries the scope label and the tray, a narrower opposite bar and sides.
+// Map content, clips and overlays live in the plate's opening.
+struct map_frame_bands { double top,side,bottom; };
+static inline struct map_frame_bands map_frame_bands(gboolean machined,enum map_tray_corner tray) {
+	if(!machined) return (struct map_frame_bands){0,0,0};
+	gboolean low=tray!=MAP_TRAY_HIDDEN && map_tray_bottom(tray);
+	return (struct map_frame_bands){MAP_TRAY_DEPTH,18,low?MAP_TRAY_DEPTH:20};
+}
+// A frame too small for its bands keeps the plain outline and its whole box.
+static inline struct map_frame_box map_frame_opening(struct map_frame_box f,struct map_frame_bands b) {
+	if(f.width<2*b.side+160 || f.height<b.top+b.bottom+120) return f;
+	return (struct map_frame_box){f.x+b.side,f.y+b.top,f.width-2*b.side,f.height-b.top-b.bottom};
 }
 
 struct map_wallpaper_fit {double x, y, width, height;};

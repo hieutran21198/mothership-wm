@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+if command -v go >/dev/null && pkg-config --exists gtk4 2>/dev/null; then
+    exec env CGO_ENABLED=1 go run -tags gtk ./cmd/mothership-theme "$@"
+fi
+
+exec devenv shell --offline --profile panel-native -- env CGO_ENABLED=1 go run -tags gtk ./cmd/mothership-theme "$@"

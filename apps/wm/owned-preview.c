@@ -1,6 +1,7 @@
 //go:build linux && cgo && wlroots
 
 #include "owned-preview.h"
+#include "../../internal/shellpaint/paint.h"
 #include <math.h>
 #include <wlr/render/drm_syncobj.h>
 #include <wlr/render/pass.h>
@@ -65,7 +66,7 @@ struct wlr_buffer *owned_preview_update(struct owned_preview *p, struct wlr_outp
 		// A backend can reject a draw (its API is void). Never present
 		// old pixels from a previously leased swapchain target.
 		wlr_render_pass_add_rect(pass,&(struct wlr_render_rect_options){
-			.box={0,0,w,h},.color={.04,.06,.08,1},.blend_mode=WLR_RENDER_BLEND_MODE_NONE,
+			.box={0,0,w,h},.color=SHELL_RGBA_F(shell.well,1),.blend_mode=WLR_RENDER_BLEND_MODE_NONE,
 		});
 		wlr_render_pass_add_texture(pass,&(struct wlr_render_texture_options){
 			.texture=texture,.src_box=source,.dst_box={0,0,w,h},

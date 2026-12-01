@@ -29,6 +29,7 @@ gboolean coordinator_preview_hide(void);
 gboolean coordinator_preview_composing(void);
 
 void coordinator_preview_begin(const char *scope, gboolean home, gboolean follow_thread);
+void coordinator_preview_message(const char *sender,const char *time,const char *text,const char *style);
 void coordinator_preview_line(const char *text, const char *style);
 void coordinator_preview_composer(const char *mode);
 void coordinator_preview_clear_entry(const char *submitted);

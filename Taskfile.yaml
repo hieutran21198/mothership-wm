@@ -185,34 +185,39 @@ tasks:
     env:
       PACK_DIR: '{{.PACK | default "themes/classic"}}'
     cmds:
-      - go run -tags gtk ./cmd/mothership-theme validate "$PACK_DIR"
+      - sh scripts/mothership-theme-task validate "$PACK_DIR"
 
   theme:install:
     desc: Install a validated pack and both GTK4 decoration variants
     env:
       PACK_DIR: '{{.PACK | default "themes/classic"}}'
     cmds:
-      - go run -tags gtk ./cmd/mothership-theme install "$PACK_DIR"
+      - sh scripts/mothership-theme-task install "$PACK_DIR"
 
   theme:select:
     desc: Select the shell pack for the next Panel and WM startup
     env:
       PACK_DIR: '{{.PACK | default "themes/classic"}}'
     cmds:
-      - go run -tags gtk ./cmd/mothership-theme select "$PACK_DIR"
+      - sh scripts/mothership-theme-task select "$PACK_DIR"
 
   theme:apply:
     desc: Select both the shell pack and its GTK4 application theme
     env:
       PACK_DIR: '{{.PACK | default "themes/classic"}}'
     cmds:
-      - go run -tags gtk ./cmd/mothership-theme apply "$PACK_DIR"
+      - sh scripts/mothership-theme-task apply "$PACK_DIR"
 
   theme:test:
     desc: Test pack validation, installation, selection and GTK4 rendering in temporary XDG directories
     cmds:
       - go test -tags gtk ./cmd/mothership-theme ./themes
       - sh themes/tests/test.sh
+
+  theme:lint:
+    desc: Report color literals in native shell paint code, which must use the pack palette
+    cmds:
+      - sh scripts/mothership-theme-lint
 
   mothership:run:
     env:

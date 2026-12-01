@@ -5,13 +5,13 @@ package shellpaint
 
 /*
 #cgo pkg-config: cairo glib-2.0
+#cgo LDFLAGS: -lm
 #include "paint.h"
 #include <stdlib.h>
 */
 import "C"
 import (
 	"mothership-wm/themes"
-	"path/filepath"
 	"strconv"
 	"unsafe"
 )
@@ -28,15 +28,6 @@ func Apply(p themes.Pack) {
 		}
 		return C.uint(v)
 	}
-	C.shell = C.struct_shell_palette{metal: rgb("metal"), metal_ink: rgb("metal_ink"), well: rgb("well"), glass: rgb("glass"), text: rgb("text"), edge: rgb("edge"), member_edge: rgb("member_edge"), header: rgb("header"), header_ink: rgb("header_ink"), active_header: rgb("active_header"), active_ink: rgb("active_ink"), focus: rgb("focus"), accent: rgb("accent"), machined: C.bool(p.Shell.Finish == "machined")}
-	asset := func(name string) *C.char {
-		if p.Dir == "" {
-			return nil
-		}
-		return C.CString(filepath.Join(p.Dir, "assets", name))
-	}
-	frame, key := asset("frame.png"), asset("key.png")
-	defer C.free(unsafe.Pointer(frame))
-	defer C.free(unsafe.Pointer(key))
-	C.shell_load_materials(frame, key)
+	on := func(option *bool) C.bool { return C.bool(option == nil || *option) }
+	C.shell = C.struct_shell_palette{metal: rgb("metal"), metal_ink: rgb("metal_ink"), well: rgb("well"), glass: rgb("glass"), text: rgb("text"), edge: rgb("edge"), member_edge: rgb("member_edge"), header: rgb("header"), header_ink: rgb("header_ink"), active_header: rgb("active_header"), active_ink: rgb("active_ink"), focus: rgb("focus"), accent: rgb("accent"), primary: rgb("primary"), focus_metal: rgb("focus_metal"), ok: rgb("ok"), warn: rgb("warn"), danger: rgb("danger"), link: rgb("link"), machined: C.bool(p.Shell.Finish == "machined"), fasteners: on(p.Shell.Fasteners), grain: on(p.Shell.Grain)}
 }

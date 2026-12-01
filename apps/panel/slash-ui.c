@@ -375,7 +375,7 @@ static void glyph(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
 	(void)area;
 	enum slash_kind kind=GPOINTER_TO_INT(data);
 	cairo_translate(cr,w*.5,h*.5);
-	cairo_set_source_rgb(cr,.65,.86,.92);
+	shell_ink(cr,shell_mix(shell.focus,shell.text,.4),1);
 	cairo_set_line_width(cr,1.45);
 	cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);

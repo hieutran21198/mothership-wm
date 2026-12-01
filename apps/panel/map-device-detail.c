@@ -2,7 +2,9 @@
 
 #include "map-device-detail.h"
 #include "analog-button.h"
+#include "shell-paint.h"
 #include "shell-type.h"
+#include "../../internal/shellpaint/paint.h"
 #include "systems-board.h"
 
 #include <math.h>
@@ -122,8 +124,8 @@ static void contour(cairo_t *cr,struct profile_rect r) {
 	cairo_line_to(cr,x+w-c,y+h);cairo_line_to(cr,x+c,y+h);
 	cairo_line_to(cr,x,y+h-c);cairo_line_to(cr,x,y+c);
 	cairo_close_path(cr);
-	ink(cr,0x101f2c);cairo_fill_preserve(cr);
-	ink(cr,0x628495);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	ink(cr,shell.glass);cairo_fill_preserve(cr);
+	ink(cr,shell_mix(shell.edge,shell.glass,.15));cairo_set_line_width(cr,1);cairo_stroke(cr);
 }
 
 static int label(cairo_t *cr,const char *text,double x,double y,int width,int size,
@@ -155,7 +157,7 @@ static const char *kind(const char *icon) {
 static void action(cairo_t *cr,struct profile_rect r,const char *title,unsigned color,GtkStateFlags flags) {
 	analog_button_paint(cr,r.x,r.y,r.w,r.h,flags);
 	label(cr,title,r.x,r.y+9,r.w,14,FALSE,1,PANGO_ALIGN_CENTER,
-		flags&GTK_STATE_FLAG_INSENSITIVE?0x728693:color);
+		flags&GTK_STATE_FLAG_INSENSITIVE?shell_mix(shell.header_ink,shell.glass,.45):color);
 }
 
 static GtkStateFlags button_state(enum device_control control,enum device_control focused,enum device_control pressed) {
@@ -173,35 +175,36 @@ void device_detail_snapshot(GtkSnapshot *snap,const struct device_detail_layout 
 	cairo_t *cr=card_surface(snap,r);
 	contour(cr,r);
 	double x=r.x+PAD,y=r.y+13;
-	int name_h=label(cr,d->name,x,y,r.w-PAD-46,18,TRUE,2,PANGO_ALIGN_LEFT,0xdceef5);
-	label(cr,kind(d->icon),x,y+name_h+2,r.w-2*PAD,13,FALSE,1,PANGO_ALIGN_LEFT,0x9fb5c5);
+	int name_h=label(cr,d->name,x,y,r.w-PAD-46,18,TRUE,2,PANGO_ALIGN_LEFT,shell.text);
+	label(cr,kind(d->icon),x,y+name_h+2,r.w-2*PAD,13,FALSE,1,PANGO_ALIGN_LEFT,shell_mix(shell.header_ink,shell.glass,.2));
 	const char *status=d->busy?d->status:d->connected?"Connected":"Not connected";
-	label(cr,status,x,r.y+77,r.w-2*PAD,14,FALSE,1,PANGO_ALIGN_LEFT,d->connected && !d->busy?0x9ce5ea:0xa8bfcc);
+	label(cr,status,x,r.y+77,r.w-2*PAD,14,FALSE,1,PANGO_ALIGN_LEFT,d->connected && !d->busy?shell_mix(shell.focus,shell.text,.25):shell_mix(shell.header_ink,shell.glass,.12));
 	if(d->battery>=0) {
 		g_autofree char *battery=g_strdup_printf("Battery %d%%",d->battery);
-		label(cr,battery,x,r.y+77,r.w-2*PAD,14,FALSE,1,PANGO_ALIGN_RIGHT,d->battery<=20?0xf2c14e:0xb6cfdb);
+		label(cr,battery,x,r.y+77,r.w-2*PAD,14,FALSE,1,PANGO_ALIGN_RIGHT,d->battery<=20?shell.warn:shell.header_ink);
 	}
-	if(d->error) label(cr,d->error,x,r.y+137,r.w-2*PAD,13,FALSE,2,PANGO_ALIGN_LEFT,0xf2c14e);
+	if(d->error) label(cr,d->error,x,r.y+137,r.w-2*PAD,13,FALSE,2,PANGO_ALIGN_LEFT,shell.warn);
 	GtkStateFlags off=d->busy?GTK_STATE_FLAG_INSENSITIVE:0;
-	action(cr,layout->controls[DEVICE_CLOSE],"×",0xdceef5,button_state(DEVICE_CLOSE,focused,pressed));
-	action(cr,layout->controls[DEVICE_CONNECTION],d->connected?"Disconnect":"Connect",0xb0fbff,
+	action(cr,layout->controls[DEVICE_CLOSE],"×",shell.text,button_state(DEVICE_CLOSE,focused,pressed));
+	action(cr,layout->controls[DEVICE_CONNECTION],d->connected?"Disconnect":"Connect",shell_mix(shell.focus,shell.text,.5),
 		button_state(DEVICE_CONNECTION,focused,pressed)|GTK_STATE_FLAG_CHECKED|off);
-	action(cr,layout->controls[DEVICE_FORGET],"Forget…",0xf1cb86,button_state(DEVICE_FORGET,focused,pressed)|off);
+	action(cr,layout->controls[DEVICE_FORGET],"Forget…",shell_mix(shell.warn,shell.text,.2),button_state(DEVICE_FORGET,focused,pressed)|off);
 	cairo_destroy(cr);
 
 	r=layout->confirmation;
 	if(r.w<=0) return;
 	struct profile_rect shade=layout->scrim;
-	gtk_snapshot_append_color(snap,&(GdkRGBA){.012,.043,.063,.55},
+	const GdkRGBA dim=shell_rgba(shell.well,.55);
+	gtk_snapshot_append_color(snap,&dim,
 		&GRAPHENE_RECT_INIT(shade.x,shade.y,shade.w,shade.h));
 	cr=card_surface(snap,r);
 	contour(cr,r);
 	g_autofree char *question=g_strdup_printf("Forget %s?",d->name);
-	int title_h=label(cr,question,r.x+PAD,r.y+14,r.w-2*PAD,18,TRUE,2,PANGO_ALIGN_LEFT,0xdceef5);
+	int title_h=label(cr,question,r.x+PAD,r.y+14,r.w-2*PAD,18,TRUE,2,PANGO_ALIGN_LEFT,shell.text);
 	label(cr,"You’ll need to pair this device again before you can connect.",
-		r.x+PAD,r.y+18+title_h,r.w-2*PAD,13,FALSE,2,PANGO_ALIGN_LEFT,0x9fb5c5);
-	action(cr,layout->controls[DEVICE_CANCEL],"Cancel",0xdceef5,button_state(DEVICE_CANCEL,focused,pressed));
-	action(cr,layout->controls[DEVICE_REMOVE],"Forget device",0xf1cb86,button_state(DEVICE_REMOVE,focused,pressed)|off);
+		r.x+PAD,r.y+18+title_h,r.w-2*PAD,13,FALSE,2,PANGO_ALIGN_LEFT,shell_mix(shell.header_ink,shell.glass,.2));
+	action(cr,layout->controls[DEVICE_CANCEL],"Cancel",shell.text,button_state(DEVICE_CANCEL,focused,pressed));
+	action(cr,layout->controls[DEVICE_REMOVE],"Forget device",shell_mix(shell.warn,shell.text,.2),button_state(DEVICE_REMOVE,focused,pressed)|off);
 	cairo_destroy(cr);
 }
 
@@ -214,6 +217,6 @@ void device_detail_focus(GtkSnapshot *snap,struct map_devices_rect box) {
 		cairo_move_to(cr,x+xx*w+sx*6,y+yy*h);
 		cairo_line_to(cr,x+xx*w,y+yy*h+sy*6);
 	}
-	ink(cr,0x8fd9e3);cairo_set_line_width(cr,1.2);cairo_stroke(cr);
+	ink(cr,shell.focus);cairo_set_line_width(cr,1.2);cairo_stroke(cr);
 	cairo_destroy(cr);
 }

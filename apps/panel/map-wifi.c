@@ -3,7 +3,9 @@
 #include "map-fleet.h"
 #include "map-wifi.h"
 #include "map-tag.h"
+#include "shell-paint.h"
 #include "shell-type.h"
+#include "../../internal/shellpaint/paint.h"
 #include "systems-wifi.h"
 #include <math.h>
 #include <string.h>
@@ -676,11 +678,13 @@ guint map_wifi_rings(const struct map_wifi_scene *ws,gboolean motion,struct map_
 }
 
 /* ---- paint ---- */
-// Wi-Fi green: main, bright and dim. Warnings stay amber.
-#define WC 0x73e09e
-#define WB 0xccfcde
-#define WZ 0x4dc785
-#define AMBER 0xf7b057
+// Wi-Fi green is the pack's ok role: main, bright, dim and a pale ink.
+// Warnings stay amber.
+#define WC shell.ok
+#define WB shell_mix(shell.ok,SHELL_WHITE,.65)
+#define WZ shell_mix(shell.ok,shell.well,.2)
+#define WP shell_mix(shell.ok,SHELL_WHITE,.55)
+#define AMBER shell.accent
 static void rgba(cairo_t *cr,unsigned rgb,double a) {
 	cairo_set_source_rgba(cr,(rgb>>16&255)/255.,(rgb>>8&255)/255.,(rgb&255)/255.,a);
 }
@@ -738,10 +742,10 @@ static void draw_ruler(cairo_t *cr,const struct map_wifi_scene *ws) {
 		double x0=R.x+R.width*bands[b].f0,x1=R.x+R.width*bands[b].f1;
 		cairo_move_to(cr,x0,y+.5);cairo_line_to(cr,x1,y+.5);
 		for(int i=0;i<=12;i++) {double x=round(x0+(x1-x0)*i/12)+.5;cairo_move_to(cr,x,y);cairo_line_to(cr,x,y+3);}
-		cairo_set_source_rgba(cr,120/255.,149/255.,165/255.,.6);cairo_stroke(cr);
+		shell_ink(cr,shell.edge,.6);cairo_stroke(cr);
 		int w,h;
 		PangoLayout *l=text_layout(cr,font_small,bands[b].label,&w,&h);
-		cairo_set_source_rgba(cr,160/255.,190/255.,200/255.,.75);
+		shell_ink(cr,shell_mix(shell.header_ink,shell.edge,.45),.75);
 		cairo_move_to(cr,x0,y+5);pango_cairo_show_layout(cr,l);
 		g_object_unref(l);
 	}
@@ -793,8 +797,8 @@ static void draw_link(cairo_t *cr,const struct net *n,const struct map_devices_s
 		// The head runs toward Mothership with a short tail behind it.
 		double hx=L.ax+L.ux*L.len*from,hy=L.ay+L.uy*L.len*from,tail=MIN(12,L.len*.4);
 		cairo_pattern_t *g=cairo_pattern_create_linear(hx+L.ux*tail,hy+L.uy*tail,hx,hy);
-		cairo_pattern_add_color_stop_rgba(g,0,.80,.99,.87,0);
-		cairo_pattern_add_color_stop_rgba(g,1,.80,.99,.87,.95*n->shown);
+		shell_stop(g,0,WB,0);
+		shell_stop(g,1,WB,.95*n->shown);
 		cairo_move_to(cr,hx+L.ux*tail,hy+L.uy*tail);cairo_line_to(cr,hx,hy);
 		cairo_set_source(cr,g);cairo_set_line_width(cr,1.6);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_stroke(cr);
 		cairo_pattern_destroy(g);
@@ -853,7 +857,7 @@ static void draw_sat(cairo_t *cr,const struct net *n,const struct map_devices_sc
 	rgba(cr,WB,.9);cairo_set_line_width(cr,1.2);
 	cairo_move_to(cr,-7,0);cairo_line_to(cr,-2.5,0);cairo_move_to(cr,2.5,0);cairo_line_to(cr,7,0);cairo_stroke(cr);
 	cairo_rectangle(cr,-2.2,-2.2,4.4,4.4);
-	cairo_set_source_rgb(cr,0x0b/255.,0x1c/255.,0x24/255.);cairo_fill_preserve(cr);
+	shell_ink(cr,shell_mix(shell.well,shell.glass,.5),1);cairo_fill_preserve(cr);
 	rgba(cr,WB,.9);cairo_stroke(cr);
 	double blink=motion?(sin(clock_s*2*G_PI/.5)>.6?1:.3):1;
 	cairo_new_sub_path(cr);cairo_arc(cr,0,-4,1.1,0,2*G_PI);
@@ -884,7 +888,7 @@ static void draw_relay(cairo_t *cr,const struct net *n,double x,double y,double 
 		rgba(cr,age<.25?WB:WZ,a);cairo_set_line_width(cr,MAX(.7,(.8+1.8*wk)*(1-age)));cairo_stroke(cr);
 	}
 	diamond(cr,x,y,r);
-	cairo_set_source_rgba(cr,8/255.,22/255.,30/255.,.95);cairo_fill_preserve(cr);
+	shell_ink(cr,shell.well,.95);cairo_fill_preserve(cr);
 	double blink=n->phase==P_GROW && motion?.45+.45*sin(clock_s*2*G_PI/.6):1;
 	if(n->flash>.05) rgba(cr,WB,.6+.4*n->flash);
 	else mix(cr,WC,AMBER,off,.95*blink);
@@ -899,7 +903,7 @@ static void draw_relay(cairo_t *cr,const struct net *n,double x,double y,double 
 // The lock lead: 9 px wide, its body on the text's middle.
 static void lock_glyph(cairo_t *cr,double x,double cy,gboolean lit) {
 	if(lit) rgba(cr,WB,1);
-	else cairo_set_source_rgba(cr,200/255.,232/255.,214/255.,.85);
+	else rgba(cr,WP,.85);
 	cairo_set_line_width(cr,1);
 	cairo_rectangle(cr,round(x)+.5,round(cy-.5)+.5,7,5);
 	cairo_new_sub_path(cr);cairo_arc(cr,round(x)+4,round(cy-.5)+.5,2.3,G_PI,0);
@@ -921,8 +925,8 @@ static void draw_tag(cairo_t *cr,struct net *n,double x,double y,double k) {
 	char aps[16];
 	if(n->aps>1) {
 		g_snprintf(aps,sizeof aps,"×%d",n->aps);
-		map_tag_seg_text(&segs[count++],aps,n->count_w,(GdkRGBA){14/255.,52/255.,30/255.,.5},
-			(GdkRGBA){.43,.88,.59,.35},(GdkRGBA){200/255.,232/255.,214/255.,.85});
+		map_tag_seg_text(&segs[count++],aps,n->count_w,shell_rgba(shell_mix(shell.ok,SHELL_BLACK,.8),.5),
+			shell_rgba(WC,.35),shell_rgba(WP,.85));
 	}
 	map_tag_seg_bars(&segs[count],n->bars,n->bars_from,n->bars_t);
 	if(!big) segs[count].width=SMALL_BARS_WIDTH;
@@ -947,7 +951,7 @@ static void draw_net(cairo_t *cr,struct net *n,const struct map_devices_scene *s
 		double r=plain_r(n)*k*(1+m*.8);
 		cairo_push_group(cr);
 		diamond(cr,x,y,r);
-		cairo_set_source_rgba(cr,8/255.,22/255.,30/255.,.9);cairo_fill_preserve(cr);
+		shell_ink(cr,shell.well,.9);cairo_fill_preserve(cr);
 		if(n->flash>.05) rgba(cr,WB,.6+.4*n->flash);
 		else rgba(cr,WC,n->named?.35+.6*sg:.3);
 		cairo_set_line_width(cr,1.1);cairo_stroke(cr);

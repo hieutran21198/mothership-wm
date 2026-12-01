@@ -105,8 +105,21 @@ static void path(cairo_t *cr,const struct point *p,size_t n) {
 
 static void button(cairo_t *cr,struct wlr_box b,int which,bool focused,bool active) {
 	if (!b.width) return;
-	bool key = shell.machined && shell_key_material(cr,b.x,b.y,b.width,b.height);
- if(active) {
+	const bool key=shell.machined;
+	if(key) {
+		// A dark action key seated in the title plate's milled bank.
+		cairo_pattern_t *face=cairo_pattern_create_linear(0,b.y,0,b.y+b.height);
+		shell_stop(face,0,shell_mix(shell.header,SHELL_WHITE,.08),1);
+		shell_stop(face,1,shell_mix(shell.header,SHELL_BLACK,.22),1);
+		cairo_rectangle(cr,b.x,b.y,b.width,b.height);
+		cairo_set_source(cr,face);
+		cairo_fill(cr);
+		cairo_pattern_destroy(face);
+		cairo_rectangle(cr,b.x,b.y,b.width,1);
+		cairo_set_source_rgba(cr,1,1,1,.2);
+		cairo_fill(cr);
+	}
+	if(active) {
 		const double x=b.x+2,y=b.y+2,w=b.width-4,h=b.height-4,k=3;
 		const struct point p[]={{x+k,y},{x+w-k,y},{x+w,y+k},{x+w,y+h-k},
 			{x+w-k,y+h},{x+k,y+h},{x,y+h-k},{x,y+k}};
@@ -118,7 +131,7 @@ static void button(cairo_t *cr,struct wlr_box b,int which,bool focused,bool acti
 	cairo_save(cr);
 	cairo_translate(cr,b.x+b.width*.5,b.y+b.height*.5);
 	cairo_scale(cr,(b.width-1)/22.,(b.height-1)/22.);
-	shell_ink(cr,key?shell.metal_ink:focused?shell.active_ink:shell.header_ink,1);
+	shell_ink(cr,key?shell.header_ink:focused?shell.active_ink:shell.header_ink,1);
 	cairo_set_line_width(cr,1.25);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_SQUARE);
 	cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);
@@ -172,6 +185,12 @@ static void title(cairo_t *cr,const struct window_chrome *c) {
 	pango_layout_set_text(layout,line,-1);
 	int height;
 	pango_layout_get_pixel_size(layout,NULL,&height);
+	if(shell.machined && c->focused) {
+		// Engraved lettering catches light on its lower edge.
+		cairo_set_source_rgba(cr,1,1,1,.6);
+		cairo_move_to(cr,x,CONTROL_CENTER_Y-height*.5+1);
+		pango_cairo_show_layout(cr,layout);
+	}
 	shell_ink(cr,c->focused?shell.active_ink:shell.header_ink,1);
 	cairo_move_to(cr,x,CONTROL_CENTER_Y-height*.5);
 	pango_cairo_show_layout(cr,layout);
@@ -193,9 +212,12 @@ static void keycap(cairo_t *cr,double x,double y,double w) {
 	const double i=.5,k=KEYCAP_CUT-i*(2-M_SQRT2);
 	const double l=x+i,r=x+w-i,t=y+i,b=y+KEYCAP_H-i;
 	const struct point p[]={{l+k,t},{r-k,t},{r,t+k},{r,b-k},{r-k,b},{l+k,b},{l,b-k},{l,t+k}};
+	if(shell.machined) {
+		shell_keycap(cr,x,y,w,KEYCAP_H);
+		return;
+	}
 	path(cr,p,sizeof(p)/sizeof(p[0]));
-	if(shell_key_material(cr,x,y,w,KEYCAP_H))return;
- ink(cr,shell.metal);
+	ink(cr,shell.metal);
 	cairo_fill_preserve(cr);
 	ink(cr,shell.edge);
 	cairo_set_line_width(cr,1);
@@ -244,7 +266,7 @@ static void footer_hints(cairo_t *cr,const struct window_chrome *c) {
 		cairo_move_to(cr,x+(key_w-text_width(layout,chord))*.5,y+(KEYCAP_H-text_h)*.5);
 		pango_cairo_show_layout(cr,layout);
 		x+=key_w+KEYCAP_LABEL_GAP;
-  ink(cr,shell.text);
+		ink(cr,shell.machined?shell.active_ink:shell.text);
 		pango_layout_set_text(layout,label,-1);
 		cairo_move_to(cr,x,y+(KEYCAP_H-text_h)*.5);
 		pango_cairo_show_layout(cr,layout);
@@ -266,7 +288,64 @@ static void dash_edge(cairo_t *cr,double x,double y,double dx,double dy,double l
 	cairo_rel_line_to(cr,dx*span,dy*span);
 }
 
+// Machined frames inlay their focus marks in the rim: four corners and centred
+// dashes on each edge. An unfocused frame carries none.
+static void draw_focus_inlay(cairo_t *cr,const struct window_chrome *c) {
+	const bool member=group_member(c);
+	const double cut=member?6:CUT,arm=member?12:CORNER_ARM,in=3.4;
+	for(int y=0;y<2;y++) for(int x=0;x<2;x++) {
+		cairo_save(cr);
+		cairo_translate(cr,x?c->w-in:in,y?c->h-in:in);
+		cairo_scale(cr,x?-1:1,y?-1:1);
+		cairo_move_to(cr,0,arm);
+		cairo_line_to(cr,0,cut);
+		cairo_line_to(cr,cut,0);
+		cairo_line_to(cr,arm,0);
+		cairo_restore(cr);
+	}
+	cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);
+	cairo_set_line_cap(cr,CAIRO_LINE_CAP_BUTT);
+	cairo_set_line_width(cr,2.25);
+	shell_ink(cr,shell.focus_metal,1);
+	cairo_stroke(cr);
+	for(int side=0;side<4;side++) {
+		const bool vertical=side>=2;
+		const double length=vertical?c->h:c->w,room=length-2*(in+arm+6);
+		int n=vertical?3:5;
+		while(n>1 && (n-1)*12+6>room) n-=2;
+		if(room<6) continue;
+		for(int i=0;i<n;i++) {
+			const double start=length/2+(i-(n-1)/2.)*12-3;
+			if(vertical) cairo_rectangle(cr,(side==2?in:c->w-in)-1.1,start,2.2,6);
+			else cairo_rectangle(cr,start,(side==0?in:c->h-in)-1.1,6,2.2);
+		}
+	}
+	cairo_fill(cr);
+}
+
+// The milled pocket that holds the title actions, cut into the frame's own metal.
+static void action_bank(cairo_t *cr,const struct window_chrome *c,unsigned base) {
+	struct wlr_box first={0},last={0};
+	for(int i=0;i<4;i++) {
+		const struct wlr_box b=control(c,i);
+		if(!b.width) continue;
+		if(!first.width) first=b;
+		last=b;
+	}
+	if(!first.width) return;
+	struct shell_point p[8];
+	shell_octagon(p,first.x-2,first.y-2,last.x+last.width-first.x+4,first.height+4,3);
+	shell_bevel(cr,p,8,-1.4,0,base,true,.7,.5);
+	shell_contour(cr,p,8,0);
+	shell_ink(cr,shell_mix(shell.header,SHELL_BLACK,.55),1);
+	cairo_fill(cr);
+}
+
 static void draw_outline(cairo_t *cr,const struct window_chrome *c) {
+	if(shell.machined) {
+		if(c->focused) draw_focus_inlay(cr,c);
+		return;
+	}
 	const bool member=group_member(c);
 	const double cut=member?6:CUT;
 	const double arm=member?12:CORNER_ARM;
@@ -287,14 +366,14 @@ static void draw_outline(cairo_t *cr,const struct window_chrome *c) {
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_BUTT);
 	cairo_set_line_width(cr,line);
 	const double alpha=c->focused?(member?.61:.96):(member?.30:.48);
-	shell_ink(cr,c->focused?shell.focus:shell.member_edge,shell.machined?1:alpha);
+	shell_ink(cr,c->focused?shell.focus:shell.member_edge,alpha);
 	cairo_stroke(cr);
 	if(!c->focused) return;
 
 	const double inset=dt+arm;
 	const double pattern[]={FOCUS_DASH,FOCUS_DASH};
 	cairo_set_dash(cr,pattern,2,0);
-	shell_ink(cr,shell.focus,shell.machined?1:alpha*.70);
+	shell_ink(cr,shell.focus,alpha*.70);
 	dash_edge(cr,inset,dt,1,0,c->w-2*inset);
 	dash_edge(cr,inset,c->h-dt,1,0,c->w-2*inset);
 	dash_edge(cr,dt,inset,0,1,c->h-2*inset);
@@ -312,17 +391,22 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 	cairo_clip(cr);
 	// Members show the shared Group backdrop through their bezels.
 	if(shell.machined) {
-  shell_ink(cr,c->focused?shell.metal:shell.member_edge,1);cairo_paint(cr);
-  if(!member)shell_frame_material(cr,c->w,c->h,WINDOW_CHROME_TOP,WINDOW_CHROME_EDGE,WINDOW_CHROME_BOTTOM);
-  if(strip==TOP){
-   cairo_rectangle(cr,member?3:WINDOW_CHROME_EDGE,member?3:2,c->w-2*(member?3:WINDOW_CHROME_EDGE),WINDOW_CHROME_TOP-(member?6:4));
-   shell_ink(cr,c->focused?shell.active_header:shell.header,1);cairo_fill(cr);
-  }else if(strip==BOTTOM){
-   cairo_rectangle(cr,3,c->h-WINDOW_CHROME_BOTTOM,c->w-6,WINDOW_CHROME_BOTTOM-3);
-   shell_ink(cr,shell.glass,1);cairo_fill(cr);
-  }
- }else if(!member) {
-  shell_ink(cr,shell.well,.57);
+		// One machined rim around the client. The focused frame is the lit title
+		// metal; an unfocused one is the flat inactive header tone.
+		const unsigned base=c->focused?shell.active_header:shell.header;
+		struct shell_point outer[8],open[4];
+		shell_octagon(outer,.75,.75,c->w-1.5,c->h-1.5,member?6:CUT);
+		shell_box(open,WINDOW_CHROME_EDGE,WINDOW_CHROME_TOP,c->w-2*WINDOW_CHROME_EDGE,
+			c->h-WINDOW_CHROME_TOP-WINDOW_CHROME_BOTTOM);
+		shell_metal(cr,outer,8,open,4,base,2.6,c->focused?0:SHELL_FLAT|SHELL_NO_GRAIN);
+		// The opening's floor shows in the frame-owned padding around the client.
+		shell_contour(cr,open,4,0);
+		shell_ink(cr,shell.well,1);
+		cairo_fill(cr);
+		shell_inner_shadow(cr,open,4,3,.5);
+		if(strip==TOP) action_bank(cr,c,base);
+	} else if(!member) {
+		shell_ink(cr,shell.well,.57);
 		cairo_paint(cr);
 		if(strip==TOP || strip==BOTTOM) {
 			double top=strip==TOP?0:c->h-WINDOW_CHROME_BOTTOM;
@@ -332,7 +416,9 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 			cairo_fill(cr);
 		}
 	}
-	if(strip==TOP) {
+	if(shell.machined) {
+		// The opening's own bevel separates the header and footer.
+	} else if(strip==TOP) {
 		shell_ink(cr,shell.edge,member?.35:.55);
 		cairo_set_line_width(cr,.75);
 		cairo_move_to(cr,WINDOW_CHROME_EDGE,WINDOW_CHROME_TOP-.5);
@@ -352,7 +438,8 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 	if(strip==BOTTOM) {
 		footer_hints(cr,c);
 		if(c->resizable) {
-			shell_ink(cr,shell.focus,c->focused?.82:.55);
+			if(shell.machined) shell_ink(cr,c->focused?shell.active_ink:shell.header_ink,.5);
+			else shell_ink(cr,shell.focus,c->focused?.82:.55);
 			cairo_set_line_width(cr,1.25);
 			cairo_move_to(cr,c->w-20,c->h-7);
 			cairo_line_to(cr,c->w-7,c->h-20);
@@ -363,7 +450,8 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 	}
 	if(strip!=TOP) return;
 	if(c->pinned) {
-		shell_ink(cr,shell.accent,1);
+		// Amber does not carry on light metal; the machined finish uses its primary.
+		shell_ink(cr,shell.machined?shell.primary:shell.accent,1);
 		cairo_set_line_width(cr,1.5);
 		for(int x=24;x<60 && x+4<c->w-8;x+=6) {
 			cairo_move_to(cr,x,8.5);
@@ -492,13 +580,13 @@ static void return_preview_labels(cairo_t *cr,int width,int bottom,const char *t
 	pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
 	pango_layout_set_width(layout,(width-2*WINDOW_RETURN_PAD)*PANGO_SCALE);
 	pango_layout_set_text(layout,line,-1);
-	ink(cr,0xdceef6);
+	ink(cr,shell.text);
 	cairo_move_to(cr,WINDOW_RETURN_PAD,bottom-WINDOW_RETURN_FOOTER+5);
 	pango_cairo_show_layout(cr,layout);
 	pango_font_description_set_absolute_size(font,11*PANGO_SCALE);
 	pango_layout_set_font_description(layout,font);
 	pango_layout_set_text(layout,"Return to maximized ↗",-1);
-	ink(cr,0x9ce3eb);
+	ink(cr,shell.focus);
 	cairo_move_to(cr,WINDOW_RETURN_PAD,bottom-WINDOW_RETURN_FOOTER+22);
 	pango_cairo_show_layout(cr,layout);
 	pango_font_description_free(font);

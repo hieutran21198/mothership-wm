@@ -73,6 +73,7 @@ window.mothership-shell .heading { font-weight: 600; }
 .map-fleet-size:focus-visible slider { border-color: @mht_text; }
 .shell-settings-content spinbutton text { padding-left: 8px; padding-right: 8px; }
 .shell-settings-content button.home-mechanical-button, .shell-settings-content button.home-mechanical-button:hover, .shell-settings-content button.home-mechanical-button:active, .shell-settings-content button.home-mechanical-button:checked { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 0; min-height: 29px; outline-color: transparent; }
+button.home-mechanical-button, button.home-mechanical-button:hover, button.home-mechanical-button:active, button.home-mechanical-button:checked { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 0; min-height: 29px; outline-color: transparent; }
 .home-mechanical-button .home-mechanical-label { padding: 2px 9px; transition: transform 105ms ease-out; }
 .home-mechanical-button:active .home-mechanical-label, .home-mechanical-spin button:active image { transform: translateY(1px); transition: transform 60ms ease-out; }
 .shell-settings-content button.home-mechanical-primary, .shell-settings-content button.home-mechanical-button:checked { color: @mht_text; }
@@ -157,7 +158,7 @@ window.mothership-shell .heading { font-weight: 600; }
 
 /* node-volume */
 .node-volume-row { padding: 8px 2px; }
-.node-dock-action.node-volume-trigger, .node-dock-action.node-volume-trigger image { color: @mht_text; -gtk-icon-style: symbolic; }
+.node-dock-action .home-mechanical-label, .node-dock-action.node-volume-trigger image { color: @mht_metal_ink; -gtk-icon-style: symbolic; }
 .node-volume-app-icon { background: @mht_glass; border: 1px solid @mht_edge; border-radius: 3px; }
 .node-volume-content scale { padding: 2px 0; }
 .node-volume-content scale trough { background: @mht_header; min-height: 3px; border: none; box-shadow: none; }
@@ -229,3 +230,6 @@ scale.media-seek.media-tray-seek { min-height: 12px; }
 .screenshot-shortcut { font-size: 0.8em; opacity: 0.84; }
 button.screenshot-primary.analog-button { color: @mht_focus; }
 button.screenshot-primary.analog-button:disabled { color: @mht_edge; }
+
+.node-dock-action:checked .home-mechanical-label { color: @mht_active_ink; }
+.node-dock-action:active .home-mechanical-label { color: @mht_text; }

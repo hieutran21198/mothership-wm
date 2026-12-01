@@ -4,8 +4,10 @@
 #include <stdbool.h>
 struct shell_palette {
   unsigned metal, metal_ink, well, glass, text, edge, member_edge, header,
-      header_ink, active_header, active_ink, focus, accent;
-  bool machined;
+      header_ink, active_header, active_ink, focus, accent, primary,
+      focus_metal, ok, warn, danger, link;
+  // Machined is the drawn metal finish; fasteners and grain are its details.
+  bool machined, fasteners, grain;
 };
 extern struct shell_palette shell;
 static inline void shell_ink(cairo_t *cr, unsigned rgb, double alpha) {
@@ -18,11 +20,59 @@ static inline void shell_stop(cairo_pattern_t *pattern, double offset,
                                     ((rgb >> 8) & 255) / 255.,
                                     (rgb & 255) / 255., alpha);
 }
+// A palette role as float components, for renderer colour initialisers.
+#define SHELL_RGBA_F(rgb, alpha)                                               \
+  {(((rgb) >> 16) & 255) / 255.f, (((rgb) >> 8) & 255) / 255.f,                \
+   ((rgb) & 255) / 255.f, (alpha)}
 extern const char *shell_ui_font, *shell_display_font;
 void shell_fonts(const char *ui, const char *display);
-void shell_load_materials(const char *frame, const char *key);
-bool shell_frame_material(cairo_t *cr, int width, int height, int top, int edge,
-                          int foot);
-bool shell_key_material(cairo_t *cr, double x, double y, double width,
-                        double height);
+
+enum { SHELL_WHITE = 0xffffff, SHELL_BLACK = 0 }; // theme-lint: allow neutral mix targets
+
+// Machined finish. Everything below is drawn from the palette and the caller's
+// geometry in logical pixels, so it stays exact at any size and output scale.
+struct shell_point {
+  double x, y;
+};
+unsigned shell_mix(unsigned a, unsigned b, double t);
+// Lettering on a primary key.
+unsigned shell_primary_ink(void);
+void shell_octagon(struct shell_point p[8], double x, double y, double w,
+                   double h, double cut);
+void shell_box(struct shell_point p[4], double x, double y, double w, double h);
+// A new path along a clockwise contour, moved inward by inset along each edge
+// normal. Negative moves outward. Diagonals keep their angle.
+void shell_contour(cairo_t *cr, const struct shell_point *p, int n,
+                   double inset);
+// The band between two insets of a contour. Each face is toned by how it meets
+// the light; recess inverts that for the walls of an opening.
+void shell_bevel(cairo_t *cr, const struct shell_point *p, int n, double a,
+                 double b, unsigned base, bool recess, double hi, double lo);
+enum { SHELL_SHADOW = 1, SHELL_FLAT = 2, SHELL_NO_GRAIN = 4 };
+// A machined plate. With an inner contour it is a frame around an opening whose
+// walls drop by inner_bevel.
+void shell_metal(cairo_t *cr, const struct shell_point *outer, int n,
+                 const struct shell_point *inner, int m, unsigned base,
+                 double inner_bevel, unsigned flags);
+void shell_inner_shadow(cairo_t *cr, const struct shell_point *p, int n,
+                        double reach, double strength);
+// A display or sheet set into the metal. A collar is cut around it on request.
+void shell_well(cairo_t *cr, const struct shell_point *p, int n, unsigned fill,
+                bool flat, bool collar);
+enum {
+  SHELL_KEY_HOVER = 1,
+  SHELL_KEY_DOWN = 2,
+  SHELL_KEY_ON = 4,
+  SHELL_KEY_OFF = 8,
+  SHELL_KEY_FOCUS = 16,
+  SHELL_KEY_PRIMARY = 32,
+};
+// A raised key in a fixed outer box. Returns the ink for its glyph or label.
+unsigned shell_key(cairo_t *cr, double x, double y, double w, double h,
+                   double cut, unsigned state);
+// Vertical travel of the cap for the given state, for the caller's glyph.
+double shell_key_travel(unsigned state);
+void shell_keycap(cairo_t *cr, double x, double y, double w, double h);
+void shell_fastener(cairo_t *cr, double x, double y, double r, bool bore);
+void shell_groove(cairo_t *cr, double x, double y, double w);
 #endif

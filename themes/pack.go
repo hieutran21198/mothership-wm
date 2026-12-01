@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,6 +23,9 @@ type Shell struct {
 	Display string            `json:"display_font"`
 	Finish  string            `json:"finish"`
 	Colors  map[string]string `json:"colors"`
+	// Machined finish details. Both default to on.
+	Fasteners *bool `json:"fasteners,omitempty"`
+	Grain     *bool `json:"grain,omitempty"`
 }
 type Pack struct {
 	Scheme string `json:"gtk_scheme"`
@@ -33,6 +37,35 @@ type Pack struct {
 }
 
 var Roles = strings.Fields("metal metal_ink well glass text edge member_edge header header_ink active_header active_ink focus accent map_text map_border")
+
+// OptionalRoles fall back to a value derived from the required roles, so a
+// schema 1 pack written before they existed still loads.
+var OptionalRoles = strings.Fields("primary focus_metal ok warn danger link")
+
+// AllRoles lists every color a renderer or stylesheet may use.
+func AllRoles() []string { return append(append([]string{}, Roles...), OptionalRoles...) }
+
+func shade(hex string, scale float64) string {
+	var r, g, b int
+	fmt.Sscanf(hex, "#%02x%02x%02x", &r, &g, &b)
+	return fmt.Sprintf("#%02X%02X%02X", int(float64(r)*scale), int(float64(g)*scale), int(float64(b)*scale))
+}
+
+func (s *Shell) defaults() {
+	for role, value := range map[string]string{
+		"primary":     s.Colors["accent"],
+		"focus_metal": shade(s.Colors["focus"], .55),
+		"ok":          "#76E0AE",
+		"warn":        "#F7BE69",
+		"danger":      "#FF343E",
+		"link":        "#A88CFF",
+	} {
+		if s.Colors[role] == "" {
+			s.Colors[role] = value
+		}
+	}
+}
+
 var identifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
 var fontName = regexp.MustCompile(`^[\pL\pN][\pL\pN _-]{0,79}$`)
 var color = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
@@ -72,10 +105,70 @@ func parse(data []byte) (Pack, error) {
 			return p, fmt.Errorf("shell.colors.%s requires #RRGGBB", key)
 		}
 	}
-	if len(p.Shell.Colors) != len(Roles) {
+	for _, key := range OptionalRoles {
+		if value, ok := p.Shell.Colors[key]; ok && !color.MatchString(value) {
+			return p, fmt.Errorf("shell.colors.%s requires #RRGGBB", key)
+		}
+	}
+	p.Shell.defaults()
+	if len(p.Shell.Colors) != len(Roles)+len(OptionalRoles) {
 		return p, errors.New("unknown shell color role")
 	}
 	return p, nil
+}
+
+func luminance(hex string) float64 {
+	var c [3]int
+	fmt.Sscanf(hex, "#%02x%02x%02x", &c[0], &c[1], &c[2])
+	sum := 0.0
+	for i, weight := range []float64{.2126, .7152, .0722} {
+		v := float64(c[i]) / 255
+		if v <= .03928 {
+			v /= 12.92
+		} else {
+			v = math.Pow((v+.055)/1.055, 2.4)
+		}
+		sum += weight * v
+	}
+	return sum
+}
+
+// Contrast is the WCAG ratio between two #RRGGBB colors.
+func Contrast(a, b string) float64 {
+	x, y := luminance(a), luminance(b)
+	if x < y {
+		x, y = y, x
+	}
+	return (x + .05) / (y + .05)
+}
+
+// Legibility checks the pairs the shell always draws together. A pack that
+// fails one would ship unreadable lettering or invisible focus marks.
+func (p Pack) Legibility() error {
+	c := p.Shell.Colors
+	pairs := []struct {
+		ink, surface string
+		least        float64
+	}{
+		{"metal_ink", "metal", 4.5}, {"text", "glass", 4.5}, {"accent", "glass", 3},
+		{"header_ink", "header", 4.5}, {"active_ink", "active_header", 4.5}, {"focus", "glass", 3},
+	}
+	if p.Shell.Finish == "machined" {
+		// Only this finish draws focus marks and primary keys on metal.
+		pairs = append(pairs, struct {
+			ink, surface string
+			least        float64
+		}{"focus_metal", "metal", 3}, struct {
+			ink, surface string
+			least        float64
+		}{"metal_ink", "active_header", 4.5})
+	}
+	for _, pair := range pairs {
+		if got := Contrast(c[pair.ink], c[pair.surface]); got < pair.least {
+			return fmt.Errorf("shell.colors.%s on %s has contrast %.1f:1; it needs %.1f:1", pair.ink, pair.surface, got, pair.least)
+		}
+	}
+	return nil
 }
 
 func Load(dir string) (Pack, error) {
@@ -159,7 +252,7 @@ var panelBase string
 
 func (p Pack) PaletteCSS() string {
 	var css strings.Builder
-	for _, role := range Roles {
+	for _, role := range AllRoles() {
 		fmt.Fprintf(&css, "@define-color mht_%s %s;\n", role, p.Shell.Colors[role])
 	}
 	return css.String()

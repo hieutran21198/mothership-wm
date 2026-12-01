@@ -4,6 +4,7 @@
 #include "analog-glass.h"
 #include "map-pointer.h"
 #include "shell-type.h"
+#include "../../internal/shellpaint/paint.h"
 
 extern void panelCardMoveRows(uint64_t);
 extern void panelMoveWindow(char *,uint64_t);
@@ -183,14 +184,14 @@ static void draw_keys(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data
 		cairo_line_to(cr,r-3,17);cairo_line_to(cr,x+3,17);
 		cairo_line_to(cr,x,14);cairo_line_to(cr,x,4);
 		cairo_close_path(cr);
-		cairo_set_source_rgba(cr,.05,.105,.145,.95);cairo_fill_preserve(cr);
-		cairo_set_source_rgb(cr,.34,.48,.56);cairo_set_line_width(cr,1);cairo_stroke(cr);
+		shell_ink(cr,shell_mix(shell.well,shell.glass,.5),.95);cairo_fill_preserve(cr);
+		shell_ink(cr,shell_mix(shell.edge,shell.glass,.25),1);cairo_set_line_width(cr,1);cairo_stroke(cr);
 		PangoLayout *l=pango_cairo_create_layout(cr);
 		PangoFontDescription *font=shell_font_description(NULL,9,PANGO_WEIGHT_MEDIUM);
 		pango_layout_set_font_description(l,font);pango_font_description_free(font);
 		pango_layout_set_text(l,keys[i],-1);
 		int tw,th;pango_layout_get_pixel_size(l,&tw,&th);
-		cairo_set_source_rgb(cr,.67,.81,.86);
+		shell_ink(cr,shell_mix(shell.header_ink,shell.edge,.23),1);
 		cairo_move_to(cr,x+(widths[i]-tw)*.5,1+(16-th)*.5);
 		pango_cairo_show_layout(cr,l);g_object_unref(l);
 		x=r+5;

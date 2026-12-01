@@ -3,6 +3,7 @@
 #include "node-volume.h"
 #include "analog-glass.h"
 #include "analog-button.h"
+#include "../../internal/shellpaint/paint.h"
 #include <stdlib.h>
 
 extern void panelNodeVolumeRequest(int,char *,int,int);
@@ -130,12 +131,12 @@ static void draw_tail(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data
 	cairo_line_to(cr,tail_x,h-.5);
 	cairo_line_to(cr,tail_x+9,.5);
 	cairo_close_path(cr);
-	cairo_set_source_rgba(cr,.035,.081,.122,.90);
+	shell_ink(cr,shell_mix(shell.well,shell.glass,.23),.90);
 	cairo_fill(cr);
 	cairo_move_to(cr,tail_x-9,.5);
 	cairo_line_to(cr,tail_x,h-.5);
 	cairo_line_to(cr,tail_x+9,.5);
-	cairo_set_source_rgba(cr,.49,.82,.90,.50);
+	shell_ink(cr,shell_mix(shell.focus,shell.edge,.17),.50);
 	cairo_set_line_width(cr,1);
 	cairo_stroke(cr);
 }

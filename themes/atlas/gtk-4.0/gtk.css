@@ -977,10 +977,16 @@ headerbar {
 headerbar:backdrop { background: @mht_header; color: @mht_header_ink; }
 headerbar windowcontrols button,
 headerbar windowcontrols button:backdrop {
-  border-image: url("../assets/key.png") 8 12 10 12 fill / 3px 5px 4px 5px stretch;
+  /* A raised key, drawn: light ring, dark lower lip. */
+  background: linear-gradient(160deg, mix(@mht_metal, white, .74), @mht_metal 65%, mix(@mht_metal, black, .13));
+  border: 1px solid mix(@mht_metal, black, .44);
+  border-bottom: 3px solid mix(@mht_metal, black, .6);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px mix(@mht_metal, white, .55);
   color: @mht_metal_ink;
   margin: 2px;
 }
-headerbar windowcontrols button:hover { color: black; }
-headerbar windowcontrols button.close:hover { color: #92331e; }
+headerbar windowcontrols button:hover { color: @mht_active_ink; }
+headerbar windowcontrols button:active { border-bottom-width: 1px; }
+headerbar windowcontrols button.close:hover { color: @mht_primary; }
 headerbar windowcontrols button:focus-visible { outline: 2px solid @mht_focus; }

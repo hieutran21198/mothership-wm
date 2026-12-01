@@ -76,6 +76,9 @@ func check(dir string) (themes.Pack, error) {
 	if err != nil {
 		return p, err
 	}
+	if err = p.Legibility(); err != nil {
+		return p, err
+	}
 	// The generated role file lets GTK and shell CSS reference the same source values.
 	if err = os.WriteFile(filepath.Join(dir, "gtk-4.0", "mothership-palette.css"), []byte(p.PaletteCSS()), 0644); err != nil {
 		return p, err
@@ -125,9 +128,6 @@ func check(dir string) (themes.Pack, error) {
 			}
 			if path == filepath.Join(dir, "assets", "wallpaper.png") && (cfg.Width > 4096 || cfg.Height > 4096) {
 				return fmt.Errorf("%s: wallpaper exceeds 4096 px", path)
-			}
-			if (path == filepath.Join(dir, "assets", "frame.png") && (cfg.Width <= 96 || cfg.Height <= 120)) || (path == filepath.Join(dir, "assets", "key.png") && (cfg.Width <= 24 || cfg.Height <= 18)) {
-				return fmt.Errorf("material smaller than its nine-slice cuts: %s", path)
 			}
 			if _, err = png.Decode(bytes.NewReader(data)); err != nil {
 				return fmt.Errorf("%s: %w", path, err)

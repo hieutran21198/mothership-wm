@@ -38,6 +38,7 @@ struct map_tag_style {
 	double reveal;    // 0..1 unfold from the left edge (1 = open)
 	double trace;     // 0..1 one bright run around the contour; <0 or >=1 none
 	double sweep;     // 0..1 one amber sweep across the tag; <0 or >=1 none
+	gboolean printed; // unboxed fleet annotation with a leader
 	gboolean bar;     // active Node bar inside the left edge
 	double lead;      // room before the text for a glyph (e.g. a lock)
 };
@@ -61,7 +62,9 @@ void map_tag_seg_text(struct map_tag_seg *,const char *text,double width,GdkRGBA
 PangoLayout *map_tag_name_layout(cairo_t *cr,const char *text,double max_width);
 
 // Shared colours (HUD language colour roles).
-extern const GdkRGBA map_tag_steel, map_tag_bright, map_tag_read, map_tag_amber,
+// Shared tag edges, filled from the pack palette by map_tag_palette().
+extern GdkRGBA map_tag_steel, map_tag_bright, map_tag_read, map_tag_amber,
 	map_tag_green, map_tag_purple;
+void map_tag_palette(void);
 
 #endif

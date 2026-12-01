@@ -19,17 +19,21 @@ static void face(cairo_t *cr,double w,double h,double cut,double inset) {
 	cairo_line_to(cr,l,b-cut);cairo_line_to(cr,l,t+cut);
 	cairo_close_path(cr);
 }
-static void keycap(cairo_t *cr,double w,double h,double cut,gboolean active) {
+void guide_key_face(cairo_t *cr,double w,double h,double cut,gboolean active) {
+	if(shell.machined && !active) {
+		shell_keycap(cr,0,0,w,h);
+		return;
+	}
 	face(cr,w,h,cut,.5);
-	ink(cr,active?0x245360:shell.metal);
+	ink(cr,active?shell.header:shell.metal);
 	cairo_fill_preserve(cr);
-	ink(cr,active?0x93eaf1:shell.edge);
+	ink(cr,active?shell.focus:shell.edge);
 	cairo_set_line_width(cr,1);
 	cairo_stroke(cr);
 }
 static void key(cairo_t *cr,PangoLayout *layout,int x,int y,int width,const char *text,gboolean active) {
 	cairo_save(cr);cairo_translate(cr,x,y);
-	keycap(cr,width,17,4,active);
+	guide_key_face(cr,width,17,4,active);
 	pango_layout_set_text(layout,text,-1);
 	int w,h;pango_layout_get_pixel_size(layout,&w,&h);
 	ink(cr,active?shell.focus:shell.metal_ink);
@@ -64,13 +68,13 @@ void slash_guide_draw(cairo_t *cr,int width) {
 // Backspace removes next.
 void slash_term_draw(cairo_t *cr,PangoLayout *layout,int width,int height,int pad,gboolean module,gboolean marked) {
 	face(cr,width,height,4,.5);
-	ink(cr,marked?0x173845:0x0f2531);
+	ink(cr,marked?shell.header:shell.glass);
 	cairo_fill_preserve(cr);
-	ink(cr,marked?0x93eaf1:0x477886);
+	ink(cr,marked?shell.focus:shell.edge);
 	cairo_set_line_width(cr,1);
 	cairo_stroke(cr);
 	int w,h;pango_layout_get_pixel_size(layout,&w,&h);
-	ink(cr,marked?0xecffff:module?0xa4e0ea:0xdcebf4);
+	ink(cr,marked?shell.focus:module?shell.accent:shell.text);
 	cairo_move_to(cr,pad,(height-h)*.5);
 	pango_cairo_show_layout(cr,layout);
 }
@@ -241,24 +245,25 @@ void home_guide_draw(cairo_t *cr,int width,gboolean default_node) {
 	// Dark glass in the tag shape with a steel-cyan contour.
 	map_tag_path(cr,.5,.5,strip-1,height-1,GUIDE_CUT);
 	shell_ink(cr,shell.glass,.94);cairo_fill_preserve(cr);
-	cairo_set_source_rgba(cr,map_tag_steel.red,map_tag_steel.green,map_tag_steel.blue,.35);
+	shell_ink(cr,shell.edge,.80);
 	cairo_set_line_width(cr,1);cairo_stroke(cr);
 	PangoLayout *glyph=guide_layout(cr,11,PANGO_WEIGHT_SEMIBOLD),*label=guide_layout(cr,12,PANGO_WEIGHT_NORMAL);
 	const double inset=(HOME_GUIDE_STRIP_HEIGHT-GUIDE_CAP)*.5;
 	for(int i=0;i<n;i++) {
 		double cx=x[i]+.5,cy=inset+row[i]*HOME_GUIDE_ROW_PITCH+.5,mid=cy-.5+GUIDE_CAP*.5;
-		map_tag_path(cr,cx,cy,GUIDE_CAP-1,GUIDE_CAP-1,GUIDE_CAP_CUT);
-		shell_ink(cr,shell.header,.95);cairo_fill_preserve(cr);
-		cairo_set_source_rgba(cr,map_tag_steel.red,map_tag_steel.green,map_tag_steel.blue,.45);cairo_stroke(cr);
+		cairo_save(cr);
+		cairo_translate(cr,cx,cy);
+		guide_key_face(cr,GUIDE_CAP-1,GUIDE_CAP-1,GUIDE_CAP_CUT,FALSE);
+		cairo_restore(cr);
 		int w,h;
 		pango_layout_set_text(glyph,key[i],-1);
 		pango_layout_get_pixel_size(glyph,&w,&h);
-		ink(cr,0xe6f3f6);
+		ink(cr,shell.metal_ink);
 		cairo_move_to(cr,round(x[i]+(GUIDE_CAP-w)*.5),round(mid-h*.5));
 		pango_cairo_show_layout(cr,glyph);
 		pango_layout_set_text(label,caption[i],-1);
 		pango_layout_get_pixel_size(label,&w,&h);
-		ink(cr,0x9fbcc6);
+		ink(cr,shell.text);
 		cairo_move_to(cr,x[i]+GUIDE_CAP+GUIDE_CAPTION_GAP,round(mid-h*.5));
 		pango_cairo_show_layout(cr,label);
 	}

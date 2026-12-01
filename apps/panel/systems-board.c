@@ -8,6 +8,7 @@
 #include "home-panel.h"
 #include "overlay-unfold.h"
 #include "shell-type.h"
+#include "../../internal/shellpaint/paint.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -150,6 +151,12 @@ static void redraw(void) {resize();if(canvas) gtk_widget_queue_draw(canvas);ensu
 static void rgba(cairo_t *cr,unsigned rgb,double a) {
 	cairo_set_source_rgba(cr,(rgb>>16)/255.,((rgb>>8)&255)/255.,(rgb&255)/255.,a);
 }
+// Board inks come from the pack palette. Captions fade toward the glass,
+// line work is steel sunk into it, and a lit mark is the signal at its core.
+static unsigned dim_ink(void) {return shell_mix(shell.header_ink,shell.glass,.2);}
+static unsigned faint_ink(void) {return shell_mix(shell.header_ink,shell.glass,.57);}
+static unsigned lit_ink(void) {return shell_mix(shell.focus,shell.text,.5);}
+static unsigned steel(double sunk) {return shell_mix(shell.edge,shell.glass,sunk);}
 static void chamfer(cairo_t *cr,double x,double y,double w,double h,double c) {
 	cairo_move_to(cr,x+c,y);cairo_line_to(cr,x+w-c,y);cairo_line_to(cr,x+w,y+c);
 	cairo_line_to(cr,x+w,y+h-c);cairo_line_to(cr,x+w-c,y+h);cairo_line_to(cr,x+c,y+h);
@@ -200,8 +207,8 @@ static void corners(cairo_t *cr,double x,double y,double w,double h,double len,d
 // Shared Slash / Notification Log item treatment, faded by alpha.
 static void item_highlight(cairo_t *cr,double x,double y,double w,double h,double a) {
 	if(a<=.01) return;
-	cairo_rectangle(cr,x,y,w,h);rgba(cr,0x0a141c,.65*a);cairo_fill(cr);
-	corners(cr,x,y,w,h,9,3,0x56d4dd,a,1.2);
+	cairo_rectangle(cr,x,y,w,h);rgba(cr,shell.well,.65*a);cairo_fill(cr);
+	corners(cr,x,y,w,h,9,3,shell.focus,a,1.2);
 }
 static void glyph_path(cairo_t *cr,const char *g) {
 	if(!g) return;
@@ -273,35 +280,35 @@ static void ship(cairo_t *cr,double cx,double cy,double k) {
 	for(size_t i=1;i<G_N_ELEMENTS(hull);i++) cairo_line_to(cr,hull[i][0],hull[i][1]);
 	cairo_close_path(cr);
 	cairo_restore(cr);
-	rgba(cr,0x1d2e39,1);cairo_fill_preserve(cr);
-	rgba(cr,0x8fd3e0,1);cairo_set_line_width(cr,1.2);cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);cairo_stroke(cr);
+	rgba(cr,shell.header,1);cairo_fill_preserve(cr);
+	rgba(cr,shell_mix(shell.focus,shell.edge,.2),1);cairo_set_line_width(cr,1.2);cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);cairo_stroke(cr);
 }
 static void radio(cairo_t *cr,double x,double y,gboolean on,gboolean pending) {
 	chamfer(cr,x,y,12,12,3);
-	rgba(cr,on||pending?0x56d4dd:0x5d7a88,1);cairo_set_line_width(cr,1.2);cairo_stroke(cr);
-	if(on) {chamfer(cr,x+3,y+3,6,6,1.5);rgba(cr,0x56d4dd,1);cairo_fill(cr);}
+	rgba(cr,on||pending?shell.focus:steel(.25),1);cairo_set_line_width(cr,1.2);cairo_stroke(cr);
+	if(on) {chamfer(cr,x+3,y+3,6,6,1.5);rgba(cr,shell.focus,1);cairo_fill(cr);}
 }
 static void button(cairo_t *cr,double x,double y,double w,double h,const char *label,const char *g,
 		gboolean on,gboolean focused,gboolean hovered,gboolean disabled) {
 	GtkStateFlags f=(on?GTK_STATE_FLAG_CHECKED:0)|(focused?GTK_STATE_FLAG_FOCUS_VISIBLE:0)|
 		(hovered?GTK_STATE_FLAG_PRELIGHT:0)|(disabled?GTK_STATE_FLAG_INSENSITIVE:0);
 	analog_button_paint(cr,x,y,w,h,f);
-	unsigned ink=disabled?0x5d7180:on?0xa8f1f6:0xe6f1f6;
+	unsigned ink=disabled?faint_ink():on?lit_ink():shell.text;
 	if(g) glyph(cr,g,x+w/2-8,y+h/2-8,.8,ink,1);
 	else text(cr,label,x+w/2,y+h/2,0,11,PANGO_WEIGHT_SEMIBOLD,ink,1,2,FALSE);
 }
 static void keycap(cairo_t *cr,double x,double y,const char *label,double *w) {
 	double kw=MAX(20,strlen(label)*6.4+12);
-	chamfer(cr,x,y,kw,20,3);rgba(cr,0x111c25,1);cairo_fill_preserve(cr);
-	rgba(cr,0x4b6371,1);cairo_set_line_width(cr,1);cairo_stroke(cr);
-	text(cr,label,x+kw/2,y+10,0,10,PANGO_WEIGHT_SEMIBOLD,0x9fb3c0,1,2,FALSE);
+	chamfer(cr,x,y,kw,20,3);rgba(cr,shell_mix(shell.well,shell.glass,.55),1);cairo_fill_preserve(cr);
+	rgba(cr,steel(.44),1);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	text(cr,label,x+kw/2,y+10,0,10,PANGO_WEIGHT_SEMIBOLD,dim_ink(),1,2,FALSE);
 	*w=kw;
 }
 static void slider(cairo_t *cr,double x,double y,double w,double v,gboolean muted) {
-	cairo_rectangle(cr,x,y,w,4);rgba(cr,0x1c2c36,1);cairo_fill(cr);
-	cairo_rectangle(cr,x,y,w*v,4);rgba(cr,muted?0x3d5260:0x6cc3cc,1);cairo_fill(cr);
-	for(int i=1;i<4;i++) {cairo_rectangle(cr,floor(x+w*i/4.),y+7,1,3);rgba(cr,0x2f4552,1);cairo_fill(cr);}
-	cairo_rectangle(cr,x+w*v-1.5,y-6,3,16);rgba(cr,muted?0x9fb3c0:0xa8f1f6,1);cairo_fill(cr);
+	cairo_rectangle(cr,x,y,w,4);rgba(cr,shell.header,1);cairo_fill(cr);
+	cairo_rectangle(cr,x,y,w*v,4);rgba(cr,muted?steel(.58):shell_mix(shell.focus,shell.glass,.18),1);cairo_fill(cr);
+	for(int i=1;i<4;i++) {cairo_rectangle(cr,floor(x+w*i/4.),y+7,1,3);rgba(cr,steel(.7),1);cairo_fill(cr);}
+	cairo_rectangle(cr,x+w*v-1.5,y-6,3,16);rgba(cr,muted?dim_ink():lit_ink(),1);cairo_fill(cr);
 }
 
 /* ---------- layout ---------- */
@@ -603,16 +610,16 @@ static gboolean glows_step(double dt) {
 
 /* ---------- drawing ---------- */
 static void draw_header(cairo_t *cr) {
-	text(cr,"SYSTEMS",20,28,0,15,PANGO_WEIGHT_NORMAL,0xe6f1f6,1,0,TRUE);
+	text(cr,"SYSTEMS",20,28,0,15,PANGO_WEIGHT_NORMAL,shell.text,1,0,TRUE);
 	struct item *c=find_item(IT_CLOSE,0);
 	if(c) button(cr,c->x,c->y,c->w,c->h,NULL,"close",FALSE,FALSE,hover_key==key_of(IT_CLOSE,0),FALSE);
-	cairo_rectangle(cr,14,HEADER,width-28,1);rgba(cr,0x2a3f4c,1);cairo_fill(cr);
+	cairo_rectangle(cr,14,HEADER,width-28,1);rgba(cr,steel(.75),1);cairo_fill(cr);
 	const char *names[]={"Sound","Bluetooth","Network"};
 	for(int i=0;i<MODULES;i++) {
 		double y=HEADER+12+i*60;
 		gboolean sel=module==i;
 		if(sel) item_highlight(cr,12,y,rail_width(),52,1);
-		else if(hover_key==key_of(IT_MODULE,i)) {cairo_rectangle(cr,12,y,rail_width(),52);rgba(cr,0x0a141c,.4);cairo_fill(cr);}
+		else if(hover_key==key_of(IT_MODULE,i)) {cairo_rectangle(cr,12,y,rail_width(),52);rgba(cr,shell.well,.4);cairo_fill(cr);}
 		g_autofree char *status=NULL;
 		const char *g="bt";
 		if(i==0) {
@@ -635,15 +642,15 @@ static void draw_header(cairo_t *cr) {
 				st==BT_OFF?"Off":NULL);
 			if(!status) status=on?g_strdup_printf("On · %d connected",on):g_strdup("On");
 		}
-		glyph(cr,g,24,y+9,.9,sel?0xa8f1f6:0xb2cad5,1);
-		text(cr,names[i],50,y+18,rail_width()-44,13,PANGO_WEIGHT_SEMIBOLD,sel?0xe6f1f6:0xc9dde6,1,0,FALSE);
-		text(cr,status,50,y+36,rail_width()-44,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		glyph(cr,g,24,y+9,.9,sel?lit_ink():shell_mix(shell.header_ink,shell.glass,.08),1);
+		text(cr,names[i],50,y+18,rail_width()-44,13,PANGO_WEIGHT_SEMIBOLD,sel?shell.text:shell.header_ink,1,0,FALSE);
+		text(cr,status,50,y+36,rail_width()-44,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 	}
-	cairo_rectangle(cr,12+rail_width()+12,HEADER+12,1,height-HEADER-12-FOOTER);rgba(cr,0x22323d,1);cairo_fill(cr);
+	cairo_rectangle(cr,12+rail_width()+12,HEADER+12,1,height-HEADER-12-FOOTER);rgba(cr,steel(.86),1);cairo_fill(cr);
 }
 static void draw_footer(cairo_t *cr) {
 	double fy=height-36;
-	cairo_rectangle(cr,14,fy-8,width-28,1);rgba(cr,0x2a3f4c,1);cairo_fill(cr);
+	cairo_rectangle(cr,14,fy-8,width-28,1);rgba(cr,steel(.75),1);cairo_fill(cr);
 	struct {const char *keys[2];const char *cap;} groups[]={{{"Tab",NULL},"module"},{{"W","S"},"move"},
 		{{"A","D"},module==SYSTEMS_SOUND?"level":"power"},{{"Enter",NULL},"choose"},
 		{{"Space",NULL},module==SYSTEMS_SOUND?"mute":"toggle"},{{"Esc",NULL},NULL}};
@@ -661,7 +668,7 @@ static void draw_footer(cairo_t *cr) {
 	for(size_t g=0;g<G_N_ELEMENTS(groups);g++) {
 		if(!groups[g].keys[0]) continue;
 		for(int k=0;k<2 && groups[g].keys[k];k++) {double w;keycap(cr,x,fy,groups[g].keys[k],&w);x+=w+4;}
-		if(groups[g].cap) x+=text(cr,groups[g].cap,x+2,fy+10,0,10,PANGO_WEIGHT_NORMAL,0x5d7180,1,0,FALSE)+14;
+		if(groups[g].cap) x+=text(cr,groups[g].cap,x+2,fy+10,0,10,PANGO_WEIGHT_NORMAL,faint_ink(),1,0,FALSE)+14;
 		else x+=6;
 		if(x>width-40) break;
 	}
@@ -671,20 +678,20 @@ static void beam(cairo_t *cr,double sy,double ty,int style,double alpha,double h
 	cairo_move_to(cr,bx,sy);cairo_line_to(cr,bx,ty-10);cairo_line_to(cr,bx+10,ty);cairo_line_to(cr,ex,ty);
 	if(style==1) {
 		double dash[]={4,4};
-		cairo_set_dash(cr,dash,2,0);rgba(cr,0x56d4dd,alpha);cairo_set_line_width(cr,1.4);cairo_stroke(cr);
+		cairo_set_dash(cr,dash,2,0);rgba(cr,shell.focus,alpha);cairo_set_line_width(cr,1.4);cairo_stroke(cr);
 		cairo_set_dash(cr,NULL,0,0);
 		return;
 	}
 	cairo_path_t *p=cairo_copy_path(cr);
-	rgba(cr,0x56d4dd,.16*alpha);cairo_set_line_width(cr,5);cairo_stroke(cr);
+	rgba(cr,shell.focus,.16*alpha);cairo_set_line_width(cr,5);cairo_stroke(cr);
 	cairo_append_path(cr,p);cairo_path_destroy(p);
-	rgba(cr,0xa8f1f6,alpha);cairo_set_line_width(cr,1.4);cairo_stroke(cr);
+	rgba(cr,lit_ink(),alpha);cairo_set_line_width(cr,1.4);cairo_stroke(cr);
 	if(head>=0 && head<1) {
 		// One bright head runs down the beam when a switch is confirmed.
 		double len=(ty-10-sy)+14+(ex-bx-10),d=len*head,x=bx,y=sy+d;
 		if(d>ty-10-sy) {double over=d-(ty-10-sy);if(over<14){x=bx+over*.707;y=ty-10+over*.707;}else{x=bx+10+over-14;y=ty;}}
-		cairo_arc(cr,x,y,3.2,0,2*G_PI);rgba(cr,0xa8f1f6,1-head*.4);cairo_fill(cr);
-		cairo_arc(cr,x,y,7,0,2*G_PI);rgba(cr,0x56d4dd,.25*(1-head));cairo_fill(cr);
+		cairo_arc(cr,x,y,3.2,0,2*G_PI);rgba(cr,lit_ink(),1-head*.4);cairo_fill(cr);
+		cairo_arc(cr,x,y,7,0,2*G_PI);rgba(cr,shell.focus,.25*(1-head));cairo_fill(cr);
 	}
 }
 static void draw_device_row(cairo_t *cr,struct snd *s,int kind,int i,double y,int set) {
@@ -693,13 +700,13 @@ static void draw_device_row(cairo_t *cr,struct snd *s,int kind,int i,double y,in
 	gboolean is_pending=pending[set] && !g_strcmp0(pending[set],s->name);
 	radio(cr,X,y+10,s->def,is_pending);
 	const char *g=!strcmp(s->icon,"speaker")?"speaker":s->icon;
-	glyph(cr,g,X+20,y+6,.9,s->def?0xa8f1f6:0xb2cad5,1);
+	glyph(cr,g,X+20,y+6,.9,s->def?lit_ink():shell_mix(shell.header_ink,shell.glass,.08),1);
 	gboolean err=row_error_name && !g_strcmp0(row_error_name,s->name);
 	double right=err?MIN(200,cw*.55):is_pending?80:MIN(130,cw*.35);
-	text(cr,s->desc,X+46,y+16,cw-GUT-46-right-8,13,s->def?PANGO_WEIGHT_SEMIBOLD:PANGO_WEIGHT_NORMAL,s->def?0xe6f1f6:0xc9dde6,1,0,FALSE);
-	if(err) text(cr,row_error,cx+cw-4,y+16,right,10,PANGO_WEIGHT_NORMAL,0xf2c14e,1,1,FALSE);
-	else if(is_pending) text(cr,"Switching…",cx+cw-4,y+16,0,10,PANGO_WEIGHT_SEMIBOLD,0xa8f1f6,1,1,FALSE);
-	else text(cr,s->kind,cx+cw-4,y+16,right,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,1,FALSE);
+	text(cr,s->desc,X+46,y+16,cw-GUT-46-right-8,13,s->def?PANGO_WEIGHT_SEMIBOLD:PANGO_WEIGHT_NORMAL,s->def?shell.text:shell.header_ink,1,0,FALSE);
+	if(err) text(cr,row_error,cx+cw-4,y+16,right,10,PANGO_WEIGHT_NORMAL,shell.warn,1,1,FALSE);
+	else if(is_pending) text(cr,"Switching…",cx+cw-4,y+16,0,10,PANGO_WEIGHT_SEMIBOLD,lit_ink(),1,1,FALSE);
+	else text(cr,s->kind,cx+cw-4,y+16,right,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,1,FALSE);
 }
 static void draw_level(cairo_t *cr,int set,double y) {
 	double cx=CX(),cw=CW(),X=cx+GUT;
@@ -712,14 +719,14 @@ static void draw_level(cairo_t *cr,int set,double y) {
 	double v=shown_level[set]>=0?shown_level[set]:d?d->percent:0;
 	slider(cr,X+44,y+11,cw-GUT-104,CLAMP(v/100.,0,1),muted || !d);
 	g_autofree char *pct=!d?g_strdup("—"):muted?g_strdup("Muted"):g_strdup_printf("%d%%",(int)lround(v));
-	text(cr,pct,cx+cw-4,y+13,0,12,PANGO_WEIGHT_SEMIBOLD,muted||!d?0x9fb3c0:0xe6f1f6,1,1,FALSE);
+	text(cr,pct,cx+cw-4,y+13,0,12,PANGO_WEIGHT_SEMIBOLD,muted||!d?dim_ink():shell.text,1,1,FALSE);
 }
 static void draw_sound(cairo_t *cr) {
 	double cx=CX(),cw=CW();
 	if(sound_error || !sound_known) {
-		glyph(cr,"speaker",cx,HEADER+22,.9,0x9fb3c0,1);
-		text(cr,sound_error?"Sound unavailable":"Loading sound devices…",cx+28,HEADER+32,cw-28,13,PANGO_WEIGHT_SEMIBOLD,0xe6f1f6,1,0,FALSE);
-		if(sound_error) text(cr,sound_error,cx+28,HEADER+50,cw-28,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		glyph(cr,"speaker",cx,HEADER+22,.9,dim_ink(),1);
+		text(cr,sound_error?"Sound unavailable":"Loading sound devices…",cx+28,HEADER+32,cw-28,13,PANGO_WEIGHT_SEMIBOLD,shell.text,1,0,FALSE);
+		if(sound_error) text(cr,sound_error,cx+28,HEADER+50,cw-28,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 		return;
 	}
 	struct sound_rows r=sound_rows();
@@ -728,11 +735,11 @@ static void draw_sound(cairo_t *cr) {
 		int n=set?r.nr:r.ns;
 		double label=set?r.in_label:r.out_label,rows=set?r.in_rows:r.out_rows,mark=label;
 		ship(cr,cx+10,mark,.14);
-		text(cr,set?"INPUT":"OUTPUT",cx+GUT,label,0,10,PANGO_WEIGHT_SEMIBOLD,0x9fb3c0,1,0,FALSE);
+		text(cr,set?"INPUT":"OUTPUT",cx+GUT,label,0,10,PANGO_WEIGHT_SEMIBOLD,dim_ink(),1,0,FALSE);
 		if(set && capture_line) {
 			double max=cw-GUT-70,tw=MIN(max,text(cr,capture_line,cx+cw,label,max,10,PANGO_WEIGHT_SEMIBOLD,
-				capture_in_use?0xe3a857:0x9fb3c0,1,1,FALSE));
-			if(capture_in_use) {cairo_arc(cr,cx+cw-tw-8,label,3,0,2*G_PI);rgba(cr,0xe3a857,1);cairo_fill(cr);}
+				capture_in_use?shell_mix(shell.accent,shell.glass,.08):dim_ink(),1,1,FALSE));
+			if(capture_in_use) {cairo_arc(cr,cx+cw-tw-8,label,3,0,2*G_PI);rgba(cr,shell_mix(shell.accent,shell.glass,.08),1);cairo_fill(cr);}
 		}
 		struct snd *d=snd_default(a);
 		int di=d?snd_index(a,d->name):-1;
@@ -743,30 +750,30 @@ static void draw_sound(cairo_t *cr) {
 		}
 		int pi=waiting?snd_index(a,pending[set]):-1;
 		if(pi>=0 && pi<n) beam(cr,mark+9,rows+pi*ROW+16,1,1,-1);
-		if(!n) text(cr,set?"No microphones":"No outputs",cx+GUT,rows+16,0,12,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		if(!n) text(cr,set?"No microphones":"No outputs",cx+GUT,rows+16,0,12,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 		for(int i=0;i<n;i++) draw_device_row(cr,&g_array_index(a,struct snd,i),set?IT_SOURCE:IT_SINK,i,rows+i*ROW,set);
 		draw_level(cr,set,set?r.in_level:r.out_level);
 	}
 }
 static void draw_message(cairo_t *cr,const char *g,const char *title,const char *body) {
 	double cx=CX(),cw=CW();
-	glyph(cr,g,cx,HEADER+22,.9,0x9fb3c0,1);
-	text(cr,title,cx+28,HEADER+32,cw-28,13,PANGO_WEIGHT_SEMIBOLD,0xe6f1f6,1,0,FALSE);
-	if(body) text(cr,body,cx+28,HEADER+50,cw-28,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+	glyph(cr,g,cx,HEADER+22,.9,dim_ink(),1);
+	text(cr,title,cx+28,HEADER+32,cw-28,13,PANGO_WEIGHT_SEMIBOLD,shell.text,1,0,FALSE);
+	if(body) text(cr,body,cx+28,HEADER+50,cw-28,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 }
 static void draw_radar(cairo_t *cr,double ny,GPtrArray *near,int unnamed) {
 	double ax,ay,R;radar_geometry(ny,&ax,&ay,&R);
 	double a0=-165*G_PI/180,a1=-15*G_PI/180;
 	cairo_move_to(cr,ax,ay);cairo_arc(cr,ax,ay,R,a0,a1);cairo_close_path(cr);
-	rgba(cr,0x285a6e,.12);cairo_fill_preserve(cr);rgba(cr,0x3b6170,1);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	rgba(cr,shell_mix(shell.focus,shell.glass,.72),.12);cairo_fill_preserve(cr);rgba(cr,steel(.52),1);cairo_set_line_width(cr,1);cairo_stroke(cr);
 	for(int i=1;i<3;i++) {cairo_new_sub_path(cr);cairo_arc(cr,ax,ay,R*(i==1?.36:.68),a0,a1);}
-	rgba(cr,0x2f4f5e,1);cairo_stroke(cr);
+	rgba(cr,steel(.65),1);cairo_stroke(cr);
 	for(int d=-130;d<=-50;d+=40) {
 		cairo_move_to(cr,ax,ay);cairo_line_to(cr,ax+R*cos(d*G_PI/180),ay+R*sin(d*G_PI/180));
 	}
-	rgba(cr,0x22394a,1);cairo_stroke(cr);
-	text(cr,"Near",ax+R*.36*cos(a0)-4,ay+R*.36*sin(a0)+10,0,9,PANGO_WEIGHT_NORMAL,0x5d7180,1,1,FALSE);
-	text(cr,"Far",ax+R*cos(a0)-4,ay+R*sin(a0)+10,0,9,PANGO_WEIGHT_NORMAL,0x5d7180,1,1,FALSE);
+	rgba(cr,steel(.8),1);cairo_stroke(cr);
+	text(cr,"Near",ax+R*.36*cos(a0)-4,ay+R*.36*sin(a0)+10,0,9,PANGO_WEIGHT_NORMAL,faint_ink(),1,1,FALSE);
+	text(cr,"Far",ax+R*cos(a0)-4,ay+R*sin(a0)+10,0,9,PANGO_WEIGHT_NORMAL,faint_ink(),1,1,FALSE);
 	if(bt_scanning()) {
 		// The sweep turns only while discovery runs.
 		double s=motion?sweep:.55,a=a0+(a1-a0)*s;
@@ -774,34 +781,34 @@ static void draw_radar(cairo_t *cr,double ny,GPtrArray *near,int unnamed) {
 			double from=a-(k+1)*8*G_PI/180,to=a-k*8*G_PI/180;
 			if(to<a0) continue;
 			cairo_move_to(cr,ax,ay);cairo_arc(cr,ax,ay,R,MAX(a0,from),to);cairo_close_path(cr);
-			rgba(cr,0x56d4dd,(double[]){.15,.08,.04}[k]);cairo_fill(cr);
+			rgba(cr,shell.focus,(double[]){.15,.08,.04}[k]);cairo_fill(cr);
 		}
 		cairo_move_to(cr,ax,ay);cairo_line_to(cr,ax+R*cos(a),ay+R*sin(a));
-		rgba(cr,0xa8f1f6,.85);cairo_set_line_width(cr,1.3);cairo_stroke(cr);
+		rgba(cr,lit_ink(),.85);cairo_set_line_width(cr,1.3);cairo_stroke(cr);
 	}
 	for(int i=0;i<unnamed && i<8;i++) {
 		double deg=-150+i*17,r=R*(.82+(i%3)*.06);
 		cairo_arc(cr,ax+r*cos(deg*G_PI/180),ay+r*sin(deg*G_PI/180),2,0,2*G_PI);
-		rgba(cr,0x9fb3c0,.45);cairo_fill(cr);
+		rgba(cr,dim_ink(),.45);cairo_fill(cr);
 	}
 	for(guint i=0;i<near->len && i<12;i++) {
 		struct bt_device *d=g_ptr_array_index(near,i);
 		double x,y;radar_point(i,d,ax,ay,R,&x,&y);
 		item_highlight(cr,x-10,y-14,96,46,glow_of(IT_NEAR,i));
-		cairo_arc(cr,x,y,6,0,2*G_PI);rgba(cr,0x56d4dd,.5);cairo_set_line_width(cr,1);cairo_stroke(cr);
-		cairo_arc(cr,x,y,3.2,0,2*G_PI);rgba(cr,0xa8f1f6,1);cairo_fill(cr);
-		text(cr,d->name,x+12,y-2,80,11,PANGO_WEIGHT_SEMIBOLD,0xe6f1f6,1,0,FALSE);
-		if(d->error) text(cr,d->error,x+12,y+11,180,9,PANGO_WEIGHT_NORMAL,0xf2c14e,1,0,FALSE);
-		else if(d->busy) text(cr,d->status,x+12,y+11,80,9,PANGO_WEIGHT_NORMAL,0xa8f1f6,1,0,FALSE);
+		cairo_arc(cr,x,y,6,0,2*G_PI);rgba(cr,shell.focus,.5);cairo_set_line_width(cr,1);cairo_stroke(cr);
+		cairo_arc(cr,x,y,3.2,0,2*G_PI);rgba(cr,lit_ink(),1);cairo_fill(cr);
+		text(cr,d->name,x+12,y-2,80,11,PANGO_WEIGHT_SEMIBOLD,shell.text,1,0,FALSE);
+		if(d->error) text(cr,d->error,x+12,y+11,180,9,PANGO_WEIGHT_NORMAL,shell.warn,1,0,FALSE);
+		else if(d->busy) text(cr,d->status,x+12,y+11,80,9,PANGO_WEIGHT_NORMAL,lit_ink(),1,0,FALSE);
 		else if(glow_of(IT_NEAR,i)>.5) {
 			double w;keycap(cr,x+10,y+8,"Enter",&w);
-			text(cr,"Pair",x+14+w,y+18,0,10,PANGO_WEIGHT_SEMIBOLD,0xa8f1f6,1,0,FALSE);
+			text(cr,"Pair",x+14+w,y+18,0,10,PANGO_WEIGHT_SEMIBOLD,lit_ink(),1,0,FALSE);
 		}
 	}
 	ship(cr,ax,ay-8,.16);
 	if(unnamed) {
 		g_autofree char *count=g_strdup_printf("%d unnamed",unnamed);
-		text(cr,count,CX()+CW(),ay-4,0,10,PANGO_WEIGHT_NORMAL,0x5d7180,1,1,FALSE);
+		text(cr,count,CX()+CW(),ay-4,0,10,PANGO_WEIGHT_NORMAL,faint_ink(),1,1,FALSE);
 	}
 }
 static void draw_card(cairo_t *cr,double py) {
@@ -809,28 +816,28 @@ static void draw_card(cairo_t *cr,double py) {
 	double cx=CX(),cw=CW(),a=motion?card_alpha:1;
 	cairo_push_group(cr);
 	chamfer(cr,cx-6,py,cw+12,108,6);
-	rgba(cr,0x0a1820,.85);cairo_fill_preserve(cr);rgba(cr,0x56d4dd,.7);cairo_set_line_width(cr,1);cairo_stroke(cr);
-	glyph(cr,"speaker-box",cx+4,py+12,.9,0xa8f1f6,1);
+	rgba(cr,shell_mix(shell.well,shell.glass,.35),.85);cairo_fill_preserve(cr);rgba(cr,shell.focus,.7);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	glyph(cr,"speaker-box",cx+4,py+12,.9,lit_ink(),1);
 	g_autofree char *head=g_strdup_printf("Pair with %s?",p->name?p->name:"device");
-	text(cr,head,cx+30,py+22,cw-80,13,PANGO_WEIGHT_SEMIBOLD,0xe6f1f6,1,0,FALSE);
+	text(cr,head,cx+30,py+22,cw-80,13,PANGO_WEIGHT_SEMIBOLD,shell.text,1,0,FALSE);
 	const char *line=p->prompt==BT_PROMPT_CONFIRM?"Confirm the code shows on the device.":
 		p->prompt==BT_PROMPT_DISPLAY?"Type this code on the device.":
 		p->prompt==BT_PROMPT_PIN?"Type the device's PIN, then Enter.":
 		p->prompt==BT_PROMPT_PASSKEY?"Type the passkey shown on the device, then Enter.":"Waiting for the device…";
-	text(cr,line,cx+30,py+40,cw-40,11,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+	text(cr,line,cx+30,py+40,cw-40,11,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 	const char *code=p->prompt==BT_PROMPT_PIN || p->prompt==BT_PROMPT_PASSKEY?entry:p->code;
 	if(code && *code) {
 		char spaced[24]={0};
 		size_t n=strlen(code),k=0;
 		for(size_t i=0;i<n && k<sizeof spaced-2;i++) {if(n==6 && i==3) spaced[k++]=' ';spaced[k++]=code[i];}
-		text(cr,spaced,cx+30,py+80,0,24,PANGO_WEIGHT_SEMIBOLD,0xa8f1f6,1,0,FALSE);
+		text(cr,spaced,cx+30,py+80,0,24,PANGO_WEIGHT_SEMIBOLD,lit_ink(),1,0,FALSE);
 	} else if(p->prompt==BT_PROMPT_PIN || p->prompt==BT_PROMPT_PASSKEY) {
-		cairo_rectangle(cr,cx+30,py+90,2,-20);rgba(cr,0xa8f1f6,1);cairo_fill(cr);
+		cairo_rectangle(cr,cx+30,py+90,2,-20);rgba(cr,lit_ink(),1);cairo_fill(cr);
 	}
 	if(p->deadline) {
 		gint64 left=(p->deadline-g_get_monotonic_time())/G_USEC_PER_SEC;
 		g_autofree char *s=g_strdup_printf("%d s",(int)MAX(0,left));
-		text(cr,s,cx+cw-6,py+18,0,10,PANGO_WEIGHT_NORMAL,0x5d7180,1,1,FALSE);
+		text(cr,s,cx+cw-6,py+18,0,10,PANGO_WEIGHT_NORMAL,faint_ink(),1,1,FALSE);
 	}
 	struct item *c=find_item(IT_CONFIRM,0),*r=find_item(IT_REJECT,0);
 	if(r) button(cr,r->x,r->y,r->w,r->h,c?"Reject":"Cancel",NULL,FALSE,focus_kind==IT_REJECT,hover_key==key_of(IT_REJECT,0),FALSE);
@@ -846,48 +853,48 @@ static void draw_bluetooth(cairo_t *cr) {
 	if(st==BT_NO_ADAPTER) {draw_message(cr,"bt","No Bluetooth adapter","bluetoothd is not running or no adapter is present.");return;}
 	struct bt_rows r=bt_rows();
 	item_highlight(cr,cx-6,r.adapter-2,cw+12,40,glow_of(IT_POWER,2));
-	text(cr,"Adapter",cx,r.adapter+12,0,13,PANGO_WEIGHT_SEMIBOLD,0xe6f1f6,1,0,FALSE);
-	text(cr,adapter?adapter:"Bluetooth",cx,r.adapter+28,cw-180,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+	text(cr,"Adapter",cx,r.adapter+12,0,13,PANGO_WEIGHT_SEMIBOLD,shell.text,1,0,FALSE);
+	text(cr,adapter?adapter:"Bluetooth",cx,r.adapter+28,cw-180,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 	if(st==BT_BLOCKED) {
-		text(cr,"Bluetooth is blocked by the system",cx,r.adapter+50,cw,12,PANGO_WEIGHT_SEMIBOLD,0xf2c14e,1,0,FALSE);
-		text(cr,"Airplane mode or a hardware switch.",cx,r.adapter+66,cw,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		text(cr,"Bluetooth is blocked by the system",cx,r.adapter+50,cw,12,PANGO_WEIGHT_SEMIBOLD,shell.warn,1,0,FALSE);
+		text(cr,"Airplane mode or a hardware switch.",cx,r.adapter+66,cw,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 		return;
 	}
-	text(cr,"Power",cx+cw-112,r.adapter+19,0,10,PANGO_WEIGHT_SEMIBOLD,0x9fb3c0,1,1,FALSE);
+	text(cr,"Power",cx+cw-112,r.adapter+19,0,10,PANGO_WEIGHT_SEMIBOLD,dim_ink(),1,1,FALSE);
 	gboolean busy=bt_powering();
 	for(int i=0;i<2;i++) {
 		struct item *b=find_item(IT_POWER,i);
 		if(b) button(cr,b->x,b->y,b->w,b->h,i?"On":"Off",NULL,(st==BT_ON)==i,FALSE,hover_key==key_of(IT_POWER,i),busy);
 	}
-	if(bt_adapter_error()) text(cr,bt_adapter_error(),cx,r.adapter+50,cw,10,PANGO_WEIGHT_NORMAL,0xf2c14e,1,0,FALSE);
+	if(bt_adapter_error()) text(cr,bt_adapter_error(),cx,r.adapter+50,cw,10,PANGO_WEIGHT_NORMAL,shell.warn,1,0,FALSE);
 	if(st!=BT_ON) {
-		text(cr,"Turn Bluetooth on to see paired devices.",cx,r.paired_label+4,cw,11,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		text(cr,"Turn Bluetooth on to see paired devices.",cx,r.paired_label+4,cw,11,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 		return;
 	}
-	text(cr,"PAIRED",cx,r.paired_label,0,10,PANGO_WEIGHT_SEMIBOLD,0x9fb3c0,1,0,FALSE);
+	text(cr,"PAIRED",cx,r.paired_label,0,10,PANGO_WEIGHT_SEMIBOLD,dim_ink(),1,0,FALSE);
 	GPtrArray *p=bt_paired();
-	if(!r.np) text(cr,"No paired devices yet.",cx,r.paired+16,0,11,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+	if(!r.np) text(cr,"No paired devices yet.",cx,r.paired+16,0,11,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 	for(int i=0;i<r.np;i++) {
 		struct bt_device *d=g_ptr_array_index(p,i);
 		double y=r.paired+i*BT_ROW;
 		item_highlight(cr,cx-6,y-3,cw+12,40,glow_of(IT_PAIRED,i));
-		glyph(cr,bt_glyph(d->icon),cx+2,y+7,.9,d->connected?0xa8f1f6:0xb2cad5,1);
-		text(cr,d->name,cx+30,y+11,cw-150,13,PANGO_WEIGHT_SEMIBOLD,d->connected?0xe6f1f6:0xc9dde6,1,0,FALSE);
+		glyph(cr,bt_glyph(d->icon),cx+2,y+7,.9,d->connected?lit_ink():shell_mix(shell.header_ink,shell.glass,.08),1);
+		text(cr,d->name,cx+30,y+11,cw-150,13,PANGO_WEIGHT_SEMIBOLD,d->connected?shell.text:shell.header_ink,1,0,FALSE);
 		const char *status=forget_armed && !g_strcmp0(forget_armed,d->path)?"Press Backspace again to forget":d->error?d->error:d->status;
-		unsigned ink=d->error || (forget_armed && !g_strcmp0(forget_armed,d->path))?0xf2c14e:d->connected?0x8fd9df:0x9fb3c0;
+		unsigned ink=d->error || (forget_armed && !g_strcmp0(forget_armed,d->path))?shell.warn:d->connected?shell.focus:dim_ink();
 		double sw=text(cr,status,cx+30,y+26,cw-150,10,PANGO_WEIGHT_NORMAL,ink,1,0,FALSE);
 		if(d->connected && d->battery>=0 && !d->error && !d->busy) {
 			double bx=cx+30+sw+8;
-			cairo_rectangle(cr,bx+.5,y+22.5,18,8);rgba(cr,0x5d7a88,1);cairo_set_line_width(cr,1);cairo_stroke(cr);
+			cairo_rectangle(cr,bx+.5,y+22.5,18,8);rgba(cr,steel(.25),1);cairo_set_line_width(cr,1);cairo_stroke(cr);
 			cairo_rectangle(cr,bx+18.5,y+24.5,2,4);cairo_fill(cr);
-			cairo_rectangle(cr,bx+2,y+24,15*d->battery/100.,5);rgba(cr,d->battery<20?0xf2c14e:0x6cc3cc,1);cairo_fill(cr);
+			cairo_rectangle(cr,bx+2,y+24,15*d->battery/100.,5);rgba(cr,d->battery<20?shell.warn:shell_mix(shell.focus,shell.glass,.18),1);cairo_fill(cr);
 		}
 		struct item *b=find_item(IT_PAIRED_ACT,i);
 		const char *act=d->busy?"Cancel":d->connected?"Disconnect":"Connect";
 		double bw=strlen(act)*7.2+22;
 		if(b) {b->x=cx+cw-bw;b->w=bw;button(cr,b->x,b->y,bw,b->h,act,NULL,FALSE,glow_of(IT_PAIRED,i)>.5,hover_key==key_of(IT_PAIRED_ACT,i),FALSE);}
 	}
-	text(cr,"NEARBY",cx,r.near_label,0,10,PANGO_WEIGHT_SEMIBOLD,0x9fb3c0,1,0,FALSE);
+	text(cr,"NEARBY",cx,r.near_label,0,10,PANGO_WEIGHT_SEMIBOLD,dim_ink(),1,0,FALSE);
 	struct item *scan=find_item(IT_SCAN,0);
 	gboolean scanning=bt_scanning();
 	if(scanning) {
@@ -896,17 +903,17 @@ static void draw_bluetooth(cairo_t *cr) {
 		double dash[]={6,4};
 		cairo_set_dash(cr,dash,2,spin*4);
 		cairo_new_path(cr);
-		cairo_arc(cr,sx,sy,4,0,2*G_PI);rgba(cr,0x56d4dd,1);cairo_set_line_width(cr,1.4);cairo_stroke(cr);
+		cairo_arc(cr,sx,sy,4,0,2*G_PI);rgba(cr,shell.focus,1);cairo_set_line_width(cr,1.4);cairo_stroke(cr);
 		cairo_set_dash(cr,NULL,0,0);
 		g_autofree char *left=g_strdup_printf("Scanning · %d s",bt_scan_seconds_left());
-		text(cr,left,sx+10,sy,0,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		text(cr,left,sx+10,sy,0,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 	}
 	if(scan) button(cr,scan->x,scan->y,scan->w,scan->h,scanning?"Stop":"Scan",NULL,FALSE,glow_of(IT_SCAN,0)>.5,hover_key==key_of(IT_SCAN,0),FALSE);
 	if(card_shown()) {draw_card(cr,r.near+4);return;}
 	int unnamed=0;
 	GPtrArray *near=bt_nearby(&unnamed);
 	if(!scanning && !near->len) {
-		text(cr,"Scan to find nearby devices.",cx,r.near+16,0,11,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		text(cr,"Scan to find nearby devices.",cx,r.near+16,0,11,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 		return;
 	}
 	draw_radar(cr,r.near,near,unnamed);
@@ -915,7 +922,7 @@ static void signal_bars(cairo_t *cr,double x,double bottom,int strength,gboolean
 	int lit=strength>=75?4:strength>=50?3:strength>=25?2:strength>0?1:0;
 	for(int b=0;b<4;b++) {
 		double h=4+b*3.5;
-		cairo_rectangle(cr,x+b*5,bottom-h,3,h);rgba(cr,b<lit?(on?0xa8f1f6:0x6cc3cc):0x2f4552,1);cairo_fill(cr);
+		cairo_rectangle(cr,x+b*5,bottom-h,3,h);rgba(cr,b<lit?(on?lit_ink():shell_mix(shell.focus,shell.glass,.18)):steel(.7),1);cairo_fill(cr);
 	}
 }
 static double text_width(cairo_t *cr,const char *s,double size) {
@@ -923,10 +930,10 @@ static double text_width(cairo_t *cr,const char *s,double size) {
 }
 // The password: bullets unless Show, scrolled so the caret stays in view.
 static void draw_field(cairo_t *cr,const struct item *f,gboolean focused) {
-	chamfer(cr,f->x,f->y,f->w,f->h,3);rgba(cr,0x0a171e,1);cairo_fill_preserve(cr);
-	rgba(cr,focused?0x56d4dd:0x36586a,1);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	chamfer(cr,f->x,f->y,f->w,f->h,3);rgba(cr,shell.well,1);cairo_fill_preserve(cr);
+	rgba(cr,focused?shell.focus:steel(.57),1);cairo_set_line_width(cr,1);cairo_stroke(cr);
 	double x=f->x+8,y=f->y+f->h/2,max=f->w-16;
-	if(!*pw && !focused) {text(cr,"Password",x,y,max,11,PANGO_WEIGHT_NORMAL,0x5d7180,1,0,FALSE);return;}
+	if(!*pw && !focused) {text(cr,"Password",x,y,max,11,PANGO_WEIGHT_NORMAL,faint_ink(),1,0,FALSE);return;}
 	glong n=g_utf8_strlen(pw,-1),caret=g_utf8_pointer_to_offset(pw,pw+pw_caret),from=0;
 	GString *shown=g_string_new(NULL);
 	if(pw_show) g_string_append(shown,pw); else for(glong i=0;i<n;i++) g_string_append(shown,"•");
@@ -938,8 +945,8 @@ static void draw_field(cairo_t *cr,const struct item *f,gboolean focused) {
 	const char *start=g_utf8_offset_to_pointer(shown->str,from);
 	g_autofree char *before=g_strndup(start,at-start);
 	double cw=text_width(cr,before,11);
-	text(cr,start,x,y,max,11,PANGO_WEIGHT_NORMAL,0xe6f1f6,1,0,FALSE);
-	if(focused) {cairo_rectangle(cr,x+cw,y-7,1.5,14);rgba(cr,0xa8f1f6,1);cairo_fill(cr);}
+	text(cr,start,x,y,max,11,PANGO_WEIGHT_NORMAL,shell.text,1,0,FALSE);
+	if(focused) {cairo_rectangle(cr,x+cw,y-7,1.5,14);rgba(cr,lit_ink(),1);cairo_fill(cr);}
 	// The shown copy holds the password too.
 	memset(shown->str,0,shown->len);
 	g_string_free(shown,TRUE);
@@ -953,22 +960,22 @@ static void draw_net_row(cairo_t *cr,int i,double y) {
 	const char *act=net_act(n,&off);
 	struct item *a=find_item(IT_NET_ACT,i),*portal=find_item(IT_NET_PORTAL,i),*forget=find_item(IT_NET_FORGET,i);
 	double left=forget?forget->x:portal?portal->x:a?a->x:cx+cw,tw=MAX(20,left-(cx+30)-8);
-	text(cr,n->ssid,cx+30,y+11,tw,13,PANGO_WEIGHT_SEMIBOLD,n->connected?0xe6f1f6:0xc9dde6,1,0,FALSE);
+	text(cr,n->ssid,cx+30,y+11,tw,13,PANGO_WEIGHT_SEMIBOLD,n->connected?shell.text:shell.header_ink,1,0,FALSE);
 	enum wifi_connectivity net=wifi_connectivity();
-	unsigned ink=n->connected?(net==WIFI_NET_FULL || net==WIFI_NET_UNKNOWN?0x8fd9df:0xf2c14e):
-		n->busy || net_connecting(n)?0xa8f1f6:0x9fb3c0;
+	unsigned ink=n->connected?(net==WIFI_NET_FULL || net==WIFI_NET_UNKNOWN?shell.focus:shell.warn):
+		n->busy || net_connecting(n)?lit_ink():dim_ink();
 	double sw=text(cr,n->status,cx+30,y+26,tw,10,PANGO_WEIGHT_NORMAL,ink,1,0,FALSE);
 	const char *band=n->band<3?"2.4":n->band<5.9?"5":"6";
 	g_autofree char *meta=n->ap_count>1?g_strdup_printf(" · %s · %s GHz · ×%d",n->security_label,band,n->ap_count):
 		g_strdup_printf(" · %s · %s GHz",n->security_label,band);
-	if(sw+12<tw) text(cr,meta,cx+30+sw,y+26,tw-sw,10,PANGO_WEIGHT_NORMAL,0x5d7180,1,0,FALSE);
+	if(sw+12<tw) text(cr,meta,cx+30+sw,y+26,tw-sw,10,PANGO_WEIGHT_NORMAL,faint_ink(),1,0,FALSE);
 	if(a) button(cr,a->x,a->y,a->w,a->h,act,NULL,FALSE,glow_of(IT_NET,i)>.5,hover_key==key_of(IT_NET_ACT,i),off);
 	if(portal) button(cr,portal->x,portal->y,portal->w,portal->h,"Sign in…",NULL,FALSE,glow_of(IT_NET_PORTAL,i)>.5,
 		hover_key==key_of(IT_NET_PORTAL,i),FALSE);
 	if(forget) button(cr,forget->x,forget->y,forget->w,forget->h,"Forget…",NULL,FALSE,FALSE,hover_key==key_of(IT_NET_FORGET,i),FALSE);
 	double p=y+40;
 	const char *message=net_message(n);
-	if(message) {text(cr,message,cx+30,p+5,cw-30,10,PANGO_WEIGHT_NORMAL,0xf2c14e,1,0,FALSE);p+=NET_ERR_H;}
+	if(message) {text(cr,message,cx+30,p+5,cw-30,10,PANGO_WEIGHT_NORMAL,shell.warn,1,0,FALSE);p+=NET_ERR_H;}
 	if(net_asks(n)) {
 		struct item *f=find_item(IT_NET_PASS,i),*show=find_item(IT_NET_SHOW,i);
 		if(f) draw_field(cr,f,focus_kind==IT_NET_PASS && focus_index==i);
@@ -978,8 +985,8 @@ static void draw_net_row(cairo_t *cr,int i,double y) {
 	}
 	if(net_confirming(n)) {
 		g_autofree char *q=g_strdup_printf("Forget %s?",n->ssid);
-		double qw=text(cr,q,cx+30,p+8,cw-30,11,PANGO_WEIGHT_SEMIBOLD,0xe6f1f6,1,0,FALSE);
-		if(qw+60<cw-30) text(cr,"Joining again needs its password.",cx+36+qw,p+8,cw-36-qw,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		double qw=text(cr,q,cx+30,p+8,cw-30,11,PANGO_WEIGHT_SEMIBOLD,shell.text,1,0,FALSE);
+		if(qw+60<cw-30) text(cr,"Joining again needs its password.",cx+36+qw,p+8,cw-36-qw,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 		struct item *k=find_item(IT_NET_KEEP,i),*ok=find_item(IT_NET_FORGET_OK,i);
 		if(k) button(cr,k->x,k->y,k->w,k->h,"Cancel",NULL,FALSE,glow_of(IT_NET_KEEP,i)>.5,hover_key==key_of(IT_NET_KEEP,i),FALSE);
 		if(ok) button(cr,ok->x,ok->y,ok->w,ok->h,"Forget network",NULL,FALSE,glow_of(IT_NET_FORGET_OK,i)>.5,
@@ -992,19 +999,19 @@ static void draw_network(cairo_t *cr) {
 	if(st==WIFI_LOADING) {draw_message(cr,"wifi","Looking for Wi-Fi…",NULL);return;}
 	if(st==WIFI_NO_SERVICE) {
 		draw_message(cr,"wifi","Network unavailable","NetworkManager is not running.");
-		text(cr,"Sound and Bluetooth still work.",cx+28,HEADER+66,cw-28,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		text(cr,"Sound and Bluetooth still work.",cx+28,HEADER+66,cw-28,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 		return;
 	}
 	if(st==WIFI_NO_ADAPTER) {draw_message(cr,"wifi","No Wi-Fi adapter","NetworkManager reports no Wi-Fi device.");return;}
 	struct net_rows r=net_rows();
 	item_highlight(cr,cx-6,r.radio-2,cw+12,40,glow_of(IT_WPOWER,2));
-	text(cr,"Wi-Fi",cx,r.radio+12,0,13,PANGO_WEIGHT_SEMIBOLD,0xe6f1f6,1,0,FALSE);
+	text(cr,"Wi-Fi",cx,r.radio+12,0,13,PANGO_WEIGHT_SEMIBOLD,shell.text,1,0,FALSE);
 	const char *address=wifi_address();
 	g_autofree char *sub=address?g_strdup_printf("Address %s",address):g_strdup("NetworkManager");
-	text(cr,sub,cx,r.radio+28,cw-180,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+	text(cr,sub,cx,r.radio+28,cw-180,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 	if(st==WIFI_BLOCKED) {
-		text(cr,"Wi-Fi is blocked by the system",cx,r.radio+50,cw,12,PANGO_WEIGHT_SEMIBOLD,0xf2c14e,1,0,FALSE);
-		text(cr,"Airplane mode or a hardware switch.",cx,r.radio+66,cw,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		text(cr,"Wi-Fi is blocked by the system",cx,r.radio+50,cw,12,PANGO_WEIGHT_SEMIBOLD,shell.warn,1,0,FALSE);
+		text(cr,"Airplane mode or a hardware switch.",cx,r.radio+66,cw,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 		return;
 	}
 	gboolean toggling=wifi_toggling();
@@ -1015,12 +1022,12 @@ static void draw_network(cairo_t *cr) {
 	const char *radio_error=wifi_adapter_error();
 	// A refused scan is only a note: the list is still current.
 	if(radio_error) text(cr,radio_error,cx,r.radio+50,cw,10,PANGO_WEIGHT_NORMAL,
-		!strcmp(radio_error,"Scanned moments ago")?0x9fb3c0:0xf2c14e,1,0,FALSE);
+		!strcmp(radio_error,"Scanned moments ago")?dim_ink():shell.warn,1,0,FALSE);
 	if(st!=WIFI_ON) {
-		text(cr,"Turn Wi-Fi on to see networks.",cx,r.label+4,cw,11,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		text(cr,"Turn Wi-Fi on to see networks.",cx,r.label+4,cw,11,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 		return;
 	}
-	double lw=text(cr,"NETWORKS",cx,r.label,0,10,PANGO_WEIGHT_SEMIBOLD,0x9fb3c0,1,0,FALSE);
+	double lw=text(cr,"NETWORKS",cx,r.label,0,10,PANGO_WEIGHT_SEMIBOLD,dim_ink(),1,0,FALSE);
 	gboolean scanning=wifi_scanning();
 	if(scanning) {
 		double sx=cx+lw+16,sy=r.label;
@@ -1028,21 +1035,21 @@ static void draw_network(cairo_t *cr) {
 		cairo_set_dash(cr,dash,2,motion?sweep*8*G_PI:0);
 		// The label leaves a current point; start the ring on its own.
 		cairo_new_path(cr);
-		cairo_arc(cr,sx,sy,4,0,2*G_PI);rgba(cr,0x56d4dd,1);cairo_set_line_width(cr,1.4);cairo_stroke(cr);
+		cairo_arc(cr,sx,sy,4,0,2*G_PI);rgba(cr,shell.focus,1);cairo_set_line_width(cr,1.4);cairo_stroke(cr);
 		cairo_set_dash(cr,NULL,0,0);
-		text(cr,"Scanning…",sx+10,sy,0,10,PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		text(cr,"Scanning…",sx+10,sy,0,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 	}
 	struct item *scan=find_item(IT_WSCAN,0);
 	if(scan) button(cr,scan->x,scan->y,scan->w,scan->h,"Scan",NULL,FALSE,glow_of(IT_WSCAN,0)>.5,hover_key==key_of(IT_WSCAN,0),scanning);
 	if(!r.total) text(cr,scanning?"Looking for networks…":"No networks in reach. Scan to look again.",cx,r.rows+16,cw,11,
-		PANGO_WEIGHT_NORMAL,0x9fb3c0,1,0,FALSE);
+		PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
 	double y=r.rows;
 	for(int i=r.first;i<r.first+r.count;i++) {draw_net_row(cr,i,y);y+=net_height(net_at(i));}
 	int more=r.total-r.first-r.count;
 	GString *tail=g_string_new(NULL);
 	if(r.hidden) g_string_append_printf(tail,r.hidden==1?"1 hidden network":"%d hidden networks",r.hidden);
 	if(r.first || more) g_string_append_printf(tail,"%s%d of %d shown · W / S to see more",tail->len?" · ":"",r.count,r.total);
-	if(tail->len) text(cr,tail->str,cx,r.tail+6,cw,10,PANGO_WEIGHT_NORMAL,0x5d7180,1,0,FALSE);
+	if(tail->len) text(cr,tail->str,cx,r.tail+6,cw,10,PANGO_WEIGHT_NORMAL,faint_ink(),1,0,FALSE);
 	g_string_free(tail,TRUE);
 }
 static void draw_board(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {

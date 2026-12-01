@@ -22,5 +22,18 @@ func TestManifest(t *testing.T) {
 		if err != nil || p.ID != id {
 			t.Fatal(id, err)
 		}
+		if err := p.Legibility(); err != nil {
+			t.Error(id, err)
+		}
+		// Roles a pack leaves out still resolve, so every renderer has a value.
+		for _, role := range AllRoles() {
+			if !color.MatchString(p.Shell.Colors[role]) {
+				t.Errorf("%s: role %s has no color", id, role)
+			}
+		}
+	}
+	dim := bytes.Replace(classicManifest, []byte(`"text": "#D8EDF8"`), []byte(`"text": "#1A2A36"`), 1)
+	if p, err := parse(dim); err != nil || p.Legibility() == nil {
+		t.Error("accepted display text that cannot be read on glass", err)
 	}
 }

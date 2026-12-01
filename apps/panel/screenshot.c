@@ -16,6 +16,8 @@
 #include "home-panel.h"
 #include "map-pointer.h"
 #include "map_hud.h"
+#include "shell-paint.h"
+#include "../../internal/shellpaint/paint.h"
 #include "shell-type.h"
 
 enum capture_mode { CAPTURE_AREA, CAPTURE_WINDOW, CAPTURE_DISPLAY };
@@ -170,6 +172,11 @@ static void set_color(cairo_t *cr, unsigned rgb, double alpha) {
     cairo_set_source_rgba(cr, (rgb >> 16) / 255., ((rgb >> 8) & 255) / 255., (rgb & 255) / 255., alpha);
 }
 
+// Selection marks drawn over the captured frame.
+static unsigned mark_ink(void) {
+    return shell_mix(shell.focus, shell.text, .6);
+}
+
 static void corners(cairo_t *cr, double x, double y, double width, double height, double cut) {
     cairo_move_to(cr, x + cut, y);
     cairo_line_to(cr, x + width - cut, y);
@@ -186,9 +193,9 @@ static void draw_toolbar(GtkDrawingArea *unused, cairo_t *cr, int width, int hei
     (void)unused; (void)data;
     if (width < 14 || height < 14) return;
     corners(cr, 0.5, 0.5, width - 1, height - 1, 7);
-    set_color(cr, 0x10212d, .98);
+    set_color(cr, shell.glass, .98);
     cairo_fill_preserve(cr);
-    set_color(cr, 0x547884, 1);
+    set_color(cr, shell_mix(shell.edge, shell.glass, .3), 1);
     cairo_set_line_width(cr, 1);
     cairo_stroke(cr);
 }
@@ -223,19 +230,20 @@ static void snapshot_dimensions(GtkWidget *widget, GtkSnapshot *snapshot,
     cairo_t *cr = gtk_snapshot_append_cairo(snapshot, &GRAPHENE_RECT_INIT(x, y, w, h));
     cairo_set_line_width(cr, 1);
     corners(cr, x + .5, y + .5, w - 1, h - 1, 3);
-    set_color(cr, 0x0e1d27, .98);
+    set_color(cr, shell_mix(shell.well, shell.glass, .62), .98);
     cairo_fill_preserve(cr);
-    set_color(cr, 0x5d8595, 1);
+    set_color(cr, shell_mix(shell.edge, shell.glass, .2), 1);
     cairo_stroke(cr);
     cairo_move_to(cr, x + 7, y + 3);
-    set_color(cr, 0xe6f5f8, 1);
+    set_color(cr, shell.text, 1);
     pango_cairo_show_layout(cr, layout);
     cairo_destroy(cr);
 }
 
 static void snapshot_hatch(GtkSnapshot *snapshot, const graphene_rect_t *viewport) {
     const float period = 9 / M_SQRT2;
-    const GdkRGBA shade = {.012, .035, .063, .47}, stripe = {.25, .32, .35, .59};
+    const GdkRGBA shade = shell_rgba(shell.well, .47),
+        stripe = shell_rgba(shell_mix(shell.edge, shell.well, .52), .59);
     const GskColorStop stops[] = {{0, shade}, {6.f / 9, shade}, {6.f / 9, stripe},
         {7.f / 9, stripe}, {7.f / 9, shade}, {1, shade}};
     const graphene_point_t start = GRAPHENE_POINT_INIT(0, 0), end = GRAPHENE_POINT_INIT(period, period);
@@ -268,7 +276,7 @@ static void screenshot_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
         cairo_line_to(cr, x + 6, y);
         cairo_move_to(cr, x, y - 6);
         cairo_line_to(cr, x, y + 6);
-        set_color(cr, 0xb5e6ee, 1);
+        set_color(cr, mark_ink(), 1);
         cairo_stroke(cr);
         cairo_destroy(cr);
     }
@@ -281,14 +289,14 @@ static void screenshot_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
         cairo_set_line_width(cr, 1);
         cairo_rectangle(cr, painted.x + .5, painted.y + .5,
             MAX(0, painted.width - 1), MAX(0, painted.height - 1));
-        set_color(cr, 0xb5e6ee, 1);
+        set_color(cr, mark_ink(), 1);
         cairo_stroke(cr);
         cairo_destroy(cr);
     } else {
         if (mode == CAPTURE_DISPLAY) graphene_rect_inset(&bounds, .5, .5);
         GskRoundedRect outline;
         gsk_rounded_rect_init_from_rect(&outline, &bounds, 0);
-        const GdkRGBA ink = {181 / 255.f, 230 / 255.f, 238 / 255.f, 1};
+        const GdkRGBA ink = shell_rgba(mark_ink(), 1);
         const GdkRGBA colors[] = {ink, ink, ink, ink};
         gtk_snapshot_append_border(snapshot, &outline, (float[]){1, 1, 1, 1}, colors);
     }
@@ -300,9 +308,9 @@ static void screenshot_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
             cairo_t *cr = gtk_snapshot_append_cairo(snapshot, &GRAPHENE_RECT_INIT(x - 5, y - 5, 10, 10));
             cairo_set_line_width(cr, 1);
             cairo_rectangle(cr, x - 4, y - 4, 8, 8);
-            set_color(cr, 0x193642, 1);
+            set_color(cr, shell_mix(shell.glass, shell.focus, .09), 1);
             cairo_fill_preserve(cr);
-            set_color(cr, 0xbde5ee, 1);
+            set_color(cr, mark_ink(), 1);
             cairo_stroke(cr);
             cairo_destroy(cr);
         }

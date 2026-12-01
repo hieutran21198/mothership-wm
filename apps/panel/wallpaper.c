@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "shell-paint.h"
+#include "../../internal/shellpaint/paint.h"
 #include "retained-paint.h"
 #include "map_hud.h"
 #include "wallpaper-video.h"
@@ -143,7 +144,7 @@ static void wallpaper_render(cairo_t *cr, int w, int h) {
 		int ih = cairo_image_surface_get_height(wallpaper);
 		struct map_wallpaper_fit fit=map_screen_wallpaper(w,h,iw,ih,contain_image);
 		double scale=fit.width/iw,x=fit.x,y=fit.y;
-		cairo_set_source_rgb(cr, .023, .047, .081);
+		shell_ink(cr, shell.well, 1);
 		cairo_paint(cr);
 		cairo_save(cr);
 		cairo_rectangle(cr, x, y, iw * scale, ih * scale);
@@ -160,21 +161,21 @@ static void wallpaper_render(cairo_t *cr, int w, int h) {
 	}
 	// A static procedural backdrop when a chosen wallpaper cannot be loaded.
 	cairo_pattern_t *sky = cairo_pattern_create_linear(0, 0, w * .55, h);
-	cairo_pattern_add_color_stop_rgb(sky, 0, .023, .047, .081);
-	cairo_pattern_add_color_stop_rgb(sky, 1, .052, .087, .144);
+	shell_stop(sky, 0, shell.well, 1);
+	shell_stop(sky, 1, shell_mix(shell.well, shell.glass, .4), 1);
 	cairo_set_source(cr, sky);
 	cairo_paint(cr);
 	cairo_pattern_destroy(sky);
 	for (unsigned i = 1; i < 55; ++i) {
 		double x = ((i * 751U) % 997U) * w / 997.;
 		double y = ((i * 359U) % 991U) * h / 991.;
-		cairo_set_source_rgba(cr, .68, .79, .91, i % 7 == 0 ? .38 : .17);
+		shell_ink(cr, shell_mix(shell.text, shell.edge, .33), i % 7 == 0 ? .38 : .17);
 		cairo_rectangle(cr, x, y, i % 7 == 0 ? 1.4 : .8, i % 7 == 0 ? 1.4 : .8);
 		cairo_fill(cr);
 	}
 	cairo_pattern_t *planet = cairo_pattern_create_linear(0, h * .48, 0, h);
-	cairo_pattern_add_color_stop_rgba(planet, 0, .20, .39, .56, .7);
-	cairo_pattern_add_color_stop_rgb(planet, 1, .049, .092, .153);
+	shell_stop(planet, 0, shell_mix(shell.glass, shell.focus, .41), .7);
+	shell_stop(planet, 1, shell_mix(shell.well, shell.glass, .5), 1);
 	cairo_move_to(cr, 0, h * .99);
 	cairo_curve_to(cr, w * .29, h * .72, w * .62, h * .41, w, h * .57);
 	cairo_line_to(cr, w, h);
@@ -185,7 +186,7 @@ static void wallpaper_render(cairo_t *cr, int w, int h) {
 	cairo_pattern_destroy(planet);
 	cairo_move_to(cr, 0, h * .99);
 	cairo_curve_to(cr, w * .29, h * .72, w * .62, h * .41, w, h * .57);
-	cairo_set_source_rgba(cr, .42, .65, .79, .45);
+	shell_ink(cr, shell_mix(shell.glass, shell.focus, .74), .45);
 	cairo_set_line_width(cr, 1.3);
 	cairo_stroke(cr);
 }

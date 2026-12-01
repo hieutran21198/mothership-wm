@@ -1,6 +1,8 @@
 //go:build linux && cgo && panel
 
 #include "map-relay.h"
+#include "shell-paint.h"
+#include "../../internal/shellpaint/paint.h"
 #include <math.h>
 
 void map_relay_draw(GtkSnapshot *snap,double hx,double hy,double tx,double ty,double first,double last,double scale,
@@ -17,7 +19,7 @@ void map_relay_draw(GtkSnapshot *snap,double hx,double hy,double tx,double ty,do
 		graphene_point_t start=GRAPHENE_POINT_INIT(hx,hy);
 		double lead=m->progress>=1?first:along;
 		graphene_rect_t solid=GRAPHENE_RECT_INIT(lead,-.65*scale,last-lead,1.3*scale);
-		const GdkRGBA ink={.40,.84,.89,.94};
+		const GdkRGBA ink=shell_rgba(shell.focus,.94);
 		gtk_snapshot_save(snap);gtk_snapshot_translate(snap,&start);
 		gtk_snapshot_rotate(snap,atan2(dy,dx)*180/G_PI);
 		gtk_snapshot_append_color(snap,&ink,&solid);
@@ -28,8 +30,8 @@ void map_relay_draw(GtkSnapshot *snap,double hx,double hy,double tx,double ty,do
 	cairo_translate(cr,x,y);
 	cairo_scale(cr,scale,scale);
 	cairo_arc(cr,0,0,11,0,2*G_PI);
-	cairo_set_source_rgba(cr,.04,.11,.16,.97);cairo_fill(cr);
-	cairo_set_source_rgba(cr,.56,.96,.92,1);
+	shell_ink(cr,shell.glass,.97);cairo_fill(cr);
+	shell_ink(cr,shell.focus,1);
 	cairo_set_line_width(cr,1.4);
 	cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);

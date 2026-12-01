@@ -1,19 +1,23 @@
-/* The Home settings form sits on the chassis. Fleet and command overlays use glass. */
+/* Atlas shell: an ivory machined chassis with smoked displays. Every colour is
+   a pack palette role, so editing pack.json re-skins these rules too. */
+
+/* Settings sit on the chassis: dark lettering, displays for the fields. */
 .home-settings-motion .shell-settings-content {
-  background-color: @mht_metal;
+  background-color: transparent;
   color: @mht_metal_ink;
 }
 .home-settings-motion .shell-settings-title,
 .home-settings-motion .shell-settings-content label {
   color: @mht_metal_ink;
 }
+.home-settings-motion .shell-settings-content separator {
+  background: mix(@mht_metal, black, .3);
+}
+.home-settings-motion .shell-settings-section { color: mix(@mht_metal_ink, @mht_metal, .3); }
+.home-settings-motion .shell-settings-hint { color: @mht_metal_ink; }
 .home-settings-motion .shell-settings-content button label,
 .home-settings-motion .shell-settings-key {
   color: @mht_text;
-}
-.home-settings-motion .shell-settings-content button.home-mechanical-button label,
-.home-mechanical-label {
-  color: @mht_metal_ink;
 }
 .home-settings-motion .shell-settings-content entry,
 .home-settings-motion .shell-settings-content spinbutton text,
@@ -22,13 +26,62 @@
   color: @mht_text;
   caret-color: @mht_accent;
 }
+
+/* Mechanical keys: dark lettering on the cap, lit lettering when latched. */
+.home-mechanical-label,
+.home-settings-motion .shell-settings-content button.home-mechanical-button label {
+  color: @mht_metal_ink;
+}
+.home-mechanical-button:checked .home-mechanical-label,
+.home-settings-motion .shell-settings-content button.home-mechanical-button:checked label {
+  color: @mht_accent;
+}
+.home-mechanical-button.home-mechanical-primary .home-mechanical-label,
+.home-settings-motion .shell-settings-content button.home-mechanical-primary label {
+  color: mix(@mht_text, white, .5);
+}
+.home-mechanical-button:disabled .home-mechanical-label,
+.home-settings-motion .shell-settings-content button.home-mechanical-button:disabled label {
+  color: mix(@mht_metal, black, .32);
+}
+.node-dock-action:checked .home-mechanical-label { color: @mht_accent; }
+
 .slash-suggestions .slash-row-detail,
 .coordinator-composer .shell-readout,
 .notification-meta {
-  color: @mht_accent;
+  color: mix(@mht_accent, @mht_glass, .34);
 }
+.notification-group, .notification-unread { color: @mht_accent; }
 .shell-settings-content button:focus-visible,
 button.analog-button:focus-visible {
   outline: 2px solid @mht_focus;
   outline-offset: -2px;
+}
+
+/* Comms case: the title rides the plate, the rest sits in the display. The
+   paddings clear the grip flange, the right edge and the foot of the case. */
+.coordinator-content.comms-case { padding: 9px 30px 30px 48px; }
+.comms-case .case-head { min-height: 34px; }
+.comms-case .case-head label.coordinator-title {
+  color: @mht_metal_ink;
+  font-size: 22px;
+}
+.comms-case .case-head .coordinator-meta { color: alpha(@mht_metal_ink, .8); }
+.comms-case .case-head separator {
+  background: mix(@mht_metal, black, .4);
+  min-width: 1px;
+}
+.comms-case .coordinator-sender,
+.comms-case .coordinator-operator { color: @mht_accent; }
+.comms-case .coordinator-message {
+  border-left: 1px solid alpha(@mht_accent, .45);
+  padding: 0 0 6px 10px;
+}
+.comms-case .coordinator-composer entry {
+  background: mix(@mht_glass, black, .4);
+  color: @mht_text;
+  caret-color: @mht_accent;
+  border: 1px solid alpha(@mht_accent, .7);
+  border-radius: 2px;
+  padding: 1px 8px;
 }

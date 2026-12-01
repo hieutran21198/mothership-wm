@@ -98,9 +98,6 @@ func main() {
 		fail(fmt.Errorf("could not open native Command Center in the nested WM"))
 	}
 	if pack.Dir != "" {
-		dir := C.CString(pack.Dir)
-		C.map_hull_materials(dir)
-		C.free(unsafe.Pointer(dir))
 		path := C.CString(filepath.Join(pack.Dir, "shell.css"))
 		C.panel_theme_css(path)
 		C.free(unsafe.Pointer(path))

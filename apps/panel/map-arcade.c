@@ -3,6 +3,7 @@
 #include "map-arcade.h"
 #include "map_hud.h"
 #include "shell-type.h"
+#include "../../internal/shellpaint/paint.h"
 #include "../../internal/wayland/map-frame.h"
 #include <math.h>
 #include <stdio.h>
@@ -27,6 +28,11 @@ typedef struct {
 typedef GtkWidgetClass MapArcadeClass;
 G_DEFINE_TYPE(MapArcade,map_arcade,GTK_TYPE_WIDGET)
 
+// Tones from the pack palette: a role lit toward white or shaded toward black.
+static unsigned lit(unsigned rgb,double t) {return shell_mix(rgb,SHELL_WHITE,t);}
+static unsigned shade(unsigned rgb,double t) {return shell_mix(rgb,SHELL_BLACK,t);}
+// Plasma takes the ok role: the one signal hue no other actor here uses.
+static unsigned plasma_hue(void) {return shell.link;}
 static void color(cairo_t *cr,unsigned rgb) {
 	cairo_set_source_rgb(cr,((rgb>>16)&255)/255.,((rgb>>8)&255)/255.,(rgb&255)/255.);
 }
@@ -106,15 +112,15 @@ static void draw_game_grid(cairo_t *cr,graphene_rect_t box) {
 	double step=MAX(16,36*fit);
 	face(cr,x,y,width,height,MAP_FRAME_CUT-MAP_ARCADE_FRAME_INSET*(2-G_SQRT2));
 	cairo_clip(cr);
-	color(cr,0x0d1b28);cairo_paint(cr);
-	color(cr,0x213a4a);cairo_set_line_width(cr,.7);
+	color(cr,shell_mix(shell.well,shell.glass,.6));cairo_paint(cr);
+	color(cr,shell_mix(shell.glass,shell.edge,.18));cairo_set_line_width(cr,.7);
 	for(double px=x+12;px<x+width;px+=step) {
 		cairo_move_to(cr,px+.5,y);cairo_line_to(cr,px+.5,y+height);
 	}
 	for(double py=y+12;py<y+height;py+=step) {
 		cairo_move_to(cr,x,py+.5);cairo_line_to(cr,x+width,py+.5);
 	}
-	cairo_stroke(cr);color(cr,0x37586a);
+	cairo_stroke(cr);color(cr,shell_mix(shell.glass,shell.edge,.43));
 	for(double px=x+12;px<x+width;px+=step)
 		for(double py=y+12;py<y+height;py+=step)
 			cairo_rectangle(cr,px,py,1.3,1.3);
@@ -168,17 +174,18 @@ static GskRenderNode *background(MapArcade *a) {
 	GtkSnapshot *s=gtk_snapshot_new();
 	graphene_rect_t r=GRAPHENE_RECT_INIT(0,0,FIELD_W,FIELD_H);
 	cairo_t *cr=gtk_snapshot_append_cairo(s,&r);
-	face(cr,26,FIELD_H-55,555,38,7);color(cr,0x142835);cairo_fill_preserve(cr);
-	color(cr,0x416171);cairo_set_line_width(cr,1);cairo_stroke(cr);
-	face(cr,FIELD_W-236,FIELD_H-55,210,38,7);color(cr,0x191e36);cairo_fill_preserve(cr);
-	color(cr,0x615480);cairo_stroke(cr);cairo_destroy(cr);
+	face(cr,26,FIELD_H-55,555,38,7);color(cr,shell.header);cairo_fill_preserve(cr);
+	color(cr,shell_mix(shell.edge,shell.glass,.5));cairo_set_line_width(cr,1);cairo_stroke(cr);
+	face(cr,FIELD_W-236,FIELD_H-55,210,38,7);color(cr,shade(plasma_hue(),.82));cairo_fill_preserve(cr);
+	color(cr,shade(plasma_hue(),.5));cairo_stroke(cr);cairo_destroy(cr);
 	GtkWidget *w=GTK_WIDGET(a);
-	caption(w,s,"OPS  //  CẢNH BÁO BỐN HƯỚNG",26,18,14,0x9dbecf);
-	caption(w,s,"ĐỢT",735,17,13,0x9dbecf);
-	caption(w,s,"ĐIỂM",813,17,13,0x9dbecf);
-	caption(w,s,"THÂN TÀU",897,17,13,0x9dbecf);
-	caption(w,s,"WASD · Lướt    Chuột · Ngắm    Trái / Q · Bắn    Phải / E · Plasma    Esc · Thoát",39,FIELD_H-45,13,0xbae0e9);
-	caption(w,s,"E  ·  PLASMA",FIELD_W-221,FIELD_H-53,12,0xcfb7ff);
+	unsigned quiet=shell_mix(shell.header_ink,shell.edge,.45);
+	caption(w,s,"OPS  //  CẢNH BÁO BỐN HƯỚNG",26,18,14,quiet);
+	caption(w,s,"ĐỢT",735,17,13,quiet);
+	caption(w,s,"ĐIỂM",813,17,13,quiet);
+	caption(w,s,"THÂN TÀU",897,17,13,quiet);
+	caption(w,s,"WASD · Lướt    Chuột · Ngắm    Trái / Q · Bắn    Phải / E · Plasma    Esc · Thoát",39,FIELD_H-45,13,shell.header_ink);
+	caption(w,s,"E  ·  PLASMA",FIELD_W-221,FIELD_H-53,12,lit(plasma_hue(),.45));
 	return gtk_snapshot_free_to_node(s);
 }
 static void disc(cairo_t *cr,double x,double y,double r,unsigned rgb) {
@@ -189,62 +196,69 @@ static void oval(cairo_t *cr,double x,double y,double rx,double ry,unsigned rgb)
 	disc(cr,0,0,1,rgb);cairo_restore(cr);
 }
 static void draw_suit(cairo_t *cr,enum sprite k) {
-	unsigned trim=k==CHICKEN_SUIT?0xe7a26c:k==PIG_SUIT?0xcb92ad:0xc4a27c;
-	unsigned fur=k==CHICKEN_SUIT?0xffca86:k==PIG_SUIT?0xe49ca7:0xeac49b;
+	unsigned trim=k==CHICKEN_SUIT?shell_mix(shell.accent,shell.edge,.2):
+		k==PIG_SUIT?shell_mix(shell_mix(shell.danger,shell.edge,.5),shell.text,.4):shell_mix(shell.accent,shell.edge,.4);
+	unsigned fur=k==CHICKEN_SUIT?lit(shell.accent,.3):
+		k==PIG_SUIT?shell_mix(shell.danger,shell.text,.55):shell_mix(shell.accent,shell.text,.4);
 	for(int sign=-1;sign<=1;sign+=2) {
-		face(cr,sign*17-3,0,6,12,2);color(cr,0x383238);cairo_fill_preserve(cr);
+		face(cr,sign*17-3,0,6,12,2);color(cr,shade(shell.text,.75));cairo_fill_preserve(cr);
 		color(cr,trim);cairo_set_line_width(cr,1);cairo_stroke(cr);
 		face(cr,sign*6-3,14,6,6,1);color(cr,trim);cairo_fill(cr);
 	}
-	cairo_arc(cr,0,0,17,0,2*G_PI);color(cr,0x173645);cairo_fill_preserve(cr);
-	color(cr,0x8eaeb9);cairo_set_line_width(cr,1.05);cairo_stroke(cr);
+	cairo_arc(cr,0,0,17,0,2*G_PI);color(cr,shell_mix(shell.glass,shell.focus,.1));cairo_fill_preserve(cr);
+	color(cr,shell_mix(shell.edge,shell.text,.25));cairo_set_line_width(cr,1.05);cairo_stroke(cr);
 	disc(cr,0,0,12,fur);
 	if(k==CHICKEN_SUIT) {
 		cairo_move_to(cr,-8,-10);cairo_line_to(cr,-8,-15);
 		cairo_line_to(cr,-4,-13);cairo_line_to(cr,-1,-19);cairo_line_to(cr,3,-13);
 		cairo_line_to(cr,7,-15);cairo_line_to(cr,7,-10);cairo_close_path(cr);
-		color(cr,0xf18353);cairo_fill_preserve(cr);color(cr,trim);cairo_stroke(cr);
-		disc(cr,-8,4,2,0xd48d70);disc(cr,8,4,2,0xd48d70);
+		color(cr,shell_mix(shell.accent,shell.danger,.35));cairo_fill_preserve(cr);color(cr,trim);cairo_stroke(cr);
+		unsigned cheek=shell_mix(shell_mix(shell.warn,shell.danger,.4),shell.edge,.3);
+		disc(cr,-8,4,2,cheek);disc(cr,8,4,2,cheek);
 		cairo_move_to(cr,-3,3);cairo_line_to(cr,3,3);cairo_line_to(cr,0,7);cairo_close_path(cr);
-		color(cr,0xf39743);cairo_fill(cr);
+		color(cr,shell_mix(shell.accent,shell.danger,.2));cairo_fill(cr);
 	} else if(k==PIG_SUIT) {
 		for(int sign=-1;sign<=1;sign+=2) {
 			cairo_move_to(cr,sign*5,-8);cairo_line_to(cr,sign*10,-15);
 			cairo_line_to(cr,sign*12,-7);cairo_close_path(cr);
-			color(cr,0xd7899b);cairo_fill(cr);
+			color(cr,shell_mix(shell_mix(shell.text,shell.edge,.3),shell.danger,.45));cairo_fill(cr);
 		}
-		oval(cr,0,5,6,4,0xf3b2c0);
-		disc(cr,-2,5,1.05,0x8b5064);disc(cr,2,5,1.05,0x8b5064);
+		oval(cr,0,5,6,4,lit(shell.danger,.65));
+		unsigned nostril=shell_mix(shell_mix(shell.danger,shell.text,.4),shell.glass,.45);
+		disc(cr,-2,5,1.05,nostril);disc(cr,2,5,1.05,nostril);
 	} else {
-		oval(cr,-10,-2,3.3,8,0x7d533a);oval(cr,10,-2,3.3,8,0x7d533a);
-		oval(cr,-4,-2,3.2,4.2,0xb17d54);
-		oval(cr,0,5,5.8,3.9,0xffe0ae);oval(cr,0,3.5,2.8,1.8,0x292e31);
+		unsigned ear=shell_mix(shell_mix(shell.accent,shell.danger,.3),shell.glass,.55);
+		oval(cr,-10,-2,3.3,8,ear);oval(cr,10,-2,3.3,8,ear);
+		oval(cr,-4,-2,3.2,4.2,shell_mix(shell.accent,shell.glass,.3));
+		oval(cr,0,5,5.8,3.9,lit(shell.accent,.55));oval(cr,0,3.5,2.8,1.8,shade(shell.text,.8));
 		cairo_move_to(cr,-2,7);cairo_curve_to(cr,-1,8,1,8,2,7);
-		color(cr,0x665148);cairo_set_line_width(cr,.85);cairo_stroke(cr);
+		color(cr,shell_mix(shell.accent,shell.glass,.6));cairo_set_line_width(cr,.85);cairo_stroke(cr);
 	}
-	oval(cr,-4,-3,1.35,1.8,0x17242a);oval(cr,4,-3,1.35,1.8,0x17242a);
+	oval(cr,-4,-3,1.35,1.8,shell.glass);oval(cr,4,-3,1.35,1.8,shell.glass);
 	cairo_move_to(cr,-10,9);cairo_curve_to(cr,-8,13,-4,14,0,14);
-	color(cr,0x5d8795);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	color(cr,shell_mix(shell.edge,shell.glass,.2));cairo_set_line_width(cr,1);cairo_stroke(cr);
 }
 
 static void draw_small_asset(cairo_t *cr,enum sprite k) {
 	if(k==EGG_SPRITE) {
-		oval(cr,0,0,6,8,0xffedbe);oval(cr,-1,-2,2,3,0xfffae2);
+		oval(cr,0,0,6,8,lit(shell.accent,.65));oval(cr,-1,-2,2,3,lit(shell.accent,.85));
 	} else if(k==MUD_SPRITE) {
-		oval(cr,0,0,10,7,0x9b6558);
-		disc(cr,-6,-4,4,0xbd8a6e);disc(cr,6,2,4,0x9b6558);disc(cr,2,-3,3,0xca9275);
+		unsigned mud=shell_mix(shell_mix(shell.accent,shell.danger,.4),shell.edge,.45);
+		oval(cr,0,0,10,7,shade(mud,.2));
+		disc(cr,-6,-4,4,mud);disc(cr,6,2,4,shade(mud,.2));disc(cr,2,-3,3,shell_mix(mud,shell.accent,.15));
 	} else if(k==BONE_SPRITE) {
-		color(cr,0xf1d3a7);cairo_rectangle(cr,-8,-2,16,4);cairo_fill(cr);
+		unsigned bone=shell_mix(shell.accent,shell.text,.5);
+		color(cr,bone);cairo_rectangle(cr,-8,-2,16,4);cairo_fill(cr);
 		for(int x=-1;x<=1;x+=2) for(int y=-1;y<=1;y+=2)
-			disc(cr,x*9,y*2.6,3.25,0xf1d3a7);
+			disc(cr,x*9,y*2.6,3.25,bone);
 	} else if(k==WARNING) {
 		for(int i=0;i<3;++i) {
 			cairo_move_to(cr,-6,-9+i*6);cairo_line_to(cr,0,-5+i*6);
 			cairo_line_to(cr,6,-9+i*6);
 		}
-		color(cr,0xe8a16e);cairo_set_line_width(cr,1.15);cairo_stroke(cr);
+		color(cr,shell_mix(shell_mix(shell.warn,shell.danger,.2),shell.edge,.15));cairo_set_line_width(cr,1.15);cairo_stroke(cr);
 	} else {
-		color(cr,0xd8c4f0);cairo_set_line_width(cr,1);
+		color(cr,shell.text);cairo_set_line_width(cr,1);
 		cairo_arc(cr,0,0,9,0,2*G_PI);cairo_stroke(cr);
 		cairo_move_to(cr,-14,0);cairo_line_to(cr,-7,0);cairo_move_to(cr,7,0);cairo_line_to(cr,14,0);
 		cairo_move_to(cr,0,-14);cairo_line_to(cr,0,-7);cairo_move_to(cr,0,7);cairo_line_to(cr,0,14);
@@ -264,19 +278,19 @@ static void build_sprite(MapArcade *a,enum sprite k) {
 		double offset=k==MOTHER?36:14;
 		for(int dir=-1;dir<=1;dir+=2) {
 			cairo_rectangle(cr,dir*offset-2.1,k==MOTHER?-1:1,4.2,9);
-			color(cr,0x264657);cairo_fill_preserve(cr);color(cr,0x87d4de);
+			color(cr,shell_mix(shell.glass,shell.focus,.2));cairo_fill_preserve(cr);color(cr,shell_mix(shell.focus,shell.edge,.2));
 			cairo_set_line_width(cr,1);cairo_stroke(cr);
 		}
 		if(k==MOTHER) {
-			face(cr,-4,-23,8,16,3);color(cr,0x4a376e);cairo_fill_preserve(cr);
-			color(cr,0xa694de);cairo_set_line_width(cr,1);cairo_stroke(cr);
+			face(cr,-4,-23,8,16,3);color(cr,shade(plasma_hue(),.6));cairo_fill_preserve(cr);
+			color(cr,shade(plasma_hue(),.15));cairo_set_line_width(cr,1);cairo_stroke(cr);
 		}
 		if(k==MOTHER) {
 			cairo_pattern_t *shape=cairo_pop_group(cr);
 			cairo_set_source(cr,shape);cairo_paint(cr);
 			GtkSnapshot *tint=gtk_snapshot_new();
 			cairo_t *mask=gtk_snapshot_append_cairo(tint,&r);
-			color(mask,0xff927b);cairo_mask(mask,shape);
+			color(mask,shell_mix(lit(shell.danger,.4),shell.accent,.3));cairo_mask(mask,shape);
 			cairo_destroy(mask);cairo_pattern_destroy(shape);
 			a->damaged_ship=gtk_snapshot_free_to_node(tint);
 		}
@@ -328,9 +342,9 @@ static void patch_draw(GtkSnapshot *s,const struct patch *p) {
 	gsk_rounded_rect_init_from_rect(&round,&rect,12);
 	gtk_snapshot_push_opacity(s,.68*a);
 	gtk_snapshot_push_rounded_clip(s,&round);
-	fill(s,rect.origin.x,rect.origin.y,46,30,0x5d5439);
-	fill(s,p->at.x-12,p->at.y-7,24,14,0xbe9a47);
-	fill(s,p->at.x-8,p->at.y-5,13,10,0xefd094);
+	fill(s,rect.origin.x,rect.origin.y,46,30,shell_mix(shell.accent,shell.glass,.65));
+	fill(s,p->at.x-12,p->at.y-7,24,14,shade(shell_mix(shell.accent,shell.warn,.5),.2));
+	fill(s,p->at.x-8,p->at.y-5,13,10,shell_mix(shell.warn,shell.text,.3));
 	gtk_snapshot_pop(s);gtk_snapshot_pop(s);
 }
 
@@ -369,7 +383,7 @@ static void snapshot(GtkWidget *w,GtkSnapshot *s) {
 	for(unsigned i=0;i<SHOTS;++i) if(g->shots[i].live) {
 		struct shot *p=&g->shots[i];
 		place(s,p->at,atan2(p->v.y,p->v.x)*180/G_PI);
-		fill(s,0,-1,10,2,0x99e4ed);gtk_snapshot_restore(s);
+		fill(s,0,-1,10,2,shell_mix(shell.focus,shell.text,.25));gtk_snapshot_restore(s);
 	}
 	for(unsigned i=0;i<LOBS;++i) if(g->lobs[i].live) {
 		struct lob *p=&g->lobs[i];
@@ -380,20 +394,20 @@ static void snapshot(GtkWidget *w,GtkSnapshot *s) {
 		double flash=MIN(1,g->beam/.075);
 		place(s,g->player,g->aim*180/G_PI);
 		gtk_snapshot_push_opacity(s,flash);
-		fill(s,20,-PLASMA_HALF_WIDTH,length,2*PLASMA_HALF_WIDTH,0x49366d);
-		fill(s,20,-23,length,46,0x7554ad);
-		fill(s,20,-10,length,20,0xac82ef);
-		fill(s,20,-4,length,8,0xf0dbff);
-		fill(s,18,-14,4,28,0xd5aeff);
+		fill(s,20,-PLASMA_HALF_WIDTH,length,2*PLASMA_HALF_WIDTH,shade(plasma_hue(),.6));
+		fill(s,20,-23,length,46,shade(plasma_hue(),.35));
+		fill(s,20,-10,length,20,plasma_hue());
+		fill(s,20,-4,length,8,lit(plasma_hue(),.8));
+		fill(s,18,-14,4,28,lit(plasma_hue(),.45));
 		gtk_snapshot_pop(s);gtk_snapshot_restore(s);
 	}
 	for(unsigned i=0;i<ENEMIES;++i) if(g->impacts[i].remaining>0) {
 		const struct impact *hit=&g->impacts[i];
 		double opacity=hit->remaining/impact_duration,radius=7+(1-opacity)*10;
 		gtk_snapshot_push_opacity(s,opacity);
-		fill(s,hit->at.x-radius,hit->at.y-1,2*radius,2,0xffd5f4);
-		fill(s,hit->at.x-1,hit->at.y-radius,2,2*radius,0xffd5f4);
-		fill(s,hit->at.x-4,hit->at.y-4,8,8,0xd59bff);
+		fill(s,hit->at.x-radius,hit->at.y-1,2*radius,2,lit(plasma_hue(),.75));
+		fill(s,hit->at.x-1,hit->at.y-radius,2,2*radius,lit(plasma_hue(),.75));
+		fill(s,hit->at.x-4,hit->at.y-4,8,8,lit(plasma_hue(),.3));
 		gtk_snapshot_pop(s);
 	}
 	double angle=g->aim*180/G_PI+90;
@@ -401,17 +415,17 @@ static void snapshot(GtkWidget *w,GtkSnapshot *s) {
 	banked_ship(s,a->sprite[ESCORT],NULL,0,mount(g,-FLEET_GAP,24),angle,g->bank);
 	banked_ship(s,a->sprite[ESCORT],NULL,0,mount(g,FLEET_GAP,24),angle,g->bank);
 	gtk_snapshot_append_node(s,a->scene);
-	draw_text(s,a->wave,735,34,0xd5edf5);
-	draw_text(s,a->score,813,34,0xd5edf5);
-	draw_text(s,a->hull,897,34,0xd5edf5);
+	draw_text(s,a->wave,735,34,shell.text);
+	draw_text(s,a->score,813,34,shell.text);
+	draw_text(s,a->hull,897,34,shell.text);
 	int charged=(int)ceil(CLAMP(1-g->plasma/plasma_cooldown,0,1)*PLASMA_CELLS);
 	for(int i=0;i<PLASMA_CELLS;++i)
-		fill(s,FIELD_W-221+i*19,FIELD_H-30,15,5,i<charged?0xb4a0f6:0x413b5d);
+		fill(s,FIELD_W-221+i*19,FIELD_H-30,15,5,i<charged?lit(plasma_hue(),.15):shade(plasma_hue(),.68));
 	if(g->mouse_valid) sprite(s,a->sprite[RETICLE],vec_clamp(g->mouse,g->bounds,4),0);
 
 	if(!g->hull || !a->focused) {
-		fill(s,FIELD_W/2-112,FIELD_H/2-22,224,46,0x112431);
-		caption(w,s,g->hull?"TẠM DỪNG":"HẾT TÀU   ·   Q CHƠI LẠI",FIELD_W/2-91,FIELD_H/2-10,16,0xd5edf5);
+		fill(s,FIELD_W/2-112,FIELD_H/2-22,224,46,shell.glass);
+		caption(w,s,g->hull?"TẠM DỪNG":"HẾT TÀU   ·   Q CHƠI LẠI",FIELD_W/2-91,FIELD_H/2-10,16,shell.text);
 	}
 	gtk_snapshot_restore(s);gtk_snapshot_pop(s);
 }

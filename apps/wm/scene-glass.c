@@ -1,6 +1,7 @@
 //go:build linux && cgo && wlroots
 
 #include "scene-glass.h"
+#include "../../internal/shellpaint/paint.h"
 #include <drm_fourcc.h>
 #include <math.h>
 #include <stdlib.h>
@@ -240,7 +241,7 @@ static bool render_source(struct scene_glass *f,struct draw_list *list,struct wl
 		}
 	}
 	wlr_render_pass_add_rect(pass,&(struct wlr_render_rect_options){
-		.box={0,0,target->width,target->height},.color={.07,.10,.14,1},
+		.box={0,0,target->width,target->height},.color=SHELL_RGBA_F(shell.glass,1),
 		.clip=clip,.blend_mode=WLR_RENDER_BLEND_MODE_NONE,
 	});
 	for(int i=0;i<list->n;i++) {

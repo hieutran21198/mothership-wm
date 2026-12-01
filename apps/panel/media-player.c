@@ -4,6 +4,7 @@
 #include "media-bus.h"
 #include "analog-button.h"
 #include "home-panel.h"
+#include "../../internal/shellpaint/paint.h"
 #include <math.h>
 #include <string.h>
 
@@ -70,18 +71,18 @@ static void paint_glass(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer da
 	(void)area;(void)data;
 	if(w<25 || h<25)return;
 	cairo_pattern_t *light=cairo_pattern_create_linear(0,0,w*.68,h);
-	cairo_pattern_add_color_stop_rgb(light,0,.075,.145,.184);
-	cairo_pattern_add_color_stop_rgb(light,.5,.052,.105,.139);
-	cairo_pattern_add_color_stop_rgb(light,1,.039,.087,.117);
+	shell_stop(light,0,shell.glass,1);
+	shell_stop(light,.5,shell_mix(shell.glass,shell.well,.5),1);
+	shell_stop(light,1,shell_mix(shell.glass,shell.well,.8),1);
 	chamfer(cr,.5,.5,w-1,h-1,12);
 	cairo_set_source(cr,light);cairo_fill_preserve(cr);
 	cairo_pattern_destroy(light);
 	cairo_set_line_width(cr,1);
-	cairo_set_source_rgb(cr,.286,.405,.444);cairo_stroke(cr);
+	shell_ink(cr,shell_mix(shell.edge,shell.glass,.43),1);cairo_stroke(cr);
 }
 
 static void draw_disc(cairo_t *cr,int w,int h,double radius) {
-	cairo_set_line_width(cr,1.2);cairo_set_source_rgba(cr,.46,.68,.73,.77);
+	cairo_set_line_width(cr,1.2);shell_ink(cr,shell_mix(shell.edge,shell.focus,.28),.77);
 	cairo_arc(cr,w*.5,h*.5,radius,0,2*G_PI);cairo_stroke(cr);
 	cairo_arc(cr,w*.5,h*.5,radius*.28,0,2*G_PI);cairo_fill(cr);
 }
@@ -177,10 +178,10 @@ static void paint_scope(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer da
 	const int columns=MEDIA_BANDS*2-1;
 	const double pitch=w/(double)columns,width=MAX(1,round(pitch*.5));
 	cairo_pattern_t *ink=cairo_pattern_create_linear(0,h,0,0);
-	cairo_pattern_add_color_stop_rgb(ink,0,.117,.275,.341);
-	cairo_pattern_add_color_stop_rgb(ink,.36,.222,.500,.566);
-	cairo_pattern_add_color_stop_rgb(ink,.73,.487,.814,.838);
-	cairo_pattern_add_color_stop_rgb(ink,1,.718,.932,.918);
+	shell_stop(ink,0,shell_mix(shell.glass,shell.focus,.17),1);
+	shell_stop(ink,.36,shell_mix(shell.glass,shell.focus,.45),1);
+	shell_stop(ink,.73,shell_mix(shell.glass,shell.focus,.91),1);
+	shell_stop(ink,1,shell_mix(shell.focus,shell.text,.57),1);
 	for(int i=0;i<columns;i++) {
 		double level=i%2?(levels[i/2]+levels[i/2+1])*.5:levels[i/2];
 		double y=round((h-1)*level);
@@ -190,7 +191,7 @@ static void paint_scope(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer da
 	for(int i=0;i<MEDIA_BANDS;i++)
 		if(peaks[i]-levels[i]>.075)
 			cairo_rectangle(cr,round((2*i+.5)*pitch-width*.5),round(h-peaks[i]*(h-1)),width,1);
-	cairo_set_source_rgb(cr,.655,.9,.913);cairo_fill(cr);
+	shell_ink(cr,shell_mix(shell.focus,shell.text,.42),1);cairo_fill(cr);
 }
 
 static void fill_bars(cairo_t *cr,cairo_path_t *bars,double left,double right,double base,double top,double alpha,double fade) {
@@ -198,8 +199,9 @@ static void fill_bars(cairo_t *cr,cairo_path_t *bars,double left,double right,do
 	cairo_rectangle(cr,left,0,right-left,base+1);cairo_clip(cr);
 	cairo_new_path(cr);cairo_append_path(cr,bars);
 	cairo_pattern_t *ink=cairo_pattern_create_linear(0,base,0,top);
-	cairo_pattern_add_color_stop_rgba(ink,0,.561,.875,.89,alpha);
-	cairo_pattern_add_color_stop_rgba(ink,1,.561,.875,.89,alpha*fade);
+	const unsigned glow=shell_mix(shell.focus,shell.header_ink,.3);
+	shell_stop(ink,0,glow,alpha);
+	shell_stop(ink,1,glow,alpha*fade);
 	cairo_set_source(cr,ink);cairo_fill(cr);cairo_pattern_destroy(ink);
 	cairo_restore(cr);
 }
@@ -213,8 +215,9 @@ static void paint_backdrop(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer
 	if(right-left<40 || h<TRAY_HEIGHT-4)return;
 	if(bass_level>.01) {
 		cairo_pattern_t *floor=cairo_pattern_create_linear(0,h,0,h-24);
-		cairo_pattern_add_color_stop_rgba(floor,0,.561,.875,.89,.05+.17*bass_level);
-		cairo_pattern_add_color_stop_rgba(floor,1,.561,.875,.89,0);
+		const unsigned glow=shell_mix(shell.focus,shell.header_ink,.3);
+		shell_stop(floor,0,glow,.05+.17*bass_level);
+		shell_stop(floor,1,glow,0);
 		cairo_pattern_t *ends=cairo_pattern_create_linear(left,0,right,0);
 		cairo_pattern_add_color_stop_rgba(ends,0,0,0,0,0);
 		cairo_pattern_add_color_stop_rgba(ends,.12,0,0,0,1);
@@ -626,14 +629,14 @@ static void paint_primary(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer 
 	if(w<12 || h<12)return;
 	GtkStateFlags state=gtk_widget_get_state_flags(data);
 	chamfer(cr,0,0,w,h,5);
-	if(state&GTK_STATE_FLAG_INSENSITIVE)cairo_set_source_rgb(cr,.34,.42,.46);
-	else if(state&GTK_STATE_FLAG_ACTIVE)cairo_set_source_rgb(cr,.48,.73,.77);
-	else if(state&GTK_STATE_FLAG_PRELIGHT)cairo_set_source_rgb(cr,.80,.97,.96);
-	else cairo_set_source_rgb(cr,.63,.88,.89);
+	if(state&GTK_STATE_FLAG_INSENSITIVE)shell_ink(cr,shell_mix(shell.edge,shell.well,.32),1);
+	else if(state&GTK_STATE_FLAG_ACTIVE)shell_ink(cr,shell_mix(shell.focus,shell.edge,.57),1);
+	else if(state&GTK_STATE_FLAG_PRELIGHT)shell_ink(cr,shell_mix(shell.focus,shell.text,.86),1);
+	else shell_ink(cr,shell_mix(shell.focus,shell.header_ink,.5),1);
 	cairo_fill(cr);
 	if(state&GTK_STATE_FLAG_FOCUS_VISIBLE) {
 		chamfer(cr,2.5,2.5,w-5,h-5,3.5);
-		cairo_set_source_rgb(cr,.11,.34,.40);
+		shell_ink(cr,shell_mix(shell.glass,shell.focus,.22),1);
 		cairo_set_line_width(cr,1);cairo_stroke(cr);
 	}
 }
@@ -706,13 +709,13 @@ static void paint_seek(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer dat
 	double fraction=upper>0?CLAMP(gtk_range_get_value(range)/upper,0.,1.):0.;
 	const double x=round(3+(w-7)*fraction),baseline=floor(h*.5);
 	GtkStateFlags flags=gtk_widget_get_state_flags(t->seek);
-	if(t->tray)cairo_set_source_rgb(cr,.137,.243,.282);
-	else cairo_set_source_rgb(cr,.216,.341,.388);
+	const unsigned fill=shell_mix(shell.focus,shell.header_ink,.25);
+	shell_ink(cr,shell_mix(shell.edge,shell.glass,t->tray?.79:.58),1);
 	cairo_rectangle(cr,0,baseline-1,w,2);cairo_fill(cr);
-	cairo_set_source_rgb(cr,.55,.86,.89);
+	shell_ink(cr,fill,1);
 	cairo_rectangle(cr,0,baseline-1,x,2);cairo_fill(cr);
 	if(!(flags&GTK_STATE_FLAG_INSENSITIVE)) {
-		cairo_set_source_rgb(cr,.72,.94,.94);
+		shell_ink(cr,shell_mix(shell.focus,shell.text,.69),1);
 		// The tray marks the playhead with a 45° diamond.
 		if(t->tray) {
 			cairo_move_to(cr,x+.5,baseline-4);cairo_line_to(cr,x+4.5,baseline);
@@ -722,7 +725,7 @@ static void paint_seek(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer dat
 	}
 	if(flags&GTK_STATE_FLAG_FOCUS_VISIBLE) {
 		cairo_rectangle(cr,.5,.5,w-1,h-1);
-		cairo_set_source_rgb(cr,.57,.82,.85);
+		shell_ink(cr,shell_mix(fill,shell.glass,.08),1);
 		cairo_set_line_width(cr,1);cairo_stroke(cr);
 	}
 }

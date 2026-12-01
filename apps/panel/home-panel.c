@@ -105,6 +105,19 @@ static void box(cairo_t *cr,double x,double y,double w,double h,int cut,unsigned
 void home_node_dock_face(cairo_t *cr,int w,int tray_x,int tray_width) {
 	if(tray_x<25 || tray_width<30) return;
 	int left=tray_x,right=tray_x+tray_width;
+	if(shell.machined) {
+		// One machined plate carries both wings and the bay. The readout sits in a
+		// pocket milled one seam inside the bay, diagonals included.
+		const struct shell_point plate[]={{13,10},{left-10,10},{left,0},{right,0},{right+10,10},
+			{w-13,10},{w,23},{w,49},{w-13,62},{13,62},{0,49},{0,23}};
+		const double seam=5,join=seam*(sqrt(2.)-1.),top=seam+1,floor=HOME_HEIGHT-seam-1;
+		const double l=left-10+join,r=right+10-join;
+		const struct shell_point pocket[]={{l+10,top},{r-10,top},{r,top+10},{r,floor-9},
+			{r-9,floor},{l+9,floor},{l,floor-9},{l,top+10}};
+		shell_metal(cr,plate,G_N_ELEMENTS(plate),NULL,0,shell.metal,0,0);
+		shell_well(cr,pocket,G_N_ELEMENTS(pocket),shell.glass,FALSE,TRUE);
+		return;
+	}
 	// The wings climb straight into the preview bay. One continuous
 	// outline supplies both outside strokes; the bay is not a second box.
 	struct point p[]={{13,10},{left-10,10},{left,0},{right,0},{right+10,10},
@@ -112,7 +125,6 @@ void home_node_dock_face(cairo_t *cr,int w,int tray_x,int tray_width) {
 	cairo_save(cr);
 	contour(cr,p,G_N_ELEMENTS(p),.5);cairo_clip(cr);
 	ink(cr,shell.metal);cairo_paint(cr);
- if(shell.machined) shell_frame_material(cr,w,HOME_HEIGHT,7,8,6);
 	// This opening belongs to the analog display, not the metal outline.
 	// Keep its paint inside the chamfers and the existing housing seam.
 	const double floor=HOME_HEIGHT-HOUSING_SEAM_INSET;
@@ -145,8 +157,8 @@ void home_node_dock_face(cairo_t *cr,int w,int tray_x,int tray_width) {
 	cairo_translate(cr,(l+r)*.5,floor+1.);
 	cairo_scale(cr,(r-l)*.37,5.);
 	cairo_pattern_t *reflection=cairo_pattern_create_radial(0,0,0,0,0,1);
-	cairo_pattern_add_color_stop_rgba(reflection,0,.32,.49,.57,.08);
-	cairo_pattern_add_color_stop_rgba(reflection,1,.32,.49,.57,0);
+	shell_stop(reflection,0,shell_mix(shell.edge,shell.glass,.3),.08);
+	shell_stop(reflection,1,shell_mix(shell.edge,shell.glass,.3),0);
 	cairo_set_source(cr,reflection);cairo_paint(cr);cairo_pattern_destroy(reflection);
 	cairo_restore(cr);
 	cairo_restore(cr);
@@ -159,7 +171,7 @@ static void paint_rail(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user) 
 	// divider between its telemetry and preview lane.
 	home_node_dock_face(cr,w,drawn_wing,drawn_tray);
 	if(node_divider>0 && home_dock_node_settled()) {
-		cairo_set_source_rgb(cr,.22,.34,.39);
+		ink(cr,shell_mix(shell.edge,shell.glass,.6));
 		cairo_set_line_width(cr,1);
 		cairo_move_to(cr,node_divider+.5,9);
 		cairo_line_to(cr,node_divider+.5,HOME_HEIGHT-9);
@@ -213,12 +225,12 @@ static gboolean health_can_animate(GtkWidget *w) {
 }
 static void paint_health(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user) {
 	(void)a;(void)user;
-	static const unsigned colors[]={0xa1afbd,0x76e0ae,0xf7be69,0xff343e};
+	const unsigned colors[]={shell_mix(shell.edge,shell.text,.45),shell.ok,shell.warn,shell.danger};
 	double x=w*.5,y=h*.5,r=13;
 	unsigned rgb=colors[health];
 	double red=((rgb>>16)&255)/255.,green=((rgb>>8)&255)/255.,blue=(rgb&255)/255.;
 	cairo_arc(cr,x,y,r,0,2*G_PI);
-	ink(cr,0x0b1822);cairo_fill_preserve(cr);
+	ink(cr,shell_mix(shell.well,shell.glass,.4));cairo_fill_preserve(cr);
 	cairo_set_source_rgba(cr,red,green,blue,.82);cairo_set_line_width(cr,1);
 	cairo_stroke(cr);
 	// The state changes the tempo, not the outline or the apparent size.
@@ -293,13 +305,13 @@ static void ime_keycap(cairo_t *cr,PangoLayout *l,double x,double y) {
 	struct point p[]={{x+cut,y},{x+w-cut,y},{x+w,y+cut},{x+w,y+h-cut},
 		{x+w-cut,y+h},{x+cut,y+h},{x,y+h-cut},{x,y+cut}};
 	contour(cr,p,G_N_ELEMENTS(p),.5);
-	cairo_set_source_rgba(cr,20/255.,42/255.,52/255.,.7);cairo_fill_preserve(cr);
-	ink(cr,0x4e7482);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	shell_ink(cr,shell.header,.7);cairo_fill_preserve(cr);
+	ink(cr,shell_mix(shell.edge,shell.glass,.4));cairo_set_line_width(cr,1);cairo_stroke(cr);
 	text_center(cr,l,x+w/2,y+3,ime_label,11,PANGO_WEIGHT_BOLD,shell.text);
 	if(ime_pulse>=0 && ime_pulse<1) {
 		// One cyan ring when Fcitx reports a new method.
 		cairo_arc(cr,x+w/2,y+h/2,4+16*ime_pulse,0,2*G_PI);
-		cairo_set_source_rgba(cr,0x77/255.,0xdc/255.,0xe8/255.,.85*(1-ime_pulse));
+		shell_ink(cr,shell.focus,.85*(1-ime_pulse));
 		cairo_set_line_width(cr,1.4);cairo_stroke(cr);
 	}
 }
@@ -327,11 +339,20 @@ static gboolean readout_target(int w,enum home_readout r,int *x,int *y,int *tw,i
 	return TRUE;
 }
 
+static double mix(double a,double b,double x) {return a+(b-a)*x;}
+
+static unsigned mix_ink(unsigned a,unsigned b,double x) {
+	unsigned result=0;
+	for(unsigned shift=0;shift<24;shift+=8)
+		result|=(unsigned)lround(mix((a>>shift)&255,(b>>shift)&255,x))<<shift;
+	return result;
+}
+
 static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user) {
 	(void)a;(void)h;(void)user;
 	PangoLayout *l=pango_cairo_create_layout(cr);
 	char buf[80];
-	unsigned label=shell.text,value=shell.text,signal=shell.accent;
+	unsigned label=shell.machined?shell.accent:shell.text,value=label,signal=shell.accent;
 	if(w<106) {
 		if(w>=53) text_at(cr,l,(w-34)/2.,10,clock_label,12,PANGO_WEIGHT_BOLD,value);
 		if(w>=46) text_at(cr,l,(w-29)/2.,29,date_label,9,PANGO_WEIGHT_MEDIUM,label);
@@ -356,8 +377,14 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 	text_at(cr,l,x,y,"CPU",9,PANGO_WEIGHT_SEMIBOLD,label);
 	if(cpu>=0) g_snprintf(buf,sizeof buf,"%d%%",cpu);else g_strlcpy(buf,"—",sizeof buf);
 	text_right(cr,l,x+cw,y,buf,9,PANGO_WEIGHT_MEDIUM,value);
+	if(shell.machined && cpu>=0) {
+		int segments=MAX(1,(int)(cw/5.));
+		for(int i=0;i<segments;i++)
+			fill(cr,x+i*cw/segments,24,MAX(1.,cw/segments-1),12,
+				i*100<cpu*segments?signal:mix_ink(shell.well,shell.accent,.22));
+	}
 	double pitch=ncpu?(cw+2)/ncpu:0;
-	if(pitch>=3.) for(int i=0;i<ncpu;i++) {
+	if(!shell.machined && pitch>=3.) for(int i=0;i<ncpu;i++) {
 		double bx=x+i*pitch,bw=pitch-2,by=23;
 		fill(cr,bx,by,bw,16,shell.header);
 		if(cores[i]>=0) {
@@ -377,7 +404,7 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 		double peak=.1;
 		for(int i=0;i<nnet;i++) peak=MAX(peak,MAX(rx_history[i],tx_history[i]));
 		history(cr,rx_history,nnet,x,19,nw,7,peak,signal);
-		history(cr,tx_history,nnet,x,19,nw,7,peak,0xa59375);
+		history(cr,tx_history,nnet,x,19,nw,7,peak,shell_mix(shell.accent,shell.edge,.6));
 		g_snprintf(buf,sizeof buf,"↓%.1f  ↑%.1f Mb/s",down,up);
 	} else g_strlcpy(buf,"—",sizeof buf);
 	text_at(cr,l,x,29,buf,9,PANGO_WEIGHT_MEDIUM,value);
@@ -394,8 +421,8 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 // The privacy lamp: a steady filled amber lamp with no idle motion.
 static void status_lamp(cairo_t *cr,double x,double y) {
 	cairo_pattern_t *glow=cairo_pattern_create_radial(x,y,0,x,y,7);
-	cairo_pattern_add_color_stop_rgba(glow,0,.89,.66,.34,.5);
-	cairo_pattern_add_color_stop_rgba(glow,1,.89,.66,.34,0);
+	shell_stop(glow,0,shell.accent,.5);
+	shell_stop(glow,1,shell.accent,0);
 	cairo_arc(cr,x,y,7,0,2*G_PI);cairo_set_source(cr,glow);cairo_fill(cr);
 	cairo_pattern_destroy(glow);
 	cairo_arc(cr,x,y,3,0,2*G_PI);ink(cr,shell.accent);cairo_fill(cr);
@@ -436,13 +463,13 @@ static void paint_status(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user
 	if(status_ring>=0 && status_ring<1) {
 		// One ring when an app starts capturing; it stays inside the glass.
 		cairo_arc(cr,10,ly[0],4+9*status_ring,0,2*G_PI);
-		cairo_set_source_rgba(cr,.89,.66,.34,.85*(1-status_ring));
+		shell_ink(cr,shell.accent,.85*(1-status_ring));
 		cairo_set_line_width(cr,1.4);cairo_stroke(cr);
 	}
 }
 void home_slash_face(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer unused) {
 	(void)a;(void)unused;
-	box(cr,0,0,w,h,10,0x101e28,0x607f91,0x304a56);
+	box(cr,0,0,w,h,10,shell.glass,shell_mix(shell.edge,shell.glass,.25),shell_mix(shell.edge,shell.glass,.65));
 }
 static gboolean notice_open;
 static int notice_unread,systems_center;
@@ -472,15 +499,6 @@ static void button_refresh(GtkWidget *button) {
 	GtkWidget *child=gtk_button_get_child(GTK_BUTTON(button));
 	if(GTK_IS_OVERLAY(child)) child=gtk_overlay_get_child(GTK_OVERLAY(child));
 	if(child) gtk_widget_queue_draw(child);
-}
-
-static double mix(double a,double b,double x) {return a+(b-a)*x;}
-
-static unsigned mix_ink(unsigned a,unsigned b,double x) {
-	unsigned result=0;
-	for(unsigned shift=0;shift<24;shift+=8)
-		result|=(unsigned)lround(mix((a>>shift)&255,(b>>shift)&255,x))<<shift;
-	return result;
 }
 
 static gboolean advance_button_travel(GtkWidget *button,GdkFrameClock *clock,gpointer data) {
@@ -545,33 +563,40 @@ static void mechanical_face(cairo_t *cr,int w,int h,GtkWidget *button,
 	gboolean hover=safe && (state&GTK_STATE_FLAG_PRELIGHT);
 	gboolean bright=safe && (toggled || primary);
 	double cut=MIN(5,(MIN(w,h)-2)*.5);
+	if(shell.machined) {
+		// A raised cap in a fixed box: only the cap and its lip move.
+		unsigned key=(safe?0:SHELL_KEY_OFF)|(hover?SHELL_KEY_HOVER:0)|(travel>=.5?SHELL_KEY_DOWN:0)|
+			(toggled?SHELL_KEY_ON:0)|(primary?SHELL_KEY_PRIMARY:0);
+		if(safe && gtk_widget_has_visible_focus(button) && MIN(w,h)>14) key|=SHELL_KEY_FOCUS;
+		shell_key(cr,0,0,w,h,MIN(cut,h>32?5.:3.5),key);
+		return;
+	}
 	struct point p[]={{cut,0},{w-cut,0},{w,cut},{w,h-cut},{w-cut,h},{cut,h},{0,h-cut},{0,cut}};
 	contour(cr,p,G_N_ELEMENTS(p),.6);
 	cairo_save(cr);
 	cairo_clip_preserve(cr);
 	unsigned raised=bright?shell.active_header:hover?shell.header:shell.metal;
 	unsigned sunk=shell.well;
-	ink(cr,safe?mix_ink(raised,sunk,travel):0x14222c);
+	ink(cr,safe?mix_ink(raised,sunk,travel):shell.metal);
 	cairo_paint(cr);
 	if (safe) {
 		double lip=1-travel;
-		cairo_set_source_rgba(cr,.033,.075,.11,.72*lip);
+		shell_ink(cr,shell.well,.72*lip);
 		cairo_rectangle(cr,0,h-3,w,3);cairo_fill(cr);
-		ink(cr,mix_ink(hover?0x80a8b8:bright?0x547989:0x3d5665,sunk,travel));
+		ink(cr,mix_ink(hover||bright?shell.member_edge:shell.edge,sunk,travel));
 		cairo_rectangle(cr,cut,.92,w-2*cut,1);cairo_fill(cr);
 		// As the raised lip recedes, a narrow inner shadow makes the
 		// depression readable even at fractional output scales.
-		cairo_set_source_rgba(cr,.015,.044,.068,.7*travel);
+		shell_ink(cr,shell_mix(shell.well,SHELL_BLACK,.4),.7*travel);
 		cairo_rectangle(cr,1,1.9+travel,w-2,2);cairo_fill(cr);
 	}
-	if(safe && travel<.5 && !bright)shell_key_material(cr,0,0,w,h);
- cairo_restore(cr);
+	cairo_restore(cr);
 	contour(cr,p,G_N_ELEMENTS(p),.6);
-	ink(cr,bright?0x83c7d2:hover?0x658795:safe?0x3c5968:0x314552);
+	ink(cr,bright?shell.focus:hover?shell.member_edge:shell.edge);
 	cairo_set_line_width(cr,1);cairo_stroke(cr);
 	if (safe && gtk_widget_has_visible_focus(button) && MIN(w,h)>14) {
 		contour(cr,p,G_N_ELEMENTS(p),3.2);
-		ink(cr,0xb5cdd8);
+		ink(cr,shell.focus);
 		cairo_set_line_width(cr,.85);cairo_stroke(cr);
 	}
 }
@@ -585,9 +610,12 @@ static void draw_icon(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
 	gboolean active=selected || (state & (GTK_STATE_FLAG_PRELIGHT|GTK_STATE_FLAG_ACTIVE));
 	mechanical_face(cr,w,h,widget,selected,FALSE);
 	cairo_save(cr);
-	cairo_translate(cr,w*.5,h*.5+(safe?button_depression(widget):0));
+	const double depression=safe?button_depression(widget):0;
+	// The machined cap is shorter than its box by the lower lip.
+	cairo_translate(cr,w*.5,h*.5+(shell.machined?(selected||depression>=.5?0:-1.5):depression));
 	if(w<30) {double scale=CLAMP((w-3)/17.,.1,.85);cairo_scale(cr,scale,scale);}
-	ink(cr,!safe?0x62818f:active?shell.active_ink:shell.metal_ink);
+	if(shell.machined) ink(cr,!safe?shell_mix(shell.metal,SHELL_BLACK,.32):selected?shell.accent:shell.metal_ink);
+	else ink(cr,!safe?shell_mix(shell.edge,shell.glass,.2):active?shell.active_ink:shell.metal_ink);
 	cairo_set_line_width(cr,1.25);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
 	switch(act) {
 	case HOME_CENTER:
@@ -634,7 +662,7 @@ static void draw_icon(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
 		cairo_stroke(cr);
 	}
 	if(act==HOME_NOTIFICATIONS && notice_unread>0) {
-		ink(cr,0x77dce8);cairo_arc(cr,9,-9,2.4,0,2*G_PI);cairo_fill(cr);
+		ink(cr,shell.machined?(selected?shell.accent:shell.primary):shell.metal_ink);cairo_arc(cr,9,-9,2.4,0,2*G_PI);cairo_fill(cr);
 	}
 	cairo_restore(cr);
 }

@@ -5,6 +5,7 @@
 #include "analog-glass.h"
 #include "map-guide.h"
 #include "shell-type.h"
+#include "../../internal/shellpaint/paint.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -51,7 +52,7 @@ static gint64 live_extra(void) {
 }
 
 static void text_at(cairo_t *cr,const char *text,double x,double y,double w,double size,PangoWeight weight,
-		double r,double g,double b,gboolean right) {
+		unsigned rgb,gboolean right) {
 	PangoLayout *l=pango_cairo_create_layout(cr);
 	PangoFontDescription *f=shell_font_description(NULL,size,weight);
 	pango_layout_set_font_description(l,f);pango_font_description_free(f);
@@ -61,7 +62,7 @@ static void text_at(cairo_t *cr,const char *text,double x,double y,double w,doub
 	pango_layout_set_ellipsize(l,PANGO_ELLIPSIZE_END);
 	if(right) pango_layout_set_alignment(l,PANGO_ALIGN_RIGHT);
 	int th;pango_layout_get_pixel_size(l,NULL,&th);
-	cairo_set_source_rgb(cr,r,g,b);
+	shell_ink(cr,rgb,1);
 	cairo_move_to(cr,x,y-th*.5);
 	pango_cairo_show_layout(cr,l);
 	g_object_unref(l);
@@ -70,18 +71,18 @@ static void text_at(cairo_t *cr,const char *text,double x,double y,double w,doub
 static void draw_timeline(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer unused) {
 	(void)area;(void)unused;
 	if(error_text || !lanes || !lanes->len) {
-		text_at(cr,error_text?error_text:loading?"Loading…":"No missions logged.",0,h*.5,w,13,PANGO_WEIGHT_MEDIUM,.64,.75,.81,FALSE);
+		text_at(cr,error_text?error_text:loading?"Loading…":"No missions logged.",0,h*.5,w,13,PANGO_WEIGHT_MEDIUM,shell_mix(shell.header_ink,shell.edge,.38),FALSE);
 		return;
 	}
 	double x0=LABEL_WIDTH,x1=MAX(x0+40,w-TOTAL_WIDTH-8),span=x1-x0;
 	// Hour axis every three hours, with faint guides through the lanes.
 	for(int hour=0;hour<=24;hour+=3) {
 		double x=x0+span*hour*3600./day_limit;
-		cairo_set_source_rgba(cr,.36,.52,.60,hour%12?.22:.38);
+		shell_ink(cr,shell_mix(shell.edge,shell.glass,.18),hour%12?.22:.38);
 		cairo_set_line_width(cr,1);
 		cairo_move_to(cr,floor(x)+.5,AXIS_HEIGHT-4);cairo_line_to(cr,floor(x)+.5,h);cairo_stroke(cr);
 		g_autofree char *tick=g_strdup_printf("%02d",hour);
-		text_at(cr,tick,x-14,AXIS_HEIGHT*.42,28,10,PANGO_WEIGHT_SEMIBOLD,.55,.68,.75,FALSE);
+		text_at(cr,tick,x-14,AXIS_HEIGHT*.42,28,10,PANGO_WEIGHT_SEMIBOLD,shell_mix(shell.edge,shell.header_ink,.34),FALSE);
 	}
 	gint64 extra=live_extra();
 	for(guint i=0;i<lanes->len;i++) {
@@ -89,12 +90,12 @@ static void draw_timeline(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer 
 		double y=AXIS_HEIGHT+i*LANE_HEIGHT+LANE_HEIGHT*.5;
 		// A small diamond stands for the Node; Default Node is hollow.
 		cairo_move_to(cr,6,y);cairo_line_to(cr,10,y-4);cairo_line_to(cr,14,y);cairo_line_to(cr,10,y+4);cairo_close_path(cr);
-		cairo_set_source_rgba(cr,.56,.85,.89,l->deleted?.4:.9);
+		shell_ink(cr,shell_mix(shell_mix(shell.focus,shell.header_ink,.3),shell.glass,.05),l->deleted?.4:.9);
 		if(l->default_node) {cairo_set_line_width(cr,1);cairo_stroke(cr);} else cairo_fill(cr);
 		g_autofree char *name=l->deleted?g_strdup_printf("%s (deleted)",l->label):g_strdup(l->label);
-		double ink=l->deleted?.52:.86;
-		text_at(cr,name,22,y,LABEL_WIDTH-30,12,PANGO_WEIGHT_MEDIUM,ink,ink+.06,ink+.1,FALSE);
-		cairo_set_source_rgba(cr,.20,.31,.37,.8);
+		unsigned ink=l->deleted?shell_mix(shell.text,shell.glass,.43):shell.text;
+		text_at(cr,name,22,y,LABEL_WIDTH-30,12,PANGO_WEIGHT_MEDIUM,ink,FALSE);
+		shell_ink(cr,shell_mix(shell.edge,shell.glass,.63),.8);
 		cairo_rectangle(cr,x0,floor(y)-.5,span,1);cairo_fill(cr);
 		gint64 total=l->total;
 		for(guint j=0;j<segs->len;j++) {
@@ -103,15 +104,15 @@ static void draw_timeline(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer 
 			gint64 end=s->live?MIN(day_limit,s->end+extra):s->end;
 			if(s->live) total+=end-s->end;
 			double a=x0+span*s->start/day_limit,b=MAX(a+1.5,x0+span*end/day_limit);
-			cairo_set_source_rgba(cr,.43,.83,.86,l->deleted?.5:.86);
+			shell_ink(cr,shell_mix(shell.focus,shell.glass,.12),l->deleted?.5:.86);
 			cairo_rectangle(cr,a,y-5,b-a,10);cairo_fill(cr);
 			if(s->live) {
-				cairo_set_source_rgb(cr,.82,.98,.99);
+				shell_ink(cr,shell.text,1);
 				cairo_rectangle(cr,b-2.5,y-7,2.5,14);cairo_fill(cr);
 			}
 		}
 		g_autofree char *sum=duration(total);
-		text_at(cr,sum,x1+8,y,TOTAL_WIDTH,12,PANGO_WEIGHT_SEMIBOLD,.91,.95,.98,TRUE);
+		text_at(cr,sum,x1+8,y,TOTAL_WIDTH,12,PANGO_WEIGHT_SEMIBOLD,shell.text,TRUE);
 	}
 }
 

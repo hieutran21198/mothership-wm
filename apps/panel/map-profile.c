@@ -2,6 +2,7 @@
 
 #include "../../internal/shellpaint/paint.h"
 #include "map-profile.h"
+#include "map_hud.h"
 #include "analog-button.h"
 #include "shell-type.h"
 #include <gio/gdesktopappinfo.h>
@@ -29,7 +30,7 @@ static void rim(cairo_t *cr,struct profile_rect inner) {
 		{x+w-c,y+h},{x+c,y+h},{x,y+h-c},{x,y+c}};
 	const double leg=7, dash[]={5,5};
 	cairo_set_line_width(cr,1.15);
-	cairo_set_source_rgba(cr,.43,.83,.86,.85);
+	shell_ink(cr,shell_mix(shell.focus,shell.edge,.25),.85);
 	// Join every diagonal and its straight corner runs as one contour.
 	cairo_new_path(cr);
 	for(int i=0;i<8;i+=2) {
@@ -40,7 +41,7 @@ static void rim(cairo_t *cr,struct profile_rect inner) {
 		cairo_line_to(cr,d[0]+(e[0]-d[0])*leg/m,d[1]+(e[1]-d[1])*leg/m);
 	}
 	cairo_stroke(cr);
-	cairo_set_source_rgba(cr,.43,.83,.86,.56);
+	shell_ink(cr,shell_mix(shell.focus,shell.edge,.25),.56);
 	cairo_set_dash(cr,dash,2,0);
 	for(int i=0;i<8;i+=2) {
 		const double *a=p[i],*b=p[i+1];
@@ -53,7 +54,7 @@ static void rim(cairo_t *cr,struct profile_rect inner) {
 	cairo_set_dash(cr,NULL,0,0);
 }
 
-static void label(cairo_t *cr,const char *value,double x,double y,double w,double size,gboolean strong) {
+static void print_label(cairo_t *cr,const char *value,double x,double y,double w,double size,gboolean strong,unsigned color) {
 	PangoLayout *layout=pango_cairo_create_layout(cr);
 	PangoFontDescription *font=shell_font_description(strong?shell_display_font:NULL,size,
 		strong?PANGO_WEIGHT_NORMAL:PANGO_WEIGHT_MEDIUM);
@@ -75,10 +76,44 @@ static void label(cairo_t *cr,const char *value,double x,double y,double w,doubl
 		pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
 	}
 	cairo_move_to(cr,x,y);
-	shell_ink(cr,strong?shell.text:shell.accent,1);
+	shell_ink(cr,color,1);
 	pango_cairo_show_layout(cr,layout);
 	pango_font_description_free(font);
 	g_object_unref(layout);
+}
+
+static void label(cairo_t *cr,const char *value,double x,double y,double w,double size,gboolean strong) {
+	print_label(cr,value,x,y,w,size,strong,strong?shell.text:shell.accent);
+}
+
+// Engraved capitals on the card's plate, centred on mid. A light copy one pixel
+// lower reads as the cut's lit edge.
+static void caps_label(cairo_t *cr,const char *value,double x,double mid,double size,double spacing,gboolean right) {
+	PangoLayout *layout=pango_cairo_create_layout(cr);
+	PangoFontDescription *font=shell_font_description(NULL,size,PANGO_WEIGHT_SEMIBOLD);
+	pango_layout_set_font_description(layout,font);
+	pango_font_description_free(font);
+	PangoAttrList *attrs=pango_attr_list_new();
+	pango_attr_list_insert(attrs,pango_attr_letter_spacing_new((int)(spacing*PANGO_SCALE)));
+	pango_layout_set_attributes(layout,attrs);
+	pango_attr_list_unref(attrs);
+	pango_layout_set_text(layout,value,-1);
+	int w,h;
+	pango_layout_get_pixel_size(layout,&w,&h);
+	if(right) x-=w-spacing;
+	cairo_set_source_rgba(cr,1,1,1,.6);
+	cairo_move_to(cr,x,mid-h*.5+1);
+	pango_cairo_show_layout(cr,layout);
+	shell_ink(cr,shell.metal_ink,1);
+	cairo_move_to(cr,x,mid-h*.5);
+	pango_cairo_show_layout(cr,layout);
+	g_object_unref(layout);
+}
+
+static unsigned key_state(GtkStateFlags s) {
+	return (s&GTK_STATE_FLAG_INSENSITIVE?SHELL_KEY_OFF:0)|(s&GTK_STATE_FLAG_PRELIGHT?SHELL_KEY_HOVER:0)|
+		(s&GTK_STATE_FLAG_ACTIVE?SHELL_KEY_DOWN:0)|(s&GTK_STATE_FLAG_CHECKED?SHELL_KEY_ON:0)|
+		(s&GTK_STATE_FLAG_FOCUS_VISIBLE?SHELL_KEY_FOCUS:0);
 }
 
 void profile_data_free(gpointer p) {
@@ -113,7 +148,7 @@ GHashTable *profile_parse(const char *rows) {
 }
 
 double profile_height(const struct profile_data *d) {
-	return 108+(d && *d->description?24:0)+(d && (d->created_at>0 || d->last_active>0)?22:0)+
+	return (shell.machined?143:108)+(d && *d->description?24:0)+(d && (d->created_at>0 || d->last_active>0)?22:0)+
 		(d && d->loadout>0?22:0)+(d && (d->today_closed>0 || d->today_open>0)?22:0)+
 		(d && (d->empty || d->app_ids[0])?27:0);
 }
@@ -133,15 +168,15 @@ static PangoLayout *stat_layout(cairo_t *cr,const char *caption,const char *valu
 	pango_font_description_free(font);
 	pango_layout_set_single_paragraph_mode(layout,TRUE);
 	g_autofree char *line=g_markup_printf_escaped(
-		"<span foreground=\"#9eb6c9\">%s</span>  <span foreground=\"#e8f2fa\" weight=\"semibold\">%s</span>",
-		caption,value);
+		"<span foreground=\"#%06x\">%s</span>  <span foreground=\"#%06x\" weight=\"semibold\">%s</span>",
+		shell_mix(shell.header_ink,shell.edge,.5),caption,shell.text,value);
 	pango_layout_set_markup(layout,line,-1);
 	return layout;
 }
 
 static void stat_icon(cairo_t *cr,double x,double y,gboolean activity) {
 	cairo_new_path(cr);
-	cairo_set_source_rgb(cr,.56,.72,.81);
+	shell_ink(cr,shell_mix(shell.edge,shell.text,.3),1);
 	cairo_set_line_width(cr,1);
 	cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
@@ -198,7 +233,7 @@ static void profile_stats(cairo_t *cr,const struct profile_data *d,double x,doub
 		pango_cairo_show_layout(cr,layouts[n]);
 		x+=icon_gap+widths[n];
 		if(n==0 && paired) {
-			cairo_set_source_rgba(cr,.56,.72,.81,.42);
+			shell_ink(cr,shell_mix(shell.edge,shell.text,.3),.42);
 			cairo_set_line_width(cr,1);
 			cairo_move_to(cr,x+9.5,y+3);cairo_line_to(cr,x+9.5,y+h-3);
 			cairo_stroke(cr);
@@ -240,21 +275,17 @@ void profile_draw_chrome(cairo_t *cr,struct profile_rect r,gboolean flat) {
 		cairo_set_source(cr,p);cairo_fill_preserve(cr);cairo_pattern_destroy(p);
 	}
 	shell_ink(cr,shell.edge,1);cairo_set_line_width(cr,1.3);cairo_stroke(cr);
-	if(shell.machined) {
-  cairo_save(cr); cairo_translate(cr,r.x,r.y);
-  shell_frame_material(cr,r.w,r.h,5,5,5); cairo_restore(cr);
- }
- rim(cr,r);
+	rim(cr,r);
 }
 
 // Silent running: a crescent, filled while the Node runs silent.
-static void stealth_glyph(cairo_t *cr,struct profile_rect b,gboolean on) {
+static void stealth_glyph(cairo_t *cr,struct profile_rect b,gboolean on,unsigned ink) {
 	double cx=b.x+b.w*.5,cy=b.y+b.h*.5;
 	cairo_new_path(cr);
 	cairo_arc(cr,cx-1,cy,8.5,G_PI*.30,G_PI*1.70);
 	cairo_arc_negative(cr,cx+2.9,cy,6.6,G_PI*1.62,G_PI*.38);
 	cairo_close_path(cr);
-	shell_ink(cr,shell.text,1);
+	shell_ink(cr,ink,1);
 	if(on) cairo_fill_preserve(cr);
 	cairo_set_line_width(cr,1.5);
 	cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
@@ -266,12 +297,54 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 	double extent=PROFILE_RIM_GAP+2;
 	graphene_rect_t bounds=GRAPHENE_RECT_INIT(r.x-extent,r.y-extent,r.w+2*extent,r.h+2*extent);
 	cairo_t *cr=gtk_snapshot_append_cairo(snap,&bounds);
-	profile_draw_chrome(cr,r,FALSE);
 	double x=r.x+PROFILE_PADDING,y=r.y+PROFILE_PADDING,w=r.w-2*PROFILE_PADDING;
-	label(cr,name,x,y,w,26,TRUE);y+=36;
-	if(d && *d->description) { label(cr,d->description,x,y,w,15,FALSE);y+=24; }
+	double rx=x,rw=w;
+	if(shell.machined) {
+		// A machined card: header plate, chart sheet, then a dark register for the readings.
+		struct shell_point card[8],sheet[8],reg[8];
+		shell_octagon(card,r.x,r.y,r.w,r.h,PROFILE_CORNER);
+		shell_metal(cr,card,8,NULL,0,shell.metal,0,SHELL_SHADOW);
+		const double head=r.y+17,inset=shell.fasteners?34:PROFILE_PADDING;
+		shell_fastener(cr,r.x+17,head,4.2,FALSE);
+		shell_fastener(cr,r.x+r.w-17,head,4.2,FALSE);
+		caps_label(cr,"NODE DETAIL",r.x+inset,head,12,2.4,FALSE);
+		if(d && d->shortcut) {
+			g_autofree char *scope=g_strdup_printf("FLEET / %02d",d->shortcut);
+			caps_label(cr,scope,r.x+r.w-inset,head,10.5,2,TRUE);
+		}
+		shell_groove(cr,r.x+10,r.y+32,r.w-20);
+		y=r.y+40;
+		const double chart_h=d && *d->description?60:39,art_w=MIN(78.,w*.29);
+		shell_octagon(sheet,x,y,w,chart_h,3);
+		shell_well(cr,sheet,8,shell_mix(shell.metal,SHELL_WHITE,.42),TRUE,TRUE);
+		cairo_save(cr);
+		shell_contour(cr,sheet,8,1);
+		cairo_clip(cr);
+		shell_ink(cr,shell.metal_ink,.09);
+		cairo_set_line_width(cr,1);
+		for(double gx=x+.5;gx<x+w;gx+=22) {cairo_move_to(cr,gx,y);cairo_line_to(cr,gx,y+chart_h);}
+		for(double gy=y+.5;gy<y+chart_h;gy+=22) {cairo_move_to(cr,x,gy);cairo_line_to(cr,x+w,gy);}
+		cairo_stroke(cr);
+		map_hud_contact_art(cr,layout.stealth.w==0,x+w-art_w-6,y+4,art_w,chart_h-8);
+		cairo_restore(cr);
+		print_label(cr,name,x+8,y+3,w-art_w-20,23,TRUE,shell.metal_ink);
+		if(d && *d->description)
+			print_label(cr,d->description,x+8,y+36,w-art_w-18,13,FALSE,shell.metal_ink);
+		y+=chart_h+7;
+		if(d && (d->created_at || d->last_active || d->loadout || d->today_closed || d->today_open)) {
+			double rh=22*((d->created_at || d->last_active)+(d->loadout>0)+(d->today_closed || d->today_open));
+			shell_octagon(reg,x,y,w,rh+5,3);
+			shell_well(cr,reg,8,shell.glass,FALSE,TRUE);
+			y+=3;
+			rx=x+8;rw=w-16;
+		}
+	} else {
+		profile_draw_chrome(cr,r,FALSE);
+		label(cr,name,x,y,w,26,TRUE);y+=36;
+		if(d && *d->description) { label(cr,d->description,x,y,w,15,FALSE);y+=24; }
+	}
 	gint64 now=g_get_real_time()/G_USEC_PER_SEC;
-	if(d && (d->created_at>0 || d->last_active>0)) {profile_stats(cr,d,x,y,w,now);y+=22;}
+	if(d && (d->created_at>0 || d->last_active>0)) {profile_stats(cr,d,rx,y,rw,now);y+=22;}
 	if(d && d->loadout>0) {
 		// Only a real saved loadout gets a row; there is no placeholder.
 		PangoLayout *loadout=stat_layout(cr,"Loadout",d->loadout==1?"1 app":"");
@@ -280,15 +353,15 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 			g_object_unref(loadout);
 			loadout=stat_layout(cr,"Loadout",count);
 		}
-		cairo_set_source_rgb(cr,.56,.72,.81);
+		shell_ink(cr,shell_mix(shell.edge,shell.text,.3),1);
 		cairo_set_line_width(cr,1);
 		int lh;pango_layout_get_pixel_size(loadout,NULL,&lh);
 		// Three stacked bars: the saved launch sequence.
-		for(int i=0;i<3;i++) {cairo_move_to(cr,x+1,y+lh*.5-3+3*i);cairo_line_to(cr,x+10,y+lh*.5-3+3*i);}
+		for(int i=0;i<3;i++) {cairo_move_to(cr,rx+1,y+lh*.5-3+3*i);cairo_line_to(cr,rx+10,y+lh*.5-3+3*i);}
 		cairo_stroke(cr);
-		pango_layout_set_width(loadout,MAX(1,w-16)*PANGO_SCALE);
+		pango_layout_set_width(loadout,MAX(1,rw-16)*PANGO_SCALE);
 		pango_layout_set_ellipsize(loadout,PANGO_ELLIPSIZE_END);
-		cairo_move_to(cr,x+16,y);
+		cairo_move_to(cr,rx+16,y);
 		pango_cairo_show_layout(cr,loadout);
 		g_object_unref(loadout);
 		y+=22;
@@ -299,18 +372,18 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 		g_autofree char *value=today<60?g_strdup("<1m"):elapsed(now-today,now);
 		PangoLayout *row=stat_layout(cr,"Today",value);
 		int lh;pango_layout_get_pixel_size(row,NULL,&lh);
-		stat_icon(cr,x,y+lh*.5,FALSE);
-		pango_layout_set_width(row,MAX(1,w-16)*PANGO_SCALE);
+		stat_icon(cr,rx,y+lh*.5,FALSE);
+		pango_layout_set_width(row,MAX(1,rw-16)*PANGO_SCALE);
 		pango_layout_set_ellipsize(row,PANGO_ELLIPSIZE_END);
-		cairo_move_to(cr,x+16,y);
+		cairo_move_to(cr,rx+16,y);
 		pango_cairo_show_layout(cr,row);
 		g_object_unref(row);
 	}
 	double row=b.y+(b.h-29)*.5;
 	double available=(layout.stealth.w>0?layout.stealth.x:b.x)-x-12;
 	if(d && d->empty) {
-		if(layout.turn_back.w>0) label(cr,"No windows open",x,b.y-29,w,12,FALSE);
-		else label(cr,"No windows open",x,row+6,MAX(1,available),12,FALSE);
+		if(layout.turn_back.w>0) print_label(cr,"No windows open",x,b.y-29,w,12,FALSE,shell.machined?shell.metal_ink:shell.accent);
+		else print_label(cr,"No windows open",x,row+6,MAX(1,available),12,FALSE,shell.machined?shell.metal_ink:shell.accent);
 	}
 	int shown=0;
 	if(widget) icons_resolve(widget,d);
@@ -320,29 +393,36 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 	if(count>shown && shown>0) {
 		shown--;
 		g_autofree char *more=g_strdup_printf("+%d",count-shown);
-		label(cr,more,x+shown*33,row+7,32,12,FALSE);
+		print_label(cr,more,x+shown*33,row+7,32,12,FALSE,shell.machined?shell.metal_ink:shell.accent);
 	}
 	if(d && (d->empty || count)) {
-		cairo_set_source_rgba(cr,.32,.48,.56,.75);cairo_set_line_width(cr,1);
-		cairo_move_to(cr,x,b.y-8);cairo_line_to(cr,r.x+r.w-PROFILE_PADDING,b.y-8);cairo_stroke(cr);
+		if(shell.machined) shell_groove(cr,x,b.y-9,w);
+		else {
+			shell_ink(cr,shell_mix(shell.edge,shell.glass,.35),.75);cairo_set_line_width(cr,1);
+			cairo_move_to(cr,x,b.y-8);cairo_line_to(cr,r.x+r.w-PROFILE_PADDING,b.y-8);cairo_stroke(cr);
+		}
 	}
 	for(int i=0;i<shown;i++) {
 		cutout(cr,(struct profile_rect){x+i*33,row,28,29},4);
-		cairo_set_source_rgb(cr,.085,.163,.217);cairo_fill_preserve(cr);
-		cairo_set_source_rgb(cr,.25,.40,.49);cairo_stroke(cr);
+		shell_ink(cr,shell.header,1);cairo_fill_preserve(cr);
+		shell_ink(cr,shell_mix(shell.edge,shell.glass,.5),1);cairo_stroke(cr);
 	}
 	struct profile_rect st=layout.stealth;
 	if (st.w>0) {
-		analog_button_paint(cr,st.x,st.y,st.w,st.h,stealth_state);
-		stealth_glyph(cr,st,(stealth_state&GTK_STATE_FLAG_CHECKED)!=0);
+		unsigned ink=shell.text;
+		if(shell.machined) ink=shell_key(cr,st.x,st.y,st.w,st.h,4,key_state(stealth_state));
+		else analog_button_paint(cr,st.x,st.y,st.w,st.h,stealth_state);
+		stealth_glyph(cr,st,(stealth_state&GTK_STATE_FLAG_CHECKED)!=0,ink);
 	}
 	struct profile_rect back=layout.turn_back;
 	if(back.w>0) {
-		analog_button_paint(cr,back.x,back.y,back.w,back.h,turn_back_state);
+		unsigned ink=shell_mix(shell.accent,SHELL_WHITE,.3);
+		if(shell.machined) ink=shell_key(cr,back.x,back.y,back.w,back.h,4,key_state(turn_back_state));
+		else analog_button_paint(cr,back.x,back.y,back.w,back.h,turn_back_state);
 		double cx=back.x+back.w*.5,cy=back.y+back.h*.5;
 		cairo_save(cr);
 		cairo_translate(cr,cx,cy);
-		cairo_set_source_rgb(cr,241./255,203./255,134./255);
+		shell_ink(cr,ink,1);
 		cairo_set_line_width(cr,2);
 		cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
 		cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
@@ -352,15 +432,21 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 		cairo_stroke(cr);
 		cairo_restore(cr);
 	}
-	analog_button_paint(cr,b.x,b.y,b.w,b.h,button_state);
-	cairo_save(cr);cairo_translate(cr,b.x+b.w*.5,b.y+b.h*.5);cairo_rotate(cr,.60);
-	shell_ink(cr,shell.text,1);
-	cairo_move_to(cr,0,-13);cairo_curve_to(cr,7,-8,6,-1,4,4);
-	cairo_line_to(cr,7,8);cairo_line_to(cr,7,12);cairo_line_to(cr,2,10);
-	cairo_line_to(cr,-2,10);cairo_line_to(cr,-7,12);cairo_line_to(cr,-7,8);cairo_line_to(cr,-4,4);
-	cairo_curve_to(cr,-6,-1,-7,-8,0,-13);cairo_close_path(cr);cairo_fill(cr);
-	cairo_arc(cr,0,-4,2.3,0,2*G_PI);cairo_set_source_rgb(cr,.09,.21,.28);cairo_fill(cr);
-	cairo_restore(cr);
+	if(shell.machined) {
+		// Fly is the card's primary action.
+		const unsigned ink=shell_key(cr,b.x,b.y,b.w,b.h,4,key_state(button_state)|SHELL_KEY_PRIMARY);
+		print_label(cr,"Fly  ↗",b.x+14,b.y+(b.h-3)*.5-9,b.w-20,14,FALSE,ink);
+	} else {
+		analog_button_paint(cr,b.x,b.y,b.w,b.h,button_state);
+		cairo_save(cr);cairo_translate(cr,b.x+b.w*.5,b.y+b.h*.5);cairo_rotate(cr,.60);
+		shell_ink(cr,shell.text,1);
+		cairo_move_to(cr,0,-13);cairo_curve_to(cr,7,-8,6,-1,4,4);
+		cairo_line_to(cr,7,8);cairo_line_to(cr,7,12);cairo_line_to(cr,2,10);
+		cairo_line_to(cr,-2,10);cairo_line_to(cr,-7,12);cairo_line_to(cr,-7,8);cairo_line_to(cr,-4,4);
+		cairo_curve_to(cr,-6,-1,-7,-8,0,-13);cairo_close_path(cr);cairo_fill(cr);
+		cairo_arc(cr,0,-4,2.3,0,2*G_PI);shell_ink(cr,shell.active_header,1);cairo_fill(cr);
+		cairo_restore(cr);
+	}
 	cairo_destroy(cr);
 	for(int i=0;i<shown;i++) {
 		graphene_point_t pos=GRAPHENE_POINT_INIT(x+i*33+4,row+4.5);

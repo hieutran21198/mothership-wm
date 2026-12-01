@@ -2,6 +2,7 @@
 
 #define _GNU_SOURCE
 #include "screenshot-capture.h"
+#include "../../internal/shellpaint/paint.h"
 
 #include <drm.h>
 #include <drm_fourcc.h>
@@ -252,7 +253,7 @@ bool screenshot_render_window(struct wlr_output *output, struct wlr_scene_node *
 	bool ok = false;
 	if (render.pass) {
 		wlr_render_pass_add_rect(render.pass, &(struct wlr_render_rect_options){
-			.box = {0, 0, width, height}, .color = {.07f, .10f, .14f, 1},
+			.box = {0, 0, width, height}, .color = SHELL_RGBA_F(shell.glass, 1),
 			.blend_mode = WLR_RENDER_BLEND_MODE_NONE,
 		});
 		ok = render_node(&render, node, x, y);

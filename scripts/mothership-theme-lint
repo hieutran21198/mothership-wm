@@ -1,0 +1,17 @@
+#!/bin/sh
+# Report color literals in native shell paint code. Colors come from the pack
+# palette (internal/shellpaint/paint.h). Neutral black and white are allowed for
+# shadows and highlights. Mark a deliberate exception with "theme-lint: allow".
+set -eu
+if [ "$#" -eq 0 ]; then
+  set -- apps/panel/*.c apps/panel/*.h apps/wm/*.c apps/wm/*.h internal/shellpaint/*.c
+fi
+literal='\b0x[0-9a-fA-F]{6}\b|cairo_set_source_rgba?\([^,]+,[[:space:]]*[0-9.]|GdkRGBA[^;=(]*=[[:space:]]*\{[[:space:]]*[0-9.]|\(GdkRGBA\)[[:space:]]*\{[[:space:]]*[0-9.]|add_color_stop_rgba?\([^,]+,[^,]+,[[:space:]]*[0-9.]|#[0-9a-fA-F]{6}\b|\.(fill|seam|ink|edge|color|tint|glow|stroke|shade)[[:space:]]*=[[:space:]]*\{[[:space:]]*[0-9.]'
+neutral='[,({][[:space:]]*0(\.0*)?[[:space:]]*,[[:space:]]*0(\.0*)?[[:space:]]*,[[:space:]]*0(\.0*)?[[:space:]]*[,)}]|[,({][[:space:]]*1(\.0*)?[[:space:]]*,[[:space:]]*1(\.0*)?[[:space:]]*,[[:space:]]*1(\.0*)?[[:space:]]*[,)}]'
+found="$(grep -nE "$literal" "$@" /dev/null | grep -vE "$neutral" | grep -v 'theme-lint: allow' || true)"
+if [ -n "$found" ]; then
+  printf '%s\n' "$found"
+  printf '\n%s color literals. Use shell.<role> or shell_mix() from the pack palette.\n' "$(printf '%s\n' "$found" | wc -l)" >&2
+  exit 1
+fi
+echo 'No color literals in native shell paint code.'

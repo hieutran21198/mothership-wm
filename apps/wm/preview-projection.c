@@ -1,6 +1,7 @@
 //go:build linux && cgo && wlroots
 
 #include "preview-projection.h"
+#include "../../internal/shellpaint/paint.h"
 #include <cairo.h>
 #include <drm_fourcc.h>
 #include <math.h>
@@ -38,9 +39,10 @@ static void corners(struct xy p[4],struct wlr_box b) {
 static void path_to(cairo_t *cr,struct xy p) {cairo_line_to(cr,p.x,p.y);}
 static void light_gradient(cairo_t *cr,double top,double bottom,double alpha) {
 	cairo_pattern_t *g=cairo_pattern_create_linear(0,top,0,bottom);
-	cairo_pattern_add_color_stop_rgba(g,0,.39,.75,.82,alpha*.18);
-	cairo_pattern_add_color_stop_rgba(g,.55,.39,.75,.82,alpha*.48);
-	cairo_pattern_add_color_stop_rgba(g,1,.49,.84,.89,alpha);
+	const unsigned beam=shell_mix(shell.focus,shell.glass,.19);
+	shell_stop(g,0,beam,alpha*.18);
+	shell_stop(g,.55,beam,alpha*.48);
+	shell_stop(g,1,shell_mix(shell.focus,shell.glass,.06),alpha);
 	cairo_set_source(cr,g);
 	cairo_pattern_destroy(g);
 }

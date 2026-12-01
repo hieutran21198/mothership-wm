@@ -4,6 +4,7 @@
 #include <math.h>
 #include "retained-paint.h"
 #include "shell-paint.h"
+#include "../../internal/shellpaint/paint.h"
 
 typedef struct {
 	GtkWidget parent;
@@ -70,7 +71,7 @@ static void retained_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	if(w<1||h<1) return;
 	graphene_rect_t screen=GRAPHENE_RECT_INIT(0,0,w,h);
 	if (!p->texture) return;
-	const GdkRGBA bg={.023,.047,.081,1};
+	const GdkRGBA bg=shell_rgba(shell.well,1);
 	gtk_snapshot_append_color(snap,&bg,&screen);
 	double iw=gdk_texture_get_width(p->texture), ih=gdk_texture_get_height(p->texture);
 	struct map_wallpaper_fit fit=map_screen_wallpaper(w,h,iw,ih,p->contain);

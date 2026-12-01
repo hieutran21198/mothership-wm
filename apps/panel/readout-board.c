@@ -6,6 +6,7 @@
 #include "map-guide.h"
 #include "overlay-unfold.h"
 #include "shell-type.h"
+#include "../../internal/shellpaint/paint.h"
 #include <math.h>
 #include <string.h>
 
@@ -78,6 +79,8 @@ static gboolean motion_on(void) {
 static void ink(cairo_t *cr,unsigned rgb,double alpha) {
 	cairo_set_source_rgba(cr,((rgb>>16)&255)/255.,((rgb>>8)&255)/255.,(rgb&255)/255.,alpha);
 }
+// Quieter lettering is the caption ink faded toward the glass.
+static unsigned quiet_ink(double fade) {return shell_mix(shell.header_ink,shell.glass,fade);}
 // Draws text with its anchor (0 left, .5 center, 1 right) at x and its top at y.
 static void text_at(cairo_t *cr,PangoLayout *l,const char *s,double x,double y,double size,
 		PangoWeight weight,unsigned rgb,double anchor) {
@@ -94,25 +97,26 @@ static void text_at(cairo_t *cr,PangoLayout *l,const char *s,double x,double y,d
 // One strip: the last 60 samples as a stepped line, newest at the right.
 static void draw_strip(cairo_t *cr,PangoLayout *l,const char *label,const char *summary,
 		const double *v,double warn,double y,double w) {
-	text_at(cr,l,label,0,y,9,PANGO_WEIGHT_SEMIBOLD,0xaac1ce,0);
-	text_at(cr,l,summary,w,y-1,10,PANGO_WEIGHT_SEMIBOLD,0xdae8ef,1);
+	text_at(cr,l,label,0,y,9,PANGO_WEIGHT_SEMIBOLD,quiet_ink(.13),0);
+	text_at(cr,l,summary,w,y-1,10,PANGO_WEIGHT_SEMIBOLD,shell.text,1);
 	const double x0=MARK_GUTTER,top=y+STRIP_HEAD,pw=MAX(10.,w-x0),ph=STRIP_HEIGHT,step=pw/HISTORY;
-	ink(cr,0x29414c,.35);cairo_rectangle(cr,x0,top,pw,ph);cairo_fill(cr);
+	const unsigned axis=quiet_ink(.28),trace=shell_mix(shell.focus,shell.edge,.6);
+	ink(cr,shell_mix(shell.edge,shell.glass,.75),.35);cairo_rectangle(cr,x0,top,pw,ph);cairo_fill(cr);
 	for(int i=1;i<4;i++) {
-		ink(cr,0x3c6070,.25);
+		ink(cr,shell_mix(shell.edge,shell.glass,.52),.25);
 		cairo_rectangle(cr,x0,floor(top+ph*i/4.),pw,1);cairo_fill(cr);
 	}
 	// The Health amber threshold, faint and dashed.
 	double wy=floor(top+ph*(1-warn/100.))+.5;
 	cairo_save(cr);
-	ink(cr,0xe3a857,.55);cairo_set_line_width(cr,1);
+	ink(cr,shell_mix(shell.warn,shell.glass,.1),.55);cairo_set_line_width(cr,1);
 	cairo_set_dash(cr,(double[]){3,3},2,0);
 	cairo_move_to(cr,x0,wy);cairo_line_to(cr,x0+pw,wy);cairo_stroke(cr);
 	cairo_restore(cr);
-	text_at(cr,l,"100%",x0-4,top-5,8,PANGO_WEIGHT_MEDIUM,0x8fa6b2,1);
-	text_at(cr,l,"0",x0-4,top+ph-9,8,PANGO_WEIGHT_MEDIUM,0x8fa6b2,1);
-	text_at(cr,l,"60 s",x0,top+ph+2,8,PANGO_WEIGHT_MEDIUM,0x8fa6b2,0);
-	text_at(cr,l,"now",x0+pw,top+ph+2,8,PANGO_WEIGHT_MEDIUM,0x8fa6b2,1);
+	text_at(cr,l,"100%",x0-4,top-5,8,PANGO_WEIGHT_MEDIUM,axis,1);
+	text_at(cr,l,"0",x0-4,top+ph-9,8,PANGO_WEIGHT_MEDIUM,axis,1);
+	text_at(cr,l,"60 s",x0,top+ph+2,8,PANGO_WEIGHT_MEDIUM,axis,0);
+	text_at(cr,l,"now",x0+pw,top+ph+2,8,PANGO_WEIGHT_MEDIUM,axis,1);
 	// Each run of known samples is one path; a missing sample is a gap.
 	cairo_new_path(cr);
 	for(int pass=0;pass<2;pass++) {
@@ -124,9 +128,9 @@ static void draw_strip(cairo_t *cr,PangoLayout *l,const char *label,const char *
 				if(run) {
 					if(pass==0) {
 						cairo_line_to(cr,last,top+ph);cairo_line_to(cr,start,top+ph);cairo_close_path(cr);
-						ink(cr,0x79b6c2,.12);cairo_fill(cr);
+						ink(cr,trace,.12);cairo_fill(cr);
 					} else {
-						ink(cr,0x79b6c2,1);cairo_set_line_width(cr,1.2);cairo_stroke(cr);
+						ink(cr,trace,1);cairo_set_line_width(cr,1.2);cairo_stroke(cr);
 					}
 				}
 				run=FALSE;
@@ -158,7 +162,7 @@ static void draw_calendar(cairo_t *cr,int w) {
 	PangoLayout *l=pango_cairo_create_layout(cr);
 	double cw=w/7.;
 	for(int i=0;i<7;i++)
-		text_at(cr,l,week[i],cw*i+cw/2,0,9,PANGO_WEIGHT_SEMIBOLD,i>4?0x7f97a3:0xaac1ce,.5);
+		text_at(cr,l,week[i],cw*i+cw/2,0,9,PANGO_WEIGHT_SEMIBOLD,quiet_ink(i>4?.37:.13),.5);
 	for(int i=0;i<42;i++) {
 		int day=month_cells[i];
 		if(!day) continue;
@@ -166,10 +170,10 @@ static void draw_calendar(cairo_t *cr,int w) {
 		char label[4];g_snprintf(label,sizeof label,"%d",ABS(day));
 		gboolean today=i==month_today;
 		text_at(cr,l,label,x+cw/2,y+3,11,today?PANGO_WEIGHT_BOLD:PANGO_WEIGHT_MEDIUM,
-			day<0?0x4f6874:today?0xeaf6fa:0xc6d8e0,.5);
+			day<0?quiet_ink(.63):today?shell.text:shell.header_ink,.5);
 		if(today) {
 			corners(cr,floor(x+3)+.5,floor(y)+.5,floor(cw-6),20,4);
-			ink(cr,0x77dce8,1);cairo_set_line_width(cr,1.2);cairo_stroke(cr);
+			ink(cr,shell.focus,1);cairo_set_line_width(cr,1.2);cairo_stroke(cr);
 		}
 	}
 	g_object_unref(l);

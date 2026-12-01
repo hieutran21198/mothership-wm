@@ -15,6 +15,7 @@
 #include "node-switcher.h"
 #include "generated-map-pointer.h"
 #include "shell-paint.h"
+#include "map-tag.h"
 #include "home-panel.h"
 #include "map-guide.h"
 #include "slash-ui.h"
@@ -1449,10 +1450,17 @@ static void reset_map_settings(GtkButton *button,gpointer data) {
 
 static void draw_settings_face(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer unused) {
 	(void)a;(void)unused;
+	if(shell.machined) {
+		// Settings are chassis hardware: one machined plate under the form.
+		struct shell_point plate[8];
+		shell_octagon(plate,1,1,w-2,h-2,MAP_FRAME_CUT);
+		shell_metal(cr,plate,8,NULL,0,shell.metal,0,0);
+		return;
+	}
 	map_frame_outline(cr,1,1,w-2,h-2,0);
-	cairo_set_source_rgb(cr,.055,.106,.145);
+	shell_ink(cr,shell_mix(shell.well,shell.glass,.7),1);
 	cairo_fill(cr);
-	GdkRGBA steel={.45,.60,.67,1};
+	GdkRGBA steel=shell_rgba(shell.edge,1);
 	map_frame_strokes(cr,1,1,w-2,h-2,&steel);
 }
 
@@ -1476,7 +1484,7 @@ static void draw_map_color_swatch(GtkDrawingArea *area,cairo_t *cr,int w,int h,g
 	cairo_line_to(cr,4,y+19.5);cairo_line_to(cr,.5,y+16);
 	cairo_line_to(cr,.5,y+4);cairo_close_path(cr);
 	cairo_set_source_rgba(cr,color.red,color.green,color.blue,color.alpha);cairo_fill_preserve(cr);
-	cairo_set_source_rgb(cr,.42,.60,.69);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	shell_ink(cr,shell_mix(shell.edge,shell.focus,.1),1);cairo_set_line_width(cr,1);cairo_stroke(cr);
 }
 
 static void style_map_stepper(GtkWidget *spin) {
@@ -1688,10 +1696,12 @@ static void update_dock(void) {
 	notice_layout(output_width,output_height,home_dock_notice_center(),HOME_HEIGHT+HOME_BOTTOM+16);
 	mission_log_layout(output_width,output_height,output_width/2,HOME_HEIGHT+HOME_BOTTOM+16);
 	gboolean split=home_split_comms();
-	int comms_top=frame.y+18;
-	if(active_corner==MAP_TRAY_TOP_LEFT) comms_top+=MAP_TRAY_DEPTH;
-	coordinator_preview_layout(output_width,output_height,frame.x+18,comms_top,
-		frame.x+frame.width-18,frame.y+frame.height-15,split);
+	// Comms lays out in the map: the frame box, or the machined frame's opening.
+	const struct map_frame_box map=map_frame_opening(frame,map_frame_bands(shell.machined,active_corner));
+	int comms_top=map.y+18;
+	if(active_corner==MAP_TRAY_TOP_LEFT && !shell.machined) comms_top+=MAP_TRAY_DEPTH;
+	coordinator_preview_layout(output_width,output_height,map.x+18,comms_top,
+		map.x+map.width-18,map.y+map.height-15,split);
 	coordinator_preview_opener(home_visible && visible && !expanded && !slash_open && !relay_target &&
 		!coordinator_preview_visible() && !map_hud_arcade_active());
 	map_pointer_comms_map(split && coordinator_preview_visible());
@@ -2214,9 +2224,10 @@ static void node_save(GtkButton *unused,gpointer data) {
 }
 static void node_cancel(GtkButton *unused,gpointer data) {(void)unused;(void)data;node_settings_close();}
 static void node_glyph(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
-	(void)a;
 	cairo_translate(cr,(w-24)*.5,(h-24)*.5);
-	cairo_set_source_rgb(cr,.67,.86,.92);
+	GdkRGBA color;
+	gtk_widget_get_color(GTK_WIDGET(a),&color);
+	gdk_cairo_set_source_rgba(cr,&color);
 	cairo_set_line_width(cr,1.5);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
 	int id=GPOINTER_TO_INT(data);
 	if(id==3){
@@ -2248,20 +2259,16 @@ static void node_keycaps(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data
 	const char *keys[]={"Meta","Alt + Tab","Meta + Tab","Meta + /","Meta + N",settings_label};
 	int widths[]={43,68,75,65,65,65},x=1;
 	for(size_t i=0;i<G_N_ELEMENTS(keys);i++){
-		cairo_set_source_rgba(cr,.05,.105,.145,.95);
-		int r=x+widths[i];
-		cairo_move_to(cr,x+4,2);cairo_line_to(cr,r-4,2);
-		cairo_line_to(cr,r,6);cairo_line_to(cr,r,17);
-		cairo_line_to(cr,r-4,21);cairo_line_to(cr,x+4,21);
-		cairo_line_to(cr,x,17);cairo_line_to(cr,x,6);
-		cairo_close_path(cr);cairo_fill_preserve(cr);
-		cairo_set_source_rgb(cr,.34,.48,.56);cairo_set_line_width(cr,1);cairo_stroke(cr);
+		cairo_save(cr);
+		cairo_translate(cr,x,2);
+		guide_key_face(cr,widths[i],19,4,FALSE);
+		cairo_restore(cr);
 		PangoLayout *l=pango_cairo_create_layout(cr);
 		PangoFontDescription *font=shell_font_description(NULL,10,PANGO_WEIGHT_MEDIUM);
 		pango_layout_set_font_description(l,font);pango_font_description_free(font);
 		pango_layout_set_text(l,keys[i],-1);
 		int tw,th;pango_layout_get_pixel_size(l,&tw,&th);
-		cairo_set_source_rgb(cr,.67,.81,.86);
+		shell_ink(cr,shell.metal_ink,1);
 		cairo_move_to(cr,x+(widths[i]-tw)*.5,2+(19-th)*.5);
 		pango_cairo_show_layout(cr,l);g_object_unref(l);
 		x+=widths[i]+6;
@@ -2296,16 +2303,18 @@ static const char *node_notice_source(void) {
 	return current_node && *current_node?current_node:"@default";
 }
 static void node_bell_draw(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer unused) {
-	(void)a;(void)unused;
+	(void)unused;
 	cairo_translate(cr,w*.5,h*.5);
-	cairo_set_source_rgb(cr,.69,.87,.92);
+	GdkRGBA color;
+	gtk_widget_get_color(GTK_WIDGET(a),&color);
+	gdk_cairo_set_source_rgba(cr,&color);
 	cairo_set_line_width(cr,1.4);
 	cairo_move_to(cr,-7,4);cairo_curve_to(cr,-4,2,-5,-1,-4,-4);
 	cairo_curve_to(cr,-3,-8,3,-8,4,-4);cairo_curve_to(cr,5,-1,4,2,7,4);
 	cairo_close_path(cr);cairo_new_sub_path(cr);cairo_arc(cr,0,4,2,0,G_PI);
 	cairo_stroke(cr);
 	if(notice_source_unread(node_notice_source())>0) {
-		cairo_set_source_rgb(cr,.46,.84,.91);
+		shell_ink(cr,shell.metal_ink,1);
 		cairo_arc(cr,9,-9,2.2,0,2*G_PI);cairo_fill(cr);
 	}
 }
@@ -3549,6 +3558,7 @@ void panel_theme_css(const char *path) {
  g_object_unref(skin);
 }
 int panel_init(const char *css) {
+	map_tag_palette();
 	if (!gtk_init_check() || gtk_layer_get_protocol_version() < 4) {
 		return 0;
 	}

@@ -5,18 +5,26 @@
 #include "shell-type.h"
 #include <math.h>
 
-const GdkRGBA map_tag_steel={.56,.85,.89,.35};
-const GdkRGBA map_tag_bright={.80,.97,.98,.85};
-const GdkRGBA map_tag_read={.59,.886,.92,.95};
-const GdkRGBA map_tag_amber={.97,.69,.34,.9};
-const GdkRGBA map_tag_green={.43,.88,.59,.45};
-const GdkRGBA map_tag_purple={.66,.55,1,.5};
+GdkRGBA map_tag_steel,map_tag_bright,map_tag_read,map_tag_amber,map_tag_green,map_tag_purple;
+
+static GdkRGBA role(unsigned rgb,double alpha) {
+	return (GdkRGBA){((rgb>>16)&255)/255.f,((rgb>>8)&255)/255.f,(rgb&255)/255.f,alpha};
+}
+// Once, after the pack palette is applied and before any tag is drawn.
+void map_tag_palette(void) {
+	map_tag_steel=role(shell.focus,.35);
+	map_tag_bright=role(shell_mix(shell.focus,shell.text,.55),.85);
+	map_tag_read=role(shell.focus,.95);
+	map_tag_amber=role(shell.accent,.9);
+	map_tag_green=role(shell.ok,.45);
+	map_tag_purple=role(shell.link,.5);
+}
 
 static double ease3(double t) { t=CLAMP(t,0,1); return 1-pow(1-t,3); }
 static void rgba(cairo_t *cr,GdkRGBA c,double alpha) { cairo_set_source_rgba(cr,c.red,c.green,c.blue,c.alpha*alpha); }
 
 void map_tag_style_init(struct map_tag_style *s,double height) {
-	*s=(struct map_tag_style){.height=height,.edge=map_tag_steel,.ink={.93,.97,.98,1},.reveal=1,.trace=-1,.sweep=-1};
+	*s=(struct map_tag_style){.height=height,.edge=map_tag_steel,.ink=role(shell.text,1),.reveal=1,.trace=-1,.sweep=-1};
  if(shell.machined) s->ink=(GdkRGBA){((shell.metal_ink>>16)&255)/255.,((shell.metal_ink>>8)&255)/255.,(shell.metal_ink&255)/255.,1};
 }
 
@@ -56,11 +64,13 @@ graphene_rect_t map_tag_draw(cairo_t *cr,double x,double cy,PangoLayout *text,
 		cairo_rectangle(cr,x-2,y-3,(w+4)*ease3(s->reveal),h+6);
 		cairo_clip(cr);
 	}
-	map_tag_path(cr,x,y,w,h,cut);
-	double g=CLAMP(s->glow,0,1);
-	if(shell.machined) shell_ink(cr,shell.metal,.97);
-	else cairo_set_source_rgba(cr,(6+10*g)/255.,(14+16*g)/255.,(20+18*g)/255.,.8);
-	cairo_fill(cr);
+	if(!s->printed) {
+		map_tag_path(cr,x,y,w,h,cut);
+		double g=CLAMP(s->glow,0,1);
+		if(shell.machined) shell_ink(cr,shell.metal,.97);
+		else cairo_set_source_rgba(cr,(6+10*g)/255.,(14+16*g)/255.,(20+18*g)/255.,.8);
+		cairo_fill(cr);
+	}
 	double sx=x+head;
 	for(int i=0;i<n;i++) {
 		const struct map_tag_seg *seg=&segs[i];
@@ -87,24 +97,26 @@ graphene_rect_t map_tag_draw(cairo_t *cr,double x,double cy,PangoLayout *text,
 		cairo_clip(cr);
 		double px=x-40+(w+80)*s->sweep;
 		cairo_pattern_t *p=cairo_pattern_create_linear(px-40,0,px+40,0);
-		cairo_pattern_add_color_stop_rgba(p,0,.97,.69,.34,0);
-		cairo_pattern_add_color_stop_rgba(p,.5,.97,.69,.34,.45);
-		cairo_pattern_add_color_stop_rgba(p,1,.97,.69,.34,0);
+		shell_stop(p,0,shell.accent,0);
+		shell_stop(p,.5,shell.accent,.45);
+		shell_stop(p,1,shell.accent,0);
 		cairo_set_source(cr,p);
 		cairo_paint(cr);
 		cairo_pattern_destroy(p);
 		cairo_restore(cr);
 	}
-	map_tag_path(cr,x,y,w,h,cut);
-	rgba(cr,s->edge,1);
-	cairo_set_line_width(cr,1);
-	cairo_stroke(cr);
+	if(!s->printed) {
+		map_tag_path(cr,x,y,w,h,cut);
+		rgba(cr,s->edge,1);
+		cairo_set_line_width(cr,1);
+		cairo_stroke(cr);
+	}
 	if(s->trace>=0 && s->trace<1) {
 		double per=2*(w+h);
 		double dash[]={per*.16,per};
 		cairo_set_dash(cr,dash,2,-s->trace*per);
 		map_tag_path(cr,x,y,w,h,cut);
-		cairo_set_source_rgba(cr,.75,.98,1,1);
+		shell_ink(cr,shell_mix(shell.focus,SHELL_WHITE,.45),1);
 		cairo_set_line_width(cr,1.6);
 		cairo_stroke(cr);
 		cairo_set_dash(cr,NULL,0,0);
@@ -118,6 +130,17 @@ graphene_rect_t map_tag_draw(cairo_t *cr,double x,double cy,PangoLayout *text,
 		PangoRectangle ink,logical;
 		pango_layout_get_pixel_extents(text,&ink,&logical);
 		cairo_move_to(cr,x+MAP_TAG_PAD+s->lead,round(y+h*.5-(logical.y+logical.height*.5)));
+		if(s->printed) {
+			// A fine paper keyline keeps ink legible over high-contrast custom terrain.
+			pango_cairo_layout_path(cr,text);
+			shell_ink(cr,shell.metal,.85);
+			cairo_set_line_width(cr,1.5);
+			cairo_stroke_preserve(cr);
+			rgba(cr,s->ink,1);
+			cairo_fill(cr);
+			cairo_restore(cr);
+			return box;
+		}
 		rgba(cr,s->ink,1);
 		pango_cairo_show_layout(cr,text);
 	}
@@ -156,9 +179,14 @@ static void draw_count(cairo_t *cr,const struct map_tag_seg *seg,double x,double
 
 void map_tag_seg_count(struct map_tag_seg *seg,const char *text,const char *previous,double roll,double flash) {
 	flash=CLAMP(flash,0,1);
+	// The count sits on the display signal, or on the accent where labels are
+	// printed straight onto a light map. It flashes toward white.
+	const unsigned base=shell.machined?shell.accent:shell.focus;
 	*seg=(struct map_tag_seg){.width=MAP_TAG_COUNT_WIDTH,
-		.fill={.59+.35*flash,.886+.1*flash,.92+.08*flash,.95},.seam={.80,.97,.99,.9},
-		.draw=draw_count,.text=text,.previous=previous,.roll=roll,.ink={.01,.086,.11,1}};
+		.fill=role(shell_mix(base,SHELL_WHITE,.3*flash),shell.machined?1:.95),
+		.seam=role(shell.machined?shell_mix(base,SHELL_BLACK,.45):shell_mix(base,SHELL_WHITE,.5),.9),
+		.draw=draw_count,.text=text,.previous=previous,.roll=roll,
+		.ink=role(shell.machined?shell.metal_ink:shell_mix(shell.well,SHELL_BLACK,.3),1)};
 }
 
 static void draw_mark(cairo_t *cr,const struct map_tag_seg *seg,double x,double y,double w,double h) {
@@ -167,7 +195,7 @@ static void draw_mark(cairo_t *cr,const struct map_tag_seg *seg,double x,double 
 
 void map_tag_seg_attention(struct map_tag_seg *seg,double open) {
 	*seg=(struct map_tag_seg){.width=MAP_TAG_MARK_WIDTH*ease3(open),
-		.fill={.31,.19,.04,.92},.seam={.97,.69,.34,.8},.draw=draw_mark,.ink={.97,.69,.34,1}};
+		.fill=role(shell_mix(shell.accent,SHELL_BLACK,.7),.92),.seam=role(shell.accent,.8),.draw=draw_mark,.ink=role(shell.accent,1)};
 }
 
 static void draw_bars(cairo_t *cr,const struct map_tag_seg *seg,double x,double y,double w,double h) {
@@ -176,18 +204,18 @@ static void draw_bars(cairo_t *cr,const struct map_tag_seg *seg,double x,double 
 	for(int i=0;i<4;i++) {
 		double bh=(i+1)*size*.25,was=i<seg->bars_from,now=i<seg->bars,v=was+(now-was)*step;
 		cairo_rectangle(cr,left+i*3.9,base-bh,2.6,bh);
-		cairo_set_source_rgba(cr,.43,.88,.59,.25);
+		shell_ink(cr,shell.ok,.25);
 		cairo_fill(cr);
 		if(v>0) {
 			cairo_rectangle(cr,left+i*3.9,base-bh*v,2.6,bh*v);
-			cairo_set_source_rgba(cr,.43,.88,.59,.95);
+			shell_ink(cr,shell.ok,.95);
 			cairo_fill(cr);
 		}
 	}
 }
 
 void map_tag_seg_bars(struct map_tag_seg *seg,int bars,int bars_from,double step) {
-	*seg=(struct map_tag_seg){.width=MAP_TAG_BARS_WIDTH,.fill={.055,.204,.118,.88},.seam={.43,.88,.59,.6},
+	*seg=(struct map_tag_seg){.width=MAP_TAG_BARS_WIDTH,.fill=role(shell_mix(shell.ok,shell.well,.8),.88),.seam=role(shell.ok,.6),
 		.draw=draw_bars,.bars=CLAMP(bars,0,4),.bars_from=CLAMP(bars_from,0,4),.step=step};
 }
 

@@ -2,7 +2,9 @@
 
 #include "map-wifi-detail.h"
 #include "analog-button.h"
+#include "shell-paint.h"
 #include "shell-type.h"
+#include "../../internal/shellpaint/paint.h"
 
 #include <math.h>
 #include <string.h>
@@ -147,8 +149,8 @@ static void contour(cairo_t *cr,struct profile_rect r) {
 	cairo_line_to(cr,x+w-c,y+h);cairo_line_to(cr,x+c,y+h);
 	cairo_line_to(cr,x,y+h-c);cairo_line_to(cr,x,y+c);
 	cairo_close_path(cr);
-	ink(cr,0x101f2c);cairo_fill_preserve(cr);
-	ink(cr,0x628495);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	ink(cr,shell.glass);cairo_fill_preserve(cr);
+	ink(cr,shell_mix(shell.edge,shell.glass,.15));cairo_set_line_width(cr,1);cairo_stroke(cr);
 }
 
 static PangoLayout *text(cairo_t *cr,const char *s,int width,int size,gboolean heading,int lines,PangoAlignment align) {
@@ -173,7 +175,7 @@ static void action(cairo_t *cr,struct profile_rect r,const char *title,unsigned 
 	if(r.w<=0) return;
 	analog_button_paint(cr,r.x,r.y,r.w,r.h,flags);
 	label(cr,title,r.x,r.y+9,r.w,14,FALSE,1,PANGO_ALIGN_CENTER,
-		flags&GTK_STATE_FLAG_INSENSITIVE?0x728693:color);
+		flags&GTK_STATE_FLAG_INSENSITIVE?shell_mix(shell.header_ink,shell.glass,.45):color);
 }
 
 static GtkStateFlags button_state(const struct wifi_detail_layout *l,const struct wifi_network *n,
@@ -196,8 +198,8 @@ static char *rate_text(double bytes) {
 // are text here. The end of a long entry stays in view.
 static void field(cairo_t *cr,struct profile_rect r,const char *password,gboolean reveal,gboolean focused) {
 	cairo_rectangle(cr,r.x+.5,r.y+.5,r.w-1,r.h-1);
-	ink(cr,0x0a171e);cairo_fill_preserve(cr);
-	ink(cr,focused?0x8fd9e3:0x36586a);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	ink(cr,shell.well);cairo_fill_preserve(cr);
+	ink(cr,focused?shell.focus:shell_mix(shell.edge,shell.glass,.55));cairo_set_line_width(cr,1);cairo_stroke(cr);
 	GString *shown=g_string_new(NULL);
 	if(reveal) g_string_append(shown,password);
 	else for(glong i=g_utf8_strlen(password,-1);i>0;i--) g_string_append(shown,"•");
@@ -207,10 +209,10 @@ static void field(cairo_t *cr,struct profile_rect r,const char *password,gboolea
 	double inner=r.w-18,x=r.x+8-MAX(0,w+2-inner);
 	cairo_save(cr);
 	cairo_rectangle(cr,r.x+2,r.y+2,r.w-4,r.h-4);cairo_clip(cr);
-	cairo_move_to(cr,x,r.y+(r.h-h)*.5);ink(cr,0xcfe6ec);pango_cairo_show_layout(cr,layout);
+	cairo_move_to(cr,x,r.y+(r.h-h)*.5);ink(cr,shell.text);pango_cairo_show_layout(cr,layout);
 	if(focused) {
 		cairo_move_to(cr,round(x+w+1)+.5,r.y+8);cairo_line_to(cr,round(x+w+1)+.5,r.y+r.h-8);
-		ink(cr,0xdceef5);cairo_stroke(cr);
+		ink(cr,shell.text);cairo_stroke(cr);
 	}
 	cairo_restore(cr);
 }
@@ -222,56 +224,57 @@ void wifi_detail_snapshot(GtkSnapshot *snap,const struct wifi_detail_layout *lay
 	cairo_t *cr=card_surface(snap,r);
 	contour(cr,r);
 	double x=r.x+PAD,field_y,buttons=rows(n,st,&field_y);
-	label(cr,n->ssid,x,r.y+13,r.w-PAD-46,18,TRUE,1,PANGO_ALIGN_LEFT,0xdceef5);
+	label(cr,n->ssid,x,r.y+13,r.w-PAD-46,18,TRUE,1,PANGO_ALIGN_LEFT,shell.text);
 	g_autofree char *aps=n->ap_count>1?g_strdup_printf(" · %d access points",n->ap_count):g_strdup("");
 	g_autofree char *kind=g_strdup_printf("%s · %g GHz · channel %d%s",
 		n->security==WIFI_OPEN?"Open network":n->security_label,n->band,n->channel,aps);
-	label(cr,kind,x,r.y+40,r.w-2*PAD,13,FALSE,1,PANGO_ALIGN_LEFT,0x9fb5c5);
+	label(cr,kind,x,r.y+40,r.w-2*PAD,13,FALSE,1,PANGO_ALIGN_LEFT,shell_mix(shell.header_ink,shell.glass,.2));
 	enum wifi_connectivity net=wifi_connectivity();
 	gboolean warn=live(n) && (net==WIFI_NET_PORTAL || net==WIFI_NET_NONE || net==WIFI_NET_LIMITED);
 	label(cr,n->status,x,r.y+68,r.w-2*PAD-80,14,FALSE,1,PANGO_ALIGN_LEFT,
-		warn?0xf2c14e:live(n)?0x9ce5ea:0xa8bfcc);
+		warn?shell.warn:live(n)?shell_mix(shell.focus,shell.text,.25):shell_mix(shell.header_ink,shell.glass,.12));
 	g_autofree char *signal=g_strdup_printf("Signal %d%%",n->strength);
-	label(cr,signal,x,r.y+68,r.w-2*PAD,14,FALSE,1,PANGO_ALIGN_RIGHT,0xb6cfdb);
+	label(cr,signal,x,r.y+68,r.w-2*PAD,14,FALSE,1,PANGO_ALIGN_RIGHT,shell.header_ink);
 	double y=r.y+94;
 	if(live(n)) {
 		const char *address=wifi_address();
-		label(cr,"Address",x,y,70,13,FALSE,1,PANGO_ALIGN_LEFT,0x8aa3b2);
-		label(cr,address?address:"—",x+66,y,r.w-2*PAD-66,13,FALSE,1,PANGO_ALIGN_LEFT,0xdceef5);
-		label(cr,"Traffic",x,y+19,70,13,FALSE,1,PANGO_ALIGN_LEFT,0x8aa3b2);
+		label(cr,"Address",x,y,70,13,FALSE,1,PANGO_ALIGN_LEFT,shell_mix(shell.header_ink,shell.glass,.3));
+		label(cr,address?address:"—",x+66,y,r.w-2*PAD-66,13,FALSE,1,PANGO_ALIGN_LEFT,shell.text);
+		label(cr,"Traffic",x,y+19,70,13,FALSE,1,PANGO_ALIGN_LEFT,shell_mix(shell.header_ink,shell.glass,.3));
 		g_autofree char *down=st->rx>=0?rate_text(st->rx):NULL,*up=st->tx>=0?rate_text(st->tx):NULL;
 		g_autofree char *traffic=down?g_strdup_printf("↓ %s · ↑ %s",down,up):g_strdup("—");
-		label(cr,traffic,x+66,y+19,r.w-2*PAD-66,13,FALSE,1,PANGO_ALIGN_LEFT,0xdceef5);
+		label(cr,traffic,x+66,y+19,r.w-2*PAD-66,13,FALSE,1,PANGO_ALIGN_LEFT,shell.text);
 	}
 	if(st->field_open) {
-		label(cr,"Password",x,r.y+field_y-18,r.w-2*PAD,12,FALSE,1,PANGO_ALIGN_LEFT,0x9fb5c5);
+		label(cr,"Password",x,r.y+field_y-18,r.w-2*PAD,12,FALSE,1,PANGO_ALIGN_LEFT,shell_mix(shell.header_ink,shell.glass,.2));
 		field(cr,layout->controls[WIFI_FIELD],st->password?st->password:"",st->reveal,focused==WIFI_FIELD);
-		action(cr,layout->controls[WIFI_SHOW],st->reveal?"Hide":"Show",0xdceef5,
+		action(cr,layout->controls[WIFI_SHOW],st->reveal?"Hide":"Show",shell.text,
 			button_state(layout,n,WIFI_SHOW,focused,pressed));
 	}
-	if(n->error) label(cr,n->error,x,r.y+buttons-38,r.w-2*PAD,13,FALSE,2,PANGO_ALIGN_LEFT,0xf2c14e);
-	action(cr,layout->controls[WIFI_CLOSE],"×",0xdceef5,button_state(layout,n,WIFI_CLOSE,focused,pressed));
+	if(n->error) label(cr,n->error,x,r.y+buttons-38,r.w-2*PAD,13,FALSE,2,PANGO_ALIGN_LEFT,shell.warn);
+	action(cr,layout->controls[WIFI_CLOSE],"×",shell.text,button_state(layout,n,WIFI_CLOSE,focused,pressed));
 	const char *primary=wifi_detail_connecting(n)?"Cancel":n->connected?"Disconnect":"Connect";
-	action(cr,layout->controls[WIFI_PRIMARY],primary,0xb0fbff,
+	action(cr,layout->controls[WIFI_PRIMARY],primary,shell_mix(shell.focus,shell.text,.5),
 		button_state(layout,n,WIFI_PRIMARY,focused,pressed)|GTK_STATE_FLAG_CHECKED);
-	action(cr,layout->controls[WIFI_PORTAL],"Sign in…",0xf2c14e,button_state(layout,n,WIFI_PORTAL,focused,pressed));
-	action(cr,layout->controls[WIFI_FORGET],"Forget…",0xf1cb86,button_state(layout,n,WIFI_FORGET,focused,pressed));
+	action(cr,layout->controls[WIFI_PORTAL],"Sign in…",shell.warn,button_state(layout,n,WIFI_PORTAL,focused,pressed));
+	action(cr,layout->controls[WIFI_FORGET],"Forget…",shell_mix(shell.warn,shell.text,.2),button_state(layout,n,WIFI_FORGET,focused,pressed));
 	cairo_destroy(cr);
 
 	r=layout->confirmation;
 	if(r.w<=0) return;
 	struct profile_rect shade=layout->scrim;
-	gtk_snapshot_append_color(snap,&(GdkRGBA){.012,.043,.063,.55},
+	const GdkRGBA dim=shell_rgba(shell.well,.55);
+	gtk_snapshot_append_color(snap,&dim,
 		&GRAPHENE_RECT_INIT(shade.x,shade.y,shade.w,shade.h));
 	cr=card_surface(snap,r);
 	contour(cr,r);
 	g_autofree char *question=g_strdup_printf("Forget %s?",n->ssid);
 	g_autoptr(PangoLayout) title=text(cr,question,r.w-2*PAD,18,TRUE,2,PANGO_ALIGN_LEFT);
 	int title_h;pango_layout_get_pixel_size(title,NULL,&title_h);
-	cairo_move_to(cr,r.x+PAD,r.y+14);ink(cr,0xdceef5);pango_cairo_show_layout(cr,title);
+	cairo_move_to(cr,r.x+PAD,r.y+14);ink(cr,shell.text);pango_cairo_show_layout(cr,title);
 	label(cr,"Mothership forgets the saved password. You’ll need to enter it again to connect.",
-		r.x+PAD,r.y+18+title_h,r.w-2*PAD,13,FALSE,2,PANGO_ALIGN_LEFT,0x9fb5c5);
-	action(cr,layout->controls[WIFI_CANCEL],"Cancel",0xdceef5,button_state(layout,n,WIFI_CANCEL,focused,pressed));
-	action(cr,layout->controls[WIFI_REMOVE],"Forget network",0xf1cb86,button_state(layout,n,WIFI_REMOVE,focused,pressed));
+		r.x+PAD,r.y+18+title_h,r.w-2*PAD,13,FALSE,2,PANGO_ALIGN_LEFT,shell_mix(shell.header_ink,shell.glass,.2));
+	action(cr,layout->controls[WIFI_CANCEL],"Cancel",shell.text,button_state(layout,n,WIFI_CANCEL,focused,pressed));
+	action(cr,layout->controls[WIFI_REMOVE],"Forget network",shell_mix(shell.warn,shell.text,.2),button_state(layout,n,WIFI_REMOVE,focused,pressed));
 	cairo_destroy(cr);
 }

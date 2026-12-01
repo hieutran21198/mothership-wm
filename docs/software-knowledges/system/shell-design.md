@@ -11,7 +11,17 @@ The [Home fleet](center-map-ui.md) owns the frame, ships and their interactions.
 
 ## Theme ownership
 
-A [theme pack](../../../themes/README.md) supplies the shell and GTK4 client appearances. Atlas uses the [reviewed cockpit materials](../../explorations/atlas-shell-review.html). The outer chassis frames a charcoal group well. Each window has its own rim, a slate inactive title and an ivory focused title with dark lettering. Separated cyan marks identify keyboard focus. Keys retain their edges at compact widths. The compositor owns hit geometry and the Panel owns interaction and reduced-motion timing.
+A [theme pack](../../../themes/README.md) supplies a palette and a finish for the shell, and the GTK4 client appearance. The shell draws every frame, key, display and ship from that data. A pack does not supply pictures of shell parts, so each pack re-skins the whole shell, and native paint code takes its colors only from the palette. The compositor owns hit geometry and the Panel owns interaction and reduced-motion timing.
+
+The `machined` finish draws opaque metal: a lathe sheen, a light top edge, a dark lower lip, slotted fasteners and engraved lettering, with displays recessed into it. Its 45° cuts follow the shared chamfer recipe at every size and output scale. Under this finish:
+
+- The Home fleet frame is a plate around the map. Its header bar carries the scope label and seats the tray; map content lives in the opening.
+- Each window has its own rim. The focused frame is the lit title metal with dark lettering, and an unfocused frame is the flat inactive tone. Focus marks are inlaid in the rim in the pack's metal focus color. A group is a plate around a recessed dark well.
+- Keys are raised caps. A latched key sinks to the dark well and lights its glyph. Keys retain their edges at compact widths.
+- Node Detail is a card with a header plate, a chart sheet and a dark register. Comms is a case around its display. Both keep the layout and rows of the glass finish.
+- Ship labels are printed on the map with a leader. Analog displays stay glass.
+
+The [Atlas preview](atlas-shell-preview.html) is the reviewed reference for the Atlas pack.
 
 ## Foundations
 

@@ -1,6 +1,7 @@
 //go:build linux && cgo && panel
 
 #include "system-tray.h"
+#include "../../internal/shellpaint/paint.h"
 #include "analog-button.h"
 #include "analog-glass.h"
 #include <string.h>
@@ -169,17 +170,17 @@ static void draw_strip(GtkDrawingArea *area,cairo_t *cr,int width,int height,gpo
 	if(left) {cairo_translate(cr,width,0);cairo_scale(cr,-1,1);}
 	if(lower) {cairo_translate(cr,0,height);cairo_scale(cr,1,-1);}
 	strip_path(cr,width,height,0);
-	cairo_set_source_rgb(cr,focus?.74:open?.46:.45,focus?.92:open?.74:.61,focus?.98:open?.83:.67);
+	shell_ink(cr,focus?shell.focus:open?shell.accent:shell.edge,1);
 	cairo_fill(cr);
 	strip_path(cr,width,height,1);
 	cairo_pattern_t *face=cairo_pattern_create_linear(0,0,0,height);
-	cairo_pattern_add_color_stop_rgb(face,0,.13,.22,.27);
-	cairo_pattern_add_color_stop_rgb(face,1,.04,.09,.13);
+	shell_stop(face,0,shell.header,1);
+	shell_stop(face,1,shell.glass,1);
 	cairo_set_source(cr,face);
 	cairo_fill_preserve(cr);
 	cairo_pattern_destroy(face);
 	if(flags&(GTK_STATE_FLAG_PRELIGHT|GTK_STATE_FLAG_ACTIVE)) {
-		cairo_set_source_rgba(cr,.43,.70,.78,flags&GTK_STATE_FLAG_ACTIVE?.05:.14);
+		shell_ink(cr,shell.focus,flags&GTK_STATE_FLAG_ACTIVE?.05:.14);
 		cairo_fill_preserve(cr);
 	}
 	if(attention_start) {
@@ -187,8 +188,8 @@ static void draw_strip(GtkDrawingArea *area,cairo_t *cr,int width,int height,gpo
 		double progress=(gdk_frame_clock_get_frame_time(gtk_widget_get_frame_clock(map_button))-attention_start)/470000.;
 		double x=-42+(width+42)*progress;
 		cairo_pattern_t *sweep=cairo_pattern_create_linear(x,0,x+42,0);
-		cairo_pattern_add_color_stop_rgba(sweep,0,1,.81,.51,0);
-		cairo_pattern_add_color_stop_rgba(sweep,1,1,.81,.51,.93*CLAMP((1-progress)*4,0,1));
+		shell_stop(sweep,0,shell_mix(shell.accent,SHELL_WHITE,.3),0);
+		shell_stop(sweep,1,shell_mix(shell.accent,SHELL_WHITE,.3),.93*CLAMP((1-progress)*4,0,1));
 		cairo_set_source(cr,sweep);
 		cairo_rectangle(cr,x,1,42,2);
 		cairo_fill(cr);
@@ -200,7 +201,7 @@ static void draw_strip(GtkDrawingArea *area,cairo_t *cr,int width,int height,gpo
 	cairo_move_to(cr,x-3.5,y-1.75*sign);
 	cairo_line_to(cr,x,y+1.75*sign);
 	cairo_line_to(cr,x+3.5,y-1.75*sign);
-	cairo_set_source_rgb(cr,.65,.85,.90);
+	shell_ink(cr,shell.text,1);
 	cairo_set_line_width(cr,1);
 	cairo_stroke(cr);
 }

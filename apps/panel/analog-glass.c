@@ -51,11 +51,10 @@ static void analog_glass_snapshot(GtkWidget *self,GtkSnapshot *s) {
 	if(((AnalogGlass *)self)->slot<0 && !((AnalogGlass *)self)->inherit_backdrop && root && gtk_widget_compute_bounds(self,GTK_WIDGET(root),&pos))
 		wallpaper_analog_backdrop(s,gtk_widget_get_width(GTK_WIDGET(root)),
 			gtk_widget_get_height(GTK_WIDGET(root)),pos.origin.x,pos.origin.y,w,h,cut);
-	const GdkRGBA tint={((shell.glass>>16)&255)/255.,((shell.glass>>8)&255)/255.,(shell.glass&255)/255.,shell.machined?.98:detail?.92:.78};
+	const GdkRGBA tint={((shell.glass>>16)&255)/255.,((shell.glass>>8)&255)/255.,(shell.glass&255)/255.,shell.machined?.9:detail?.92:.78};
 	gtk_snapshot_append_fill(s,cut,GSK_FILL_RULE_WINDING,&tint);
 	gsk_path_unref(cut);
 	cairo_t *cr=gtk_snapshot_append_cairo(s,&bounds);
-	if (shell.machined && !detail) shell_frame_material(cr,w,h,4,4,4);
 	corner(cr,1,1,1,1,arm,chamfer);corner(cr,w-1,1,-1,1,arm,chamfer);
 	corner(cr,w-1,h-1,-1,-1,arm,chamfer);corner(cr,1,h-1,1,-1,arm,chamfer);
 	shell_ink(cr,shell.edge,.88);

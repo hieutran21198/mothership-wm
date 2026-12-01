@@ -70,10 +70,18 @@ static gboolean beam_eligible(size_t i) {
 	return i < node_count && i != current_node && nodes[i].window_count < FULL_NODE;
 }
 
-static const GdkRGBA primary = {.90,.96,.98,1};
-static const GdkRGBA quiet = {.67,.77,.82,1};
-static const GdkRGBA selected_ink = {.65,.95,1,1};
-static const GdkRGBA divider = {.27,.40,.48,.95};
+// Inks come from the pack palette. draw_strip reads them before it paints.
+static GdkRGBA primary, quiet, selected_ink, divider;
+static void load_inks(void) {
+	primary = shell_rgba(shell.text,1);
+	quiet = shell_rgba(shell_mix(shell.header_ink,shell.edge,.3),1);
+	selected_ink = shell_rgba(shell_mix(shell.focus,shell.text,.43),1);
+	divider = shell_rgba(shell_mix(shell.edge,shell.glass,.43),.95);
+}
+// The cool line colour of the ships and the beam.
+static unsigned signal_ink(void) {
+	return shell_mix(shell_mix(shell.focus,shell.header_ink,.3),shell.glass,.07);
+}
 
 static void outline(cairo_t *cr, double x, double y, double w, double h,
 		double cut, double inset) {
@@ -134,9 +142,9 @@ static void ship(cairo_t *cr, double x, gboolean selected, gboolean current) {
 	for (size_t i = 1; i < FLEET_COUNT(fleet_node_glyph); ++i)
 		cairo_line_to(cr,fleet_node_glyph[i].x,fleet_node_glyph[i].y);
 	cairo_close_path(cr);
-	cairo_set_source_rgba(cr,.13,.27,.34,alpha);
+	shell_ink(cr,shell_mix(shell.glass,shell.focus,.18),alpha);
 	cairo_fill_preserve(cr);
-	cairo_set_source_rgba(cr,.56,.81,.87,alpha);
+	shell_ink(cr,signal_ink(),alpha);
 	cairo_set_line_width(cr,1);
 	cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
 	cairo_stroke(cr);
@@ -146,7 +154,7 @@ static void ship(cairo_t *cr, double x, gboolean selected, gboolean current) {
 	cairo_line_to(cr,-1.7,-2.5);
 	cairo_line_to(cr,-2.2,-4.9);
 	cairo_close_path(cr);
-	cairo_set_source_rgba(cr,.70,.89,.93,alpha);
+	shell_ink(cr,shell_mix(shell.focus,shell.text,.6),alpha);
 	cairo_fill(cr);
 	cairo_restore(cr);
 }
@@ -180,10 +188,10 @@ static void rule(cairo_t *cr, int width, double y, int padding) {
 static void keycap(cairo_t *cr, PangoLayout *layout,
 		double x, double y, int width, const char *text) {
 	outline(cr,x,y,width,18,2,.5);
-	cairo_set_source_rgb(cr,.035,.082,.133);
+	shell_ink(cr,shell_mix(shell.well,shell.glass,.3),1);
 	cairo_fill_preserve(cr);
 	cairo_set_line_width(cr,1);
-	cairo_set_source_rgb(cr,.34,.45,.52);
+	shell_ink(cr,shell_mix(shell.edge,shell.glass,.3),1);
 	cairo_stroke(cr);
 	label(cr,layout,&primary,x,y + 1,width,PANGO_ALIGN_CENTER,text);
 }
@@ -209,6 +217,7 @@ static void draw_strip(cairo_t *cr, struct strip_geometry g) {
 	const size_t visible = g.visible, first = g.first;
 	const double tile = g.tile;
 
+	load_inks();
 	// Fit a short parent output without cropping the instructions.
 	cairo_save(cr);
 	cairo_translate(cr,g.ox,g.oy);
@@ -329,7 +338,7 @@ static void snapshot_beam(GtkSnapshot *snapshot, struct strip_geometry g) {
 	}
 	if (beam_from_x == tx && beam_from_y == ty) return;
 	const float dash[] = {5,4};
-	const GdkRGBA ink = {.56,.85,.89,.9};
+	const GdkRGBA ink = shell_rgba(signal_ink(),.9);
 	GskPathBuilder *builder = gsk_path_builder_new();
 	gsk_path_builder_move_to(builder,beam_from_x,beam_from_y);
 	gsk_path_builder_line_to(builder,tx,ty);

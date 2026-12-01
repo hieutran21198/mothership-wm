@@ -67,7 +67,7 @@ material.
   the rail. A missing thumbnail keeps the title and action available.
 
 
-In the Atlas pack the group has a recessed dark well. Each member has an opaque rim and title bar. Focus changes the title surface, lettering and corner marks together. Shared material edges retain their logical size across output scales. [Shell design](shell-design.md#theme-ownership)
+Under the machined finish the group has a recessed dark well and each member has an opaque rim and title bar. Focus changes the title surface and lettering and adds the inlaid corner and edge marks. The frame is drawn from geometry, so its cuts and edges keep their logical size at every window size and output scale. [Shell design](shell-design.md#theme-ownership)
 
 ## Picture-in-picture frame
 

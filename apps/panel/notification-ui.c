@@ -7,6 +7,7 @@
 #include "analog-button.h"
 #include "map-pointer.h"
 #include "map-guide.h"
+#include "../../internal/shellpaint/paint.h"
 
 extern void panelMarkNotificationsRead(char *);
 extern void panel_redraw_node_bell(void);
@@ -617,7 +618,7 @@ void notice_log_group(const char *source,const char *name,int unread) {
 static void unread_mark(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
 	(void)area;(void)h;
 	if(!GPOINTER_TO_INT(data)) return;
-	cairo_set_source_rgb(cr,.44,.87,.92);
+	shell_ink(cr,shell.focus,1);
 	cairo_arc(cr,w*.5,9.,2.,0,2*G_PI);
 	cairo_fill(cr);
 }
@@ -625,7 +626,7 @@ static void unread_mark(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer da
 static void source_glyph(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer unused) {
 	(void)area;(void)unused;
 	cairo_translate(cr,(w-13)*.5,(h-13)*.5);
-	cairo_set_source_rgb(cr,.56,.68,.74);
+	shell_ink(cr,shell_mix(shell.edge,shell.header_ink,.35),1);
 	cairo_set_line_width(cr,1.15);
 	cairo_move_to(cr,.5,.5);cairo_line_to(cr,9.5,.5);cairo_line_to(cr,12.5,3.5);
 	cairo_line_to(cr,12.5,12.5);cairo_line_to(cr,.5,12.5);cairo_close_path(cr);

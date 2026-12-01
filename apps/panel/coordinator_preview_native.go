@@ -574,8 +574,9 @@ func renderCoordinatorConversation() {
 			who = "You"
 			style = "coordinator-operator"
 		}
-		coordinatorLine(who+" · "+time.Unix(m.At, 0).Format("15:04"), style)
-		coordinatorLine(m.Text, "coordinator-message")
+		withCoordinatorText([]string{who, time.Unix(m.At, 0).Format("15:04"), m.Text, style}, func(v []*C.char) {
+			C.coordinator_preview_message(v[0], v[1], v[2], v[3])
+		})
 		if m.Role != "operator" && m.Objective != 0 && latest[m.Objective] == m.Sequence {
 			if m.Request != 0 && coordinatorRequestOpen(m) {
 				cmd := domainipc.PreviewCommand{Op: "approve", Objective: m.Objective, Node: m.Node, Attempt: m.Attempt, Request: m.Request}

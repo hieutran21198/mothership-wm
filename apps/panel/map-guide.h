@@ -11,6 +11,7 @@ static inline int home_guide_items(gboolean default_node) { return default_node?
 // Strip width within available logical px; 0 when two keys do not fit on a row.
 int home_guide_width(int available,gboolean default_node);
 int home_guide_height(int width,gboolean default_node);
+void guide_key_face(cairo_t *,double width,double height,double cut,gboolean active);
 void home_guide_draw(cairo_t *,int width,gboolean default_node);
 void slash_guide_draw(cairo_t *,int);
 void slash_term_draw(cairo_t *,PangoLayout *,int width,int height,int pad,gboolean module,gboolean marked);

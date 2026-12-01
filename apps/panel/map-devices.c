@@ -3,8 +3,10 @@
 #include "map-fleet.h"
 #include "map-devices.h"
 #include "map-tag.h"
+#include "shell-paint.h"
 #include "systems-bluetooth.h"
 #include "systems-board.h"
+#include "../../internal/shellpaint/paint.h"
 #include <math.h>
 #include <string.h>
 
@@ -535,11 +537,12 @@ enum map_device_hit map_devices_hit(const struct map_devices_scene *s,double px,
 static void rgba(cairo_t *cr,unsigned rgb,double a) {
 	cairo_set_source_rgba(cr,(rgb>>16&255)/255.,(rgb>>8&255)/255.,(rgb&255)/255.,a);
 }
-// Bluetooth purple: main, bright and dim. The battery warning stays amber.
-#define PURPLE 0xb38fff
-#define BRIGHT 0xdcccff
-#define DIM 0x9a7be6
-#define AMBER 0xf7b057
+// Linked devices carry the pack's link signal: main, bright and dim. The
+// battery warning stays amber.
+#define PURPLE shell.link
+#define BRIGHT shell_mix(shell.link,SHELL_WHITE,.6)
+#define DIM shell_mix(shell.link,SHELL_BLACK,.12)
+#define AMBER shell.accent
 static double ease_out(double t) {t=CLAMP(t,0,1);return 1-pow(1-t,3);}
 static double ease_in_out(double t) {t=CLAMP(t,0,1);return t<.5?4*t*t*t:1-pow(-2*t+2,3)/2;}
 static double ease_back(double t) {t=CLAMP(t,0,1);double c=1.7;return 1+(c+1)*pow(t-1,3)+c*pow(t-1,2);}
@@ -588,8 +591,8 @@ static void draw_head(cairo_t *cr,struct link l,double p,int dir,double k) {
 	double hx=l.ax+(l.bx-l.ax)*p,hy=l.ay+(l.by-l.ay)*p;
 	double ux=(l.bx-l.ax)/l.len*dir,uy=(l.by-l.ay)/l.len*dir,tail=MIN(14*k,l.len*.5);
 	cairo_pattern_t *g=cairo_pattern_create_linear(hx-ux*tail,hy-uy*tail,hx,hy);
-	cairo_pattern_add_color_stop_rgba(g,0,.86,.80,1,0);
-	cairo_pattern_add_color_stop_rgba(g,1,.86,.80,1,.95);
+	shell_stop(g,0,BRIGHT,0);
+	shell_stop(g,1,BRIGHT,.95);
 	cairo_move_to(cr,hx-ux*tail,hy-uy*tail);cairo_line_to(cr,hx,hy);
 	cairo_set_source(cr,g);cairo_set_line_width(cr,1.6);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_stroke(cr);
 	cairo_pattern_destroy(g);
@@ -602,7 +605,7 @@ static void glyph_at(cairo_t *cr,const char *glyph,double x,double y,double g,do
 	cairo_new_path(cr);
 	systems_glyph_path(cr,glyph);
 	cairo_restore(cr);
-	cairo_set_source_rgba(cr,.93,.90,1,a);cairo_set_line_width(cr,1.3);
+	rgba(cr,shell.text,a);cairo_set_line_width(cr,1.3);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);cairo_stroke(cr);
 }
 
@@ -610,8 +613,8 @@ static void glyph_at(cairo_t *cr,const char *glyph,double x,double y,double g,do
 static void bubble_body(cairo_t *cr,const struct dev *d,double x,double y,double r,double s,gboolean motion,double k) {
 	gboolean link=d->planet;
 	cairo_pattern_t *g=cairo_pattern_create_radial(x-r*.35,y-r*.4,r*.1,x,y,r);
-	cairo_pattern_add_color_stop_rgba(g,0,.60,.48,.90,link?.2:.12*s);
-	cairo_pattern_add_color_stop_rgba(g,1,.03,.086,.118,link?.88:.55*s);
+	shell_stop(g,0,DIM,link?.2:.12*s);
+	shell_stop(g,1,shell.well,link?.88:.55*s);
 	cairo_new_sub_path(cr);cairo_arc(cr,x,y,r,0,2*G_PI);
 	cairo_set_source(cr,g);cairo_fill_preserve(cr);
 	cairo_pattern_destroy(g);
@@ -624,7 +627,7 @@ static void bubble_body(cairo_t *cr,const struct dev *d,double x,double y,double
 	cairo_set_line_width(cr,link?1.2:1);cairo_stroke(cr);
 	cairo_set_dash(cr,NULL,0,0);
 	cairo_new_sub_path(cr);cairo_arc(cr,x,y,MAX(.5,r-1.6),-2.5,-1.75);
-	cairo_set_source_rgba(cr,.93,.90,1,.5*s);cairo_set_line_width(cr,1);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_stroke(cr);
+	rgba(cr,shell.text,.5*s);cairo_set_line_width(cr,1);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_stroke(cr);
 	glyph_at(cr,d->glyph,x,y,r/22,link?.95:.55+.4*s);
 }
 
@@ -637,7 +640,7 @@ static void ring_half(cairo_t *cr,const struct dev *d,double x,double y,double r
 	cairo_translate(cr,x,y);cairo_rotate(cr,tilt);cairo_scale(cr,rx,ry);
 	cairo_new_path(cr);cairo_arc(cr,0,0,1,h0,h1);
 	cairo_restore(cr);
-	if(bat>=0) cairo_set_source_rgba(cr,96/255.,128/255.,142/255.,.75);
+	if(bat>=0) rgba(cr,shell_mix(shell.edge,shell.glass,.2),.75);
 	else rgba(cr,PURPLE,.5);
 	cairo_set_line_width(cr,1.4);cairo_set_line_cap(cr,CAIRO_LINE_CAP_BUTT);cairo_stroke(cr);
 	if(bat<0) return;
@@ -654,9 +657,9 @@ static void planet_body(cairo_t *cr,const struct dev *d,double x,double y,double
 	double tilt=RING_TILT+1.4*d->sx;
 	ring_half(cr,d,x,y,r,k,tilt,FALSE);
 	cairo_pattern_t *g=cairo_pattern_create_radial(x-r*.45,y-r*.45,r*.15,x,y,r*1.05);
-	cairo_pattern_add_color_stop_rgb(g,0,0x1f/255.,0x45/255.,0x53/255.);
-	cairo_pattern_add_color_stop_rgb(g,.7,0x0f/255.,0x26/255.,0x31/255.);
-	cairo_pattern_add_color_stop_rgb(g,1,0x08/255.,0x14/255.,0x1b/255.);
+	shell_stop(g,0,shell_mix(shell.glass,shell.focus,.15),1);
+	shell_stop(g,.7,shell.glass,1);
+	shell_stop(g,1,shell.well,1);
 	cairo_new_sub_path(cr);cairo_arc(cr,x,y,r,0,2*G_PI);
 	cairo_set_source(cr,g);cairo_fill(cr);
 	cairo_pattern_destroy(g);
@@ -692,7 +695,7 @@ static void planet_body(cairo_t *cr,const struct dev *d,double x,double y,double
 	cairo_new_sub_path(cr);
 	cairo_arc_negative(cr,x-r*.2,y-r*.2,r*1.05,2*G_PI,0);
 	cairo_set_fill_rule(cr,CAIRO_FILL_RULE_EVEN_ODD);
-	cairo_set_source_rgba(cr,3/255.,9/255.,13/255.,.62);cairo_fill(cr);
+	rgba(cr,shell_mix(shell.well,SHELL_BLACK,.5),.62);cairo_fill(cr);
 	cairo_set_fill_rule(cr,CAIRO_FILL_RULE_WINDING);
 	cairo_restore(cr);
 	cairo_new_sub_path(cr);cairo_arc(cr,x,y,r,0,2*G_PI);
@@ -731,9 +734,9 @@ static void draw_tag(cairo_t *cr,struct dev *d,double x,double y,double k,double
 		gboolean low=bat_low(d);
 		g_snprintf(pct,sizeof pct,"%d%%",(int)round(level));
 		map_tag_seg_text(&seg,pct,MAP_TAG_BATTERY_WIDTH,
-			low?(GdkRGBA){80/255.,48/255.,10/255.,.92}:(GdkRGBA){44/255.,32/255.,92/255.,.9},
-			low?(GdkRGBA){.97,.69,.34,.8}:(GdkRGBA){.66,.55,1,.7},
-			low?(GdkRGBA){.97,.69,.34,1}:(GdkRGBA){.94,.92,1,1});
+			low?shell_rgba(shell_mix(AMBER,SHELL_BLACK,.7),.92):shell_rgba(shell_mix(DIM,SHELL_BLACK,.65),.9),
+			low?shell_rgba(AMBER,.8):shell_rgba(PURPLE,.7),
+			low?shell_rgba(AMBER,1):shell_rgba(shell.text,1));
 		n=1;
 	}
 	d->tag_w=map_tag_width(l,0,&seg,n);

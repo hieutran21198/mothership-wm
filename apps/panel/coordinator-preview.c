@@ -4,6 +4,7 @@
 #include "coordinator-preview.h"
 #include "analog-button.h"
 #include "analog-glass.h"
+#include "home-panel.h"
 #include "map_hud.h"
 #include <math.h>
 
@@ -27,6 +28,11 @@ static void (*close_pane)(void),(*open_pane)(void),(*region_changed)(void);
 static gboolean split_mode;
 static int reserved,detail_left,detail_top,detail_right,detail_bottom,detail_w,detail_h;
 static gboolean detail_compact;
+
+// The machined finish presents Comms as a case: the title on the plate and the
+// rest in a display set into it. Layout and behaviour are the shared ones.
+static GtkWidget *case_head;
+enum { CASE_FLANGE=32, CASE_EDGE=14, CASE_FOOT=16 };
 
 static GtkWidget *make_label(const char *text,const char *style) {
 	GtkWidget *label=gtk_label_new(text);
@@ -93,6 +99,34 @@ static void comms_shape(cairo_t *cr,double x,double y,double width,double height
 static void draw_comms_surface(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
 	(void)area;
 	const double cut=GPOINTER_TO_INT(data);
+	if(shell.machined && cut==16) {
+		// The crown follows the laid-out title row, so the display starts under it.
+		double crown=46;
+		graphene_rect_t head;
+		if(case_head && gtk_widget_compute_bounds(case_head,GTK_WIDGET(area),&head))
+			crown=head.origin.y+head.size.height+4;
+		if(w<CASE_FLANGE+CASE_EDGE+60 || h<crown+CASE_FOOT+40) return;
+		const struct shell_point plate[]={{12,0},{w-22,0},{w,22},{w,h-12},{w-12,h},{12,h},{0,h-12},{0,12}};
+		shell_metal(cr,plate,G_N_ELEMENTS(plate),NULL,0,shell.metal,0,0);
+		shell_fastener(cr,21,crown*.5,4.6,TRUE);
+		// Grip flange: a knurled slot milled beside the display.
+		const double slot=MIN(130,(h-crown)*.26);
+		struct shell_point grip[8],display[8];
+		shell_octagon(grip,10,crown+18,13,slot,4);
+		shell_well(cr,grip,8,shell_mix(shell.metal,SHELL_BLACK,.4),TRUE,TRUE);
+		cairo_save(cr);
+		shell_contour(cr,grip,8,1);
+		cairo_clip(cr);
+		shell_ink(cr,shell_mix(shell.metal,SHELL_BLACK,.66),1);
+		for(int j=0;j*3<slot;j++) for(int i=0;i<4;i++)
+			cairo_rectangle(cr,11.5+i*3+(j%2?1.5:0),crown+19.5+j*3,1.4,1.4);
+		cairo_fill(cr);
+		cairo_restore(cr);
+		shell_fastener(cr,16,h-17,3.8,TRUE);
+		shell_octagon(display,CASE_FLANGE,crown,w-CASE_FLANGE-CASE_EDGE,h-crown-CASE_FOOT,11);
+		shell_well(cr,display,8,shell.glass,FALSE,TRUE);
+		return;
+	}
 	if(MIN(w,h)<2*cut) return;
 	cairo_pattern_t *fill=cairo_pattern_create_linear(w*.12,0,w*.85,h);
 	shell_stop(fill,0,shell.header,.98);
@@ -112,13 +146,12 @@ static void draw_comms_surface(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpoi
 	cairo_set_line_width(cr,1);
 	cairo_stroke(cr);
 	cairo_pattern_destroy(seam);
- if(shell.machined) shell_frame_material(cr,w,h,5,5,5);
 }
 
 static void draw_insignia(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer unused) {
 	(void)area;(void)unused;
 	comms_shape(cr,0,0,w,h,8);
-	cairo_set_source_rgba(cr,.28,.55,.63,.23);
+	shell_ink(cr,shell_mix(shell.focus,shell.glass,.45),.23);
 	cairo_fill(cr);
 	cairo_scale(cr,w/40.,h/40.);
 	shell_ink(cr,shell.accent,1);
@@ -368,27 +401,38 @@ void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(
 
 	GtkWidget *content=gtk_box_new(GTK_ORIENTATION_VERTICAL,12);
 	gtk_widget_add_css_class(content,"coordinator-content");
+	if(shell.machined) gtk_widget_add_css_class(content,"comms-case");
 	gtk_overlay_add_overlay(GTK_OVERLAY(pane),content);
 	gtk_overlay_set_measure_overlay(GTK_OVERLAY(pane),content,TRUE);
 
 	GtkWidget *head=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,10);
+	case_head=head;
 	gtk_box_append(GTK_BOX(content),head);
 	GtkWidget *insignia=gtk_drawing_area_new();
 	gtk_widget_set_size_request(insignia,42,42);
 	gtk_widget_set_valign(insignia,GTK_ALIGN_CENTER);
 	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(insignia),draw_insignia,NULL,NULL);
+	gtk_widget_set_visible(insignia,!shell.machined);
 	gtk_box_append(GTK_BOX(head),insignia);
-	GtkWidget *titles=gtk_box_new(GTK_ORIENTATION_VERTICAL,1);
+	// On the plate the title leads and the scope follows it on one line.
+	GtkWidget *titles=gtk_box_new(shell.machined?GTK_ORIENTATION_HORIZONTAL:GTK_ORIENTATION_VERTICAL,shell.machined?10:1);
 	gtk_widget_set_hexpand(titles,TRUE);
 	gtk_box_append(GTK_BOX(head),titles);
 	scope_label=make_label("Mothership","coordinator-meta");
 	gtk_box_append(GTK_BOX(titles),scope_label);
 	title_label=make_label("Comms","coordinator-title");
 	gtk_widget_add_css_class(title_label,"shell-system-title");
-	gtk_box_append(GTK_BOX(titles),title_label);
+	if(shell.machined) {
+		gtk_box_prepend(GTK_BOX(titles),title_label);
+		GtkWidget *rule=gtk_separator_new(GTK_ORIENTATION_VERTICAL);
+		gtk_widget_set_valign(rule,GTK_ALIGN_CENTER);
+		gtk_widget_set_size_request(rule,1,18);
+		gtk_box_insert_child_after(GTK_BOX(titles),rule,title_label);
+	} else gtk_box_append(GTK_BOX(titles),title_label);
 	GtkWidget *close_button=gtk_button_new_with_label("‹|");
 	gtk_widget_set_name(close_button,"coordinator-close");
-	analog_button_style(close_button,8,4);
+	if(shell.machined) home_mechanical_button(close_button,FALSE);
+	else analog_button_style(close_button,8,4);
 	gtk_widget_set_valign(close_button,GTK_ALIGN_CENTER);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(close_button),GTK_ACCESSIBLE_PROPERTY_LABEL,"Close Comms",
 		GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,"Escape",-1);
@@ -412,7 +456,7 @@ void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(
 	work_button=button_new("Assignments","list","");
 	gtk_widget_set_halign(work_button,GTK_ALIGN_START);
 	gtk_box_append(GTK_BOX(content),work_button);
-	gtk_widget_add_css_class(head,"coordinator-rule");
+	gtk_widget_add_css_class(head,shell.machined?"case-head":"coordinator-rule");
 
 	scroll=scroll_new(&body,6);
 	gtk_box_append(GTK_BOX(content),scroll);
@@ -439,7 +483,8 @@ void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(
 	if(GTK_IS_TEXT(inner)) g_signal_connect(inner,"preedit-changed",G_CALLBACK(preedit_changed),NULL);
 	gtk_box_append(GTK_BOX(input_row),entry);
 	GtkWidget *send_button=gtk_button_new_with_label("Send");
-	analog_button_style(send_button,10,4);
+	if(shell.machined) home_mechanical_button(send_button,TRUE);
+	else analog_button_style(send_button,10,4);
 	gtk_widget_set_name(send_button,"coordinator-send");
 	g_signal_connect(send_button,"clicked",G_CALLBACK(send_clicked),NULL);
 	gtk_box_append(GTK_BOX(input_row),send_button);
@@ -693,6 +738,12 @@ void coordinator_preview_settings(gboolean show,gboolean reset,const char *model
 void coordinator_preview_line(const char *text,const char *style) {
 	actions=NULL;
 	gtk_box_append(GTK_BOX(current_body),make_label(text,style));
+}
+
+void coordinator_preview_message(const char *sender,const char *time,const char *text,const char *style) {
+	g_autofree char *label=g_strdup_printf("%s · %s",sender,time);
+	coordinator_preview_line(label,style);
+	coordinator_preview_line(text,"coordinator-message");
 }
 
 void coordinator_preview_composer(const char *mode) {

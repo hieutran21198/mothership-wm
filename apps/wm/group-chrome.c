@@ -108,9 +108,10 @@ static void text(cairo_t *cr,const char *value,const char *font,double size,int 
 
 static void paint_minimize(cairo_t *cr,struct wlr_box box) {
 	cairo_save(cr);
-	if(shell.machined) shell_key_material(cr,box.x,box.y,box.width,box.height);
-	cairo_translate(cr,box.x+box.width*.5,box.y+box.height*.5);
-	shell_ink(cr,shell.metal_ink,1);
+	unsigned glyph=shell.metal_ink;
+	if(shell.machined) glyph=shell_key(cr,box.x-3,box.y,box.width+6,box.height+1,3.5,0);
+	cairo_translate(cr,box.x+box.width*.5,box.y+box.height*.5-(shell.machined?1:0));
+	shell_ink(cr,glyph,1);
 	cairo_set_line_width(cr,1.25);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_SQUARE);
 	cairo_move_to(cr,-5,2);cairo_line_to(cr,5,2);
@@ -124,20 +125,50 @@ static struct group_pixels *paint(struct group_chrome *g,struct wlr_box b,bool h
 	if(!p)return NULL;
 	cairo_t *cr=cairo_create(p->surface);
 	cairo_scale(cr,g->scale,g->scale);cairo_translate(cr,-b.x,-b.y);
-	contour(cr,g->w,g->h,.5,GROUP_CUT);
-	if(shell.machined){
-  shell_ink(cr,shell.metal,1);cairo_fill_preserve(cr);
-  shell_frame_material(cr,g->w,g->h,GROUP_FRAME_RAIL,GROUP_FRAME_PAD,GROUP_FRAME_PAD);
-  contour(cr,g->w,g->h,.5,GROUP_CUT);
- }
- shell_ink(cr,shell.edge,g->focused?.83:.52);
-	cairo_set_line_width(cr,1);cairo_stroke(cr);
+	if(shell.machined) {
+		// A machined plate around the recessed well that holds the members.
+		struct shell_point outer[8],inner[4];
+		shell_octagon(outer,.5,.5,g->w-1,g->h-1,GROUP_CUT);
+		shell_box(inner,GROUP_FRAME_PAD,GROUP_FRAME_RAIL,g->w-2*GROUP_FRAME_PAD,
+			g->h-GROUP_FRAME_RAIL-GROUP_FRAME_PAD);
+		shell_metal(cr,outer,8,inner,4,shell.metal,4,0);
+		shell_contour(cr,inner,4,0);
+		shell_ink(cr,shell.well,1);
+		cairo_fill(cr);
+		shell_inner_shadow(cr,inner,4,8,.6);
+	} else {
+		contour(cr,g->w,g->h,.5,GROUP_CUT);
+		shell_ink(cr,shell.edge,g->focused?.83:.52);
+		cairo_set_line_width(cr,1);cairo_stroke(cr);
+	}
 	if(header) {
-		char name[32];snprintf(name,sizeof(name),"GROUP %02u",g->number);
-		shell_ink(cr,shell.metal_ink,1);
+		char name[32];
 		struct wlr_box button=minimize_box(g);
 		int title_end=button.x-GROUP_BUTTON_EDGE;
-		text(cr,name,shell_display_font,15,GROUP_BUTTON_EDGE,12,title_end-GROUP_BUTTON_EDGE);
+		if(shell.machined) {
+			// Fastener, group mark, then the engraved name.
+			const double mid=GROUP_FRAME_RAIL*.5;
+			int x=GROUP_BUTTON_EDGE;
+			if(shell.fasteners) {
+				shell_fastener(cr,x+4,mid,4.4,true);
+				x+=22;
+			}
+			cairo_rectangle(cr,x+.5,mid-7.5,18,15);
+			shell_ink(cr,shell_mix(shell.metal,SHELL_BLACK,.5),1);
+			cairo_set_line_width(cr,1);cairo_stroke(cr);
+			cairo_rectangle(cr,x+4,mid-5,4,10);cairo_rectangle(cr,x+11,mid-5,4,10);
+			shell_ink(cr,shell_mix(shell.metal,SHELL_BLACK,.62),1);cairo_fill(cr);
+			x+=30;
+			snprintf(name,sizeof(name),"Group %02u",g->number);
+			cairo_set_source_rgba(cr,1,1,1,.6);
+			text(cr,name,shell_display_font,19,x,(int)mid-11,title_end-x);
+			shell_ink(cr,shell.metal_ink,1);
+			text(cr,name,shell_display_font,19,x,(int)mid-12,title_end-x);
+		} else {
+			snprintf(name,sizeof(name),"GROUP %02u",g->number);
+			shell_ink(cr,shell.metal_ink,1);
+			text(cr,name,shell_display_font,15,GROUP_BUTTON_EDGE,12,title_end-GROUP_BUTTON_EDGE);
+		}
 		paint_minimize(cr,button);
 	}
 	return finish_pixels(p,cr,pw,ph);
@@ -154,7 +185,7 @@ static bool paint_grip(struct wlr_scene_buffer *grip,int width,int height,double
 		cairo_arc(cr,x,y,2,0,2*M_PI);
 		shell_ink(cr,shell.focus,.92);
 		cairo_fill_preserve(cr);
-		cairo_set_source_rgba(cr,.03,.08,.12,.85);
+		shell_ink(cr,shell.well,.85);
 		cairo_set_line_width(cr,1);
 		cairo_stroke(cr);
 	}

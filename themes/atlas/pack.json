@@ -6,23 +6,31 @@
     "finish": "machined",
     "colors": {
       "metal": "#DED2B9",
-      "metal_ink": "#322D23",
+      "metal_ink": "#28291F",
       "well": "#1A201F",
-      "glass": "#292F25",
+      "glass": "#23261C",
       "text": "#F5E3BB",
       "edge": "#A49A81",
       "member_edge": "#929E98",
-      "header": "#414F4D",
+      "header": "#46524F",
       "header_ink": "#F2F3E8",
       "active_header": "#E3DAC3",
       "active_ink": "#242B25",
-      "focus": "#A9FFF0",
-      "accent": "#FFD086",
+      "focus": "#99DBD4",
+      "accent": "#FFC766",
       "map_text": "#302E25",
-      "map_border": "#8F8571"
+      "map_border": "#8F8571",
+      "primary": "#B4480F",
+      "focus_metal": "#2C7A76",
+      "ok": "#8FD18A",
+      "warn": "#FFC766",
+      "danger": "#E5634F",
+      "link": "#B49AF0"
     },
     "ui_font": "Chakra Petch",
-    "display_font": "Black Ops One"
+    "display_font": "Black Ops One",
+    "fasteners": true,
+    "grain": true
   },
   "gtk_scheme": "dark"
 }
