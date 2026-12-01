@@ -12,7 +12,7 @@
 static GtkWindow *command;
 static struct wl_registry *registry;
 static struct mothership_map_pointer_v1 *pointer;
-static gboolean fleet_enabled,aim_enabled;
+static gboolean fleet_enabled,comms_map,aim_enabled;
 static gboolean panel_authenticated;
 static int fleet_margin,frost_margin;
 static gboolean video_frost;
@@ -486,6 +486,7 @@ static void watch(void) {
 	mothership_map_pointer_v1_watch(pointer,wl);
 	if(screenshot_supported()) mothership_map_pointer_v1_screenshot_auth(pointer);
 	mothership_map_pointer_v1_set_zoom(pointer,fleet_enabled,fleet_margin);
+	if(map_pointer_comms_supported()) mothership_map_pointer_v1_set_comms_map(pointer,comms_map);
 	apply_aim();
 	apply_video_frost();
 	apply_node_strip();
@@ -547,6 +548,16 @@ void map_pointer_fleet_enabled(gboolean enabled,int margin) {
 	if (fleet_enabled==enabled && fleet_margin==margin) return;
 	fleet_enabled=enabled; fleet_margin=margin;
 	if (pointer) mothership_map_pointer_v1_set_zoom(pointer,fleet_enabled,fleet_margin);
+}
+
+gboolean map_pointer_comms_supported(void) {
+	return pointer && wl_proxy_get_version((struct wl_proxy *)pointer)>=MOTHERSHIP_MAP_POINTER_V1_SET_COMMS_MAP_SINCE_VERSION;
+}
+
+void map_pointer_comms_map(gboolean enabled) {
+	if(comms_map==enabled) return;
+	comms_map=enabled;
+	if(map_pointer_comms_supported()) mothership_map_pointer_v1_set_comms_map(pointer,enabled);
 }
 
 void map_pointer_aim_enabled(gboolean enabled) {

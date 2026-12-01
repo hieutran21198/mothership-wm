@@ -158,3 +158,96 @@ with an empty Domain targets Default Node only while it is the acknowledged
 selection. It does not target Home or an inactive view.
 Default Node accepts Flow and Stage modes; an older WM continues to receive
 `home_node ID` and does not expose Default Node layout changes.
+
+## Agent sessions
+
+[Agent](../software-knowledges/artifacts/agent.md) owns the rules;
+this section is the wire format. The snapshot adds `agents` and `requests`
+(open requests only); both are omitted when empty.
+
+An agent record is `{"id":"codex-1","name":"Codex","runtime":"codex","pid":4821,"node":"Dev","window_id":7,"state":"working","source":"agent","activity":"Running tests","task":"Fix the flaky test","since":1795500000,"interrupted":false}`.
+A request is `{"request":5,"agent":"codex-1","kind":"approval","title":"Run nodes connect Lab","detail":"…","command":"nodes connect Lab","options":[],"state":"open","created_at":1795500000}`;
+`kind` is `input` or `approval`, and `state` ends as `approved`, `denied`,
+`answered`, `cancelled` or `expired`.
+
+| Event | Body and client action |
+| --- | --- |
+| `agent.updated` | Complete agent record; replace by `id`, or insert it. |
+| `agent.removed` | `{"agent":"codex-1"}`; remove the record and its request. |
+| `request.updated` | Complete request; keep it while `open`, drop it otherwise. |
+
+`wm.changed` and `window.closed` also clear `window_id` on affected agents,
+and `domain.renamed` renames their `node`. `Snapshot.Apply` in
+`internal/domainipc` is the reducer every client uses.
+
+### Session connection
+
+`agent.connect` is the first request on a connection that then stays open.
+The connection is the agent's presence: closing it disconnects. After the
+reply, the same connection accepts the other session methods in order,
+each with its own `id`.
+
+| Method | Request body | Response body |
+| --- | --- | --- |
+| `agent.connect` | `{"name":"Codex","runtime":"codex","task":"…"}` (runtime and task optional) | `{"agent":{…},"token":"…","session":"…"}`; `token` authorizes `agent.wait` |
+| `agent.status` | `{"state":"working","activity":"…","task":"…"}`; an empty field keeps its value. States: `idle`, `working`, `waiting_input`, `completed`, `failed` | `{}` |
+| `agent.attach` | `{"node":"Lab"}`; empty detaches | `{"status":"done"}` or `{"status":"approval_pending","request":5}` |
+| `agent.ask` | `{"kind":"input","title":"…","detail":"…","options":["A","B"]}`; up to four options | `{"request":5}` |
+| `commands.list` | `{"offset":0}` | `{"commands":[{"name":"nodes new","description":"…","args":[{"name":"name","type":"name"}],"access":"fleet","approval":false}],"next":0}`; a nonzero `next` is the next offset |
+| `commands.run` | `{"name":"windows move","args":["Lab","7"],"node":"","session":"…"}`; `node` targets another Node, `session` rejects window IDs from an earlier WM session | as `agent.attach` |
+| `snapshot` | `{}` | Current snapshot |
+
+### One request per connection
+
+| Method | Caller | Request body | Response body |
+| --- | --- | --- | --- |
+| `agent.wait` | Bridge | `{"agent":"codex-1","token":"…","timeout_ms":25000}`; at most 30 s | `{"directives":[…]}`, empty on timeout |
+| `agent.report` | Runtime hook | As `agent.status`. The agent is the one whose bridge or runtime process is an ancestor of the caller | `{}` |
+| `agents.resolve` | Shell | `{"agent":"codex-1","decision":"approve","text":"","request":0}`; decision `approve`, `deny` or `answer`; a nonzero `request` must be the open one | `{}` after an approved command ran |
+| `agents.direct` | Shell | `{"agent":"codex-1","kind":"tell","text":"…"}`; kind `tell`, `interrupt` or `resume` | `{}` |
+| `agents.attach` | Shell | `{"agent":"codex-1","node":"Lab"}`; empty detaches | `{}` |
+| `agents.disconnect` | Shell | `{"agent":"codex-1"}` | `{}`; closes a live session and removes the record |
+| `shell.serve` | Panel | `{}` | `{}`; then desktopd writes `{"run":1,"name":"apps","args":["…"],"node":"Lab","agent":"codex-1"}` and reads `{"run":1,"error":""}` on that connection |
+
+A directive is `{"kind":"answer","request":5,"text":"…"}`,
+`{"kind":"approval","request":5,"approved":true,"error":""}` (a nonempty
+`error` is the approved command's failure; `text` carries a denial note),
+`{"kind":"tell","text":"…"}`, `{"kind":"interrupt"}` or `{"kind":"resume"}`.
+A wait that cannot deliver puts its directives back.
+
+Added error codes: `forbidden` (human-only command, or a shell method
+called from an agent's process tree), `unknown_command`, `invalid_args`,
+`unknown_agent`, `agent_gone`, `agent_limit`, `rate_limited`,
+`no_open_request`, `shell_unavailable`, and `outcome_unknown` for a Panel
+that did not answer in five seconds.
+
+Subscriptions from clients other than the session's Panel share twelve of
+the sixteen places, so agents cannot keep a restarted Panel out.
+
+### Home Comms
+
+When desktopd opens a chat profile, `coordinator_revision` appears in the snapshot.
+`coordinator-preview.changed` advances this revision for durable records
+and coalesced live updates. The Panel retrieves content with
+`coordinator-preview.get`. An empty body returns the compact summary;
+`conversation: true` pages Home messages and `objective` plus `node`
+selects a ship attempt. Message and request IDs use the durable journal
+sequence independent of transient view revisions.
+
+The operator sends `coordinator-preview.command` with an `op`.
+`say` requires a request key and text. `provider` chooses a provider
+and optionally sets its model, effort, mode and speed. A provider switch
+without settings restores that provider's saved choices. `stop-home`
+stops the active Home turn. `provider.approval` and `provider.deny`
+require its current request ID. Ship `approve`, `deny`, `cancel`,
+`retry` and `steer` require the objective, Node and attempt. An approval
+also requires the exact request. The response acknowledges the
+orchestration change; provider confirmation arrives on the event stream.
+
+The operator can read provider model and reasoning choices on demand with
+`coordinator-preview.models` and a provider ID. The response is a bounded
+catalogue from the provider and creates no conversation event or model turn.
+
+Provider tools have separate scoped callbacks inside the active turn. They
+reach the same desktopd decision and journal boundary without access to
+operator IPC. See [Home Comms](README.md#home-comms).

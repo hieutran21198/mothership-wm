@@ -14,7 +14,10 @@ void map_hud_arcade_stop(void);
 void map_hud_arcade_focus(gboolean);
 gboolean map_hud_arcade_key(guint,gboolean);
 void map_hud_pip_home_area(int x,int y,int width,int height);
-void map_hud_viewport(int width,int height,int guide_height,int guide_x,int guide_width);
+void map_hud_viewport(int width,int height,int guide_height,int guide_x,int guide_width,int comms_right);
+void map_hud_select_contact(const char *name);
+gboolean map_hud_place_contact_detail(const char *name,int width,int height,
+	int left,int top,int right,int bottom,int *x,int *y);
 void map_hud_tray_corner(enum map_tray_corner corner);
 void map_hud_tray_visibility_handler(void (*changed)(gboolean));
 gboolean map_hud_tray_overlaps_pip(struct map_frame_box box);

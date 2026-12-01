@@ -51,7 +51,14 @@ func (s *Service) BeginDelete(name string, force bool) (NodeDeletion, error) {
 	if s.deleting != "" {
 		return NodeDeletion{}, errors.New("Node deletion in progress")
 	}
-	if agent := s.managers[name]; agent != "" {
+	if s.providerRunningIn(name) {
+		return NodeDeletion{}, errors.New("stop or finish this Node's delegated turn before deleting it")
+	}
+	agent := s.managers[name]
+	if agent == "" {
+		agent = s.managedBy(name)
+	}
+	if agent != "" {
 		return NodeDeletion{}, fmt.Errorf("Node is managed by %s. Detach the agent or end its session first.", agent)
 	}
 	if s.ready {
@@ -110,6 +117,7 @@ func (s *Service) FinishDelete(plan NodeDeletion, remove func(domain.Node) error
 	s.names.Delete(plan.name)
 	delete(s.layouts, plan.name)
 	delete(s.flowLayouts, plan.name)
+	s.forgetAgentNode(plan.name)
 	s.publish(Update{Kind: DomainDeleted, Domain: plan.name})
 	return nil
 }

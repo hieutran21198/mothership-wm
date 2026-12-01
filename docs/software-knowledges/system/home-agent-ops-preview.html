@@ -1,0 +1,956 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet Ops</title>
+<style>
+  @font-face { font-family: 'Black Ops One'; src: local('Black Ops One'), local('BlackOpsOne-Regular'), url('../../../internal/shellfonts/fonts/black-ops-one/BlackOpsOne-Regular.ttf') format('truetype'); font-display: swap; }
+  @font-face { font-family: 'Chakra Petch'; font-weight: 400; src: local('Chakra Petch'), local('ChakraPetch-Regular'), url('../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-Regular.ttf') format('truetype'); font-display: swap; }
+  @font-face { font-family: 'Chakra Petch'; font-weight: 600; src: local('Chakra Petch SemiBold'), local('ChakraPetch-SemiBold'), url('../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-SemiBold.ttf') format('truetype'); font-display: swap; }
+  :root { --fg: #dfe9ec; --mute: #8aa3ab; --line: #2a3a42; --cyan: #8fd9e3; --amber: #f7b057; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px 16px 40px; background: #05090d; color: var(--fg); font: 13px/1.45 'Chakra Petch', system-ui, sans-serif; }
+  main { max-width: 1280px; margin: 0 auto; display: grid; gap: 10px; }
+  h1 { font: 20px 'Black Ops One', 'Chakra Petch', sans-serif; margin: 0; letter-spacing: .02em; }
+  h2.sec { font: 600 14px 'Chakra Petch', sans-serif; margin: 10px 0 0; }
+  p { margin: 0; }
+  .note { color: var(--mute); font-size: 12px; max-width: 1080px; }
+  .note b { color: var(--fg); font-weight: 600; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+  .seg { display: inline-flex; gap: 3px; align-items: center; flex-wrap: wrap; }
+  .seg > b { font-weight: 600; margin-right: 4px; color: var(--mute); font-size: 12px; }
+  button { font: 600 12px 'Chakra Petch', system-ui, sans-serif; color: var(--fg); background: transparent; border: 1px solid var(--line); padding: 3px 8px; border-radius: 3px; cursor: pointer; }
+  button[aria-pressed="true"] { border-color: var(--cyan); color: #c9f3f8; background: rgba(143,217,227,.12); }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 1px solid var(--cyan); outline-offset: 2px; }
+  .wrap { width: 100%; aspect-ratio: 1280 / 760; position: relative; border: 1px solid var(--line); overflow: hidden; background: #05090d; }
+  .stage { position: absolute; left: 0; top: 0; width: 1280px; height: 760px; transform-origin: 0 0; }
+  .stage canvas { position: absolute; inset: 0; width: 1280px; height: 760px; display: block; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 4px; }
+  th, td { text-align: left; vertical-align: top; padding: 5px 10px 5px 0; border-top: 1px solid var(--line); }
+  th { color: var(--mute); font-weight: 600; }
+  td b { font-weight: 600; }
+  .prop { color: #c9f3f8; } .warn { color: var(--amber); }
+  code { font: 12px ui-monospace, 'DejaVu Sans Mono', monospace; color: #b0f0f3; }
+
+  /* ---- Fleet Ops board: analog display (cool glass, separated 45° corner marks) ---- */
+  .bub { position: absolute; width: 264px; font-size: 12px; color: #dcebf4; animation: unfold .26s cubic-bezier(.2,.8,.2,1); }
+  .still .bub { animation: none; }
+  @keyframes unfold { from { clip-path: inset(0 100% calc(100% - 22px) 0); } 55% { clip-path: inset(0 0 calc(100% - 22px) 0); } to { clip-path: inset(0 0 0 0); } }
+  .bub .pane { background: rgba(9,21,31,.95); clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+  .bub svg { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .bub .req { padding: 10px 12px 12px; }
+  .bub .who { display: flex; align-items: center; gap: 8px; color: var(--amber); font-weight: 600; margin-bottom: 4px; }
+  .bub .who span[data-since] { color: #7f9aa5; font-weight: 400; }
+  .bub .who .cy { color: #8fd9e3; }
+  .bub .nav { margin-left: auto; display: flex; align-items: center; gap: 2px; color: #8fa9b3; font-weight: 400; }
+  .bub .q { font: 600 14px/1.35 'Chakra Petch', sans-serif; color: #eef7f9; margin-bottom: 10px; }
+  .bub .cmd { font: 12.5px ui-monospace, 'DejaVu Sans Mono', monospace; color: #eef7f9; margin-bottom: 10px; }
+  .bub .dispatch { margin: -2px 12px 12px; padding: 0; background: none; }
+  .req { padding: 14px 16px 16px; }
+  .req .top { display: flex; align-items: center; justify-content: space-between; min-height: 22px; font: 600 11px 'Chakra Petch', sans-serif; letter-spacing: .1em; color: var(--amber); }
+  .req .top .cy { color: #8fd9e3; }
+  .req .nav { display: flex; align-items: center; gap: 2px; color: #8fa9b3; letter-spacing: 0; font-weight: 400; }
+  .req .who { color: #8fa9b3; margin: 6px 0 4px; }
+  .req .q { font: 600 15px/1.35 'Chakra Petch', sans-serif; color: #eef7f9; margin-bottom: 12px; }
+  .req .cmd { font: 13px ui-monospace, 'DejaVu Sans Mono', monospace; color: #eef7f9; margin-bottom: 12px; }
+  .ob.pri { background: rgba(143,217,227,.24); color: #f2feff; }
+  .ob.pri:hover { background: rgba(143,217,227,.36); }
+  .ops { position: absolute; left: 22px; top: 22px; width: 318px; max-height: 652px; display: none; flex-direction: column;
+    background: rgba(9,21,31,.94); color: #dcebf4; font-size: 12px;
+    clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px); }
+  .ops.on { display: flex; }
+  .ops-frame { position: absolute; left: 20px; top: 20px; width: 322px; pointer-events: none; display: none; }
+  .ops-frame.on { display: block; }
+  .ops header { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px 14px; }
+  .ops header h2 { white-space: nowrap; font: 15px 'Black Ops One', 'Chakra Petch', sans-serif; margin: 0; letter-spacing: .04em; }
+  .ops header .sum { color: #8fa9b3; flex: 1; white-space: nowrap; }
+  .ops header .sum b { color: var(--amber); font-weight: 600; }
+  .ops .body { overflow-y: auto; padding: 0 10px 6px; scrollbar-width: thin; scrollbar-color: #2b4150 transparent; }
+  .ops h3 { display: flex; align-items: center; gap: 6px; margin: 10px 2px 4px; font: 600 11px 'Chakra Petch', sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #8fb0bc; }
+  .ops h3.need { color: var(--amber); }
+  .ops h3 .rule { flex: 1; height: 1px; background: #23394a; }
+  .ops h3.node { cursor: pointer; margin-top: 12px; }
+  .ops h3.node.sel { color: #eaffff; }
+  .ops .body > .card:first-child { margin-top: 2px; }
+  .ops h3.node.sel .rule { background: var(--cyan); }
+  .ops kbd { font: 600 10px 'Chakra Petch', sans-serif; color: #c0d3de; background: #162934; border: 1px solid #425d69; padding: 0 5px; line-height: 15px; display: inline-block; min-width: 18px; text-align: center;
+    clip-path: polygon(3px 0, 100% 0, 100% calc(100% - 3px), calc(100% - 3px) 100%, 0 100%, 0 3px); }
+  .ob { white-space: nowrap; font: 600 12px 'Chakra Petch', sans-serif; color: #dff6f9; background: rgba(120,180,205,.13); border: 0; border-radius: 0; padding: 3px 9px; position: relative; }
+  .ob:hover { background: rgba(120,190,215,.26); }
+  .ob.amber { background: rgba(247,176,87,.18); color: #ffe3bf; }
+  .ob.amber:hover { background: rgba(247,176,87,.3); }
+  .ob.ghost { background: transparent; color: #9fbcc6; padding: 3px 6px; }
+  .ob.ghost:hover { color: #eaffff; background: rgba(120,190,215,.14); }
+  .card { position: relative; background: rgba(247,176,87,.06); padding: 8px 10px 9px 12px; margin: 0 0 6px; border-left: 2px solid var(--amber); }
+  .card.cur { background: rgba(247,176,87,.13); }
+  .card.cur::after { content: ""; position: absolute; inset: 0; pointer-events: none; border: 1px solid rgba(247,176,87,.55);
+    clip-path: polygon(0 0, 10px 0, 10px 1px, 1px 1px, 1px 10px, 0 10px, 0 calc(100% - 10px), 1px calc(100% - 10px), 1px calc(100% - 1px), 10px calc(100% - 1px), 10px 100%, 0 100%, 0 0,
+      100% 0, calc(100% - 10px) 0, calc(100% - 10px) 1px, calc(100% - 1px) 1px, calc(100% - 1px) 10px, 100% 10px, 100% calc(100% - 10px), calc(100% - 1px) calc(100% - 10px), calc(100% - 1px) calc(100% - 1px), calc(100% - 10px) calc(100% - 1px), calc(100% - 10px) 100%, 100% 100%); }
+  .card .who { display: flex; gap: 6px; color: #9fb3c0; font-size: 11px; font-weight: 600; }
+  .card .who span:last-child { margin-left: auto; font-weight: 400; color: #7f9aa5; }
+  .card .q { margin: 3px 0 7px; color: #fff1dc; font-size: 13px; font-weight: 600; line-height: 1.3; }
+  .card .cmd { margin: 3px 0 2px; font: 12px ui-monospace, 'DejaVu Sans Mono', monospace; color: #dff6f9; background: rgba(143,217,227,.08); padding: 2px 6px; display: inline-block; }
+  .card .why { color: #9fbcc6; font-size: 11px; margin-bottom: 7px; }
+  .acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .acts input { flex: 1; min-width: 80px; font: 12px 'Chakra Petch', sans-serif; color: #eaffff; background: #0b1a24; border: 1px solid #2f4a58; padding: 3px 6px; }
+  .row { display: grid; grid-template-columns: 16px auto 1fr auto; gap: 0 7px; align-items: center; padding: 4px 4px 4px 6px; cursor: default; position: relative; }
+  .row:hover, .row.hl { background: rgba(120,180,205,.09); }
+  .row .id { font-weight: 600; color: #eef7f9; }
+  .row .act { color: #9fbcc6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .t { color: #7f9aa5; font-size: 11px; }
+  .row.waiting .act, .row.failed .act { color: var(--amber); }
+  .row.completed .act { color: #c9f3f8; }
+  .row .more { grid-column: 2 / 5; display: none; gap: 5px; margin-top: 4px; flex-wrap: wrap; align-items: center; }
+  .row:hover .more, .row.open .more { display: flex; }
+  .row .task { grid-column: 2 / 5; color: #6f8a95; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mk { width: 14px; height: 14px; display: inline-block; }
+  .empty { color: #6f8a95; padding: 2px 6px 4px; font-size: 11px; }
+  .dispatch { margin: -4px 16px 16px; padding: 9px 10px; background: rgba(143,217,227,.07); display: grid; gap: 6px; }
+  .dispatch label { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 6px; color: #8fb0bc; font-size: 11px; font-weight: 600; }
+  .dispatch select, .dispatch input { font: 12px 'Chakra Petch', sans-serif; color: #eaffff; background: #0b1a24; border: 1px solid #2f4a58; padding: 3px 6px; width: 100%; }
+  .dispatch .hint { color: #6f8a95; font-size: 11px; }
+  .ops footer { display: flex; flex-wrap: wrap; gap: 4px 9px; padding: 7px 12px 10px; border-top: 1px solid #1c2f3c; color: #8fa9b3; font-size: 11px; }
+  .ops footer span { display: inline-flex; gap: 4px; align-items: center; }
+  /* Request toast inside a Node (analog display, 336 px wide) */
+  .toast { position: absolute; right: 24px; top: 24px; width: 336px; background: rgba(12,24,35,.97); padding: 12px 16px 12px 18px; display: none;
+    clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px); border-left: 2px solid var(--amber); }
+  .toast.on { display: block; }
+  .toast .who { display: flex; color: #9fb3c0; font-size: 11px; font-weight: 600; }
+  .toast .who span:last-child { margin-left: auto; color: #6f8592; font-weight: 400; }
+  .toast .ti { font-size: 15px; font-weight: 600; color: #e6f1f6; margin: 2px 0 2px; }
+  .toast .q { color: #fff1dc; margin-bottom: 8px; }
+  .toast .foot { display: flex; gap: 6px; align-items: center; margin-top: 8px; color: #8fa9b3; font-size: 11px; }
+</style>
+</head>
+<body>
+<main>
+  <header class="bar" style="justify-content: space-between">
+    <h1>Home as the agent command center</h1>
+    <span class="note">Concept preview · 2026-11-30 · sample data, simulated agents</span>
+  </header>
+  <p class="note">Proposal for owner review. <b>Node = one workstream</b> (repo or worktree and its apps). <b>Agents are crew</b>: small drones that hold
+    formation behind the ship they are attached to. <b>Mothership</b> keeps unattached agents and is where a dispatch launches from. <b>Requests</b>
+    have no panel: a waiting agent's request unfolds right under its ship's tag and folds away once answered. Hover a drone to read its line;
+    click Mothership or press <code>N</code> to dispatch; <code>J</code>/<code>K</code> move the focus between requests, <code>A</code>/<code>D</code> approve or deny the focused one.</p>
+  <div class="bar" id="controls"></div>
+  <div class="wrap" id="wrap"><div class="stage" id="stage">
+    <canvas id="cv" tabindex="0" aria-label="Mothership Home viewport mock, 1280 by 760 logical px"></canvas>
+    <div id="bubbles" role="region" aria-label="Agent requests"></div>
+    <div class="toast" id="toast" role="status"></div>
+  </div></div>
+  <p class="note" id="caption" role="status">Viewport 1280 × 760 logical px, Blur backdrop, Fleet 130%.</p>
+  <h2 class="sec">How the parts map</h2>
+  <table>
+    <tr><th>Concept</th><th>On Home</th><th>Inside the Node</th><th>Status</th></tr>
+    <tr><td><b>Node</b> = workstream</td><td>Ship. Tag gains one crew count; the approved amber <code>!</code> still means “someone waits”.</td><td>Unchanged Flow/Stage of the person's and the agents' windows.</td><td>Ship exists; compartment <span class="prop">proposed</span></td></tr>
+    <tr><td><b>Agent</b> = crew</td><td>Drone in formation behind its ship. Cyan while working (thrust), amber while it waits, dim when idle. Hover shows its line.</td><td>One crew chip on the agent's own terminal header. Nothing else.</td><td><span class="prop">Proposed</span> (record and state exist, AG-1…AG-5)</td></tr>
+    <tr><td><b>Mothership</b></td><td>Holds agents with no Node. Click it (or <code>N</code>) and the dispatch form unfolds under its tag; the drone launches from it with one comms pulse.</td><td>—</td><td><span class="prop">Proposed</span></td></tr>
+    <tr><td><b>Requests</b></td><td>Each request unfolds under its own ship's tag (Mothership's for agents with no Node) and rides with the ship; the ship brakes while it is open. No roster: the map is the roster, <code>/agents</code> in Slash is the list.</td><td>The same request as a toast.</td><td><span class="prop">Proposed</span>; actions exist in Slash today</td></tr>
+    <tr><td><b>Dispatch</b></td><td>Pick Node, runtime and task; Mothership launches a terminal running the runtime into that Node. The runtime's bridge connects and AG-2 places it.</td><td>The new terminal joins the Node without taking focus.</td><td><span class="warn">Boundary change</span>: Agent artifact says Mothership does not start runtimes</td></tr>
+  </table>
+</main>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const DPR = Math.min(2, window.devicePixelRatio || 1), TAU = Math.PI * 2;
+const now = () => performance.now() / 1000;
+const rgb = (c, a = 1) => `rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const mirror = pts => pts.map(([x, y]) => [-x, y]);
+const sym = r => r.concat(mirror(r.slice(1, -1).reverse()));
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const ease3 = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+// ---- Colours (home-entity-events-preview.html) ------------------------------------
+const BASE = [.080,.168,.216], CYAN = [.56,.85,.89], IDLE = [.61,.77,.81], SEAM = [.04,.10,.13], SELECTED = [.80,.97,.98];
+const AMBER = [.97,.69,.34], GLASS = [.67,.92,.94], MARK = [.44,.70,.76], READ = [.66,.94,.97];
+const LIGHT = (() => { const l = Math.hypot(.55, .84); return [.55 / l, -.84 / l]; })();
+const DECK = [.065,.13,.165], P1 = [.10,.19,.235], P2 = [.14,.25,.30], P3 = [.20,.34,.39];
+const TRENCH = [.02,.05,.07], BEV_HI = [.36,.57,.63], BEV_LO = [.02,.05,.07];
+const EDGE_HI = [.68,.91,.95], EDGE_LO = [.005,.02,.035], BELL = [.28,.46,.52], BELL_D = [.15,.27,.32], THROAT = [.03,.07,.09];
+
+// ---- Approved hulls (ship-hull-preview.html) ------------------------------------
+const both = (pts, c, w, dash) => [{pts, c, w, dash}, {pts: mirror(pts), c, w, dash}];
+const pair = (pts, c, raise = 1) => [{pts, c, raise}, {pts: mirror(pts), c: mix(c, DECK, .3), raise}];
+const rib = (x0, x1, ys, c = SEAM, w = .3) => ys.flatMap(y => both([[x0, y], [x1, y]], c, w));
+const seam = (pts, w = .3) => both(pts, SEAM, w);
+function greebles(seed, zones) {
+  let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const out = [];
+  for (const [x0, y0, x1, y1, n] of zones) for (let i = 0; i < n; i++) {
+    const w = .45 + rnd() * 1.1, h = .35 + rnd() * .8;
+    const x = x0 + rnd() * Math.max(0, x1 - x0 - w), y = y0 + rnd() * Math.max(0, y1 - y0 - h);
+    const r = rnd(), c = r < .45 ? P2 : r < .8 ? P3 : TRENCH;
+    out.push(...pair([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], c, c === TRENCH ? -1 : 1));
+  }
+  return out;
+}
+const SENTINEL = {
+  outline: sym([[0,-18.6],[1.4,-17.6],[2.6,-13.4],[3.4,-12.6],[3.4,-4.4],[4.4,-3.4],[4.4,2.4],[5.6,2.4],[8.2,4.4],[8.2,11.4],[7.4,12.4],[7.7,16],[4.3,16],[4.6,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]]),
+  bevel: 1, edge: 1.1,
+  parts: [
+    ...pair([[0,-16.6],[1.6,-14.6],[2.4,-12.6],[0,-12.2]], P2),
+    ...pair([[0,-4.2],[3.9,-4.2],[3.9,12],[0,12]], P1),
+    ...pair([[0,-11.8],[2.9,-11.8],[2.9,-4.8],[0,-4.8]], P2),
+    ...pair([[0,-10.8],[2,-10.8],[2.4,-10.2],[2.4,-7.8],[0,-7.8]], P3),
+    ...pair([[1,-3.4],[3.6,-3.4],[3.6,1.8],[1,1.8]], [.05,.1,.13], -1),
+    ...pair([[4.8,2.9],[5.5,2.9],[7.7,4.6],[7.7,11.2],[4.8,11.2]], P1),
+    ...greebles(71, [[.4,2.6,3.6,11.4,8],[5,5,7.4,10.8,5]]),
+    ...pair([[4.6,12.4],[7.4,12.4],[7.7,16],[4.3,16]], BELL, 0),
+    ...pair([[5,12.9],[7,12.9],[7.25,15.7],[4.75,15.7]], THROAT, -1),
+    ...pair([[0,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]], BELL_D, 0),
+  ],
+  lines: [
+    ...[1.65,2.3,2.95].flatMap(x => both([[x,-3.4],[x,1.8]], MARK, .16)),
+    ...[-2.1,-.8,.5].flatMap(y => both([[1,y],[3.6,y]], MARK, .16)),
+    ...rib(4.8, 7.7, [6.4,8.4]), ...seam([[0,-12.2],[0,-16.6]], .25),
+    {pts: [[-1.8,-10.3],[1.8,-10.3]], c: GLASS, w: .55, dash: [.45,.25]},
+  ],
+  masts: [[0,-5.4,-7.4,1.6]], turrets: [[0,-13.6,.85]], nozzles: [[6,16,1.5],[-6,16,1.5]],
+};
+const CUTTER = {
+  outline: sym([[0,-13.8],[2.2,-12.2],[3.6,-8],[3.6,-4.4],[4.2,-3.8],[4.2,5.6],[3.2,7.4],[3.2,9],[1.9,9],[2.3,12.4],[0,12.4]]),
+  bevel: .85, edge: 1.1,
+  parts: [
+    ...pair([[0,-12.2],[1.8,-11],[2.8,-8],[0,-8]], P2),
+    ...pair([[0,-7.4],[2.9,-7.4],[2.9,-1],[0,-1]], P1),
+    ...pair([[3,-.4],[3.6,-.4],[3.6,5],[3,5]], P2),
+    ...greebles(17, [[.4,-6.8,2.6,-1.6,4],[.4,5.4,2.6,8.4,3]]),
+    ...pair([[0,0],[2,0],[2.4,.6],[2.4,4.6],[0,4.6]], P2),
+    ...pair([[0,.8],[1.4,.8],[1.7,1.3],[1.7,3],[0,3]], P3),
+    ...pair([[0,5.2],[2.8,5.2],[2.8,8.6],[0,8.6]], P1),
+    ...pair([[0,9],[1.9,9],[2.3,12.4],[0,12.4]], BELL, 0),
+    ...pair([[0,9.5],[1.45,9.5],[1.8,12.2],[0,12.2]], THROAT, -1),
+  ],
+  lines: [
+    ...rib(3, 3.6, [.6,1.6,2.6,3.6]), ...seam([[2.9,-7.4],[2.9,-1]]), ...seam([[0,-12.2],[0,-8]], .25),
+    {pts: [[-1,1.3],[1,1.3]], c: GLASS, w: .45, dash: [.4,.2]},
+  ],
+  nozzles: [[0,12.4,1.9]],
+};
+for (const h of [SENTINEL, CUTTER]) h.reach = Math.max(...h.outline.map(([x, y]) => Math.hypot(x, y)));
+function poly(c, pts) { c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); }
+function signedArea(pts) { let a = 0; for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length]; a += x0 * y1 - x1 * y0; } return a >= 0 ? 1 : -1; }
+function edgesOf(pts, skipAxis) {
+  const s = signedArea(pts), out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < .01 || (skipAxis && Math.abs(x0) < .01 && Math.abs(x1) < .01)) continue;
+    const nx = s * (y1 - y0) / len, ny = -s * (x1 - x0) / len;
+    out.push({x0, y0, x1, y1, nx, ny, d: nx * LIGHT[0] + ny * LIGHT[1]});
+  }
+  return out;
+}
+function bevelBand(c, pts, b) {
+  for (const e of edgesOf(pts, false)) {
+    const t = Math.pow(clamp(e.d * .5 + .5, 0, 1), 1.6);
+    c.beginPath(); c.moveTo(e.x0, e.y0); c.lineTo(e.x1, e.y1);
+    c.lineTo(e.x1 - e.nx * b, e.y1 - e.ny * b); c.lineTo(e.x0 - e.nx * b, e.y0 - e.ny * b); c.closePath();
+    c.fillStyle = rgb(mix(BEV_LO, BEV_HI, t)); c.fill();
+  }
+}
+function litEdges(c, pts, w, raise) {
+  for (const e of edgesOf(pts, true)) {
+    const d = e.d * raise; if (Math.abs(d) < .15) continue;
+    c.beginPath(); c.moveTo(e.x0, e.y0); c.lineTo(e.x1, e.y1);
+    c.strokeStyle = d > 0 ? rgb(EDGE_HI, .2 + .6 * d) : rgb(EDGE_LO, .3 + .6 * -d); c.lineWidth = w; c.stroke();
+  }
+}
+function drawHull(c, hull, x, y, scale, heading, edge, thrust) {
+  c.save(); c.translate(x, y); c.rotate(heading); c.scale(scale, scale); c.lineJoin = "miter";
+  if (thrust > .01) for (const [nx, ny, hw] of hull.nozzles) {
+    const len = 2 + thrust * 9, g = c.createLinearGradient(0, ny, 0, ny + len);
+    g.addColorStop(0, rgb([.70,.96,.98], .8)); g.addColorStop(.3, rgb(CYAN, .45)); g.addColorStop(1, rgb(CYAN, 0));
+    c.beginPath(); c.moveTo(nx - hw, ny); c.lineTo(nx + hw, ny); c.lineTo(nx + hw * .35, ny + len * .6);
+    c.lineTo(nx, ny + len); c.lineTo(nx - hw * .35, ny + len * .6); c.closePath(); c.fillStyle = g; c.fill();
+  }
+  poly(c, hull.outline); c.fillStyle = rgb(BASE); c.fill();
+  c.save(); poly(c, hull.outline); c.clip();
+  const r = hull.reach, g = c.createLinearGradient(r * .45, -r, -r * .45, r);
+  g.addColorStop(0, rgb(mix(DECK, [.22,.38,.44], .4))); g.addColorStop(1, rgb(mix(DECK, [0,0,0], .35)));
+  poly(c, hull.outline); c.fillStyle = g; c.fill();
+  bevelBand(c, hull.outline, hull.bevel);
+  for (const p of hull.parts) { poly(c, p.pts); c.fillStyle = rgb(p.c); c.fill(); if (p.raise) litEdges(c, p.pts, .26, p.raise); }
+  for (const l of hull.lines) {
+    c.beginPath(); l.pts.forEach(([px, py], i) => i ? c.lineTo(px, py) : c.moveTo(px, py));
+    c.setLineDash(l.dash || []); c.strokeStyle = rgb(l.c); c.lineWidth = l.w; c.stroke();
+  }
+  c.setLineDash([]);
+  for (const [tx, ty, tr] of hull.turrets || []) {
+    c.beginPath(); for (const bx of [-.38 * tr, .38 * tr]) { c.moveTo(tx + bx, ty - tr * .5); c.lineTo(tx + bx, ty - tr * 2.5); }
+    c.strokeStyle = rgb(EDGE_HI, .85); c.lineWidth = .3 * tr; c.stroke();
+    const hp = [[-tr,tr*.7],[-tr,-tr*.15],[-tr*.5,-tr*.75],[tr*.5,-tr*.75],[tr,-tr*.15],[tr,tr*.7]].map(([hx, hy]) => [tx + hx, ty + hy]);
+    poly(c, hp); c.fillStyle = rgb(P3); c.fill(); litEdges(c, hp, .26, 1);
+  }
+  for (const [mx, y0, y1, cw] of hull.masts || []) {
+    c.beginPath(); c.moveTo(mx, y0); c.lineTo(mx, y1); c.moveTo(mx - cw, y1 + .9); c.lineTo(mx + cw, y1 + .9);
+    c.strokeStyle = rgb(EDGE_HI, .8); c.lineWidth = .3; c.stroke();
+  }
+  c.restore();
+  poly(c, hull.outline); c.strokeStyle = rgb(edge); c.lineWidth = hull.edge / scale; c.stroke();
+  c.restore();
+}
+// ---- Primitives --------------------------------------------------------------------
+const f = (px, w = 400) => `${w} ${px}px 'Chakra Petch', system-ui, sans-serif`;
+const F_MAP = "15px 'Black Ops One', 'Chakra Petch', system-ui, sans-serif", F_SM = f(12, 600), F_11 = f(11, 600), F_MONO = "12px ui-monospace, 'DejaVu Sans Mono', monospace";
+const insetCut = (cut, d) => cut - d * (2 - Math.SQRT2);       // chamfer of a contour shifted inward by d
+function txt(c, s, x, y, font, col, align = "left") { c.font = font; c.fillStyle = col; c.textAlign = align; c.textBaseline = "middle"; c.fillText(s, x, y); c.textAlign = "left"; }
+function fit(c, s, max, font) { c.font = font; if (c.measureText(s).width <= max) return s; while (s.length > 1 && c.measureText(s + "…").width > max) s = s.slice(0, -1); return s + "…"; }
+const note = (c, s, x, y) => txt(c, s, x, y, f(10, 600), "rgba(159,200,212,.8)");
+function chamferPath(c, x, y, w, h, cut) {
+  c.beginPath(); c.moveTo(x + cut, y); c.lineTo(x + w - cut, y); c.lineTo(x + w, y + cut); c.lineTo(x + w, y + h - cut);
+  c.lineTo(x + w - cut, y + h); c.lineTo(x + cut, y + h); c.lineTo(x, y + h - cut); c.lineTo(x, y + cut); c.closePath();
+}
+function tagPath(c, x, y, w, h, cut) {
+  c.beginPath(); c.moveTo(x + cut, y); c.lineTo(x + w, y); c.lineTo(x + w, y + h - cut);
+  c.lineTo(x + w - cut, y + h); c.lineTo(x, y + h); c.lineTo(x, y + cut); c.closePath();
+}
+// Separated analog corner marks: a short run, one 45° cut, a short run.
+function cornerMarks(c, x, y, w, h, len, cut, col, lw = 1.2) {
+  c.beginPath();
+  for (const [sx, sy, px, py] of [[1, 1, x, y], [-1, 1, x + w, y], [1, -1, x, y + h], [-1, -1, x + w, y + h]]) {
+    c.moveTo(px + sx * len, py); c.lineTo(px + sx * cut, py); c.lineTo(px, py + sy * cut); c.lineTo(px, py + sy * len);
+  }
+  c.strokeStyle = col; c.lineWidth = lw; c.stroke();
+}
+function openCorners(c, x, y, w, h, col, len = 5) {            // Open Corners hover: four short 45° ticks
+  c.strokeStyle = col; c.lineWidth = 1; c.beginPath();
+  c.moveTo(x, y + len); c.lineTo(x + len, y); c.moveTo(x + w - len, y); c.lineTo(x + w, y + len);
+  c.moveTo(x + w, y + h - len); c.lineTo(x + w - len, y + h); c.moveTo(x + len, y + h); c.lineTo(x, y + h - len); c.stroke();
+}
+function lCorners(c, x, y, w, h, len, col) {
+  c.strokeStyle = col; c.lineWidth = 1.2; c.beginPath();
+  [[x, y + len, x, y, x + len, y], [x + w - len, y, x + w, y, x + w, y + len], [x, y + h - len, x, y + h, x + len, y + h], [x + w - len, y + h, x + w, y + h, x + w, y + h - len]]
+    .forEach(([a, b, d, e, g, i]) => { c.moveTo(a, b); c.lineTo(d, e); c.lineTo(g, i); });
+  c.stroke();
+}
+function sweepBand(c, x, y, w, h, p) {                         // one amber sweep, then nothing
+  if (p == null || p >= 1) return;
+  const sx = x - 40 + (w + 80) * p, g = c.createLinearGradient(sx - 40, 0, sx + 40, 0);
+  g.addColorStop(0, rgb(AMBER, 0)); g.addColorStop(.5, rgb(AMBER, .45)); g.addColorStop(1, rgb(AMBER, 0));
+  c.fillStyle = g; c.fillRect(x, y, w, h);
+}
+function keycap(c, x, y, label) {
+  c.font = f(10, 600); const w = Math.max(20, Math.round(c.measureText(label).width) + 12);
+  chamferPath(c, x + .5, y + .5, w - 1, 15, 4); c.fillStyle = "#162934"; c.fill(); c.strokeStyle = "#425d69"; c.lineWidth = 1; c.stroke();
+  txt(c, label, x + w / 2, y + 8.5, f(10, 600), "#c0d3de", "center"); return w;
+}
+function ocButton(c, x, y, w, h, label, fn, glyph) {             // Open Corners: flat tint at rest, corners on hover
+  const id = `b:${label}:${Math.round(x)}:${Math.round(y)}`, hot = S.hover === id;
+  c.fillStyle = hot ? "rgba(120,190,215,.24)" : "rgba(120,180,205,.13)"; c.fillRect(x, y, w, h);
+  if (hot) openCorners(c, x + .5, y + .5, w - 1, h - 1, "#9fdbe4");
+  if (glyph) { c.save(); c.translate(x + w / 2, y + h / 2); c.scale(.82, .82); c.strokeStyle = "#dff6f9"; c.lineWidth = 1.4; glyph(c); c.restore(); }
+  else txt(c, label, x + w / 2, y + h / 2 + .5, F_SM, "#dff6f9", "center");
+  if (HIT) hits.push({x, y, w, h, id, fn});
+}
+// Glass tag. o: {font, edge, bar, glow, segs:[{w, fill, seam, draw}], trace 0..1|null, sweep 0..1|null}
+function tag(c, x, cy, text, o = {}) {
+  const font = o.font || F_MAP, h = 24, cut = 5, px = 7; x = Math.round(x) + .5; const y = Math.round(cy - h / 2) + .5, g = o.glow || 0;
+  c.font = font; const tw0 = px * 2 + Math.ceil(c.measureText(text).width), segs = (o.segs || []).filter(s => s.w > .5);
+  const tw = tw0 + segs.reduce((a, s) => a + s.w, 0);
+  c.save();
+  tagPath(c, x, y, tw, h, cut); c.fillStyle = `rgba(${6 + 10 * g},${14 + 16 * g},${20 + 18 * g},.82)`; c.fill();
+  let sx = x + tw0;
+  for (const s of segs) {
+    c.save(); tagPath(c, x, y, tw, h, cut); c.clip(); c.fillStyle = s.fill; c.fillRect(sx, y, s.w, h);
+    c.beginPath(); c.rect(sx, y, s.w, h); c.clip(); s.draw(sx, s.w, y, h); c.restore();
+    c.beginPath(); c.moveTo(sx, y + 1); c.lineTo(sx, y + h - 1); c.strokeStyle = s.seam; c.lineWidth = 1; c.stroke();
+    sx += s.w;
+  }
+  if (o.sweep != null && o.sweep < 1) { c.save(); tagPath(c, x, y, tw, h, cut); c.clip(); sweepBand(c, x, y, tw, h, o.sweep); c.restore(); }
+  tagPath(c, x, y, tw, h, cut); c.strokeStyle = o.edge || rgb(CYAN, .35); c.lineWidth = 1; c.stroke();
+  if (o.trace != null && o.trace < 1) {
+    const per = 2 * (tw + h); c.setLineDash([per * .16, per]); c.lineDashOffset = -o.trace * per;
+    tagPath(c, x, y, tw, h, cut); c.strokeStyle = rgb([.75,.98,1]); c.lineWidth = 1.6; c.stroke(); c.setLineDash([]); c.lineDashOffset = 0;
+  }
+  if (o.bar) { c.fillStyle = o.bar; c.fillRect(x + .5, y + cut, 2.5, h - cut - .5); }
+  txt(c, text, x + px, y + h / 2 + .5, font, "#eef7f9");
+  c.restore();
+  return {x, y, w: tw, h};
+}
+function drawMark(c, m, x, cy, col) {                            // still state mark in a 6 px box
+  c.fillStyle = c.strokeStyle = col; c.lineWidth = 1.5; c.beginPath();
+  if (m === "line") c.fillRect(x, cy + 3, 6, 1.5);
+  else if (m === "block") c.fillRect(x + .5, cy - 4.5, 4.5, 9);
+  else if (m === "solid") c.fillRect(x, cy - 3, 6, 6);
+  else if (m === "hollow") { c.lineWidth = 1.2; c.strokeRect(x + .6, cy - 2.4, 4.8, 4.8); }
+  else if (m === "check") { c.moveTo(x, cy + .5); c.lineTo(x + 2.2, cy + 3); c.lineTo(x + 6, cy - 3); c.stroke(); }
+  else if (m === "x") { c.moveTo(x + .5, cy - 3); c.lineTo(x + 5.5, cy + 3); c.moveTo(x + 5.5, cy - 3); c.lineTo(x + .5, cy + 3); c.stroke(); }
+  else if (m) txt(c, m, x + 3, cy + 1, f(13, 600), col, "center");
+}
+const G = {
+  reload(c) { c.beginPath(); c.arc(0, 0, 6, -2.70, -.24); c.moveTo(6 * Math.cos(.44), 6 * Math.sin(.44)); c.arc(0, 0, 6, .44, 2.9); c.moveTo(3, -1); c.lineTo(6, -1); c.lineTo(7, -4); c.moveTo(-3, 1); c.lineTo(-6, 1); c.lineTo(-7, 4); c.stroke(); },
+  systems(c) { c.beginPath(); [2, -3, 4].forEach((k, i) => { const x = -5 + 5 * i; c.moveTo(x, -7); c.lineTo(x, k - 1.6); c.moveTo(x, k + 1.6); c.lineTo(x, 7); c.rect(x - 2, k - 1.6, 4, 3.2); }); c.stroke(); },
+  lock(c) { c.beginPath(); c.rect(-7, -1, 14, 9); c.moveTo(-4, -1); c.lineTo(-4, -4); c.arc(0, -4, 4, Math.PI, TAU); c.lineTo(4, -1); c.moveTo(0, 3); c.lineTo(0, 5); c.stroke(); },
+  bell(c) { c.beginPath(); c.moveTo(-7, 4); c.bezierCurveTo(-4, 2, -5, -1, -4, -4); c.bezierCurveTo(-3, -8, 3, -8, 4, -4); c.bezierCurveTo(5, -1, 4, 2, 7, 4); c.closePath(); c.moveTo(2, 4); c.arc(0, 4, 2, 0, Math.PI); c.stroke(); },
+  home(c) { c.beginPath(); c.moveTo(-7, 5); c.lineTo(0, -7); c.lineTo(7, 5); c.lineTo(0, 2); c.closePath(); c.moveTo(0, -3); c.lineTo(0, 1); c.stroke(); },
+  layout(c) { c.beginPath(); c.rect(-7, -6, 8, 12); c.rect(3, -6, 4, 5); c.rect(3, 1, 4, 5); c.stroke(); },
+  sliders(c) { c.beginPath(); for (let i = 0; i < 3; i++) { const y = -5 + 5 * i, x = i === 1 ? 3 : -3; c.moveTo(-7, y); c.lineTo(7, y); c.moveTo(x, y - 1.8); c.lineTo(x, y + 1.8); } c.stroke(); },
+  moon(c) { c.beginPath(); c.arc(0, 0, 7, Math.PI * .30, Math.PI * 1.70); c.arc(3.2, 0, 5.4, Math.PI * 1.62, Math.PI * .38, true); c.closePath(); c.stroke(); },
+  speaker(c) { c.beginPath(); c.moveTo(-7, -2); c.lineTo(-4, -2); c.lineTo(0, -6); c.lineTo(0, 6); c.lineTo(-4, 2); c.lineTo(-7, 2); c.closePath(); c.moveTo(3, -3); c.quadraticCurveTo(5, 0, 3, 3); c.moveTo(5, -5.5); c.quadraticCurveTo(9, 0, 5, 5.5); c.stroke(); },
+};
+function buildBg() {
+  const off = document.createElement("canvas"); off.width = W * DPR; off.height = H * DPR;
+  const o = off.getContext("2d"); o.scale(DPR, DPR);
+  const iw = wall.naturalWidth, ih = wall.naturalHeight;
+  if (iw) { const s2 = Math.max(W / iw, H / ih), dw = iw * s2, dh = ih * s2; o.filter = "blur(6px)"; o.drawImage(wall, (W - dw) / 2 - 24, (H - dh) / 2 - 24, dw + 48, dh + 48); o.filter = "none"; }
+  else { const g = o.createRadialGradient(W * .32, H * .2, 40, W * .5, H * .5, W * .7); g.addColorStop(0, "#1b3442"); g.addColorStop(.55, "#0b1720"); g.addColorStop(1, "#060c11"); o.fillStyle = g; o.fillRect(0, 0, W, H); }
+  o.fillStyle = "rgba(3,8,14,.26)"; o.fillRect(0, 0, W, H);
+  const v = o.createRadialGradient(W * .5, H * .45, H * .25, W * .5, H * .5, W * .62);
+  v.addColorStop(0, "rgba(2,6,10,0)"); v.addColorStop(1, "rgba(2,6,10,.55)"); o.fillStyle = v; o.fillRect(0, 0, W, H);
+  const lb = o.createLinearGradient(0, H * .68, 0, H); lb.addColorStop(0, "rgba(2,6,10,0)"); lb.addColorStop(1, "rgba(2,6,10,.5)"); o.fillStyle = lb; o.fillRect(0, 0, W, H);
+  return off;
+}
+
+// ---- Dock (rail, faces and glyphs from panel-additions-preview.html) ----------------------
+function contour(c, p, inset) {
+  c.beginPath(); const n = p.length;
+  for (let i = 0; i < n; i++) {
+    const a = p[(i + n - 1) % n], b = p[i], d = p[(i + 1) % n];
+    const al = Math.hypot(b.x - a.x, b.y - a.y), bl = Math.hypot(d.x - b.x, d.y - b.y);
+    const u = {x: -(b.y - a.y) / al, y: (b.x - a.x) / al}, v = {x: -(d.y - b.y) / bl, y: (d.x - b.x) / bl};
+    const k = 1 + u.x * v.x + u.y * v.y, x = b.x + inset * (u.x + v.x) / k, y = b.y + inset * (u.y + v.y) / k;
+    i ? c.lineTo(x, y) : c.moveTo(x, y);
+  }
+  c.closePath();
+}
+const PT = a => a.map(([x, y]) => ({x, y}));
+function dockGeo(home = S.view === "home") {
+  const wing = n => 26 + n * 44 + (n - 1) * 8, L = home ? wing(1) : wing(4), R = home ? wing(3) : wing(2), bay = home ? 492 : 618, w = L + bay + R;
+  return {home, L, R, bay, w, X: Math.round((W - w) / 2)};
+}
+function railFace(c, w, left, trayW) {
+  const right = left + trayW, SEAM_IN = 3.6;
+  const p = PT([[13, 10], [left - 10, 10], [left, 0], [right, 0], [right + 10, 10], [w - 13, 10], [w, 23], [w, 49], [w - 13, 62], [13, 62], [0, 49], [0, 23]]);
+  c.save(); contour(c, p, .5); c.clip(); c.fillStyle = "#182832"; c.fillRect(0, 0, w, DOCK_H);
+  const floor = DOCK_H - SEAM_IN, join = SEAM_IN * (Math.SQRT2 - 1), top = SEAM_IN + 1, l = left - 10 + join, r = right + 10 - join;
+  const rec = PT([[l + 10, top], [r - 10, top], [r, top + 10], [r, floor - 9], [r - 9, floor], [l + 9, floor], [l, floor - 9], [l, top + 10]]);
+  c.save(); contour(c, rec, 0); c.clip(); c.fillStyle = "#0b161d"; c.fillRect(0, 0, w, DOCK_H);
+  const strength = [.22, .15, .12, .12, .13, .13, .16, .18];
+  for (let i = 0; i < rec.length; i++) {
+    const a = rec[i], b = rec[(i + 1) % rec.length], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy), fade = i === 0 ? 4 : 3.5;
+    const g = c.createLinearGradient(a.x, a.y, a.x - dy / len * fade, a.y + dx / len * fade);
+    g.addColorStop(0, `rgba(0,0,0,${strength[i]})`); g.addColorStop(.45, `rgba(0,0,0,${strength[i] * .34})`); g.addColorStop(1, "rgba(0,0,0,0)");
+    c.fillStyle = g; c.fillRect(0, 0, w, DOCK_H);
+  }
+  c.restore(); c.restore();
+  c.lineWidth = 1; contour(c, p, .5); c.strokeStyle = "#5c7c8c"; c.stroke(); contour(c, p, SEAM_IN); c.strokeStyle = "#314d5a"; c.stroke();
+}
+function face(c, x, y, glyph) {                                   // mechanical button, resting state
+  const w = 44, h = 36, p = PT([[5, 0], [w - 5, 0], [w, 5], [w, h - 5], [w - 5, h], [5, h], [0, h - 5], [0, 5]]);
+  c.save(); c.translate(x, y); contour(c, p, .6); c.save(); c.clip();
+  c.fillStyle = "#182933"; c.fillRect(0, 0, w, h); c.fillStyle = "rgba(8,19,28,.72)"; c.fillRect(0, h - 3, w, 3); c.fillStyle = "#3d5665"; c.fillRect(5, .92, w - 10, 1); c.restore();
+  contour(c, p, .6); c.strokeStyle = "#3c5968"; c.lineWidth = 1; c.stroke();
+  c.translate(w / 2, h / 2); c.strokeStyle = "#b2cad5"; c.lineWidth = 1.25; c.lineCap = "round"; c.lineJoin = "round"; glyph(c); c.restore();
+}
+
+// ==== Fleet Ops concept ======================================================================
+const W = 1280, H = 760, DOCK_H = 62, DY = H - DOCK_H, FRAME_B = DY - 16;
+const K = 1.5 * 1.3, NODE_SC = 1.3 * K, MOTHER_SC = NODE_SC * 1.5;
+const cv = $("cv"), ctx = cv.getContext("2d"); cv.width = W * DPR; cv.height = H * DPR;
+const S = {view: "home", node: "Platform", motion: true, play: true, simT: 0, last: now(), hover: null, hoverShip: null, hoverDrone: null,
+  sel: null, selT: 0, hl: null, cur: 0, dispatch: null, opsHome: true, opsNode: false, tell: null, fx: [], toastOff: {}};
+let HIT = true, bg = null, T = now();
+const hits = [];
+const anim = (t0, dur) => t0 == null || !S.motion ? 1 : clamp((T - t0) / dur, 0, 1);
+
+// ---- Fleet (sample) ----
+const MS = {id: "", name: "Mothership", mother: true, x: 250, y: 330, h: .2};
+const NODES = [
+  {id: "Platform", name: "02 Platform", key: 2, x: 590, y: 120, h: .5, desc: "cirius-go-platform · tenant CRM"},
+  {id: "POS", name: "03 POS", key: 3, x: 965, y: 150, h: .35, desc: "apps/pos worktree"},
+  {id: "Review", name: "04 Review", key: 4, x: 640, y: 480, h: .6, desc: "Pull requests"},
+  {id: "Docs", name: "05 Docs", key: 5, x: 960, y: 450, h: .45, desc: "Software knowledge"},
+];
+const SHIPS = [MS, ...NODES];
+for (const s of SHIPS) s.thrust = s.mother ? 0 : .55;
+const sc = s => s.mother ? MOTHER_SC : NODE_SC, reach = s => (s.mother ? SENTINEL : CUTTER).reach * sc(s);
+const shipOf = id => id ? NODES.find(n => n.id === id) : MS;
+const nodeName = id => id ? shipOf(id).name : "Mothership";
+
+// ---- Agents (sample, not live) ----
+const T0 = now();
+const AG = [
+  {id: "codex-1", rt: "Codex", node: "Platform", state: "working", act: "go test ./services/tenant-crm-service/…", task: "Fix order list filter", since: T0 - 720,
+    lines: ["$ codex \"Fix order list filter\"", "• read internal/app/query/sales_work.go", "• edit repo/sales_work.go", "• go test ./services/tenant-crm-service/…"]},
+  {id: "claude-2", rt: "Claude Code", node: "Platform", state: "waiting_approval", act: "Wants to run a command", task: "Check POS checkout layout", since: T0 - 40,
+    req: {kind: "approval", cmd: "node launch firefox → 03 POS", why: "03 POS is not its Node, so it waits for you (AG-3)."},
+    lines: ["$ claude", "> Check POS checkout layout", "● Reading apps/pos/src/Checkout.tsx", "! approval needed: node launch firefox → 03 POS"]},
+  {id: "claude-3", rt: "Claude Code", node: "POS", state: "waiting_input", act: "Asked a question", task: "Cash rounding rule", since: T0 - 95,
+    req: {kind: "input", q: "Round cash per tenant or per branch?", choices: ["Per tenant", "Per branch"]}, lines: []},
+  {id: "codex-4", rt: "Codex", node: "Review", state: "completed", act: "PR #491 reviewed · 3 comments", task: "Review POS layout PR", since: T0 - 180, lines: []},
+  {id: "claude-5", rt: "Claude Code", node: "Docs", state: "failed", act: "task check: 2 broken links", task: "Update sell-and-track flow", since: T0 - 60, lines: []},
+  {id: "codex-6", rt: "Codex", node: "", state: "idle", act: "Waiting for a task", task: "", since: T0 - 300, lines: []},
+];
+let NEXT = 7;
+const ST = {
+  connected:        {w: "LINK", label: "Connected", col: CYAN, mark: "hollow"},
+  idle:             {w: "IDLE", label: "Idle", col: IDLE, dim: 1, mark: "line"},
+  working:          {w: "RUN", label: "Working", col: CYAN, mark: "block"},
+  waiting_input:    {w: "ASK", label: "Needs input", col: AMBER, attn: 1, mark: "?"},
+  waiting_approval: {w: "APPROVE", label: "Needs approval", col: AMBER, attn: 1, mark: "!"},
+  completed:        {w: "DONE", label: "Completed", col: SELECTED, mark: "check"},
+  failed:           {w: "FAIL", label: "Failed", col: AMBER, mark: "x"},
+};
+const ag = id => AG.find(a => a.id === id);
+const crew = node => AG.filter(a => a.node === node);
+const needs = () => AG.filter(a => a.req).sort((a, b) => a.reqT - b.reqT);
+for (const a of AG) { if (a.req) a.reqT = a.since; a.opened = []; }
+const elapsed = t => { const s = Math.max(0, Math.round(now() - t)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`; };
+
+// ---- Drone formation: slots behind the stern, in the ship's frame (bow is −y) ----
+const SLOTS = [[-.85, 1.1], [.85, 1.1], [0, 1.75], [-1.6, 1.55], [1.6, 1.55], [0, 2.45]];
+function slot(ship, i) {
+  const r = reach(ship), [lx, ly] = SLOTS[i % SLOTS.length], k = 1 + Math.floor(i / SLOTS.length) * .5;
+  const ch = Math.cos(ship.h), sh = Math.sin(ship.h), x = lx * r * k, y = ly * r * k;
+  return {x: ship.x + x * ch - y * sh, y: ship.y + x * sh + y * ch};
+}
+for (const s of SHIPS) crew(s.id).forEach((a, i) => { const p = slot(s, i); a.x = p.x; a.y = p.y; });
+
+// ---- Effects: every one plays once and settles ----
+const fx = (o) => { if (S.motion) S.fx.push({...o, t0: now()}); };
+function ring(x, y, col, r0 = 6, r1 = 22, dur = .6) { fx({k: "ring", x, y, col, r0, r1, dur}); }
+function packet(a, ship) { fx({k: "packet", a, ship, dur: .9}); }
+function comms(from, to) { fx({k: "comms", from, to, dur: .9}); }
+function drawFx(c) {
+  S.fx = S.fx.filter(e => now() - e.t0 < e.dur);
+  for (const e of S.fx) {
+    const p = (now() - e.t0) / e.dur;
+    if (e.k === "ring") { c.beginPath(); c.arc(e.x, e.y, e.r0 + (e.r1 - e.r0) * ease3(p), 0, TAU); c.strokeStyle = rgb(e.col, .85 * (1 - p)); c.lineWidth = 1.3; c.stroke(); }
+    if (e.k === "packet") {                                       // agent → its ship: the command packet, then the closing ring
+      const x0 = e.a.x, y0 = e.a.y, x1 = e.ship.x, y1 = e.ship.y;
+      if (p < .65) { const q = ease3(p / .65); for (let i = 8; i >= 0; i--) { const t = Math.max(0, q - i * .03); c.beginPath(); c.arc(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 2.4 - i * .2, 0, TAU); c.fillStyle = rgb(READ, (1 - i / 9) * .9); c.fill(); } }
+      else { const q = (p - .65) / .35; c.beginPath(); c.arc(x1, y1, reach(e.ship) * .5 + q * 16, 0, TAU); c.strokeStyle = rgb(READ, .8 * (1 - q)); c.lineWidth = 1.2; c.stroke(); }
+    }
+    if (e.k === "comms") {                                        // three short arcs from Mothership toward a ship
+      const a = Math.atan2(e.to.y - e.from.y, e.to.x - e.from.x), r0 = reach(e.from) + 4;
+      for (let i = 0; i < 3; i++) { const r = r0 + 18 * ease3(p) + i * 6; c.beginPath(); c.arc(e.from.x, e.from.y, r, a - .22, a + .22); c.strokeStyle = rgb(CYAN, (1 - p) * (.9 - i * .25)); c.lineWidth = 1.4; c.stroke(); }
+    }
+  }
+}
+
+// ---- Drones and the crew compartment ----
+const DART = [[0, -8], [5.6, 6], [0, 3], [-5.6, 6]];
+function updateDrones() {
+  for (const s of SHIPS) crew(s.id).forEach((a, i) => {
+    const p = slot(s, i);
+    if (a.fly) {
+      const q = anim(a.fly.t0, 1.5);
+      if (q >= 1) { a.fly = null; a.x = p.x; a.y = p.y; ring(a.x, a.y, CYAN); return; }
+      const e = q < .5 ? 4 * q * q * q : 1 - Math.pow(-2 * q + 2, 3) / 2, f = a.fly.from;
+      const cx = (f.x + p.x) / 2 + (p.y - f.y) * .25, cy = (f.y + p.y) / 2 - (p.x - f.x) * .25;
+      const nx = (1 - e) ** 2 * f.x + 2 * (1 - e) * e * cx + e * e * p.x, ny = (1 - e) ** 2 * f.y + 2 * (1 - e) * e * cy + e * e * p.y;
+      a.head = Math.atan2(ny - a.y, nx - a.x) + Math.PI / 2; a.x = nx; a.y = ny;
+    } else if (!S.motion) { a.x = p.x; a.y = p.y; a.head = null; }
+    else { a.x += (p.x - a.x) * .1; a.y += (p.y - a.y) * .1; if (Math.hypot(p.x - a.x, p.y - a.y) < .3) a.head = null; }
+  });
+}
+function drawDrone(c, a) {
+  const st = ST[a.state], s = shipOf(a.node), h = a.head ?? s.h, hot = hlId() === a.id || S.hoverDrone === a;
+  c.save(); c.translate(a.x, a.y); c.rotate(h); c.scale(1.15, 1.15);
+  if (S.motion && (a.state === "working" || a.fly)) {             // thrust: the only ambient motion, steady
+    const g = c.createLinearGradient(0, 3, 0, 14); g.addColorStop(0, rgb([.7, .96, .98], .8)); g.addColorStop(1, rgb(CYAN, 0));
+    c.beginPath(); c.moveTo(-1.8, 3.6); c.lineTo(1.8, 3.6); c.lineTo(0, a.fly ? 16 : 12); c.closePath(); c.fillStyle = g; c.fill();
+  }
+  poly(c, DART); c.fillStyle = rgb(BASE); c.fill();
+  poly(c, [[0, -5], [2.6, 2.2], [0, 1], [-2.6, 2.2]]); c.fillStyle = rgb(st.dim ? P1 : P2); c.fill();
+  poly(c, DART); c.strokeStyle = rgb(hot ? SELECTED : st.col, st.dim && !hot ? .55 : 1); c.lineWidth = 1.1 / 1.15; c.lineJoin = "miter"; c.stroke();
+  c.restore();
+  if (hot) { c.beginPath(); c.arc(a.x, a.y, 13, 0, TAU); c.setLineDash([3, 3]); c.strokeStyle = rgb(SELECTED, .9); c.lineWidth = 1; c.stroke(); c.setLineDash([]); }
+  if (HIT && !a.fly) hits.push({x: a.x - 11, y: a.y - 11, w: 22, h: 22, id: "drone:" + a.id, drone: a, fn: () => focusAgent(a.id, true)});
+}
+function droneLabel(c, a) {                                       // hover or board highlight: the agent's line in a glass tag
+  if (a.fly) return;
+  const st = ST[a.state];
+  tag(c, a.x + 16, a.y + (st.attn ? 20 : 0), `${a.id} · ${st.w} · ${a.act}`.slice(0, 64), {font: f(12, 600), edge: st.attn ? rgb(AMBER, .9) : rgb(SELECTED, .8)});
+}
+function crewSeg(c, list) {                                      // one neutral count; attention stays in the approved `!` compartment
+  if (!list.length) return null;
+  const n = String(list.length); c.font = f(12, 600); const w = 26 + c.measureText(n).width;
+  return {w, fill: "rgba(143,217,227,.09)", seam: "rgba(143,217,227,.35)", draw: (sx, _, y, h) => {
+    const cy = y + h / 2; c.save(); c.translate(sx + 10, cy); c.rotate(Math.PI / 2); c.scale(.6, .6); poly(c, DART); c.fillStyle = "#b8eef3"; c.fill(); c.restore();
+    txt(c, n, sx + 18, cy + .5, f(12, 600), "#dff6f9");
+  }};
+}
+function attnSeg(c) { return {w: 16, fill: rgb(AMBER, .22), seam: rgb(AMBER, .7), draw: (sx, _, y, h) => txt(c, "!", sx + 8, y + h / 2 + .5, f(13, 600), rgb(AMBER), "center")}; }
+
+// ---- Ships ----
+function drawShip(c, s) {
+  const sel = s === S.sel;
+  if (sel && !s.mother) {
+    const p = ease3(anim(S.selT, .3)), dx = s.x - MS.x, dy = s.y - MS.y, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+    const x0 = MS.x + ux * (reach(MS) + 7), y0 = MS.y + uy * (reach(MS) + 7), x1 = s.x - ux * (reach(s) + 9), y1 = s.y - uy * (reach(s) + 9);
+    c.setLineDash([7, 6]); c.beginPath(); c.moveTo(x0, y0); c.lineTo(x0 + (x1 - x0) * p, y0 + (y1 - y0) * p); c.strokeStyle = rgb(CYAN, .75); c.lineWidth = 1.3; c.stroke(); c.setLineDash([]);
+  }
+  const target = S.motion && !sel && !s.mother ? .55 : 0;
+  s.thrust = S.motion ? s.thrust + (target - s.thrust) * .12 : 0;
+  drawHull(c, s.mother ? SENTINEL : CUTTER, s.x, s.y, sc(s), s.h, s.mother ? CYAN : sel || s === S.hoverShip ? SELECTED : IDLE, s.thrust);
+  if (sel) {
+    const r = reach(s) + 6, n = 12, pitch = TAU / n, shown = n * ease3(anim(S.selT, .26));
+    c.beginPath(); for (let i = 0; i < Math.ceil(shown); i++) { const a = -Math.PI / 2 + i * pitch; c.moveTo(s.x + Math.cos(a) * r, s.y + Math.sin(a) * r); c.arc(s.x, s.y, r, a, a + .6 * pitch * Math.min(1, shown - i)); }
+    c.strokeStyle = rgb(SELECTED, .94); c.lineWidth = 1.15; c.stroke();
+  }
+}
+function shipTag(c, s) {
+  const list = crew(s.id), attn = list.some(a => ST[a.state].attn), hot = s === S.sel || s === S.hoverShip || list.some(a => a.id === hlId());
+  if (attn && !s.attnOn) { s.attnOn = true; s.attnT = now(); } else if (!attn) s.attnOn = false;
+  const segs = [crewSeg(c, list), attn ? attnSeg(c) : null].filter(Boolean);
+  return s.tagBox = tag(c, s.x + reach(s) + 9, s.y, s.name, {segs, glow: s === S.hoverShip ? .5 : 0,
+    edge: attn ? rgb(AMBER, .9) : hot ? rgb(SELECTED, .85) : rgb(CYAN, .35), bar: s.id === S.node && !s.mother ? "#eaffff" : null,
+    sweep: attn && S.motion ? anim(s.attnT, .7) : null});
+}
+const wall = new Image();
+function buildBgOps() { return buildBg(); }
+function renderHome(c) {
+  if (!bg) bg = buildBgOps(); c.drawImage(bg, 0, 0, W, H);
+  c.lineWidth = 1; c.strokeStyle = "rgba(111,145,172,.62)"; chamferPath(c, 6.5, 6.5, W - 13, FRAME_B - 7, 14); c.stroke();
+  c.strokeStyle = "rgba(111,145,172,.35)"; chamferPath(c, 11.5, 11.5, W - 23, FRAME_B - 17, insetCut(14, 5)); c.stroke();
+  updateDrones();
+  for (const s of SHIPS) drawShip(c, s);
+  for (const a of AG) drawDrone(c, a);
+  drawFx(c);
+  const boxes = SHIPS.map(s => [s, shipTag(c, s)]);
+  for (const [s, b] of boxes) {
+    const r = reach(s), fn = () => selectShip(s);
+    hits.push({x: s.x - r, y: s.y - r, w: 2 * r, h: 2 * r, id: "ship:" + s.id, ship: s, fn}, {x: b.x, y: b.y, w: b.w, h: b.h, id: "ship:" + s.id, ship: s, fn});
+  }
+  const lab = AG.find(a => a.id === hlId()) || S.hoverDrone; if (lab) droneLabel(c, lab);
+  drawDock(c, true);
+}
+
+// ---- Dock ----
+function telemetry(c, x0, tw) {
+  const lab = "#aac1ce", val = "#dae8ef", sig = "#79b6c2", sep = x => { c.fillStyle = "#2b4150"; c.fillRect(x, 15, 1, 32); };
+  let x = x0 + 12;
+  c.strokeStyle = "#3b5a68"; c.lineWidth = 2; c.beginPath(); c.arc(x + 12, 31, 10, 0, TAU); c.stroke(); c.fillStyle = "rgba(120,230,170,.9)"; c.beginPath(); c.arc(x + 12, 31, 3.5, 0, TAU); c.fill();
+  x += 34; sep(x); x += 11;
+  txt(c, "CPU", x, 18, f(9, 600), lab); txt(c, "41%", x + 96, 18, f(9), val, "right");
+  [32, 50, 28, 64, 38, 71, 29, 47].forEach((v, i) => { c.fillStyle = "#29414c"; c.fillRect(x + i * 12.3, 29, 10, 16); c.fillStyle = sig; c.fillRect(x + i * 12.3, 45 - 16 * v / 100, 10, 16 * v / 100); });
+  x += 106; sep(x); x += 11;
+  txt(c, "RAM", x, 18, f(9, 600), lab); txt(c, "11.2 / 16 GiB", x, 31, f(10, 600), val); c.fillStyle = "#29414c"; c.fillRect(x, 41, 96, 4); c.fillStyle = sig; c.fillRect(x, 41, 67, 4);
+  x += 106; sep(x); x += 11;
+  txt(c, "NET", x, 18, f(9, 600), lab); txt(c, "↓4.2  ↑0.6 Mb/s", x, 36, f(9), val);
+  x += 96; sep(x);
+  const mid = (x + x0 + tw) / 2; txt(c, "14:32", mid, 25, f(14, 600), val, "center"); txt(c, "30/11", mid, 42, f(9), lab, "center");
+}
+function drawDock(c, home) {
+  const g = dockGeo(home); c.save(); c.translate(g.X, DY); railFace(c, g.w, g.L, g.bay);
+  if (home) {
+    telemetry(c, g.L + 7, g.bay - 14); face(c, 13, 18, G.reload);
+    [G.bell, G.lock, G.systems].forEach((gl, i) => face(c, g.w - 57 - i * 52, 18, gl));
+  } else {
+    [G.home, G.layout, G.sliders, G.moon].forEach((gl, i) => face(c, 13 + i * 52, 18, gl));
+    [G.bell, G.speaker].forEach((gl, i) => face(c, g.w - 57 - i * 52, 18, gl));
+    const wins = nodeWindows();
+    wins.forEach((wn, i) => {
+      const x = g.L + 16 + i * 78, y = 12, w = 72, h = 41;
+      c.fillStyle = wn.col; c.fillRect(x, y, w, h); c.fillStyle = "rgba(255,255,255,.09)"; c.fillRect(x, y, w, 6);
+      c.fillStyle = "rgba(255,255,255,.07)"; for (let k = 0; k < 3; k++) c.fillRect(x + 6, y + 12 + k * 7, w * (.35 + .15 * ((k + i) % 3)), 3);
+      if (wn.focus) { lCorners(c, x, y, w, h, 6, "#77dce8"); c.fillStyle = "#77dce8"; c.fillRect(x + w / 2 - 8, y + h + 2, 16, 1.5); }
+    });
+  }
+  c.restore();
+}
+
+// ---- Inside a Node ----
+const APPCOL = {zed: "#2c3c52", term: "#24414f", firefox: "#4a3328", files: "#284034"};
+function nodeWindows() {
+  const out = [{title: "Zed — " + shipOf(S.node).desc, col: APPCOL.zed, person: true}];
+  for (const a of crew(S.node)) {
+    out.push({title: `Ghostty — ${a.rt.toLowerCase()} · ${a.task || "no task"}`, col: APPCOL.term, host: a});
+    for (const o of a.opened) out.push({title: o.title, col: APPCOL[o.app] || APPCOL.files, by: a, seenT: o.seenT, t0: o.t0, app: o.app});
+  }
+  const fi = S.winFocus ?? 0; out.forEach((w, i) => w.focus = i === clamp(fi, 0, out.length - 1));
+  return out;
+}
+function crewChip(c, xr, y, a) {                                  // right-aligned chip on the host window header
+  const st = ST[a.state], ink = st.attn || a.state === "failed" ? rgb(AMBER) : rgb(st.col);
+  const label = `${a.id} · ${st.w}`; c.font = f(11, 600); const w = c.measureText(label).width + 30, x = xr - w;
+  chamferPath(c, x + .5, y + .5, w - 1, 19, 4); c.fillStyle = st.attn ? "rgba(247,176,87,.16)" : "rgba(143,217,227,.1)"; c.fill();
+  c.strokeStyle = st.attn ? rgb(AMBER, .8) : "rgba(143,217,227,.45)"; c.lineWidth = 1; c.stroke();
+  c.save(); c.translate(x + 11, y + 10); c.scale(.6, .6); poly(c, DART); c.strokeStyle = ink; c.lineWidth = 1.8; c.stroke(); c.restore();
+  txt(c, label, x + 21, y + 10.5, f(11, 600), st.attn ? "#ffe3bf" : "#dff6f9");
+  return x;
+}
+function renderNode(c) {
+  if (!bg) bg = buildBgOps(); c.drawImage(bg, 0, 0, W, H); c.fillStyle = "rgba(4,9,13,.55)"; c.fillRect(0, 0, W, H);
+  const wins = nodeWindows(), gap = 10, top = 10, bot = DY - 10, total = W - 20 - gap * (wins.length - 1);
+  const weights = wins.map(w => w.person ? 1.6 : 1), sum = weights.reduce((a, b) => a + b, 0);
+  let x = 10;
+  wins.forEach((wn, i) => {
+    const w = Math.round(total * weights[i] / sum), hh = bot - top;
+    c.fillStyle = "rgba(10,18,24,.86)"; c.fillRect(x, top, w, hh);
+    cornerMarks(c, x + .5, top + .5, w - 1, hh - 1, wn.focus ? 16 : 10, 5, wn.focus ? "#8fe3ee" : "rgba(111,145,172,.7)", wn.focus ? 1.6 : 1.1);
+    c.fillStyle = "#0e1a22"; c.fillRect(x + 6, top + 6, w - 12, 26);
+    let tr = x + w - 14;
+    if (wn.host) tr = crewChip(c, tr, top + 9.5, wn.host) - 8;
+    txt(c, fit(c, wn.title, tr - x - 22, f(11)), x + 14, top + 19.5, f(11), wn.focus ? "#cfe2ea" : "#8fa6b2");
+    const body = top + 52;
+    if (wn.person) ["func (r *SalesWorkRepo) ListOrders(ctx context.Context, f OrderFilter) ([]Order, error) {", "    q := r.base().Where(\"tenant_id = ?\", f.TenantID)", "    if f.CustomerID != \"\" {", "        q = q.Where(\"customer_id = ?\", f.CustomerID)", "    }", "    // sample editor content"]
+      .forEach((l, k) => txt(c, fit(c, l, w - 30, F_MONO), x + 16, body + k * 20, F_MONO, "#62798a"));
+    else if (wn.host) {
+      const a = wn.host, lines = a.lines.length ? a.lines : [`$ ${a.rt.toLowerCase()}`, `> ${a.task || "waiting"}`, `• ${a.act}`];
+      lines.slice(-12).forEach((l, k, arr) => txt(c, fit(c, l, w - 30, F_MONO), x + 16, body + k * 20, F_MONO, k === arr.length - 1 ? (ST[a.state].attn ? rgb(AMBER) : "#dff6f9") : "#62798a"));
+    } else {
+      c.fillStyle = "rgba(255,255,255,.05)"; c.fillRect(x + 16, body - 8, w - 32, 22);
+      txt(c, wn.app === "firefox" ? "localhost:5173/pos/checkout" : "~/", x + 24, body + 3, f(11), "#8fa6b2");
+      for (let k = 0; k < 6; k++) { c.fillStyle = "rgba(255,255,255,.05)"; c.fillRect(x + 16, body + 30 + k * 28, (w - 32) * (.4 + .1 * (k % 4)), 12); }
+    }
+    hits.push({x, y: top, w, h: hh, id: "win" + i, fn: () => { S.winFocus = i; if (wn.by) { const o = wn.by.opened.find(o => o.title === wn.title); if (o) o.seenT = now(); } }});
+    x += w + gap;
+  });
+  drawDock(c, false);
+}
+
+// ---- Render loop ----
+function render() {
+  T = now(); hits.length = 0;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+  if (S.view === "home") renderHome(ctx); else renderNode(ctx);
+}
+function loop() {
+  const t = now(), dt = t - S.last; S.last = t;
+  if (S.play) { S.simT += dt; runScript(); }
+  render(); tickBoard(); requestAnimationFrame(loop);
+}
+
+// ---- Simulation: scripted agent events (sample, not live) ----
+const say = msg => { $("caption").textContent = msg; };
+function setState(a, state, act, line) {
+  const prev = a.state; a.state = state; if (act) a.act = act; if (line) a.lines.push(line);
+  if (state === "completed") ring(a.x, a.y, SELECTED, 6, 26, .7);
+  if (state === "failed") ring(a.x, a.y, AMBER, 6, 26, .7);
+  if (ST[state].attn && !ST[prev].attn) { a.reqT = now(); S.toastOff[a.id] = false; }
+  boardDirty = true;
+}
+function request(a, req) { a.req = req; setState(a, req.kind === "approval" ? "waiting_approval" : "waiting_input", req.kind === "approval" ? "Wants to run a command" : "Asked a question", (req.kind === "approval" ? "! approval needed: " + req.cmd : "? " + req.q)); }
+function openWindow(a, app, title) {
+  const o = {app, title, t0: now(), seenT: null}; a.opened.push(o);
+  packet(a, shipOf(a.node)); a.act = `Opened ${title.split(" —")[0]} in ${nodeName(a.node)}`; a.lines.push(`• node launch ${app}`); boardDirty = true;
+}
+const SCRIPT = [
+  {at: 3, say: "codex-1 launches Firefox into its own Node: allowed at once (node access, AG policy). Packet from the drone, closing ring at the ship. Your view does not change.",
+    run() { openWindow(ag("codex-1"), "firefox", "Firefox — localhost:5173/pos/checkout"); }},
+  {at: 8, say: "codex-1 reports completed. One cyan ring at its drone; nothing asks for you, so no card.",
+    run() { setState(ag("codex-1"), "completed", "Tests pass · 3 files changed", "✓ tests pass · 3 files changed"); }},
+  {at: 13, say: "codex-6 (no Node, on Mothership) asks to attach to 05 Docs. Not its Node, so its approval unfolds under Mothership's tag.",
+    run() { request(ag("codex-6"), {kind: "approval", cmd: "agents attach codex-6 → 05 Docs", why: "Help fix the broken links claude-5 found."}); }},
+  {at: 19, say: "claude-5 is told by its runtime to retry and reports working again.",
+    run() { setState(ag("claude-5"), "working", "Fixing 2 broken links", "• edit flows/sell-and-track-customer-items.md"); }},
+];
+function runScript() {
+  for (const e of SCRIPT) if (!e.done && S.simT >= e.at) { e.done = true; e.run(); say(`Event · ${e.say}`); }
+}
+
+// ---- Actions (what the person does) ----
+function settle(a, how, extra) {
+  const r = a.req; if (!r) return;
+  a.req = null;
+  if (how === "approve") {
+    if (r.cmd.startsWith("agents attach")) { const from = {x: a.x, y: a.y}; a.node = "Docs"; a.fly = {t0: now(), from}; setState(a, "working", "Attached to 05 Docs", "✓ attached to 05 Docs"); comms(MS, shipOf("Docs")); }
+    else if (r.cmd.startsWith("node launch")) { setState(a, "working", "Firefox opened in 03 POS", "✓ approved: " + r.cmd); packet(a, shipOf("POS")); }
+    else setState(a, "working", "Approved: " + r.cmd);
+    say(`Approved: ${a.id} · ${r.cmd}. desktopd runs the stored command (AG-6); the agent learns the result with the decision.`);
+  } else if (how === "deny") { setState(a, "working", "Denied: " + r.cmd, "× denied: " + r.cmd); say(`Denied: ${a.id} is told; nothing changes.`); }
+  else { setState(a, "working", `Answer: ${extra}`, `> ${extra}`); say(`Answered ${a.id}: “${extra}”. Delivered with its next call or wait.`); }
+  S.cur = 0; S.answer = null; boardDirty = true;
+}
+function focusAgent(id, scroll) {
+  S.hl = S.hl === id && !scroll ? null : id; boardDirty = true;
+  const a = ag(id); if (a && scroll) { requestAnimationFrame(() => $("bubbles").querySelector(`[data-row="${id}"], [data-card="${id}"]`)?.scrollIntoView({block: "nearest"})); say(`${a.id} · ${a.rt} · ${nodeName(a.node)} · ${ST[a.state].label} · ${a.act}`); }
+}
+function selectShip(s) {
+  if (s.mother) { S.sel = null; openDispatch(); say("Mothership: dispatches launch from here. Pick a Node, a runtime and a task."); return; }
+  if (S.sel === s) S.sel = null; else { S.sel = s; S.selT = now(); }
+  boardDirty = true;
+}
+function openDispatch() { if (S.view !== "home") return; S.dispatch = {node: S.sel ? S.sel.id : "POS", rt: "Claude Code", task: "", focus: true}; boardDirty = true; }
+function connect(node, agentId) {
+  S.node = node; S.view = "node"; S.winFocus = 0; bg = null;
+  if (agentId) { const wins = nodeWindows(), i = wins.findIndex(w => w.host && w.host.id === agentId); if (i >= 0) S.winFocus = i; }
+  say(`Connected to ${nodeName(node)}${agentId ? `, focused ${agentId}'s terminal` : ""}.`); syncControls(); boardDirty = true;
+}
+function dispatch(node, rt, task) {
+  const id = `${rt === "Codex" ? "codex" : "claude"}-${NEXT++}`;
+  const a = {id, rt, node, state: "connected", act: "Bridge attached", task, since: now(), lines: [`$ ${rt === "Codex" ? "codex" : "claude"} "${task}"`, "bridge: attached to Mothership as " + id], opened: [], x: MS.x, y: MS.y};
+  a.fly = {t0: now(), from: {x: MS.x, y: MS.y}}; AG.push(a); comms(MS, shipOf(node));
+  setTimeout(() => setState(a, "working", "Reading the repository", "• read AGENTS.md"), 2200);
+  S.dispatch = null; boardDirty = true;
+  say(`Dispatched ${id} to ${nodeName(node)}: Mothership launches a terminal running ${rt} with the task into that Node. Its bridge connects and AG-2 places it from the terminal window.`);
+}
+
+// ---- Fleet Ops board (DOM) ----
+let boardDirty = true, lastTick = 0;
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
+function markSvg(a) {
+  const st = ST[a.state], col = rgb(st.attn || a.state === "failed" ? AMBER : st.col, st.dim ? .7 : 1);
+  const m = st.mark, p = {line: `<rect x="4" y="10" width="7" height="1.6" fill="${col}"/>`, block: `<rect x="5" y="2.5" width="5" height="10" fill="${col}"/>`,
+    hollow: `<rect x="4.5" y="4.5" width="6" height="6" fill="none" stroke="${col}" stroke-width="1.3"/>`,
+    check: `<path d="M3 8 L6 11 L12 4" fill="none" stroke="${col}" stroke-width="1.7"/>`, x: `<path d="M4 4 L11 11 M11 4 L4 11" stroke="${col}" stroke-width="1.7"/>`}[m]
+    || `<text x="7.5" y="12" text-anchor="middle" font-size="13" font-weight="600" fill="${col}" font-family="Chakra Petch">${m}</text>`;
+  return `<svg class="mk" viewBox="0 0 15 15" aria-hidden="true">${p}</svg>`;
+}
+function rowHtml(a) {
+  const st = ST[a.state], cls = st.attn ? "waiting" : a.state;
+  const btns = [`<button class="ob ghost" data-go="${a.id}">Go</button>`];
+  if (a.state === "working") btns.push(`<button class="ob ghost" data-stop="${a.id}">Stop</button>`);
+  btns.push(`<button class="ob ghost" data-tell="${a.id}">Tell…</button>`);
+  if (a.state === "completed" || a.state === "failed") btns.push(`<button class="ob ghost" data-clear="${a.id}">Clear</button>`);
+  const tell = S.tell === a.id ? `<input data-tellin="${a.id}" placeholder="Guidance for ${a.id}" aria-label="Message to ${a.id}"><button class="ob" data-send="${a.id}">Send</button>` : "";
+  return `<div class="row ${cls}${S.hl === a.id ? " hl" : ""}${S.tell === a.id ? " open" : ""}" data-row="${a.id}">${markSvg(a)}<span class="id">${a.id}</span><span class="act">${esc(a.act)}</span><span class="t" data-since="${a.since}">${elapsed(a.since)}</span>
+<div class="more">${btns.join("")}${tell}</div></div>`;
+}
+function cardHtml(a, i) {
+  const r = a.req, head = `<div class="who"><span>${a.id} · ${nodeName(a.node)}</span><span data-since="${a.reqT}">${elapsed(a.reqT)}</span></div>`;
+  if (r.kind === "approval") return `<div class="card${i === S.cur ? " cur" : ""}" data-card="${a.id}">${head}<div class="cmd">${esc(r.cmd)}</div>
+    <div class="acts"><button class="ob amber" data-approve="${a.id}">Approve</button><button class="ob" data-deny="${a.id}">Deny</button></div></div>`;
+  const typing = S.answer === a.id;
+  return `<div class="card${i === S.cur ? " cur" : ""}" data-card="${a.id}">${head}<div class="q">${esc(r.q)}</div>
+    <div class="acts">${typing ? `<input data-ansin="${a.id}" placeholder="Answer ${a.id}" aria-label="Answer to ${a.id}"><button class="ob" data-anstxt="${a.id}">Send</button>`
+      : r.choices.map(ch => `<button class="ob amber" data-answer="${a.id}" data-v="${esc(ch)}">${esc(ch)}</button>`).join("") + `<button class="ob ghost" data-typeans="${a.id}">Other…</button>`}</div></div>`;
+}
+function dispatchHtml() {
+  const d = S.dispatch;
+  return `<div class="dispatch"><label>Node<select data-d="node">${NODES.map(n => `<option value="${n.id}"${n.id === d.node ? " selected" : ""}>${n.name}</option>`).join("")}</select></label>
+    <label>Runtime<select data-d="rt">${["Claude Code", "Codex"].map(r => `<option${r === d.rt ? " selected" : ""}>${r}</option>`).join("")}</select></label>
+    <label>Task<input data-d="task" value="${esc(d.task)}" placeholder="What should it do?"></label>
+    <div class="acts"><button class="ob pri" data-launch="1">Launch</button><button class="ob ghost" data-dclose="1">Cancel</button></div></div>`;
+}
+function bubbleHtml(s) {                                          // the request rides under its own ship's tag
+  if (S.dispatch && s.mother) return {cur: true, html: `<div class="req"><div class="who"><span class="cy">Dispatch</span></div></div>` + dispatchHtml()};
+  const q = needs(), list = q.filter(a => a.node === s.id); if (!list.length) return null;
+  const focused = q[clamp(S.cur, 0, q.length - 1)], a = list.includes(focused) ? focused : list[0], i = list.indexOf(a), r = a.req, typing = S.answer === a.id;
+  const nav = list.length > 1 ? `<span class="nav"><button class="ob ghost" data-prev="${s.id}" aria-label="Previous request">‹</button>${i + 1}/${list.length}<button class="ob ghost" data-next="${s.id}" aria-label="Next request">›</button></span>` : "";
+  const acts = r.kind === "approval" ? `<button class="ob pri" data-approve="${a.id}">Approve</button><button class="ob" data-deny="${a.id}">Deny</button>`
+    : typing ? `<input data-ansin="${a.id}" placeholder="Answer ${a.id}" aria-label="Answer to ${a.id}"><button class="ob pri" data-anstxt="${a.id}">Send</button>`
+    : r.choices.map(ch => `<button class="ob" data-answer="${a.id}" data-v="${esc(ch)}">${esc(ch)}</button>`).join("") + `<button class="ob ghost" data-typeans="${a.id}">Other…</button>`;
+  return {cur: a === focused, html: `<div class="req" data-card="${a.id}"><div class="who"><span>${a.id}</span><span data-since="${a.reqT}">${elapsed(a.reqT)}</span>${nav}</div>
+    <div class="${r.kind === "approval" ? "cmd" : "q"}">${esc(r.kind === "approval" ? r.cmd : r.q)}</div><div class="acts">${acts}</div></div>`};
+}
+function frameSvg(w, hgt, col) {                                  // separated 45° corner marks
+  const c = 8, L = 18, p = (x, y, sx, sy) => `M${x + sx * L} ${y} L${x + sx * c} ${y} L${x} ${y + sy * c} L${x} ${y + sy * L}`;
+  return `<path d="${p(.5, .5, 1, 1)} ${p(w - .5, .5, -1, 1)} ${p(.5, hgt - .5, 1, -1)} ${p(w - .5, hgt - .5, -1, -1)}" fill="none" stroke="${col}" stroke-width="1.2"/>`;
+}
+const BUB = new Map();
+function tickBoard() {
+  const root = $("bubbles"), want = S.view === "home" ? SHIPS.filter(s => s.tagBox && (needs().some(a => a.node === s.id) || (S.dispatch && s.mother))) : [];
+  root.classList.toggle("still", !S.motion);
+  for (const [id, el] of BUB) if (!want.some(s => s.id === id)) { el.remove(); BUB.delete(id); }
+  const active = document.activeElement, keep = active && active.dataset && (active.dataset.ansin || active.dataset.d) ? {k: Object.keys(active.dataset)[0], v: active.value, d: active.dataset} : null;
+  for (const s of want) {
+    let el = BUB.get(s.id);
+    if (!el) { el = document.createElement("div"); el.className = "bub"; el.innerHTML = '<div class="pane"></div><svg aria-hidden="true"></svg>'; root.appendChild(el); BUB.set(s.id, el); el.dirty = true; }
+    if (boardDirty || el.dirty) { const b = bubbleHtml(s); el.querySelector(".pane").innerHTML = b.html; el.classList.toggle("cur", b.cur); el.dirty = false; }
+    const b = s.tagBox, w = 264, x = Math.min(b.x, W - 24 - w);
+    el.style.left = x + "px"; el.style.top = (b.y + b.h + 6) + "px";
+    const hh = el.querySelector(".pane").offsetHeight, svg = el.querySelector("svg");
+    if (svg.dataset.h !== String(hh) + el.className) { svg.dataset.h = String(hh) + el.className; svg.setAttribute("width", w); svg.setAttribute("height", hh); svg.innerHTML = frameSvg(w, hh, el.classList.contains("cur") ? "rgba(143,217,227,.9)" : "rgba(111,145,172,.55)"); }
+  }
+  if (keep) { const el = root.querySelector(`[data-${keep.k.replace(/[A-Z]/g, m => "-" + m.toLowerCase())}="${keep.d[keep.k]}"]`); if (el && el !== document.activeElement) { el.value = keep.v; el.focus(); } }
+  if (S.dispatch && S.dispatch.focus) { const el = root.querySelector('[data-d="task"]'); if (el) { el.focus(); S.dispatch.focus = false; } }
+  boardDirty = false;
+  if (now() - lastTick > 1) { lastTick = now(); document.querySelectorAll("[data-since]").forEach(el => el.textContent = elapsed(+el.dataset.since)); }
+  // Toast: inside a Node, the oldest open request from any Node, unless dismissed
+  const t = $("toast"), q = needs().filter(a => !S.toastOff[a.id]), a = S.view === "node" && !S.opsNode ? q[0] : null;
+  if (!a) { t.classList.remove("on"); t.dataset.id = ""; return; }
+  if (t.dataset.id === a.id + a.state) return;
+  t.dataset.id = a.id + a.state; t.classList.add("on");
+  const r = a.req;
+  t.innerHTML = `<div class="who"><span>${nodeName(a.node)} · ${a.id}</span><span>14:32</span></div><div class="ti">${r.kind === "approval" ? "Needs approval" : "Needs input"}</div>
+    <div class="q">${esc(r.kind === "approval" ? r.cmd : r.q)}</div>
+    <div class="acts">${r.kind === "approval" ? `<button class="ob pri" data-approve="${a.id}">Approve</button><button class="ob" data-deny="${a.id}">Deny</button>` : r.choices.map(ch => `<button class="ob" data-answer="${a.id}" data-v="${esc(ch)}">${esc(ch)}</button>`).join("")}
+    <button class="ob ghost" data-toastx="${a.id}" style="margin-left:auto">Later</button></div>
+`;
+}
+function onBoardClick(e) {
+  if (e.target.closest && e.target.closest("input, select")) return;
+  const b = e.target.closest("button, h3.node, .row"); if (!b) return;
+  const d = b.dataset;
+  if (d.approve) settle(ag(d.approve), "approve");
+  else if (d.deny) settle(ag(d.deny), "deny");
+  else if (d.answer) settle(ag(d.answer), "answer", d.v);
+  else if (d.anstxt) { const v = $("bubbles").querySelector(`[data-ansin="${d.anstxt}"]`)?.value.trim(); if (v) settle(ag(d.anstxt), "answer", v); }
+  else if (d.go) { const a = ag(d.go); if (a.node) connect(a.node, a.id); else say(`${a.id} has no Node: Go focuses its terminal window wherever it is (agents ${a.id}).`); }
+  else if (d.stop) { const a = ag(d.stop); a.act = "Stop requested"; a.lines.push("! stop requested by you"); boardDirty = true; say(`Interrupt is a request to ${a.id}, not a signal; the record shows stop requested until it reports.`); }
+  else if (d.prev || d.next) { const q = needs(), list = q.filter(a => a.node === (d.prev || d.next)), cur = list.find(a => a === q[S.cur]) || list[0];
+    S.cur = q.indexOf(list[(list.indexOf(cur) + (d.next ? 1 : list.length - 1)) % list.length]); S.answer = null; boardDirty = true; }
+  else if (d.typeans) { S.answer = d.typeans; boardDirty = true; requestAnimationFrame(() => $("bubbles").querySelector(`[data-ansin="${d.typeans}"]`)?.focus()); }
+  else if (d.tell) { S.tell = S.tell === d.tell ? null : d.tell; boardDirty = true; }
+  else if (d.send) { const v = $("bubbles").querySelector(`[data-tellin="${d.send}"]`)?.value.trim(); if (v) { const a = ag(d.send); a.lines.push(`> ${v}`); say(`Told ${a.id}: “${v}”. Delivered with its next call or wait.`); } S.tell = null; boardDirty = true; }
+  else if (d.clear) { const a = ag(d.clear); setState(a, "idle", "Waiting for a task"); }
+  else if (d.connect) connect(d.connect);
+  else if (d.dispatch) { S.dispatch = S.dispatch ? null : {node: S.sel ? S.sel.id : "POS", rt: "Claude Code", task: "", focus: true}; boardDirty = true; }
+  else if (d.dclose) { S.dispatch = null; boardDirty = true; }
+  else if (d.launch) launch();
+  else if (d.toastx) { S.toastOff[d.toastx] = true; $("toast").dataset.id = ""; say("Later hides the toast; the request stays in Fleet Ops and the Notification Log."); }
+  else if (b.matches("h3.node") && d.node) { const s = shipOf(d.node); if (S.view === "home") selectShip(s); }
+  else if (d.row) focusAgent(d.row);
+}
+function launch() {
+  const ops = $("bubbles"), node = ops.querySelector('[data-d="node"]').value, rt = ops.querySelector('[data-d="rt"]').value, task = ops.querySelector('[data-d="task"]').value.trim() || "Explore the repository";
+  dispatch(node, rt, task);
+}
+$("bubbles").addEventListener("click", onBoardClick);
+$("toast").addEventListener("click", onBoardClick);
+$("bubbles").addEventListener("mouseover", e => { const r = e.target.closest(".row, .card"); const id = r ? (r.dataset.row || r.dataset.card) : null; if (id !== S.hoverRow) { S.hoverRow = id; S.hlHover = id; } });
+$("bubbles").addEventListener("mouseleave", () => { S.hoverRow = null; S.hlHover = null; });
+$("bubbles").addEventListener("input", e => { if (e.target.dataset.d && S.dispatch) S.dispatch[e.target.dataset.d] = e.target.value; });
+$("bubbles").addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.dataset.tellin) onBoardClick({target: $("bubbles").querySelector(`[data-send="${e.target.dataset.tellin}"]`)});
+  else if (e.key === "Enter" && e.target.dataset.ansin) onBoardClick({target: $("bubbles").querySelector(`[data-anstxt="${e.target.dataset.ansin}"]`)});
+  else if (e.key === "Enter" && e.target.dataset.d) launch();
+  else if (e.key === "Escape") { S.dispatch = null; S.tell = null; boardDirty = true; cv.focus(); }
+  e.stopPropagation();
+});
+function hlId() { return S.hlHover || S.hl; }
+
+// ---- Canvas pointer and keyboard ----
+function at(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
+function hitAt(x, y) { const inside = h => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h, d = hits.find(h => h.drone && inside(h)); if (d) return d; for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return h; } return null; }
+cv.addEventListener("pointermove", e => {
+  const [x, y] = at(e), h = hitAt(x, y);
+  S.hover = h ? h.id : null; S.hoverShip = h && h.ship || null; S.hoverDrone = h && h.drone || null; cv.style.cursor = h && h.fn ? "pointer" : "default";
+});
+cv.addEventListener("pointerleave", () => { S.hover = S.hoverShip = S.hoverDrone = null; });
+cv.addEventListener("click", e => { const [x, y] = at(e), h = hitAt(x, y); if (h && h.fn) h.fn(); else if (S.view === "home") { S.sel = null; S.hl = null; boardDirty = true; } });
+document.addEventListener("keydown", e => {
+  if (e.target.closest && e.target.closest("input, select, textarea")) return;
+  const q = needs(), k = e.key.toLowerCase();
+  if ((k === "j" || k === "k") && q.length) { S.cur = (S.cur + (k === "j" ? 1 : q.length - 1)) % q.length; S.answer = null; boardDirty = true; }
+  else if (k === "a" && q[S.cur] && q[S.cur].req.kind === "approval") settle(q[S.cur], "approve");
+  else if (k === "d" && q[S.cur] && q[S.cur].req.kind === "approval") settle(q[S.cur], "deny");
+  else if (k === "n") openDispatch();
+  else if (k === "escape") { S.sel = null; S.hl = null; S.dispatch = null; boardDirty = true; }
+  else if (S.view === "home" && /^[2-5]$/.test(k)) selectShip(NODES[+k - 2]);
+  else return;
+  e.preventDefault();
+});
+// Board hover highlights the drone (and its ship) on Home.
+
+// ---- Controls ----
+function seg(parent, label, items) {
+  const el = document.createElement("span"); el.className = "seg";
+  if (label) { const b = document.createElement("b"); b.textContent = label; el.appendChild(b); }
+  for (const [text, on, fn] of items) { const bt = document.createElement("button"); bt.textContent = text; if (on) bt.setAttribute("aria-pressed", String(!!on())); bt.addEventListener("click", () => { fn(); syncControls(); }); el.appendChild(bt); }
+  parent.appendChild(el);
+}
+function syncControls() {
+  const c = $("controls"); c.innerHTML = "";
+  seg(c, "View", [["Home", () => S.view === "home", () => { S.view = "home"; bg = null; boardDirty = true; }],
+    ...NODES.map(n => [`Inside ${n.name}`, () => S.view === "node" && S.node === n.id, () => connect(n.id)])]);
+  seg(c, "Simulation", [[S.play ? "Pause" : "Play", null, () => { S.play = !S.play; }], ["Restart", null, () => location.reload()]]);
+  seg(c, "Motion", [["On", () => S.motion, () => { S.motion = true; }], ["Off", () => !S.motion, () => { S.motion = false; S.fx = []; }]]);
+}
+
+// ---- Scale the 1280 × 760 stage into the page ----
+function fitStage() { const w = $("wrap").clientWidth; $("stage").style.transform = `scale(${w / W})`; }
+new ResizeObserver(fitStage).observe($("wrap"));
+wall.onload = () => { bg = null; };
+wall.src = "../../../apps/panel/assets/mothership-frost-ring.png";
+const m = /node=(\w+)/.exec(location.hash); if (m && shipOf(m[1])) connect(m[1]);
+syncControls(); fitStage(); requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

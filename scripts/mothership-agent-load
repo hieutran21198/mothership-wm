@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Headless agent load check: CPU time and memory of the WM, Panel and
+# desktopd while idle and while one agent reports status as fast as it can.
+# With a BASELINE candidate it also prints that build's idle numbers. The
+# session uses software rendering, so this measures the cost of the agent
+# path, not GPU frame pacing. It never uses the caller's session sockets.
+set -eu
+[ "$#" -ge 1 ] && [ -n "$1" ] || { echo 'Usage: mothership-agent-load CANDIDATE_DIR [BASELINE_CANDIDATE_DIR]' >&2; exit 2; }
+window_s="${MOTHERSHIP_LOAD_SECONDS:-8}"
+tick="$(getconf CLK_TCK)"
+test_root=
+pid=
+cleanup() {
+  { exec 7>&-; exec 8<&-; } 2>/dev/null || true
+  if [ -n "$pid" ]; then
+    kill -TERM "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  [ -z "$test_root" ] || rm -rf -- "$test_root"
+}
+trap cleanup EXIT
+part() {
+  local d
+  for d in /proc/[0-9]*; do
+    [ "$(readlink "$d/exe" 2>/dev/null)" = "$1" ] || continue
+    [ "$(awk '{print $4}' "$d/stat" 2>/dev/null)" = "$pid" ] && { basename "$d"; return; }
+  done
+}
+cpu_ms() { awk -v t="$tick" '{ sub(/.*\) /, ""); printf "%d", ($12 + $13) * 1000 / t }' "/proc/$1/stat"; }
+rss_kb() { awk '/^VmRSS:/ { print $2 }' "/proc/$1/status"; }
+start() {
+  candidate="$(realpath -e -- "$1")"
+  [ -f "$candidate/.mothership-candidate" ] || { echo "Use a completed candidate: $1" >&2; exit 1; }
+  test_root="$(mktemp -d)"
+  mkdir -m 0700 "$test_root"/{home,run,config,state,data}
+  private=(env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u MOTHERSHIP_SESSION -u DBUS_SESSION_BUS_ADDRESS
+    HOME="$test_root/home" XDG_RUNTIME_DIR="$test_root/run"
+    XDG_CONFIG_HOME="$test_root/config" XDG_STATE_HOME="$test_root/state" XDG_DATA_HOME="$test_root/data"
+    WLR_RENDERER=pixman GSK_RENDERER=cairo GTK_A11Y=none MOTHERSHIP_NATIVE_TEST_HEADLESS=1)
+  "${private[@]}" "$candidate/mothership" --native >"$test_root/stdout" 2>"$test_root/stderr" &
+  pid=$!
+  socket=
+  for ((i=0; i<150; i++)); do
+    socket="$(sed -n 's/^MOTHERSHIP_WAYLAND=//p' "$test_root/stdout")"
+    if [[ "$socket" == "$test_root/run/"* ]] && [ -S "$socket" ]; then break; fi
+    sleep 0.1
+  done
+  [[ "$socket" == "$test_root/run/"* ]] && [ -S "$socket" ] || { cat "$test_root/stderr" >&2; echo 'no shell readiness' >&2; exit 1; }
+  session="$(dirname -- "$socket")"
+  wm="$(part "$candidate/mothership-wm")"
+  desktopd="$(part "$candidate/mothership-desktopd")"
+  panel="$(part "$candidate/mothership-command-center")"
+  sleep 4 # Let the Home intro and first samples settle.
+}
+stop() {
+  { exec 7>&-; exec 8<&-; } 2>/dev/null || true
+  kill -TERM "$pid"
+  wait "$pid" 2>/dev/null || true
+  pid=
+  rm -rf -- "$test_root"
+  test_root=
+}
+# measure LABEL COMMAND...: run the command for the window and print each part's CPU time.
+measure() {
+  local label="$1"; shift
+  local w0 p0 d0
+  w0="$(cpu_ms "$wm")"; p0="$(cpu_ms "$panel")"; d0="$(cpu_ms "$desktopd")"
+  "$@"
+  printf '%-34s WM %5d ms  Panel %5d ms  desktopd %5d ms  (per %ss; RSS Panel %s kB, desktopd %s kB)\n' "$label" \
+    "$(( $(cpu_ms "$wm") - w0 ))" "$(( $(cpu_ms "$panel") - p0 ))" "$(( $(cpu_ms "$desktopd") - d0 ))" \
+    "$window_s" "$(rss_kb "$panel")" "$(rss_kb "$desktopd")"
+}
+idle() { sleep "$window_s"; }
+storm() {
+  local id=1 sent=0 limited=0 reply end=$(( SECONDS + window_s ))
+  while [ "$SECONDS" -lt "$end" ]; do
+    id=$((id+1)); sent=$((sent+1))
+    if [ $((sent % 50)) -eq 0 ]; then
+      # State flapping: desktopd refuses more than a few changes a second.
+      printf '{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"mothership_status","arguments":{"state":"%s"}}}\n' \
+        "$id" "$([ $((sent % 100)) -eq 0 ] && echo idle || echo working)" >&7
+    else
+      printf '{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"mothership_status","arguments":{"activity":"step %d"}}}\n' "$id" "$sent" >&7
+    fi
+    IFS= read -r -t 10 reply <&8 || { echo 'the bridge stopped answering' >&2; exit 1; }
+    case "$reply" in *'too fast'*) limited=$((limited+1)) ;; esac
+  done
+  storm_note="$sent status calls ($((sent / window_s))/s), $limited refused as too fast"
+}
+
+if [ "$#" -ge 2 ]; then
+  start "$2"
+  measure 'baseline build, idle on Home' idle
+  stop
+fi
+start "$1"
+measure 'candidate, idle on Home' idle
+mkfifo "$test_root/to-agent" "$test_root/from-agent"
+XDG_RUNTIME_DIR="$session" "$candidate/mothership" mcp --name 'Load Agent' --runtime load <"$test_root/to-agent" >"$test_root/from-agent" &
+exec 7>"$test_root/to-agent" 8<"$test_root/from-agent"
+printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"load","version":"1"}}}\n' >&7
+IFS= read -r -t 10 _ <&8
+printf '{"jsonrpc":"2.0","id":0,"method":"tools/call","params":{"name":"mothership_status","arguments":{"state":"working"}}}\n' >&7
+IFS= read -r -t 10 _ <&8
+measure 'candidate, agent connected, idle' idle
+storm_note=
+measure 'candidate, agent status storm' storm
+echo "  storm: $storm_note"
+kill -0 "$wm" 2>/dev/null && kill -0 "$panel" 2>/dev/null && kill -0 "$desktopd" 2>/dev/null || { echo 'a session part died under load' >&2; exit 1; }
+measure 'candidate, after the storm, idle' idle
+stop
+echo 'Agent load check finished.'

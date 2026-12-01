@@ -35,7 +35,7 @@ func panelTrayAttention(pids *C.int, count C.int) {
 }
 
 // nodeAttentionMembership recomputes the set on the GTK thread after a
-// window, Node or WM change while any tray item needs attention.
+// window, Node or WM change while a tray item or an agent needs attention.
 func nodeAttentionMembership() {
 	if nodeAttentionLive.Load() {
 		onGTK(syncNodeAttention)
@@ -49,7 +49,16 @@ func syncNodeAttention() {
 			names = trayAttentionNodes(trayAttentionPIDs, s.Windows, procAudioParent)
 		}
 	}
-	nodeAttentionLive.Store(len(trayAttentionPIDs) > 0)
+	// A Node where an agent waits for the human needs attention the same way.
+	waiting := agentAttentionNodes(agentSnapshot(active))
+	waiting = append(waiting, coordinatorAttentionNodes()...)
+	for _, name := range waiting {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	nodeAttentionLive.Store(len(trayAttentionPIDs) > 0 || len(waiting) > 0)
 	if slices.Equal(names, nodeAttentionSent) {
 		return
 	}

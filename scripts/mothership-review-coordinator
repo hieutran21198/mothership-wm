@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$#" -ge 2 ] && [ "$#" -le 3 ] && [ -n "$1" ] && [ -n "$2" ] || {
+  echo 'Usage: task mothership:review-coordinator CANDIDATE=/absolute/candidate [PROFILE=/absolute/review-profile]' >&2
+  exit 2
+}
+review_mode="${3:-simulated}"
+case "$review_mode" in
+  simulated|providers) ;;
+  *) echo 'Choose simulated or providers.' >&2; exit 2 ;;
+esac
+candidate="$(realpath -e -- "$1")"
+[ -f "$candidate/.mothership-candidate" ] && [ -x "$candidate/mothership" ] || {
+  echo 'Use a completed Mothership candidate.' >&2
+  exit 1
+}
+umask 077
+profile="$(realpath -m -- "$2")"
+mkdir -p -- "$profile"
+# Older candidates predate the launcher's profile lock.
+if [ ! -f "$candidate/agentproviders/claude/runner.mjs" ]; then
+  exec 9>"$profile/.coordinator-review.lock"
+  flock -n 9 || { echo "A Coordinator review already uses $profile" >&2; exit 1; }
+fi
+
+if [ "$review_mode" = providers ]; then
+  export MOTHERSHIP_COORDINATOR_PROVIDERS=1
+  export CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
+  if [ -z "${MOTHERSHIP_CLAUDE_AGENT_SDK_RUNNER:-}" ] && [ ! -f "$candidate/agentproviders/claude/runner.mjs" ]; then
+    export MOTHERSHIP_CLAUDE_AGENT_SDK_RUNNER="$PWD/services/desktopd/internal/agentprovider/claude/runner.mjs"
+  fi
+  export MOTHERSHIP_COORDINATOR_PREVIEW="$profile/provider-events.json"
+else
+  unset MOTHERSHIP_COORDINATOR_PROVIDERS
+  export MOTHERSHIP_COORDINATOR_PREVIEW="$profile/coordinator-events.json"
+fi
+export HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_STATE_HOME="$profile/state"
+unset GTK_THEME GTK_IM_MODULE QT_IM_MODULE SDL_IM_MODULE XMODIFIERS
+mkdir -p -- "$HOME" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME"
+nodes="$XDG_STATE_HOME/mothership-wm/nodes"
+if [ "$review_mode" = simulated ] && [ ! -e "$profile/.fleet-seeded" ]; then
+  mkdir -p -- "$nodes"
+  created="$(date +%s)"
+  if [ -z "$(find "$nodes" -maxdepth 1 -name '*.json' -print -quit)" ]; then
+    printf '{"name":"Docs","description":"Synthetic release documentation","created_at":%s,"shortcut":1}\n' "$created" >"$nodes/Docs.json"
+    printf '{"name":"Ops","description":"Synthetic deployment handoff","created_at":%s,"shortcut":2}\n' "$created" >"$nodes/Ops.json"
+    printf '{"name":"Research","description":"Synthetic comparison notes","created_at":%s,"shortcut":3}\n' "$created" >"$nodes/Research.json"
+  fi
+  touch "$profile/.fleet-seeded"
+fi
+
+printf 'Personal agent review profile: %s\nOn Home, press c or open Slash and enter coordinate.\n' "$profile"
+exec "$candidate/mothership"

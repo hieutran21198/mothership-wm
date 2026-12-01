@@ -2,6 +2,7 @@
 
 #include "home-panel.h"
 #include "analog-button.h"
+#include "fcitx-bus.h"
 #include "media-player.h"
 #include "shell-type.h"
 #include <math.h>
@@ -50,6 +51,16 @@ static gint64 status_ring_start;
 static double status_ring=-1;
 static guint status_ring_tick;
 static void (*on_status)(void),(*on_status_changed)(void);
+// Input method keycap between NET and the time, only while Fcitx reports a
+// method. Its opener sits under the paint on settled Home and in a settled
+// Node with full telemetry; a click never takes keyboard focus.
+enum { IME_KEY_WIDTH=28, IME_KEY_HEIGHT=20, IME_KEY_TOP=15, IME_PULSE_US=650000 };
+static char ime_label[16];
+static GtkWidget *ime_opener;
+static gint64 ime_pulse_start;
+static double ime_pulse=-1;
+static guint ime_pulse_tick;
+static GtkWidget *ime_pulse_widget;
 
 static void ink(cairo_t *cr,unsigned rgb) {
 	cairo_set_source_rgb(cr,((rgb>>16)&255)/255.,((rgb>>8)&255)/255.,(rgb&255)/255.);
@@ -254,20 +265,41 @@ static void update_health_tick(GtkWidget *w,gpointer unused) {
 
 // Full-width columns in telemetry px. Every column keeps the same gutter on
 // both sides of its divider; the paint and the readout openers share them.
-struct telemetry_columns { double health,cpu,cw,ram,rw,net,nw,clock,right; };
+struct telemetry_columns { double health,cpu,cw,ram,rw,net,nw,ime,clock,right,gutter; };
 static struct telemetry_columns telemetry_columns(int w) {
-	const double gutter=12,edge=14,clock=58,column=2*gutter+1;
+	const double edge=14,clock=58;
+	// With the input method column present, tighten gaps before crowding the readings.
+	const double gutter=*ime_label?CLAMP(12.-(NODE_TELEMETRY_PREFERRED_WIDTH-w)/16.,6.,12.):12.;
+	const double column=2*gutter+1;
 	const int health_span=w>=HEALTH_MIN_WIDTH?HEALTH_SPAN:0;
-	struct telemetry_columns c={0};
+	const double ime=*ime_label?IME_KEY_WIDTH+column:0;
+	struct telemetry_columns c={.gutter=gutter};
 	c.health=health_span?edge+health_span-9:0;
 	c.cpu=health_span?c.health+1+gutter:edge;
 	c.right=w-edge;
-	double space=MAX(30.,c.right-c.cpu-clock-3*column);
+	double space=MAX(30.,c.right-c.cpu-clock-3*column-ime);
 	c.cw=floor(space*.29);c.rw=floor(space*.30);c.nw=space-c.cw-c.rw;
 	c.ram=c.cpu+c.cw+column;
 	c.net=c.ram+c.rw+column;
-	c.clock=c.net+c.nw+column;
+	c.ime=ime?c.net+c.nw+column:0;
+	c.clock=c.net+c.nw+column+ime;
 	return c;
+}
+// The keycap: 4 px cuts, one inset stroke and the method's short label.
+static void ime_keycap(cairo_t *cr,PangoLayout *l,double x,double y) {
+	const double w=IME_KEY_WIDTH,h=IME_KEY_HEIGHT,cut=4;
+	struct point p[]={{x+cut,y},{x+w-cut,y},{x+w,y+cut},{x+w,y+h-cut},
+		{x+w-cut,y+h},{x+cut,y+h},{x,y+h-cut},{x,y+cut}};
+	contour(cr,p,G_N_ELEMENTS(p),.5);
+	cairo_set_source_rgba(cr,20/255.,42/255.,52/255.,.7);cairo_fill_preserve(cr);
+	ink(cr,0x4e7482);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	text_center(cr,l,x+w/2,y+3,ime_label,11,PANGO_WEIGHT_BOLD,0xdae8ef);
+	if(ime_pulse>=0 && ime_pulse<1) {
+		// One cyan ring when Fcitx reports a new method.
+		cairo_arc(cr,x+w/2,y+h/2,4+16*ime_pulse,0,2*G_PI);
+		cairo_set_source_rgba(cr,0x77/255.,0xdc/255.,0xe8/255.,.85*(1-ime_pulse));
+		cairo_set_line_width(cr,1.4);cairo_stroke(cr);
+	}
 }
 // An opener covers its painted readout: the columns at full width, the
 // rows when compact (NET from 165 px) and only the clock under 106 px.
@@ -315,8 +347,8 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 		g_object_unref(l);return;
 	}
 	// Columns fill their content width, so the readouts sit on one even rhythm.
-	const double gutter=12,y=6;
 	const struct telemetry_columns c=telemetry_columns(w);
+	const double gutter=c.gutter,y=6;
 	if(health_span) fill(cr,c.health,9,1,32,0x2b4150);
 	double x=c.cpu,right=c.right,cw=c.cw,rw=c.rw,nw=c.nw;
 	text_at(cr,l,x,y,"CPU",9,PANGO_WEIGHT_SEMIBOLD,label);
@@ -348,6 +380,10 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 	} else g_strlcpy(buf,"—",sizeof buf);
 	text_at(cr,l,x,29,buf,9,PANGO_WEIGHT_MEDIUM,value);
 	x+=nw+gutter;fill(cr,x,9,1,32,0x2b4150);x+=1+gutter;
+	if(c.ime) {
+		ime_keycap(cr,l,x,IME_KEY_TOP);
+		x+=IME_KEY_WIDTH+gutter;fill(cr,x,9,1,32,0x2b4150);x+=1+gutter;
+	}
 	double mid=(x+right)/2;
 	text_center(cr,l,mid,7,clock_label,14,PANGO_WEIGHT_BOLD,value);
 	text_center(cr,l,mid,26,date_label,9,PANGO_WEIGHT_MEDIUM,label);
@@ -624,7 +660,8 @@ struct home_dock_geometry home_dock_measure(int output_width,gboolean node,gbool
 	const int right_faces=node?count_slots(node_right):HOME_NOTIFICATIONS-HOME_AUDIO+1;
 	const int max_faces=MAX(left_faces,right_faces);
 	const int preview_min=2*HOME_DISPLAY_INSET+NODE_PREVIEW_MIN_WIDTH;
-	const int full_node=preview_min+NODE_TELEMETRY_GAP+NODE_TELEMETRY_FULL_WIDTH;
+	const int full_readout=NODE_TELEMETRY_GAP+NODE_TELEMETRY_FULL_WIDTH;
+	const int preferred_readout=NODE_TELEMETRY_GAP+NODE_TELEMETRY_PREFERRED_WIDTH;
 	const int available=MAX(1,output_width-24);
 	const int compact_tray=node?preview_min:48;
 	const int wing_budget=MAX(0,(available-compact_tray)/2);
@@ -633,13 +670,16 @@ struct home_dock_geometry home_dock_measure(int output_width,gboolean node,gbool
 	// Keep the bay centered, so the fuller wing limits the available span.
 	const int tray_limit=MAX(1,available-2*MAX(left,right));
 	const int normal_wing=wing_width(max_faces,(struct home_wing_fit){HOME_BUTTON_WIDTH,HOME_BUTTON_GAP,HOME_BUTTON_INSET});
-	const int wanted=node?CLAMP((int)lround(output_width*.70)-2*normal_wing,full_node,792):492;
+	const int viewport_bay=(int)lround(output_width*.70)-2*normal_wing;
+	// Grow the bay for the readout without using the existing preview room.
+	const int wanted=node?MAX(viewport_bay,preview_min+full_readout)+preferred_readout-full_readout:492;
 	const int base=MIN(tray_limit,wanted);
 	const int spare=tray_limit-base;
 	const int room=base-2*HOME_DISPLAY_INSET;
 	const int min_node_readout=NODE_TELEMETRY_GAP+NODE_TELEMETRY_MIN_WIDTH;
+	const int readout_room=room-NODE_PREVIEW_MIN_WIDTH;
 	const int node_reserve=NODE_PREVIEW_MIN_WIDTH+
-		(node_telemetry && room>=NODE_PREVIEW_MIN_WIDTH+min_node_readout?min_node_readout:0);
+		(node_telemetry && readout_room>=min_node_readout?MIN(readout_room,preferred_readout):0);
 	const int reserve=node?node_reserve:MIN(145,MAX(32,room-40));
 	const int media=media_player_width(node,output_width,spare,MAX(0,room-reserve));
 	const int tray=base+MIN(spare,media);
@@ -654,6 +694,7 @@ static void place(GtkWidget *child,int x,int y,int w,int h) {
 static void activate(GtkButton *b,gpointer d) {(void)b;on_action(GPOINTER_TO_INT(d));}
 static void readout_clicked(GtkButton *b,gpointer d) {(void)b;if(on_readout) on_readout(GPOINTER_TO_INT(d));}
 static void status_clicked(GtkButton *b,gpointer d) {(void)b;(void)d;if(on_status) on_status();}
+static void ime_clicked(GtkButton *b,gpointer d) {(void)b;(void)d;fcitx_bus_switch();}
 static void button_state(GtkWidget *w,GtkStateFlags previous,gpointer d) {
 	(void)previous;(void)d;button_refresh(w);
 }
@@ -725,6 +766,15 @@ GtkWidget *home_dock_new(void (*action)(enum home_action)) {
 		gtk_widget_set_visible(b,FALSE);
 		readout_openers[r]=b;
 	}
+	ime_opener=gtk_button_new();
+	gtk_button_set_child(GTK_BUTTON(ime_opener),gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0));
+	analog_button_style(ime_opener,0,0);
+	analog_button_bare(ime_opener);
+	gtk_widget_set_focus_on_click(ime_opener,FALSE);
+	g_signal_connect(ime_opener,"clicked",G_CALLBACK(ime_clicked),NULL);
+	gtk_fixed_put(GTK_FIXED(dock),ime_opener,0,0);
+	gtk_widget_insert_after(ime_opener,dock,readout_openers[HOME_READOUT_NET]);
+	gtk_widget_set_visible(ime_opener,FALSE);
 	// The Status opener rests under its paint, left of the readouts in Tab order.
 	status_opener=gtk_button_new();
 	gtk_button_set_child(GTK_BUTTON(status_opener),gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0));
@@ -867,6 +917,14 @@ static void apply_shape(void) {
 		if(live) place(readout_openers[r],tel_x+x,HOME_DISPLAY_TOP+y,tw,th);
 		readout_center[r]=live?drawn_x+tel_x+x+tw/2:-1;
 	}
+	// Node telemetry paints on its own layer at the same offsets; its
+	// keycap opener stays on this surface, under that paint.
+	gboolean node_readout_full=home_dock_node_settled() && drawn.tel_a>.5 && tel_w>=NODE_TELEMETRY_FULL_WIDTH;
+	const struct telemetry_columns ime_c=telemetry_columns(tel_w);
+	gboolean ime_live=*ime_label && ime_c.ime>0 && tel_w>=304 && (readouts || node_readout_full);
+	gtk_widget_set_visible(ime_opener,ime_live);
+	if(ime_live) place(ime_opener,tel_x+(int)ime_c.ime-3,HOME_DISPLAY_TOP+IME_KEY_TOP-3,
+		IME_KEY_WIDTH+6,IME_KEY_HEIGHT+6);
 
 	double out=unit(2*e),in=unit(2*e-1);
 	place_slot(buttons[HOME_RELOAD],-1,0,1-out,out,&drawn);
@@ -1133,6 +1191,52 @@ void home_dock_status_post(const char *text) {
 	}
 	gtk_widget_queue_draw(status_paint);
 	if(ring && status_count) status_ring_start_once();
+}
+
+static void ime_redraw(void) {
+	if(telemetry && gtk_widget_get_visible(dock)) gtk_widget_queue_draw(telemetry);
+	if(node_readout && gtk_widget_get_mapped(node_readout)) gtk_widget_queue_draw(node_readout);
+}
+static gboolean ime_pulse_step(GtkWidget *w,GdkFrameClock *clock,gpointer data) {
+	(void)data;
+	gint64 now=gdk_frame_clock_get_frame_time(clock);
+	if(!ime_pulse_start) ime_pulse_start=now;
+	ime_pulse=(now-ime_pulse_start)/(double)IME_PULSE_US;
+	gtk_widget_queue_draw(w);
+	if(ime_pulse<1 && gtk_widget_get_mapped(w)) return G_SOURCE_CONTINUE;
+	ime_pulse=-1;ime_pulse_tick=0;ime_pulse_widget=NULL;
+	gtk_widget_queue_draw(w);
+	return G_SOURCE_REMOVE;
+}
+// One pulse on the visible readout unless GTK animations are off.
+static void ime_pulse_once(void) {
+	GtkWidget *w=telemetry && gtk_widget_get_mapped(telemetry)?telemetry:
+		node_readout && gtk_widget_get_mapped(node_readout)?node_readout:NULL;
+	gboolean allowed=TRUE;
+	if(w) g_object_get(gtk_widget_get_settings(w),"gtk-enable-animations",&allowed,NULL);
+	if(!w || !allowed) return;
+	if(ime_pulse_tick) gtk_widget_remove_tick_callback(ime_pulse_widget,ime_pulse_tick);
+	ime_pulse_start=0;ime_pulse=0;ime_pulse_widget=w;
+	ime_pulse_tick=gtk_widget_add_tick_callback(w,ime_pulse_step,NULL,NULL);
+}
+// The label Fcitx last reported, its full name for assistive technology,
+// and whether a click can switch. An empty label hides the keycap and
+// returns its space to the clock column.
+void home_dock_input_method_post(const char *label,const char *accessible,int switchable) {
+	if(!dock) return;
+	char next[sizeof ime_label];
+	g_strlcpy(next,label?label:"",sizeof next);
+	gboolean had=*ime_label!=0,changed=strcmp(next,ime_label)!=0;
+	g_strlcpy(ime_label,next,sizeof ime_label);
+	gtk_accessible_update_property(GTK_ACCESSIBLE(ime_opener),GTK_ACCESSIBLE_PROPERTY_LABEL,accessible?accessible:"",-1);
+	gtk_widget_set_sensitive(ime_opener,switchable!=0);
+	if(had!=(*ime_label!=0)) apply_shape();
+	if(changed && had && *ime_label) ime_pulse_once();
+	if(!*ime_label && ime_pulse_tick) {
+		gtk_widget_remove_tick_callback(ime_pulse_widget,ime_pulse_tick);
+		ime_pulse_tick=0;ime_pulse=-1;ime_pulse_widget=NULL;
+	}
+	ime_redraw();
 }
 
 static void paint_node_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {

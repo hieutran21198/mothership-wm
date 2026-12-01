@@ -35,9 +35,8 @@ is dismissed it does not retain keyboard focus.
 See the
 [Domain deletion rules](../artifacts/domain.md#delete-a-named-node).
 At Home, use `/ nodes delete` or `/ nodes force-delete`. [Turn back](show-center-map.md#f-map-7)
-uses the same normal Delete command. The service guard
-can take manager ownership from a future agent lifecycle integration;
-the current product has no live agent lifecycle provider.
+uses the same normal Delete command. The service guard takes manager
+ownership from live [agents](work-with-agents.md) attached to the Node.
 
 | Step | Executor | Operation and outcome |
 | --- | --- | --- |

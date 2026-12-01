@@ -14,6 +14,7 @@ import "C"
 
 import (
 	"fmt"
+	"slices"
 	"time"
 	"unsafe"
 
@@ -122,6 +123,8 @@ func notificationSnapshot() domainipc.Snapshot {
 	defer active.mu.Unlock()
 	state := active.state
 	state.Windows = append([]domainipc.Window(nil), state.Windows...)
+	state.Agents = slices.Clone(state.Agents)
+	state.Requests = slices.Clone(state.Requests)
 	return state
 }
 
@@ -138,6 +141,13 @@ func notificationSelectionSource(state domainipc.Snapshot) string {
 }
 
 func receiveNotification(n notification, state domainipc.Snapshot) {
+	deliverNotification(n, state, false)
+}
+
+// deliverNotification logs one notice. everywhere lets a notice addressed
+// to the human, such as an agent's request, show its toast in any view
+// unless toasts are off or the current Node runs silent.
+func deliverNotification(n notification, state domainipc.Snapshot, everywhere bool) {
 	n.App = noticeText(n.App, 96)
 	n.Title = noticeText(n.Title, 200)
 	n.Body = noticeText(n.Body, 640)
@@ -155,7 +165,8 @@ func receiveNotification(n notification, state domainipc.Snapshot) {
 		cNoticeStrings([]string{n.Source}, func(s []*C.char) { C.map_hud_notice_received(s[0]) })
 	}
 	// Silent running keeps every entry and Map pulse but holds the toast.
-	if !silent.hold() && showToast(preferences.toastMode, n.Source, notificationSelectionSource(state)) {
+	if !silent.hold() && (showToast(preferences.toastMode, n.Source, notificationSelectionSource(state)) ||
+		everywhere && preferences.toastMode != toastOff) {
 		displayedBusNotice = n.BusID
 		cNoticeStrings([]string{n.Source, sourceLabel(n.Source), n.App, n.Title, n.Body}, func(s []*C.char) {
 			C.notice_show(C.guint(n.id), s[0], s[1], s[2], s[3], s[4])

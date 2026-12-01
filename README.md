@@ -32,8 +32,9 @@ task versions
 ```
 
 `go.mod` is the Go version authority. The initial Nix input lock is carried
-over from the Platform toolchain, using the same input definitions. There is no
-Node.js, AWS, Terraform, deployment profile, or automatic hook setup.
+over from the Platform toolchain, using the same input definitions. The base
+desktop does not require Node.js. The [Claude provider](services/desktopd/README.md#home-chat)
+uses an optional Node runner.
 
 ### Build a candidate beside the current session
 
@@ -46,6 +47,9 @@ session from the candidate, use the exact printed directory:
 ```sh
 devenv shell --offline --profile panel-native -- /path/to/candidate/mothership
 ```
+
+Press **C** on Home to open [Home Chat](services/desktopd/README.md#home-chat)
+in a regular nested or selected Mothership Dev session.
 
 This task does not apply an update. Keep the previous known-good build
 available until the candidate passes a session test. See [Mothership Dev
@@ -63,7 +67,8 @@ from the host. A Panel that fails within 20 seconds is rolled back. See
 - [apps/wm](apps/wm/README.md): compositor and window policy.
 - [apps/panel](apps/panel/README.md): GTK4 shell surface and command palette.
 - [Mothership Analog](themes/Mothership-Analog/README.md), an optional theme for GTK4 applications.
-- [services/desktopd](services/desktopd/README.md): live Domain assignments and view selection.
+- [services/desktopd](services/desktopd/README.md): live Domain assignments, view selection and agent sessions.
+- [internal/agentbridge](internal/agentbridge/README.md): connect Codex, Claude Code or another agent runtime with `mothership mcp`.
 - [services/flow](services/flow/README.md): flow membership and command routing.
 - [docs/architecture](docs/architecture/README.md): system boundaries and first milestones.
 

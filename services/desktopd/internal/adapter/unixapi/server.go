@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,6 +62,7 @@ type desktop struct {
 	prepared   *preparedFocus
 	configPath string
 	shortcuts  domainipc.Shortcuts
+	shell      *shellPeer
 }
 
 func Serve(ctx context.Context, l *net.UnixListener, useCases *app.Service) error {
@@ -103,6 +105,11 @@ func (d *desktop) handle(ctx context.Context, c *net.UnixConn) {
 	_ = c.SetReadDeadline(time.Now().Add(domainipc.Timeout))
 	packet, err := domainipc.Read(c)
 	if err != nil {
+		return
+	}
+	// Owned provider subprocesses use their scoped native tools. Their
+	// process trees cannot speak to this socket as the operator or WM.
+	if pid := peerProcess(c); pid != os.Getpid() && slices.Contains(ancestry(pid), os.Getpid()) {
 		return
 	}
 	args := strings.Fields(packet)

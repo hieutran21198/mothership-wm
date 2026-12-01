@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="38">
+  <interface name="mothership_map_pointer_v1" version="39">
     <description summary="nested Home fleet and shell input">
       Route primary-button sequences inside the focused Home frame to the
       shell. Coordinates are logical and local to the viewport. Arcade can
@@ -521,5 +521,12 @@
       <arg name="serial" type="uint"/>
       <arg name="status" type="uint" enum="window_action_status"/>
     </event>
+    <request name="set_comms_map" since="39">
+      <description summary="keep uncovered Home fleet contacts while Comms takes keyboard focus">
+        The authenticated Panel can enable primary contacts and hover on the
+        uncovered Home frame. Normal Wayland pointer targets keep priority.
+      </description>
+      <arg name="enabled" type="uint"/>
+    </request>
   </interface>
 </protocol>

@@ -1,6 +1,7 @@
 package appbus
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -137,12 +138,23 @@ func StartFcitx(runtime, display, address string, env map[string]string, nested 
 	exited := make(chan struct{})
 	go func() { done <- cmd.Wait(); close(exited) }()
 	stop := func() {
-		_ = cmd.Process.Signal(syscall.SIGTERM)
+		// Fcitx prints a crash-style report for any signal, so ask it to
+		// exit over the bus first; signals are the fallback.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = exec.CommandContext(ctx, "gdbus", "call", "--address", address, "--timeout", "1",
+			"--dest", "org.fcitx.Fcitx5", "--object-path", "/controller",
+			"--method", "org.fcitx.Fcitx.Controller1.Exit").Run()
+		cancel()
 		select {
 		case <-exited:
-		case <-time.After(3 * time.Second):
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			<-exited
+		case <-time.After(2 * time.Second):
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			select {
+			case <-exited:
+			case <-time.After(2 * time.Second):
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				<-exited
+			}
 		}
 		// Helpers Fcitx started stay in its process group.
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)

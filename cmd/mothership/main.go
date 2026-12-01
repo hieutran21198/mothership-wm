@@ -75,9 +75,12 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) >= 2 && (os.Args[1] == "mcp" || os.Args[1] == "agent") {
+		os.Exit(agentCommand(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	native := len(os.Args) == 2 && os.Args[1] == "--native"
 	if len(os.Args) != 1 && !native {
-		fmt.Fprintln(os.Stderr, "usage: mothership [--native] | replace-panel CANDIDATE_DIR")
+		fmt.Fprintln(os.Stderr, "usage: mothership [--native] | replace-panel CANDIDATE_DIR | mcp | agent COMMAND")
 		os.Exit(2)
 	}
 	binary, err := os.Executable()
@@ -131,12 +134,22 @@ func runMode(ctx context.Context, bin string, original []string, out, stderr io.
 		k, _, _ := strings.Cut(entry, "=")
 		switch k {
 		case "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "MOTHERSHIP_NATIVE_SESSION",
-			screenshotPanelFD, replacementEnv, appbus.AddressEnv:
+			screenshotPanelFD, replacementEnv, appbus.AddressEnv,
+			domainipc.CoordinatorPreviewEnv, domainipc.CoordinatorProvidersEnv:
 			continue
 		}
 		env = append(env, entry)
 	}
 	env = append(env, "XDG_RUNTIME_DIR="+owned)
+	chatEnv, releaseChat, err := prepareHomeChat(bin, initial)
+	if err != nil {
+		fmt.Fprintln(stderr, "mothership: Home Chat:", err)
+	} else {
+		if releaseChat != nil {
+			defer releaseChat()
+		}
+		env = append(env, chatEnv...)
+	}
 	if native {
 		env = append(env, "MOTHERSHIP_NATIVE_SESSION=1")
 		if initial["PIPEWIRE_RUNTIME_DIR"] == "" {

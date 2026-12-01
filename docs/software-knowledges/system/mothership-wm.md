@@ -26,7 +26,9 @@ flowchart LR
     end
 ```
 
-The planned parts are orientation, not an interface or deployment contract.
+Agents are no longer only planned: an external runtime takes part through
+desktopd as described in [Work alongside external agents](../goals/work-with-agents.md).
+The other planned parts are orientation, not an interface or deployment contract.
 The [architecture](../../architecture/README.md) owns technical boundaries.
 Domains may group applications and an independent scoped agent. Ports would
 describe paths in business terms. A per-task tunnel is a proposal for scoped

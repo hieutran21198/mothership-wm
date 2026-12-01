@@ -50,7 +50,7 @@ membership and minimize behavior last for the live window's lifetime.
 | Rule | Invariant or allowed change |
 | --- | --- |
 | DOM-4 | Delete only a user-created named Node after leaving its active view. The Mothership marker is part of Home. Normal Delete requires no live Window members, including unmapped members. |
-| DOM-5 | An agent still attached as a manager blocks both Delete and Force Delete, even when the Node has no windows. End or detach that manager explicitly. Deleting a Node never stops or transfers an agent. |
+| DOM-5 | An agent still attached as a manager blocks both Delete and Force Delete, even when the Node has no windows. End or detach that manager explicitly. Deleting a Node never stops or transfers an agent. A live [Agent](agent.md#identity-and-place) attached to the Node is such a manager; a disconnected one is not. |
 | DOM-6 | Force Delete can return live Window members to Inbox by clearing their named membership. Preserve their Window IDs and clients. Mapped members appear as unassigned Home markers. Delete the Node only after the move succeeds. |
 | DOM-7 | Successful deletion removes the durable Node record and its loadout, frees its optional shortcut slot without renumbering other Nodes, and preserves existing notification history. |
 

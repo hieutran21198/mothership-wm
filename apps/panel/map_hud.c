@@ -82,7 +82,7 @@ static gboolean on_home, showing_map;
 static int map_background=MAP_BACKGROUND_BLUR, map_ship_mode=MAP_SHIPS_FREELY;
 static int fleet_size_percent=130,animation_max_fps;
 static GdkRGBA map_background_color;
-static int view_w,view_h,guide_height,guide_x,guide_width;
+static int view_w,view_h,guide_height,guide_x,guide_width,comms_right;
 static PangoFontDescription *label_font;
 static GdkRGBA text_color, border_color;
 static void clear_marker_labels(void);
@@ -489,6 +489,10 @@ static struct plane node_plane(int w,int h) {
 	p.y+=pad;
 	p.width=MAX(1,p.width-2*pad);
 	p.height=MAX(1,p.height-2*pad);
+	if(comms_right>p.x) {
+		p.width=MAX(1,p.width-(comms_right-p.x));
+		p.x=comms_right;
+	}
 	p.height-=MIN(guide_height,p.height*.33);
 	p.y+=tray_top_space();
 	p.height=MAX(1,p.height-tray_top_space()-tray_bottom_space());
@@ -551,21 +555,24 @@ void map_hud_tray_corner(enum map_tray_corner corner) {
 	if(canvas) gtk_widget_queue_draw(canvas);
 }
 
-void map_hud_viewport(int width,int height,int guide,int guide_left,int guide_w) {
+void map_hud_viewport(int width,int height,int guide,int guide_left,int guide_w,int comms) {
 	if (view_w==width && view_h==height && guide_height==guide &&
-			guide_x==guide_left && guide_width==guide_w) return;
-	gboolean fleet_changed=view_w!=width || view_h!=height || guide_height!=guide;
+			guide_x==guide_left && guide_width==guide_w && comms_right==comms) return;
+	gboolean fleet_changed=view_w!=width || view_h!=height || guide_height!=guide || comms_right!=comms;
 	view_w=width;
 	view_h=height;
 	guide_height=guide;
 	guide_x=guide_left;
 	guide_width=guide_w;
+	gboolean changed_projection=(comms_right!=0)!=(comms!=0);
+	comms_right=comms;
 	if(!fleet_changed) {
 		if(wifi_layer) gtk_widget_queue_draw(wifi_layer);
 		return;
 	}
 	stop_home_void();
 	fit_fleet();
+	if(changed_projection) sync_detail();
 	if(arcade_playing) sync_arcade_layout();
 }
 
@@ -1518,7 +1525,7 @@ static gboolean refresh_detail_age(gpointer unused) {
 
 static void sync_detail(void) {
 	if (!detail_layer) return;
-	gboolean visible=((detail_open && selected_node) || detail_fold) && on_home && showing_map &&
+	gboolean visible=!comms_right && ((detail_open && selected_node) || detail_fold) && on_home && showing_map &&
 		!intro_tick && !intro_suppressed && !arcade_playing && !relay_node && !retract_tick;
 	gtk_widget_set_visible(detail_layer,visible);
 	if (!visible) {
@@ -1654,6 +1661,13 @@ static const char *node_at(int w,int h,double px,double py) {
 	struct plane frame=border_plane(w,h,&inset), plane=node_plane(w,h);
 	if (!content_contains(frame,inset,px,py)) return NULL;
 	graphene_point_t point=GRAPHENE_POINT_INIT(px,py);
+	if(comms_right) {
+		double x,y;
+		map_origin_point(&x,&y);
+		double reach=FLEET_MOTHERSHIP_REACH*fleet.hull_scale;
+		graphene_rect_t tag=label_box(mothership_tag(),x,y,reach,0);
+		if((fabs(px-x)<=reach*.56 && fabs(py-y)<=reach) || graphene_rect_contains_point(&tag,&point)) return "";
+	}
 	for (int pass=0; pass<2; ++pass) for (char **n=names; n && *n; ++n) {
 		double x,y;
 		if (!marker(plane,*n,&x,&y)) continue;
@@ -1671,6 +1685,93 @@ static const char *node_at(int w,int h,double px,double py) {
 }
 
 const char *map_hud_selected(void) { return selected_node; }
+
+static gboolean contact_anchor(const char *name,double *x,double *y) {
+	if(!name) return FALSE;
+	if(*name) return marker(node_plane(view_w,view_h),name,x,y);
+	map_origin_point(x,y);
+	return TRUE;
+}
+
+static graphene_rect_t contact_bounds(const char *name,double x,double y) {
+	gboolean flagship=!*name;
+	double reach=flagship?FLEET_MOTHERSHIP_REACH*fleet.hull_scale:annotation_reach(name);
+	double radius=flagship?reach:painted_marker_radius(name);
+	const struct map_label *label=flagship?mothership_tag():map_label_for(name);
+	graphene_rect_t hull=GRAPHENE_RECT_INIT(x-radius,y-radius,2*radius,2*radius);
+	graphene_rect_t tag=label_box(label,x,y,reach,0);
+	graphene_rect_union(&hull,&tag,&hull);
+	return hull;
+}
+
+gboolean map_hud_place_contact_detail(const char *name,int width,int height,
+		int left,int top,int right,int bottom,int *x,int *y) {
+	double ax,ay;
+	if(!contact_anchor(name,&ax,&ay)) return FALSE;
+	graphene_rect_t anchor=contact_bounds(name,ax,ay);
+	double edge_x=anchor.origin.x+anchor.size.width;
+	double edge_y=anchor.origin.y+anchor.size.height;
+	const int gap=12;
+	double candidates[][2]={
+		{edge_x+gap,ay-height*.36},
+		{ax-width*.26,anchor.origin.y-height-gap},
+		{ax-width*.26,edge_y+gap},
+		{anchor.origin.x-width-gap,ay-height*.36},
+		{right-width,top},
+		{right-width,bottom-height},
+	};
+	double best=G_MAXDOUBLE;
+	for(size_t i=0;i<G_N_ELEMENTS(candidates);i++) {
+		int px=CLAMP((int)candidates[i][0],left,MAX(left,right-width));
+		int py=CLAMP((int)candidates[i][1],top,MAX(top,bottom-height));
+		graphene_rect_t area=GRAPHENE_RECT_INIT(px,py,width,height);
+		double overlap=0;
+		for(char **n=names;n && *n;++n) {
+			if(!**n) continue;
+			double nx,ny;
+			if(!contact_anchor(*n,&nx,&ny)) continue;
+			graphene_rect_t ship=contact_bounds(*n,nx,ny),shared;
+			if(graphene_rect_intersection(&area,&ship,&shared))
+				overlap+=shared.size.width*shared.size.height*(g_str_equal(*n,name)?4:1);
+		}
+		double hx,hy;
+		map_origin_point(&hx,&hy);
+		graphene_rect_t origin=contact_bounds("",hx,hy), shared;
+		if(graphene_rect_intersection(&area,&origin,&shared))
+			overlap+=shared.size.width*shared.size.height*(*name?1:4);
+		if(overlap<best) {
+			best=overlap;
+			*x=px;
+			*y=py;
+		}
+		if(!overlap) break;
+	}
+	return TRUE;
+}
+
+void map_hud_select_contact(const char *name) {
+	if(name && *name && (!names || !g_strv_contains((const char *const *)names,name))) return;
+	clear_planet_detail();
+	clear_wifi_detail();
+	if(g_strcmp0(selected_node,name)==0) {
+		if(!name || detail_open) return;
+		detail_start=fx_start();
+	} else {
+		begin_detail_fold();
+		begin_unselect();
+		g_free(selected_node);
+		selected_node=g_strdup(name);
+		reset_route();
+		begin_select();
+		// Detail unfolds once the ring has drawn in.
+		detail_start=select_start?select_start+FX_DETAIL_DELAY_US:0;
+	}
+	detail_open=selected_node!=NULL;
+	if(detail_start) fx_kick();
+	sync_detail();
+	sync_route_motion();
+	redraw_fleet();
+}
 
 void map_hud_click(double px,double py,void (*connect)(const char *)) {
 	if (!annotations || !showing_map || intro_tick || intro_suppressed) return;
@@ -1705,27 +1806,7 @@ void map_hud_click(double px,double py,void (*connect)(const char *)) {
 		if(hit==MAP_DEVICE_PLANET) open_planet_detail(path,FALSE);
 		if(hit!=MAP_DEVICE_MISS) return;
 	}
-	clear_planet_detail();
-	clear_wifi_detail();
-	if (g_strcmp0(selected_node,selected)==0) {
-		// An open card stays; a closed one unfolds again.
-		if (!selected || detail_open) return;
-		detail_start=fx_start();
-	} else {
-		begin_detail_fold();
-		begin_unselect();
-		g_free(selected_node);
-		selected_node=g_strdup(selected);
-		reset_route();
-		begin_select();
-		// Detail unfolds once the ring has drawn in.
-		detail_start=select_start?select_start+FX_DETAIL_DELAY_US:0;
-	}
-	detail_open=selected_node!=NULL;
-	if(detail_start) fx_kick();
-	sync_detail();
-	sync_route_motion();
-	redraw_fleet();
+	map_hud_select_contact(selected);
 }
 
 typedef GtkWidget MapSteadyFrame;

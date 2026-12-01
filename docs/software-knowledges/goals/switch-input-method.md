@@ -1,8 +1,10 @@
 # See and switch the input method from the Panel
 
-**Status:** Design approved by the owner 2026-11-30 ([Panel additions preview](../system/panel-additions-preview.html)); not implemented. Approved with its prerequisite: Fcitx 5 text input in the WM ([Compose text with Fcitx 5](../flows/use-fcitx-input-method.md)) is in scope. Depends on
-[Type with Fcitx 5 in Wayland apps](use-fcitx-input-method.md), which is
-also a draft and not yet implemented.
+**Status:** Design approved by the owner 2026-11-30 ([Panel additions preview](../system/panel-additions-preview.html)).
+Implemented with its prerequisite, [Type with Fcitx 5 in Wayland apps](use-fcitx-input-method.md):
+the keycap shows Fcitx's current method and a click selects the next one in
+the group ([flow](../flows/switch-input-method-from-panel.md)). F-IMS-1 to
+F-IMS-4 are not yet accepted in a session.
 
 A user who types in more than one language needs to see which Fcitx 5
 input method is active and switch it with one click, because the Fcitx

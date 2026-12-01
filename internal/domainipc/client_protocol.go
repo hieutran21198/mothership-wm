@@ -192,6 +192,13 @@ type Snapshot struct {
 	Windows      []Window      `json:"windows"`
 	MapVisible   bool          `json:"map_visible,omitempty"`
 	Selection    Selection     `json:"selection"`
+	// Agents lists connected and recently disconnected agents; Requests
+	// lists what they are waiting for the human to answer.
+	Agents   []Agent        `json:"agents,omitempty"`
+	Requests []AgentRequest `json:"requests,omitempty"`
+
+	// A non-nil value advertises the opt-in prototype, including at revision zero.
+	CoordinatorRevision *uint64 `json:"coordinator_revision,omitempty"`
 }
 
 type Event struct {

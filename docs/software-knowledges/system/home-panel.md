@@ -186,6 +186,12 @@ sampling the display.
   `nodes rename <old-name> <new-name>`. `nodes delete <name>` and `nodes
   force-delete <name>` show confirmation before submission and report the
   service result. Force delete returns open windows to the Home map.
+- `agents <id>` goes to the window that hosts a connected
+  [agent](../flows/work-with-agents.md). `agents approve`, `deny` and
+  `answer <id> <text>` settle its open request; `agents tell <id> <text>`,
+  `interrupt` and `resume` steer it; `agents attach <id> <node>`, `detach`
+  and `disconnect` manage its place. They work in every view. Agent rows
+  read **Name · Node · state · activity** with the ID at the right.
 - On Home, `calendar` and `telemetry` open the [readout boards](../flows/open-readout-boards.md).
 - Use `notifications` to open the Notification Log and `screenshot` to open
   the capture tool. `settings`, `settings display` and
@@ -272,6 +278,21 @@ Browser (microphone)**, or names why the camera watch cannot run. In a
 Node the slot is paint-only: no pointer input, focus or action, read as
 **Microphone in use by Browser.**
 
+### Input method
+
+While Fcitx 5 reports a method, a 28 × 20 keycap with 4 px cuts sits in
+its own column between NET and the time, with the usual dividers, as in the
+[preview](panel-additions-preview.html). It shows Fcitx's short label
+(**EN**, **VI**) in 11 px bold. Reduce the column gutters on tighter
+readouts to give CPU, RAM and NET room. The clock keeps its own width.
+The keycap appears only in the full-width telemetry:
+on Home from 304 px, and in a Node with Telemetry on at 380 px. On settled
+Home and in a settled Node the keycap is a flat analog button with Open
+Corners that switches to the next method and never takes focus on click;
+on Home Tab reaches it between NET and the time. One cyan ring pulses when
+a read reports a different method. See [Switch the input method from the
+Panel](../flows/switch-input-method-from-panel.md).
+
 ## Visual review
 
 Use the dock geometry above and the [Home fleet contract](center-map-ui.md)
@@ -290,8 +311,10 @@ just for automated evidence.
 
 A named Node or the active Default Node uses the same bottom anchor and
 rail height as Home. The left wing fits three mechanical controls. The
-right wing fits Volume and Notification Log. The centered bay targets 618
-logical px where space permits and grows with the output up to 792 px. Window count and Telemetry do not set its width. The outer panel is
+right wing fits Volume and Notification Log. The centered bay targets 716
+logical px where space permits. On wider outputs, use 70% of the output
+for the bay and wing allowance, plus 98 px for the wider readout. Window
+count and Telemetry do not set the rail width. The outer panel is
 mechanical hardware; the preview tray and controls inside it are one small
 analog screen. Use display ink and tint inside, not mechanical button depth. The outer double contour climbs from each wing directly
 into the raised center with one 45° shoulder; do not put a V-notch or
@@ -426,9 +449,12 @@ runs to the mechanical Volume and notification buttons. Keep the readouts vertic
 Telemetry in Node Panel Settings defaults off and is saved under
 `node_panel.show_telemetry`. The readout shares the Home sampler.
 The [shell sizing rule](shell-design.md#shell-sizing-and-mounted-modules)
-applies: Telemetry fits in the left part of the center bay, while app
-previews occupy the right. Reserve a readable minimum for previews; at
-narrow widths, or when Telemetry is off, return its space to previews.
+applies. Give Telemetry up to 478 logical px on the left and reserve at
+least 208 px for previews on the right where they fit. Now Playing uses
+spare output width before sharing the bay and keeps the fitted readout
+and preview minimum clear. On narrow outputs, compact or hide Telemetry
+as the preview lane needs room. Turning Telemetry off gives its space to
+previews.
 Opening Node Panel Settings hides the interactive previews, but keeps the
 enabled telemetry readout in its usual position and at its usual width.
 It still follows the normal narrow-width rule.

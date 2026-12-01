@@ -1,0 +1,985 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conversation from Home · Mothership concepts</title>
+<style>
+@font-face {
+  font-family: 'Black Ops One';
+  src: url('../../internal/shellfonts/fonts/black-ops-one/BlackOpsOne-Regular.ttf') format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  src: url('../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-Regular.ttf') format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  src: url('../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --ink: #dfecf1;
+  --quiet: #a1b8c1;
+  --cyan: #9ee5ef;
+  --amber: #f1bb71;
+  --line: #537584;
+  background: #080d12;
+  color: var(--ink);
+  font: 1rem/1.45 'Chakra Petch', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+main { width: min(1380px, 100%); margin: auto; padding: 24px clamp(12px, 2.5vw, 36px); }
+h1, h2 { font: 1.25rem 'Black Ops One', system-ui, sans-serif; margin: 0; }
+h1 { font-size: clamp(1.45rem, 1rem + 1.6vw, 2.2rem); }
+p { margin: 0; }
+header > p, .concept-note { color: var(--quiet); }
+header > p { margin-top: 6px; }
+.controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 10px; }
+.controls .reset { margin-inline-start: auto; }
+button, input { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid #d0faff; outline-offset: 2px; }
+.choice, .action {
+  min-height: 36px;
+  color: var(--ink);
+  border: 1px solid #334b58;
+  background: #101b23;
+  padding: 4px 13px;
+  font-weight: 600;
+}
+.choice[aria-pressed=true], .action.primary { color: var(--cyan); border-color: #5f9cac; background: #142932; }
+.choice:hover, .action:hover { background: #1c333e; }
+.action.warning { color: var(--amber); border-color: #957345; }
+.concept-note { margin: 12px 0 0; max-width: 77ch; }
+.concept-note strong { color: var(--ink); }
+.scene {
+  position: relative;
+  container: scene / inline-size;
+  isolation: isolate;
+  overflow: clip;
+  height: clamp(515px, 69dvh, 700px);
+  border: 1px solid #223843;
+  background: #0a151d;
+}
+.wallpaper, .scrim, .outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.wallpaper { background: #162935 url('../../apps/panel/assets/mothership-frost-ring.png') center 52% / cover; filter: blur(3px); scale: 1.02; }
+.scrim { background: radial-gradient(ellipse at 48% 33%, #040b132b 0%, #03090e47 54%, #03070cd9 100%); }
+.map {
+  position: absolute;
+  inset: 14px 18px 78px;
+  --angular: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
+  background: #050c1370;
+  clip-path: var(--angular);
+}
+.contact {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0;
+  color: var(--ink);
+  border: 0;
+  background: transparent;
+  transform: translateY(-50%);
+}
+.contact:disabled { cursor: default; }
+.contact[data-ship=mothership] { left: 12%; top: 44%; }
+.contact[data-ship=platform] { left: 47%; top: 23%; }
+.contact[data-ship=research] { left: 68%; top: 56%; }
+.contact[data-ship=studio] { left: 30%; top: 72%; }
+.hull { position: relative; display: grid; place-items: center; width: 42px; height: 56px; }
+.hull > svg { width: 100%; height: 100%; display: block; }
+.contact[aria-pressed=true] .hull::after {
+  position: absolute;
+  content: '';
+  width: 57px;
+  height: 57px;
+  border: 1px dashed #a8dce5;
+  border-radius: 50%;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+}
+.tag {
+  --cut: 5px;
+  --tag-edge: #557d8b;
+  display: flex;
+  align-items: stretch;
+  position: relative;
+  min-height: 24px;
+  padding: 1px;
+  font: 0.875rem 'Black Ops One', system-ui, sans-serif;
+  white-space: nowrap;
+  background: var(--tag-edge);
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+}
+.tag > span { display: flex; align-items: center; min-width: 0; padding: 0 7px; background: #0b1721; }
+.tag > span:first-child { clip-path: polygon(4.6px 0, 100% 0, 100% 100%, 0 100%, 0 4.6px); }
+.tag > span:last-child { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 4.6px), calc(100% - 4.6px) 100%, 0 100%); }
+.contact:not([data-signal]) .tag > span:first-child { clip-path: polygon(4.6px 0, 100% 0, 100% calc(100% - 4.6px), calc(100% - 4.6px) 100%, 0 100%, 0 4.6px); }
+.tag > .signal { margin-inline-start: 1px; font: 600 0.75rem 'Chakra Petch', system-ui, sans-serif; color: var(--cyan); }
+.contact[data-attention] .tag { --tag-edge: #d39953; }
+.contact[data-attention] .signal { color: var(--amber); }
+.contact:hover .tag, .contact[aria-pressed=true] .tag { --tag-edge: #a7e1e9; }
+.contact[data-attention]:hover .tag, .contact[data-attention][aria-pressed=true] .tag { --tag-edge: #ffd091; }
+.shortcuts {
+  position: absolute;
+  left: 34px;
+  bottom: 90px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  max-width: calc(100% - 68px);
+  padding: 3px 8px;
+  margin: 0;
+  color: #c7dbe1;
+  border: 1px solid #456873;
+  background: #0a1925e8;
+  font-size: 0.75rem;
+}
+kbd { font: 600 0.78rem 'Chakra Petch', system-ui, sans-serif; padding: 0 4px; border: 1px solid #49636d; background: #111c23; color: #e4f2f6; }
+.dock {
+  --dock-offset: 46px;
+  position: absolute;
+  bottom: 0;
+  left: calc(50% + var(--dock-offset));
+  translate: -50% 0;
+  width: min(736px, calc(100% - 24px - var(--dock-offset) * 2));
+  height: 62px;
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  align-items: end;
+  gap: 10px;
+  padding: 0 14px 8px;
+}
+.dock-recess {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 3px;
+  height: 42px;
+  padding: 0 8px;
+  background: linear-gradient(#071017, #101e26);
+  box-shadow: inset 0 2px 7px #05090f;
+  font-size: 0.76rem;
+  color: #97b1bc;
+}
+.dock-recess span { min-width: 0; }
+.dock-wing { display: flex; gap: 7px; }
+.dock-control {
+  display: grid;
+  place-items: center;
+  width: 39px;
+  height: 35px;
+  border: 1px solid #55707c;
+  color: #bccbd3;
+  background: linear-gradient(#344650, #14212a 85%, #0a131a);
+  clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 5px, 100% calc(100% - 5px), calc(100% - 5px) 100%, 5px 100%, 0 calc(100% - 5px), 0 5px);
+}
+.dock-control > svg { width: 17px; height: 17px; }
+.surface {
+  --outline: #5a8592;
+  --overlay-cut: 11px;
+  position: absolute;
+  inset: auto;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(444px, calc(100% - 36px));
+  max-height: calc(100% - 116px);
+  background: linear-gradient(131deg, #a4d0d9 0%, var(--outline) 25%, #355d6c 78%, var(--outline) 100%);
+  padding: 1px;
+  margin: 0;
+  border: 0;
+  clip-path: polygon(var(--overlay-cut) 0, 100% 0, 100% calc(100% - var(--overlay-cut)), calc(100% - var(--overlay-cut)) 100%, 0 100%, 0 var(--overlay-cut));
+}
+.surface:not([open]) { display: none; }
+.surface[data-layout=slash] { left: 50%; translate: -50% 0; bottom: 86px; width: min(480px, calc(100% - 36px)); }
+.surface[data-layout=thread] { left: 50%; translate: -50% 0; bottom: 86px; width: min(580px, calc(100% - 36px)); }
+.surface[data-layout=focus] { left: 50%; translate: -50% 0; bottom: 86px; width: min(820px, calc(100% - 36px)); }
+.surface[data-layout=anchor] { top: 10%; right: 26px; width: min(458px, calc(100% - 52px)); max-height: calc(90% - 90px); }
+.surface[data-layout=anchor][data-node=mothership] { top: 16%; left: 27%; right: auto; max-height: calc(84% - 90px); }
+.surface[data-layout=anchor][data-node=research] { top: 10%; left: 30%; right: auto; }
+.surface[data-layout=anchor][data-node=studio] { top: auto; bottom: 86px; left: 44%; right: auto; }
+.surface[data-layout=node] { top: 10%; right: 26px; width: min(400px, calc(100% - 52px)); }
+.surface[data-layout=node][data-node=research] { top: 10%; right: auto; left: 33%; }
+.surface[data-layout=node][data-node=studio] { top: auto; bottom: 82px; right: 30px; }
+.surface-body {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+  padding: 17px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: linear-gradient(146deg, #152733, #0a151eea 75%);
+  clip-path: polygon(10.6px 0, 100% 0, 100% calc(100% - 10.6px), calc(100% - 10.6px) 100%, 0 100%, 0 10.6px);
+}
+.surface-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.surface h2 { font-size: 1.15rem; }
+.surface h3 { margin: 0; font-size: 1rem; }
+.surface p { overflow-wrap: anywhere; }
+.surface .close { padding: 1px 8px; min-height: 26px; }
+.surface .close, .surface .plain {
+  color: var(--cyan);
+  border: 1px solid transparent;
+  background: #0b171e;
+}
+.surface .close:hover, .surface .plain:hover { border-color: var(--line); }
+.surface .small { color: var(--quiet); font-size: 0.875rem; }
+.surface .reply { font-size: 0.94rem; }
+.thread-feed {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0 5px 0 0;
+  min-height: 130px;
+  max-height: min(28dvh, 245px);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.surface[data-layout=focus] .thread-feed { max-height: min(48dvh, 430px); min-height: min(37dvh, 320px); }
+.message { border-left: 2px solid #416775; padding: 2px 0 2px 10px; }
+.message > div { color: var(--cyan); font-size: 0.8rem; font-weight: 600; }
+.message.operator { border-color: #6d8792; }
+.message.operator > div { color: #c9dde2; }
+.message.requested { border-color: var(--amber); }
+.message.requested > div { color: var(--amber); }
+.message .actions { margin-top: 5px; }
+.message .action, .thread-samples .action { min-height: 29px; font-size: 0.8rem; padding: 3px 8px; }
+.composer { display: flex; gap: 5px; }
+.composer input { min-width: 0; flex: 1; }
+.thread-samples { gap: 5px; }
+.row, .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row { justify-content: space-between; }
+.surface ul { padding: 0; margin: 0; list-style: none; }
+.session-list li { border-top: 1px solid #314754; }
+.session-row {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 5px;
+  text-align: left;
+  color: var(--ink);
+  border: 0;
+  background: transparent;
+}
+.session-row:hover { background: #1d3540; }
+.session-row .state { color: var(--cyan); }
+.session-row .waiting, .session-row .failed { color: var(--amber); }
+.session-row .small { grid-column: 1 / -1; }
+.objective-form { display: grid; gap: 7px; }
+.objective-form input { width: 100%; min-height: 40px; padding: 6px 9px; color: var(--ink); border: 1px solid var(--line); background: #060f16; }
+.objective-form .sample { justify-self: start; min-height: 33px; padding: 3px 9px; text-align: left; }
+.request { border-left: 2px solid var(--amber); padding: 0 0 0 10px; display: grid; gap: 8px; }
+.request h3 { color: var(--amber); }
+.timeline { margin: 6px 0 0; padding-inline-start: 25px; color: var(--quiet); }
+.timeline li + li { margin-top: 3px; }
+summary { cursor: pointer; color: var(--cyan); }
+.node-workspace {
+  position: absolute;
+  inset: 0 0 62px;
+  padding: clamp(12px, 3cqi, 25px);
+  z-index: 2;
+  background: #0d1b25;
+  overflow: auto;
+}
+.workspace-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.client-frame {
+  display: grid;
+  gap: 10px;
+  max-width: 72ch;
+  padding: 16px;
+  color: var(--ink);
+  border: 1px solid #3c6473;
+  background: #0b1219;
+}
+.client-frame h3 { margin: 0; font-size: 1rem; }
+.client-frame .small { color: var(--quiet); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@container scene (max-width: 700px) {
+  .dock { --dock-offset: 0px; }
+  .contact[data-ship=mothership] { left: 9%; top: 29%; }
+  .contact[data-ship=platform] { left: 49%; top: 18%; }
+  .contact[data-ship=research] { left: 50%; top: 47%; }
+  .contact[data-ship=studio] { left: 13%; top: 63%; }
+  .surface[data-layout=node], .surface[data-layout=node][data-node] {
+    bottom: 85px;
+    top: auto;
+    right: auto;
+    left: 50%;
+    translate: -50% 0;
+  }
+  .surface[data-layout=anchor], .surface[data-layout=anchor][data-node] {
+    bottom: 85px; top: auto; right: auto; left: 50%; translate: -50% 0; max-height: calc(100% - 116px);
+  }
+  .shortcuts { left: 28px; max-width: calc(100% - 56px); }
+}
+@container scene (max-width: 490px) {
+  .contact { gap: 5px; }
+  .hull { width: 29px; height: 44px; }
+  .tag { font-size: 0.72rem; }
+  .tag > span { padding: 0 4px; }
+  .tag > .signal { font-size: 0.67rem; }
+  .contact[data-ship=mothership] { left: 8%; top: 33%; }
+  .contact[data-ship=platform] { left: 47%; top: 16%; }
+  .contact[data-ship=research] { left: 43%; top: 56%; }
+  .contact[data-ship=studio] { left: 8%; top: 67%; }
+  .dock-control { width: 32px; }
+  .dock, .dock-wing { gap: 4px; }
+  .dock-recess .network { display: none; }
+  .surface-body { padding: 12px; }
+}
+@media (width < 420px) {
+  .controls .reset { margin-inline-start: 0; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>A conversation from Home</h1>
+    <p>Compare three ways to keep one Coordinator conversation alongside the fleet. Replies and execution are simulated.</p>
+  </header>
+  <nav class="controls" aria-label="Concepts">
+    <button type="button" class="choice" data-concept="dock" aria-pressed="true">Docked thread</button>
+    <button type="button" class="choice" data-concept="relay" aria-pressed="false">Ship-anchored thread</button>
+    <button type="button" class="choice" data-concept="focus" aria-pressed="false">Conversation focus</button>
+    <button type="button" class="choice" id="entry">Open Slash</button>
+    <button type="button" class="choice reset" id="reset">Reset sample</button>
+  </nav>
+  <section class="scene" id="home" aria-label="Mothership Home preview">
+    <div class="wallpaper" aria-hidden="true"></div>
+    <div class="scrim" aria-hidden="true"></div>
+    <div class="map" aria-hidden="true"></div>
+    <canvas class="outline" id="outline" aria-hidden="true"></canvas>
+    <div id="contacts"></div>
+    <p class="shortcuts" id="guide">
+      <span><kbd>/</kbd> Slash</span>
+      <span><kbd>Tab</kbd> Select contact</span>
+      <span><kbd>Enter</kbd> Open</span>
+      <span><kbd>Esc</kbd> Back</span>
+    </p>
+    <div class="dock" id="dock" aria-hidden="true">
+      <div class="dock-wing"><span class="dock-control">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor"><path d="M16 8a6 6 0 1 0-.5 6m.5-11v5h-5"/></svg>
+      </span></div>
+      <div class="dock-recess" id="dock-display">
+        <span>CPU&nbsp; —</span><span>RAM&nbsp; —</span><span class="network">NET&nbsp; —</span><span>—:—</span>
+      </div>
+      <div class="dock-wing">
+        <span class="dock-control"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor">
+          <path d="M4 5h12M4 10h12M4 15h12M7 3v4m6 1v4m-6 1v4"/>
+        </svg></span>
+        <span class="dock-control"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor">
+          <path d="M5 9h10v7H5zM7 9V6a3 3 0 0 1 6 0v3m-3 3v2"/>
+        </svg></span>
+        <span class="dock-control"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor">
+          <path d="M10 3v2m-4 4a4 4 0 0 1 8 0v3l2 2H4l2-2zm2 7a2 2 0 0 0 4 0"/>
+        </svg></span>
+      </div>
+    </div>
+    <dialog class="surface" id="surface" aria-labelledby="surface-title"></dialog>
+  </section>
+  <p class="concept-note" id="concept-note"></p>
+  <p class="visually-hidden" id="announcement" role="status"></p>
+</main>
+<script>
+'use strict';
+
+const $ = id => document.getElementById(id);
+const home = $('home');
+const surface = $('surface');
+const canvas = $('outline');
+const ctx = canvas.getContext('2d');
+const sampleObjective = 'Compare Platform release notes with Research smoke-test evidence';
+const concepts = {
+  dock: 'Recommended. Press / and open Coordinator. Its thread rests over the dock until dismissed. Returned work appears in the conversation and the fleet’s attention marks still lead to individual sessions.',
+  relay: 'Select a ship to open the same conversation beside it. Its name scopes the next objective. A visible scope reduces ambiguity, but moving between ships shifts the conversation and can obscure nearby fleet contacts.',
+  focus: 'Expand the conversation across Home for longer exchanges and result reviews. More context fits without scrolling. The fleet remains behind it, with fewer ships reachable while the overlay is open.'
+};
+const fleet = {
+  mothership: { label: 'Mothership' },
+  platform: { label: '01 Platform', purpose: 'Release engineering', session: 'Release reviewer' },
+  research: { label: '02 Research', purpose: 'Test evidence', session: 'Evidence analyst' },
+  studio: { label: '03 Studio', purpose: 'Design system', session: 'Component reviewer' }
+};
+const states = {
+  running: 'Working', waiting: 'Decision needed', failed: 'Failed', disconnected: 'Disconnected',
+  result: 'Result ready', done: 'Reviewed', cancelled: 'Cancelled'
+};
+const results = {
+  platform: 'Release notes identify two config changes and one backwards-compatible migration.',
+  research: 'The test record covers installation and migration. Add a cold-start check before release.',
+  studio: 'The catalog audit found one unlabeled destructive control.'
+};
+const cutter = {
+  outline: 'M21 4 25 8 29 19 29 24 31 27 31 38 27 43 26 48 16 48 15 43 11 38 11 27 13 24 13 19 17 8Z',
+  deck: 'M21 9 25 15 25 29H17V15Z M15 29H18V41H15Z M24 29H27V41H24Z M18 43H24V48H18Z',
+  etch: 'M18 21H24 M18 25H24 M13 31H17 M13 35H17 M25 31H29 M25 35H29 M19 45H23'
+};
+const sentinel = {
+  outline: 'M21 2 23 7 24 16 27 20 27 28 34 30 38 34 37 48 34 51 34 55 27 55 27 47 24 49 18 49 15 47 15 55 8 55 8 51 5 48 4 34 8 30 15 28 15 20 18 16 19 7Z',
+  deck: 'M21 7 23 21 25 25 25 36H17V25L19 21Z M8 34 14 31V46H8Z M34 34 28 31V46H34Z M9 48H14V54H9Z M28 48H33V54H28Z',
+  etch: 'M18 20H24 M18 26H24 M18 29H24 M18 33H24 M8 35H13 M8 38H13 M8 41H13 M29 35H34 M29 38H34 M29 41H34 M18 43H24'
+};
+function shipIcon(design) {
+  return `<svg viewBox="0 0 42 58" aria-hidden="true">
+    <path d="${design.outline}" fill="#10222d" stroke="#8db4bf" stroke-width="1.1" stroke-linejoin="miter"/>
+    <path d="${design.deck}" fill="#24424c" stroke="#476e79" stroke-width=".65"/>
+    <path d="${design.etch}" fill="none" stroke="#92c1c8" stroke-width=".6"/>
+  </svg>`;
+}
+
+const storageKey = 'mothership-conversation-concept-v1';
+const workers = Object.keys(fleet).filter(id => id !== 'mothership');
+let concept = 'dock';
+let panel = '';
+let selected = '';
+let scope = '';
+let viewing = '';
+let draft = '';
+let previousFocus;
+let state;
+
+function newSession(name = '', phase = '', assignment = 0) {
+  return { name, phase, assignment, attempt: 1, revision: 0, asked: false, events: phase ? ['Session accepted the assignment.'] : [] };
+}
+function freshState() {
+  return {
+    messages: [{ source: 'Coordinator', text: 'What’s on your mind?' }],
+    sessions: {
+      platform: newSession(),
+      research: newSession(),
+      studio: newSession('Refresh component catalog', 'running')
+    },
+    plan: null
+  };
+}
+function persist() {
+  try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch {}
+}
+function restore() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (saved?.messages && saved?.sessions) return saved;
+  } catch {}
+  return freshState();
+}
+function reset() {
+  state = freshState();
+  viewing = '';
+  scope = '';
+  draft = '';
+  if ($('message')) $('message').value = '';
+  persist();
+  renderWorkspace();
+  show('');
+}
+
+for (const [id, ship] of Object.entries(fleet)) {
+  const contact = document.createElement('button');
+  contact.type = 'button';
+  contact.className = 'contact';
+  contact.dataset.ship = id;
+  contact.innerHTML = `<span class="hull">${shipIcon(id === 'mothership' ? sentinel : cutter)}</span>
+    <span class="tag"><span>${ship.label}</span><span class="signal" hidden></span></span>`;
+  contact.addEventListener('click', () => {
+    if (concept === 'relay') {
+      scope = id === 'mothership' ? '' : id;
+      show('thread', id);
+    } else show('detail', id);
+  });
+  $('contacts').append(contact);
+}
+
+home.insertAdjacentHTML('beforeend', `<section class="node-workspace" id="workspace" aria-labelledby="workspace-title" hidden>
+  <div class="workspace-header"><h2 id="workspace-title"></h2><button type="button" class="action" id="return-home">Return to Home</button></div>
+  <article class="client-frame">
+    <h3 id="client-title"></h3>
+    <p id="client-objective"></p>
+    <p class="small" id="client-phase"></p>
+    <ol class="timeline" id="client-events"></ol>
+    <div class="actions" id="client-actions"></div>
+  </article>
+</section>`);
+$('return-home').addEventListener('click', () => {
+  viewing = '';
+  renderWorkspace();
+  show('thread', scope);
+});
+function clip(ctx, points) {
+  ctx.beginPath();
+  for (const [x, y] of points) ctx.lineTo(x, y);
+  ctx.closePath();
+}
+function insetPolygon(points, amount) {
+  const edges = points.map(([x, y], index) => {
+    const [nextX, nextY] = points[(index + 1) % points.length];
+    const length = Math.hypot(nextX - x, nextY - y);
+    const a = (y - nextY) / length;
+    const b = (nextX - x) / length;
+    return [a, b, a * x + b * y + amount];
+  });
+  return edges.map(([a, b, offset], index) => {
+    const [previousA, previousB, previousOffset] = edges.at(index - 1);
+    const determinant = a * previousB - previousA * b;
+    return [(offset * previousB - previousOffset * b) / determinant,
+      (a * previousOffset - previousA * offset) / determinant];
+  });
+}
+function paintOutline() {
+  const width = home.clientWidth;
+  const height = home.clientHeight;
+  const ratio = Math.min(2, devicePixelRatio);
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const left = 18.5;
+  const right = width - 18.5;
+  const top = 14.5;
+  const bottom = height - 78.5;
+  const cut = 14;
+  const frame = [[left + cut, top], [right - cut, top], [right, top + cut], [right, bottom - cut],
+    [right - cut, bottom], [left + cut, bottom], [left, bottom - cut], [left, top + cut]];
+  for (const [points, color] of [[frame, '#7b9da9'], [insetPolygon(frame, 5), '#3c616f']]) {
+    clip(ctx, points);
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+
+  const origin = hullCenter('mothership');
+  for (const id of selected && selected !== 'mothership' ? [selected] : []) {
+    const target = hullCenter(id);
+    const length = Math.hypot(target.x - origin.x, target.y - origin.y);
+    if (length < 65) continue;
+    const gap = 31 / length;
+    const x = target.x - origin.x;
+    const y = target.y - origin.y;
+    ctx.beginPath();
+    ctx.moveTo(origin.x + x * gap, origin.y + y * gap);
+    ctx.lineTo(target.x - x * gap, target.y - y * gap);
+    ctx.strokeStyle = '#90c9d1af';
+    ctx.setLineDash([5, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  const scene = home.getBoundingClientRect();
+  const dock = $('dock').getBoundingClientRect();
+  const display = $('dock-display').getBoundingClientRect();
+  const dockLeft = dock.left - scene.left;
+  const dockRight = dock.right - scene.left;
+  const bayLeft = display.left - scene.left - 5;
+  const bayRight = display.right - scene.left + 5;
+  const low = height - 0.5;
+  const high = height - 61.5;
+  const wing = low - 47;
+  const shoulder = wing - high;
+  const rail = [[dockLeft, wing + 6], [dockLeft + 6, wing], [bayLeft - shoulder, wing], [bayLeft, high],
+    [bayRight, high], [bayRight + shoulder, wing], [dockRight - 6, wing], [dockRight, wing + 6],
+    [dockRight, low], [dockLeft, low]];
+  const metal = ctx.createLinearGradient(0, high, 0, low);
+  metal.addColorStop(0, '#3e505b');
+  metal.addColorStop(.34, '#283843');
+  metal.addColorStop(1, '#101a23');
+  clip(ctx, rail);
+  ctx.fillStyle = metal;
+  ctx.fill();
+  ctx.strokeStyle = '#6a828f';
+  ctx.stroke();
+  clip(ctx, insetPolygon(rail, 3.5));
+  ctx.strokeStyle = '#121f28';
+  ctx.stroke();
+}
+function hullCenter(id) {
+  const hull = document.querySelector(`[data-ship="${id}"] .hull`).getBoundingClientRect();
+  const scene = home.getBoundingClientRect();
+  return { x: hull.left + hull.width / 2 - scene.left, y: hull.top + hull.height / 2 - scene.top };
+}
+new ResizeObserver(paintOutline).observe(home);
+
+function renderContacts() {
+  for (const contact of $('contacts').children) {
+    const id = contact.dataset.ship;
+    const phase = state.sessions[id]?.phase;
+    const attention = ['waiting', 'failed', 'disconnected'].includes(phase);
+    const signal = contact.querySelector('.signal');
+    signal.hidden = !attention && phase !== 'result';
+    signal.textContent = attention ? '!' : 'Result';
+    contact.toggleAttribute('data-signal', !signal.hidden);
+    contact.setAttribute('aria-pressed', String(selected === id));
+    contact.setAttribute('aria-label', `${fleet[id].label}${phase ? ', ' + states[phase] : ''}`);
+    contact.disabled = id === 'mothership' && concept !== 'relay';
+    contact.toggleAttribute('data-attention', attention);
+  }
+  paintOutline();
+}
+function action(label, name, id = '', style = '') {
+  return `<button type="button" class="action ${style}" data-action="${name}"${id ? ` data-id="${id}"` : ''}>${label}</button>`;
+}
+function header(title) {
+  return `<div class="surface-heading"><h2 id="surface-title" tabindex="-1">${title}</h2>
+    <button type="button" data-action="close" class="close" aria-label="Close">Esc</button></div>`;
+}
+function content() {
+  switch (panel) {
+    case 'slash':
+      return `<h2 id="surface-title" class="visually-hidden">Slash</h2>
+      <form class="objective-form"><label class="visually-hidden" for="command">Command</label>
+        <input id="command" placeholder="/coordinate" autocomplete="off" autofocus>
+        <button type="submit" class="session-row"><strong>Coordinator</strong><span>/coordinate</span></button>
+      </form><div class="row"><p class="small"><kbd>Enter</kbd> Open</p>
+        <button type="button" data-action="close" class="close" aria-label="Close Slash">Esc</button></div>`;
+    case 'thread':
+      return `${header('Coordinator')}
+      ${concept === 'relay' ? `<div class="row"><p class="small">Next objective · ${scope ? fleet[scope].label : 'All Nodes'}</p>
+        ${scope ? action('Use all Nodes', 'scope') : ''}</div>` : ''}
+      <div class="thread-feed" id="messages" role="log" aria-label="Conversation"></div>
+      <form class="objective-form">
+        <label class="visually-hidden" for="message">Message Coordinator</label>
+        <div class="composer"><input id="message" maxlength="240" placeholder="Message Coordinator" autocomplete="off" required>
+          <button class="action primary" type="submit">Send</button></div>
+        <div class="actions thread-samples">${action('Sample question', 'question')}${action('Sample objective', 'example')}</div>
+      </form>`;
+    case 'detail': {
+      const id = selected;
+      const session = state.sessions[id];
+      return `${header(fleet[id].label)}<p>${fleet[id].purpose}</p>
+      <p class="small">${session.phase ? `${fleet[id].session} · ${states[session.phase]}` : 'No delegated session in this Node.'}</p>
+      ${session.phase ? `<p id="detail-objective"></p>${action('Inspect Node session', 'workspace', id)}` : ''}
+      <div class="actions">${action('Back to Coordinator', 'thread')}</div>`;
+    }
+    default: return '';
+  }
+}
+function sessionSummary(id) {
+  switch (state.sessions[id].phase) {
+    case 'running': return `<div class="actions">${action('Cancel work', 'cancel', id)}${action('Simulate disconnect', 'disconnect', id)}</div>`;
+    case 'waiting': return `<div class="request"><h3>Approval required</h3>
+      <p>May this worker include the simulated staging checklist in its result?</p>
+      <div class="actions">${action('Decline', 'decline', id)}${action('Approve once', 'approve', id, 'warning')}</div></div>`;
+    case 'failed': return `<p>Evidence source unavailable. The attempt ended.</p>${action('Retry assignment', 'retry', id, 'primary')}`;
+    case 'disconnected': return `<p>The last event is available. The session has disconnected.</p>
+      ${action('Resume session', 'resume', id, 'primary')}${action('Cancel work', 'cancel', id)}`;
+    case 'result': return `<p>${results[id]}</p>${action('Mark reviewed', 'review', id, 'primary')}`;
+    case 'done': return `<p>${results[id]}</p>`;
+    default: return '';
+  }
+}
+function messageActions(message) {
+  const id = message.worker;
+  const session = state.sessions[id];
+  const inspect = id ? action('Inspect ' + fleet[id].label, 'workspace', id) : '';
+  if (message.kind === 'plan' && message.plan === state.plan?.key) {
+    return action('Dispatch', 'dispatch', '', 'primary') + action('Keep discussing', 'dismiss-plan');
+  }
+  if (message.kind === 'dispatch') {
+    return message.workers.filter(worker => state.sessions[worker].assignment === message.assignment)
+      .map(worker => action('Inspect ' + fleet[worker].label, 'workspace', worker)).join('');
+  }
+  if (!session || session.assignment !== message.assignment) return '';
+  if (message.resolved || message.revision !== session.revision) return inspect;
+  switch (message.kind) {
+    case 'waiting': return action('Decline', 'decline', id) + action('Approve once', 'approve', id, 'warning') + inspect;
+    case 'failed': return action('Retry assignment', 'retry', id, 'primary') + inspect;
+    case 'disconnected': return action('Resume session', 'resume', id, 'primary') + inspect;
+    case 'result': return action('Mark reviewed', 'review', id, 'primary') + inspect;
+    default: return '';
+  }
+}
+function renderMessage(message) {
+  const card = document.createElement('article');
+  card.className = 'message';
+  card.classList.toggle('operator', message.source === 'You');
+  card.classList.toggle('requested', message.kind === 'waiting' && !message.resolved);
+  const source = document.createElement('div');
+  source.textContent = message.worker
+    ? `${message.source} · via ${fleet[message.worker].session} in ${fleet[message.worker].label}`
+    : message.source;
+  const text = document.createElement('p');
+  text.textContent = message.text;
+  card.append(source, text);
+  if (message.kind === 'result' && message.resolved === 'done') {
+    const status = document.createElement('p');
+    status.className = 'small';
+    status.textContent = 'Reviewed';
+    card.append(status);
+  }
+  const actions = messageActions(message);
+  if (actions) {
+    const row = document.createElement('div');
+    row.className = 'actions';
+    row.innerHTML = actions;
+    card.append(row);
+  }
+  return card;
+}
+function renderThread(scrollToEnd = false, replace = true) {
+  const log = $('messages');
+  if (!log) return;
+  const oldScroll = log.scrollTop;
+  scrollToEnd ||= log.scrollHeight - oldScroll - log.clientHeight < 30;
+  if (replace) log.replaceChildren(...state.messages.map(renderMessage));
+  else log.append(renderMessage(state.messages.at(-1)));
+  log.scrollTop = scrollToEnd ? log.scrollHeight : oldScroll;
+}
+function transcript(source, text, extra = {}) {
+  state.messages.push({ source, text, ...extra });
+  persist();
+  if (panel === 'thread') renderThread(source === 'You', false);
+  else if (extra.kind === 'waiting' || extra.kind === 'result') $('announcement').textContent = `${source} · ${text}`;
+}
+function show(next, id = '') {
+  if (panel === 'thread') draft = $('message').value;
+  const isOpen = surface.open;
+  panel = next;
+  selected = id;
+  $('guide').hidden = Boolean(next) || Boolean(viewing);
+  renderContacts();
+  if (!next) {
+    if (isOpen) surface.close();
+    if (previousFocus?.isConnected && !previousFocus.closest('[hidden]')) previousFocus.focus({ preventScroll: true });
+    previousFocus = null;
+    return;
+  }
+  if (!isOpen) previousFocus = document.activeElement;
+  surface.dataset.layout = next === 'detail' ? 'node' : next === 'slash' ? 'slash' :
+    concept === 'relay' ? 'anchor' : concept === 'focus' ? 'focus' : 'thread';
+  surface.dataset.node = selected || 'mothership';
+  surface.innerHTML = `<div class="surface-body">${content()}</div>`;
+  if (!isOpen) surface.show();
+  if (next === 'detail' && $('detail-objective')) $('detail-objective').textContent = state.sessions[id].name;
+  if (next === 'thread') {
+    $('message').value = draft;
+    renderThread(true);
+  }
+  ($('command') || $('message') || $('surface-title')).focus({ preventScroll: true });
+}
+function renderWorkspace() {
+  $('workspace').hidden = !viewing;
+  $('contacts').inert = Boolean(viewing);
+  $('entry').disabled = Boolean(viewing);
+  if (!viewing) return;
+  const id = viewing;
+  const session = state.sessions[id];
+  $('workspace-title').textContent = fleet[id].label;
+  $('client-title').textContent = `${fleet[id].session} · Simulated session`;
+  $('client-objective').textContent = session.name;
+  $('client-phase').textContent = `${states[session.phase]} · Attempt ${session.attempt}`;
+  $('client-events').replaceChildren(...session.events.map(event => {
+    const listItem = document.createElement('li');
+    listItem.textContent = event;
+    return listItem;
+  }));
+  $('client-actions').innerHTML = sessionSummary(id);
+}
+function changeConcept(next) {
+  viewing = '';
+  scope = '';
+  renderWorkspace();
+  concept = next;
+  for (const option of document.querySelectorAll('[data-concept]')) {
+    option.setAttribute('aria-pressed', String(option.dataset.concept === concept));
+  }
+  $('concept-note').textContent = concepts[concept];
+  show(panel === 'thread' ? 'thread' : '');
+}
+function closeRecords(id, kind, resolution) {
+  let changed = false;
+  for (const message of state.messages) {
+    if (message.worker !== id || message.kind !== kind || message.resolved) continue;
+    message.resolved = resolution;
+    changed = true;
+  }
+  if (changed && panel === 'thread') renderThread();
+}
+function agentEvent(id, phase, text = '') {
+  const session = state.sessions[id];
+  closeRecords(id, session.phase, phase);
+  session.phase = phase;
+  session.revision++;
+  session.events.push(text || states[phase]);
+  if (phase === 'running' || phase === 'done') persist();
+  else transcript('Coordinator', text, { worker: id, kind: phase, revision: session.revision, assignment: session.assignment });
+  renderContacts();
+  if (viewing === id) renderWorkspace();
+}
+function queueWorker(id, delay) {
+  const worker = state.sessions[id];
+  const revision = worker.revision;
+  setTimeout(() => {
+    if (state.sessions[id] !== worker || worker.revision !== revision || worker.phase !== 'running') return;
+    if (id === 'platform' && !worker.asked) {
+      worker.asked = true;
+      agentEvent(id, 'waiting', 'May I include the simulated staging checklist in my result? This approval applies only to this assignment.');
+    } else if (id === 'research' && worker.attempt === 1) {
+      agentEvent(id, 'failed', 'The evidence source was unavailable. The first attempt ended.');
+    } else {
+      agentEvent(id, 'result', results[id]);
+    }
+  }, delay);
+}
+function handleWork(name, id) {
+  const session = state.sessions[id];
+  if (!session) return;
+  switch (name) {
+    case 'approve': case 'decline':
+      if (session.phase !== 'waiting') return;
+      transcript('You', name === 'approve' ? 'Approved the staging checklist once.' : 'Declined the staging checklist.');
+      agentEvent(id, 'running', 'Decision received. Finishing the review.');
+      queueWorker(id, 1800);
+      break;
+    case 'review':
+      if (session.phase === 'result') agentEvent(id, 'done', 'Result marked reviewed.');
+      break;
+    case 'cancel':
+      if (session.phase === 'running' || session.phase === 'disconnected') agentEvent(id, 'cancelled', 'Session acknowledged cancellation.');
+      break;
+    case 'disconnect':
+      if (session.phase === 'running') agentEvent(id, 'disconnected', 'The session connection dropped. The last event is available.');
+      break;
+    case 'resume':
+      if (session.phase !== 'disconnected') return;
+      agentEvent(id, 'running', 'The session reconnected to the same attempt.');
+      queueWorker(id, 2400);
+      break;
+    case 'retry':
+      if (session.phase !== 'failed') return;
+      session.attempt++;
+      agentEvent(id, 'running', 'New attempt started with the same objective.');
+      queueWorker(id, 2400);
+      break;
+  }
+}
+function talk(text) {
+  transcript('You', text);
+  if (!/^(compare|review|audit|check|delegate|prepare|investigate|summarize)\b/i.test(text)) {
+    const active = workers.filter(id => state.sessions[id].phase === 'running').map(id => fleet[id].label).join(', ');
+    transcript('Coordinator', /status|work|working/i.test(text) && active
+      ? `Work is running in ${active}. Open a ship to inspect its session, or tell me what you would like to look at next.`
+      : 'I can help think through an objective, check what is running, or propose work for a Node when you are ready.');
+    return;
+  }
+  const destinations = scope ? [scope] : ['platform', 'research'];
+  const ids = destinations.filter(id => ['', 'done', 'cancelled'].includes(state.sessions[id].phase));
+  if (ids.length === 0) {
+    transcript('Coordinator', 'Those sessions already have open work. We can inspect their current work or discuss a different objective.');
+    return;
+  }
+  const key = state.messages.length;
+  state.plan = { key, text, ids };
+  renderThread();
+  transcript('Coordinator', `I’ll use ${ids.map(id => fleet[id].label).join(' and ')} for ${ids.map(id => fleet[id].purpose.toLowerCase()).join(' and ')}. I’ll bring any questions and returned evidence back here.`,
+    { kind: 'plan', plan: key });
+}
+function dispatch() {
+  if (!state.plan) return;
+  const { key, text, ids } = state.plan;
+  state.plan = null;
+  renderThread();
+  transcript('You', 'Dispatch the proposed work.');
+  for (const id of ids) {
+    state.sessions[id] = newSession(text, '', key);
+    agentEvent(id, 'running', 'Session accepted the assignment.');
+    queueWorker(id, id === 'research' ? 4600 : 3200);
+  }
+  transcript('Coordinator', `Dispatched to ${ids.map(id => fleet[id].label).join(' and ')}.`,
+    { kind: 'dispatch', workers: ids, assignment: key });
+}
+home.addEventListener('click', event => {
+  const button = event.target.closest('button[data-action]');
+  if (!button) return;
+  const { action: name, id = '' } = button.dataset;
+  switch (name) {
+    case 'close': show(''); break;
+    case 'thread': show('thread', scope); break;
+    case 'scope': scope = ''; show('thread'); break;
+    case 'question': $('message').value = 'What is working right now?'; $('message').focus(); break;
+    case 'example': $('message').value = scope ? `Review ${fleet[scope].purpose.toLowerCase()}` : sampleObjective; $('message').focus(); break;
+    case 'dispatch': dispatch(); $('message').focus(); break;
+    case 'dismiss-plan':
+      state.plan = null;
+      renderThread();
+      transcript('Coordinator', 'We can keep working through the objective here.');
+      $('message').focus();
+      break;
+    case 'workspace':
+      viewing = id;
+      renderWorkspace();
+      show('');
+      $('return-home').focus();
+      break;
+    default:
+      handleWork(name, id);
+      if (viewing) ($('client-actions').querySelector('button') || $('return-home')).focus({ preventScroll: true });
+      else $('message')?.focus({ preventScroll: true });
+  }
+});
+surface.addEventListener('submit', event => {
+  event.preventDefault();
+  if (panel === 'slash') {
+    const command = $('command');
+    if (!['', 'coordinate', '/coordinate'].includes(command.value.trim().toLowerCase())) {
+      command.setCustomValidity('Enter /coordinate to open Coordinator.');
+      command.reportValidity();
+      return;
+    }
+    show('thread', scope);
+    return;
+  }
+  const input = $('message');
+  const text = input?.value.trim();
+  if (!text) return;
+  input.value = '';
+  draft = '';
+  talk(text);
+  input.focus({ preventScroll: true });
+});
+surface.addEventListener('input', event => {
+  if (event.target.id === 'command') event.target.setCustomValidity('');
+});
+$('entry').addEventListener('click', () => show('slash'));
+$('reset').addEventListener('click', reset);
+for (const option of document.querySelectorAll('[data-concept]')) {
+  option.addEventListener('click', () => changeConcept(option.dataset.concept));
+}
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === 'Escape' && surface.open) {
+    event.preventDefault();
+    show('');
+    return;
+  }
+  if (event.target.matches('input, textarea, select, [contenteditable]')) return;
+  if (event.key === '/' && !surface.open && !viewing) {
+    event.preventDefault();
+    show('slash');
+  }
+});
+state = restore();
+renderWorkspace();
+changeConcept('dock');
+for (const id of workers) {
+  if (id !== 'studio' && state.sessions[id].phase === 'running') queueWorker(id, 2000);
+}
+</script>
+</body>
+</html>

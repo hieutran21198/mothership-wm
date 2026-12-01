@@ -37,6 +37,15 @@ type Service struct {
 	flowLayouts       map[string]string
 	revision          uint64
 	subscribers       map[chan Update]struct{}
+	guests            map[chan Update]struct{}
+	agents            map[string]*agentEntry
+	agentOrder        []string
+	agentSeq          map[string]int
+	agentGen          uint64
+	requests          map[uint64]*requestEntry
+	requestSeq        uint64
+
+	coordinatorPreview *coordinatorPreview
 }
 
 // New loads durable Node records; no session reference crosses a restart.
@@ -107,6 +116,7 @@ func (s *Service) Disconnect(conn *domain.Session) {
 	if s.active == conn {
 		wasReady := s.ready
 		s.active, s.ready, s.idle = nil, false, false
+		s.clearAgentWindows(0)
 		s.recordMission(Selection{Kind: SelectionUnknown})
 		if wasReady {
 			if s.selection.Kind == SelectionAcknowledged {
@@ -184,6 +194,7 @@ func (s *Service) WindowClosed(conn *domain.Session, id uint64) bool {
 	if !s.ready || s.active != conn || !conn.Remove(id) {
 		return false
 	}
+	s.clearAgentWindows(id)
 	s.publish(Update{Kind: WindowClosed, Window: domain.Window{ID: id}})
 	return true
 }
@@ -193,6 +204,10 @@ func (s *Service) Create(name string) { _ = s.CreateNode(name, "") }
 func (s *Service) CreateNode(name, description string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.createNodeLocked(name, description)
+}
+
+func (s *Service) createNodeLocked(name, description string) error {
 	if s.names.Exists(name) {
 		return nil
 	}
@@ -231,6 +246,9 @@ func (s *Service) RenameNode(from, to string) error {
 	if s.names.Exists(to) {
 		return errors.New("that Node name already exists")
 	}
+	if s.providerRunningIn(from) {
+		return errors.New("stop or finish this Node's delegated turn before renaming it")
+	}
 
 	n := s.names.Node(from)
 	n.Name = to
@@ -251,6 +269,7 @@ func (s *Service) RenameNode(from, to string) error {
 			delete(keyed, from)
 		}
 	}
+	s.renameAgentNode(from, to)
 	s.publish(Update{Kind: DomainRenamed, Domain: from, Node: n})
 	return nil
 }

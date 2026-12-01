@@ -54,9 +54,12 @@ func run(ctx context.Context, args []string) error {
 		for i := range nodes {
 			nodes[i].Loadout = loadouts[nodes[i].Name]
 		}
-		service := app.New(nodes, store.Save, func(err error) { fmt.Fprintln(os.Stderr, "mothership-desktopd: save Last active:", err) })
+		service := app.New(nodes, store.Save, func(err error) { fmt.Fprintln(os.Stderr, "mothership-desktopd:", err) })
 		service.UseNodeRenamer(store.Rename)
 		service.UseLoadoutStore(store.SaveLoadout)
+		if err := configureCoordinator(ctx, service); err != nil {
+			fmt.Fprintln(os.Stderr, "mothership-desktopd: coordinator unavailable:", err)
+		}
 		missions, err := missionlog.Open(os.Getenv("XDG_STATE_HOME"), os.Getenv("HOME"), time.Now(),
 			func(err error) { fmt.Fprintln(os.Stderr, "mothership-desktopd:", err) })
 		if err != nil {

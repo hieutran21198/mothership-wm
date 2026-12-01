@@ -1,7 +1,14 @@
 # Compose text with Fcitx 5
 
-**Draft for owner review.** See the [Goal](../goals/use-fcitx-input-method.md)
-and [Wayland input method boundary](../../architecture/README.md#wayland-input-method-proposed).
+**Status:** Approved 2026-11-30; implemented, not yet accepted. Steps 1–4
+exist as described in the [Wayland input method boundary](../../architecture/README.md#wayland-input-method).
+The launcher starts Fcitx when the environment selects it
+(`XMODIFIERS=@im=fcitx` or an `fcitx` IM module variable). Headless evidence
+only: a GTK4 entry using `GTK_IM_MODULE=wayland` received text-input enter,
+Fcitx activated for it, and killing Fcitx left the session running. F-IME-1
+to F-IME-3 still need a nested and a native session. Apps launched with
+`GTK_IM_MODULE=fcitx` use Fcitx's D-Bus module instead of this path.
+See the [Goal](../goals/use-fcitx-input-method.md).
 
 The user enables Fcitx for a Mothership session, focuses a supported text
 field, and activates an input engine with their configured Fcitx shortcut.

@@ -1,0 +1,1078 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Personal Agent</title>
+<style>
+  @font-face { font-family: 'Black Ops One'; src: local('Black Ops One'), local('BlackOpsOne-Regular'), url('../../internal/shellfonts/fonts/black-ops-one/BlackOpsOne-Regular.ttf') format('truetype'); font-display: swap; }
+  @font-face { font-family: 'Chakra Petch'; font-weight: 400; src: local('Chakra Petch'), local('ChakraPetch-Regular'), url('../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-Regular.ttf') format('truetype'); font-display: swap; }
+  @font-face { font-family: 'Chakra Petch'; font-weight: 600; src: local('Chakra Petch SemiBold'), local('ChakraPetch-SemiBold'), url('../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-SemiBold.ttf') format('truetype'); font-display: swap; }
+  :root { --fg: #dfe9ec; --mute: #8aa3ab; --line: #2a3a42; --cyan: #8fd9e3; --amber: #f7b057; --glass: rgba(9,21,31,.93); }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px 16px 40px; background: #05090d; color: var(--fg); font: 13px/1.45 'Chakra Petch', system-ui, sans-serif; }
+  main { max-width: 1280px; margin: 0 auto; display: grid; gap: 10px; }
+  h1 { font: 20px 'Black Ops One', 'Chakra Petch', sans-serif; margin: 0; letter-spacing: .02em; }
+  h2.sec { font: 600 14px 'Chakra Petch', sans-serif; margin: 12px 0 0; }
+  p { margin: 0; }
+  .note { color: var(--mute); font-size: 12px; max-width: 1100px; }
+  .note b { color: var(--fg); font-weight: 600; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  button { font: 600 12px 'Chakra Petch', system-ui, sans-serif; color: var(--fg); background: transparent; border: 1px solid var(--line); padding: 3px 8px; border-radius: 3px; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 1px solid var(--cyan); outline-offset: 2px; }
+  code { font: 12px ui-monospace, 'DejaVu Sans Mono', monospace; color: #b0f0f3; }
+  .wrap { width: 100%; aspect-ratio: 1280 / 760; position: relative; border: 1px solid var(--line); overflow: hidden; background: #05090d; }
+  .stage { position: absolute; left: 0; top: 0; width: 1280px; height: 760px; transform-origin: 0 0; }
+  .stage canvas { position: absolute; inset: 0; width: 1280px; height: 760px; display: block; }
+  .cut8 { clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+
+  /* ---- Home conversation: one analog glass column beside the fleet ---- */
+  .chat { position: absolute; left: 22px; top: 22px; width: 452px; height: 638px; display: flex; flex-direction: column; background: var(--glass); }
+  .chat > header { display: flex; align-items: baseline; gap: 10px; padding: 13px 16px 9px; border-bottom: 1px solid #16283a; }
+  .chat > header h2 { margin: 0; font: 15px 'Black Ops One', 'Chakra Petch', sans-serif; letter-spacing: .04em; }
+  .chat > header span { color: #7f9aa5; font-size: 11px; }
+  .chat > header .dot { width: 7px; height: 7px; background: #79e0a8; display: inline-block; margin-right: 5px; }
+  .chat > header .dot.busy { background: var(--cyan); }
+  .msgs { flex: 1; overflow-y: auto; padding: 12px 16px 6px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; scrollbar-color: #2b4150 transparent; }
+  .m-user { align-self: flex-end; max-width: 84%; background: rgba(143,217,227,.13); color: #eef7f9; padding: 7px 11px; }
+  .m-agent { max-width: 96%; color: #dcebf4; font-size: 13.5px; line-height: 1.5; }
+  .m-agent p + p { margin-top: 6px; }
+  .m-agent code { font-size: 12px; }
+  .m-sys { align-self: center; color: #7f9aa5; font-size: 11px; }
+  .meta { margin-top: 4px; color: #6f8a95; font-size: 11px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .meta button { border: 0; padding: 0; color: #7f9aa5; font: 400 11px 'Chakra Petch', sans-serif; }
+  .meta button:hover { color: #cfe2ea; }
+  .disclose { margin-top: 4px; color: #8fa9b3; font-size: 11px; border-left: 1px solid #23394a; padding-left: 8px; }
+  .offers { display: flex; gap: 6px; margin-top: 7px; flex-wrap: wrap; }
+  .ob { white-space: nowrap; font: 600 12px 'Chakra Petch', sans-serif; color: #dff6f9; background: rgba(120,180,205,.14); border: 0; border-radius: 0; padding: 4px 10px; }
+  .ob:hover { background: rgba(120,190,215,.28); }
+  .ob.pri { background: rgba(143,217,227,.26); color: #f2feff; }
+  .ob.ghost { background: transparent; color: #9fbcc6; padding: 4px 6px; }
+  .ob.ghost:hover { color: #eaffff; background: rgba(120,190,215,.14); }
+  .ob[disabled] { opacity: .45; pointer-events: none; }
+  /* delegated work, inline in the conversation */
+  .task { margin-top: 7px; background: rgba(143,217,227,.06); padding: 6px 9px; cursor: pointer; }
+  .task:hover { background: rgba(143,217,227,.1); }
+  .task .line { display: grid; grid-template-columns: 14px auto 1fr auto; gap: 7px; align-items: center; }
+  .task .ship { font-weight: 600; color: #eef7f9; white-space: nowrap; }
+  .task .ti { color: #9fbcc6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .task .st { font-size: 11px; color: #8fa9b3; white-space: nowrap; }
+  .task.waiting .st, .task.failed .st { color: var(--amber); }
+  .task.completed .st { color: #c9f3f8; }
+  .task .more { display: none; margin: 6px 0 2px 21px; color: #8fa9b3; font-size: 12px; }
+  .task.open .more { display: block; }
+  .task .more div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .task .more .acts { display: flex; gap: 6px; margin-top: 6px; }
+  .mk { width: 14px; height: 14px; display: block; }
+  .typing { color: #7f9aa5; font-size: 12px; }
+  .composer { padding: 8px 12px 12px; border-top: 1px solid #16283a; display: grid; gap: 7px; }
+  .try { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+  .try > span { color: #6f8a95; font-size: 10px; font-weight: 600; letter-spacing: .08em; }
+  .try button { border: 1px dashed #2f4a58; border-radius: 0; color: #9fbcc6; font-weight: 400; font-size: 11px; padding: 2px 7px; }
+  .try button:hover { color: #eaffff; border-color: #5b8796; }
+  .inrow { display: flex; gap: 6px; }
+  .inrow input { flex: 1; font: 13px 'Chakra Petch', sans-serif; color: #eaffff; background: #0b1a24; border: 1px solid #2f4a58; padding: 7px 10px; }
+  /* ship conversation: opened on demand over the fleet */
+  .sheet { position: absolute; right: 22px; top: 22px; width: 404px; height: 638px; display: none; flex-direction: column; background: rgb(9,21,31); }
+  .sheet.on { display: flex; animation: unfold .24s cubic-bezier(.2,.8,.2,1); }
+  @keyframes unfold { from { clip-path: inset(0 100% calc(100% - 40px) 0); } 55% { clip-path: inset(0 0 calc(100% - 40px) 0); } to { clip-path: inset(0 0 0 0); } }
+  .sheet header { padding: 12px 14px 8px; border-bottom: 1px solid #16283a; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
+  .sheet header h3 { margin: 0; font: 15px 'Black Ops One', 'Chakra Petch', sans-serif; }
+  .sheet header .sub { grid-column: 1; color: #7f9aa5; font-size: 11px; }
+  .sheet header .x { grid-row: 1 / 3; grid-column: 2; align-self: start; }
+  .tx { flex: 1; overflow-y: auto; padding: 10px 14px; display: grid; gap: 5px; align-content: start; font-size: 12px; scrollbar-width: thin; scrollbar-color: #2b4150 transparent; }
+  .tx .r-brief { color: #eef7f9; background: rgba(143,217,227,.08); padding: 6px 8px; }
+  .tx .r-assistant { color: #cfe2ea; }
+  .tx .r-tool { color: #8fa9b3; font: 11.5px ui-monospace, 'DejaVu Sans Mono', monospace; }
+  .tx .r-policy { color: #6f8a95; font-size: 11px; }
+  .tx .r-warn { color: var(--amber); font-size: 11.5px; }
+  .tx .r-user { color: #eef7f9; justify-self: end; background: rgba(143,217,227,.13); padding: 4px 8px; }
+  .sheet .composer { border-top: 1px solid #16283a; }
+
+  /* ---- Under the hood (outside the shell viewport) ---- */
+  .hood { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 12px; }
+  @media (max-width: 900px) { .hood { grid-template-columns: 1fr; } }
+  .panel { border: 1px solid var(--line); background: #0a141a; padding: 8px 10px; min-width: 0; }
+  .panel h3 { margin: 0 0 6px; font: 600 12px 'Chakra Petch', sans-serif; color: #b9cbd2; display: flex; justify-content: space-between; gap: 8px; }
+  .panel h3 span { color: #6f8a95; font-weight: 400; }
+  .log { height: 260px; overflow-y: auto; font: 11px/1.5 ui-monospace, 'DejaVu Sans Mono', monospace; color: #8fa9b3; }
+  .log .ev b { color: #cfe2ea; font-weight: 400; }
+  .log .ev.home b { color: #8fd9e3; }
+  .log .ev.rej b { color: var(--amber); }
+  .log .ev i { color: #5f7782; font-style: normal; }
+  .kv { font-size: 12px; color: #9fbcc6; display: grid; gap: 4px; }
+  .kv b { color: #dfe9ec; font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 4px; }
+  th, td { text-align: left; vertical-align: top; padding: 5px 10px 5px 0; border-top: 1px solid var(--line); }
+  th { color: var(--mute); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <header class="bar" style="justify-content: space-between">
+    <h1>Mothership personal agent</h1>
+    <span class="note">Concept prototype · 2026-11-30 · mock providers, working event pipeline</span>
+  </header>
+  <p class="note">Home is where your <b>personal agent</b> lives. Talk to it; it delegates to <b>ships</b> only when the conversation turns into work.
+    Each ship runs its own provider session. Results come back into the conversation. The <b>Try</b> prompts follow the review script, but you can type freely.
+    State is an event log kept in this browser: <b>Restart Mothership</b> reloads the page and recovers from it.</p>
+  <div class="bar" id="controls"></div>
+  <div class="wrap" id="wrap"><div class="stage" id="stage">
+    <canvas id="cv" tabindex="0" aria-label="Mothership Home viewport, 1280 by 760 logical px"></canvas>
+    <section class="chat cut8" id="chat" aria-label="Conversation with Mothership">
+      <header><h2>MOTHERSHIP</h2><span id="agentStatus"></span></header>
+      <div class="msgs" id="msgs" role="log" aria-live="polite"></div>
+      <div class="composer">
+        <div class="try" id="try"></div>
+        <form class="inrow" id="form"><input id="input" autocomplete="off" placeholder="Talk to Mothership" aria-label="Message Mothership"><button class="ob pri" type="submit">Send</button></form>
+      </div>
+    </section>
+    <section class="sheet cut8" id="sheet" aria-label="Ship conversation"></section>
+  </div></div>
+  <p class="note" id="caption" role="status"></p>
+  <h2 class="sec">Under the hood</h2>
+  <div class="hood">
+    <div class="panel"><h3>Orchestration events <span id="logCount"></span></h3><div class="log" id="log"></div></div>
+    <div class="panel"><h3>Last Home turn: what the agent received <span>no full history</span></h3><div class="kv" id="ctx"></div></div>
+    <div class="panel"><h3>Memory and guards</h3><div class="kv" id="guards"></div></div>
+  </div>
+  <h2 class="sec">Where each kind of state lives</h2>
+  <table>
+    <tr><th>State</th><th>Owner in the prototype</th><th>What the Home agent sees</th></tr>
+    <tr><td><b>Personal memory</b></td><td>Saved facts with source and date (<code>memory.saved</code>); the person can read and forget them.</td><td>Only entries retrieved for the current turn.</td></tr>
+    <tr><td><b>Conversation history</b></td><td>Home messages in the event log; older turns fold into a rolling summary.</td><td>Summary plus the last six messages.</td></tr>
+    <tr><td><b>Ship working context</b></td><td>The ship: repo, worktree, provider and its sessions (<code>ship.*</code>, <code>session.*</code>).</td><td>A one-line catalog entry per ship when it must choose one.</td></tr>
+    <tr><td><b>Provider session history</b></td><td>The provider (mocked here as a separate transcript store). Mothership keeps only the native session ID.</td><td>Nothing; you open it from the task line.</td></tr>
+    <tr><td><b>Delegated task state</b></td><td><code>task.*</code> milestones: committed, started, waiting, completed, failed, interrupted.</td><td>A digest of tasks that changed since its last turn.</td></tr>
+    <tr><td><b>Durable results</b></td><td><code>task.completed</code> with summary and evidence references.</td><td>The summary, when the result wakes it.</td></tr>
+  </table>
+</main>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const DPR = Math.min(2, window.devicePixelRatio || 1), TAU = Math.PI * 2;
+const now = () => performance.now() / 1000;
+const rgb = (c, a = 1) => `rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const mirror = pts => pts.map(([x, y]) => [-x, y]);
+const sym = r => r.concat(mirror(r.slice(1, -1).reverse()));
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const ease3 = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+// ---- Colours (home-entity-events-preview.html) ------------------------------------
+const BASE = [.080,.168,.216], CYAN = [.56,.85,.89], IDLE = [.61,.77,.81], SEAM = [.04,.10,.13], SELECTED = [.80,.97,.98];
+const AMBER = [.97,.69,.34], GLASS = [.67,.92,.94], MARK = [.44,.70,.76], READ = [.66,.94,.97];
+const LIGHT = (() => { const l = Math.hypot(.55, .84); return [.55 / l, -.84 / l]; })();
+const DECK = [.065,.13,.165], P1 = [.10,.19,.235], P2 = [.14,.25,.30], P3 = [.20,.34,.39];
+const TRENCH = [.02,.05,.07], BEV_HI = [.36,.57,.63], BEV_LO = [.02,.05,.07];
+const EDGE_HI = [.68,.91,.95], EDGE_LO = [.005,.02,.035], BELL = [.28,.46,.52], BELL_D = [.15,.27,.32], THROAT = [.03,.07,.09];
+
+// ---- Approved hulls (ship-hull-preview.html) ------------------------------------
+const both = (pts, c, w, dash) => [{pts, c, w, dash}, {pts: mirror(pts), c, w, dash}];
+const pair = (pts, c, raise = 1) => [{pts, c, raise}, {pts: mirror(pts), c: mix(c, DECK, .3), raise}];
+const rib = (x0, x1, ys, c = SEAM, w = .3) => ys.flatMap(y => both([[x0, y], [x1, y]], c, w));
+const seam = (pts, w = .3) => both(pts, SEAM, w);
+function greebles(seed, zones) {
+  let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const out = [];
+  for (const [x0, y0, x1, y1, n] of zones) for (let i = 0; i < n; i++) {
+    const w = .45 + rnd() * 1.1, h = .35 + rnd() * .8;
+    const x = x0 + rnd() * Math.max(0, x1 - x0 - w), y = y0 + rnd() * Math.max(0, y1 - y0 - h);
+    const r = rnd(), c = r < .45 ? P2 : r < .8 ? P3 : TRENCH;
+    out.push(...pair([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], c, c === TRENCH ? -1 : 1));
+  }
+  return out;
+}
+const SENTINEL = {
+  outline: sym([[0,-18.6],[1.4,-17.6],[2.6,-13.4],[3.4,-12.6],[3.4,-4.4],[4.4,-3.4],[4.4,2.4],[5.6,2.4],[8.2,4.4],[8.2,11.4],[7.4,12.4],[7.7,16],[4.3,16],[4.6,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]]),
+  bevel: 1, edge: 1.1,
+  parts: [
+    ...pair([[0,-16.6],[1.6,-14.6],[2.4,-12.6],[0,-12.2]], P2),
+    ...pair([[0,-4.2],[3.9,-4.2],[3.9,12],[0,12]], P1),
+    ...pair([[0,-11.8],[2.9,-11.8],[2.9,-4.8],[0,-4.8]], P2),
+    ...pair([[0,-10.8],[2,-10.8],[2.4,-10.2],[2.4,-7.8],[0,-7.8]], P3),
+    ...pair([[1,-3.4],[3.6,-3.4],[3.6,1.8],[1,1.8]], [.05,.1,.13], -1),
+    ...pair([[4.8,2.9],[5.5,2.9],[7.7,4.6],[7.7,11.2],[4.8,11.2]], P1),
+    ...greebles(71, [[.4,2.6,3.6,11.4,8],[5,5,7.4,10.8,5]]),
+    ...pair([[4.6,12.4],[7.4,12.4],[7.7,16],[4.3,16]], BELL, 0),
+    ...pair([[5,12.9],[7,12.9],[7.25,15.7],[4.75,15.7]], THROAT, -1),
+    ...pair([[0,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]], BELL_D, 0),
+  ],
+  lines: [
+    ...[1.65,2.3,2.95].flatMap(x => both([[x,-3.4],[x,1.8]], MARK, .16)),
+    ...[-2.1,-.8,.5].flatMap(y => both([[1,y],[3.6,y]], MARK, .16)),
+    ...rib(4.8, 7.7, [6.4,8.4]), ...seam([[0,-12.2],[0,-16.6]], .25),
+    {pts: [[-1.8,-10.3],[1.8,-10.3]], c: GLASS, w: .55, dash: [.45,.25]},
+  ],
+  masts: [[0,-5.4,-7.4,1.6]], turrets: [[0,-13.6,.85]], nozzles: [[6,16,1.5],[-6,16,1.5]],
+};
+const CUTTER = {
+  outline: sym([[0,-13.8],[2.2,-12.2],[3.6,-8],[3.6,-4.4],[4.2,-3.8],[4.2,5.6],[3.2,7.4],[3.2,9],[1.9,9],[2.3,12.4],[0,12.4]]),
+  bevel: .85, edge: 1.1,
+  parts: [
+    ...pair([[0,-12.2],[1.8,-11],[2.8,-8],[0,-8]], P2),
+    ...pair([[0,-7.4],[2.9,-7.4],[2.9,-1],[0,-1]], P1),
+    ...pair([[3,-.4],[3.6,-.4],[3.6,5],[3,5]], P2),
+    ...greebles(17, [[.4,-6.8,2.6,-1.6,4],[.4,5.4,2.6,8.4,3]]),
+    ...pair([[0,0],[2,0],[2.4,.6],[2.4,4.6],[0,4.6]], P2),
+    ...pair([[0,.8],[1.4,.8],[1.7,1.3],[1.7,3],[0,3]], P3),
+    ...pair([[0,5.2],[2.8,5.2],[2.8,8.6],[0,8.6]], P1),
+    ...pair([[0,9],[1.9,9],[2.3,12.4],[0,12.4]], BELL, 0),
+    ...pair([[0,9.5],[1.45,9.5],[1.8,12.2],[0,12.2]], THROAT, -1),
+  ],
+  lines: [
+    ...rib(3, 3.6, [.6,1.6,2.6,3.6]), ...seam([[2.9,-7.4],[2.9,-1]]), ...seam([[0,-12.2],[0,-8]], .25),
+    {pts: [[-1,1.3],[1,1.3]], c: GLASS, w: .45, dash: [.4,.2]},
+  ],
+  nozzles: [[0,12.4,1.9]],
+};
+for (const h of [SENTINEL, CUTTER]) h.reach = Math.max(...h.outline.map(([x, y]) => Math.hypot(x, y)));
+function poly(c, pts) { c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); }
+function signedArea(pts) { let a = 0; for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length]; a += x0 * y1 - x1 * y0; } return a >= 0 ? 1 : -1; }
+function edgesOf(pts, skipAxis) {
+  const s = signedArea(pts), out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < .01 || (skipAxis && Math.abs(x0) < .01 && Math.abs(x1) < .01)) continue;
+    const nx = s * (y1 - y0) / len, ny = -s * (x1 - x0) / len;
+    out.push({x0, y0, x1, y1, nx, ny, d: nx * LIGHT[0] + ny * LIGHT[1]});
+  }
+  return out;
+}
+function bevelBand(c, pts, b) {
+  for (const e of edgesOf(pts, false)) {
+    const t = Math.pow(clamp(e.d * .5 + .5, 0, 1), 1.6);
+    c.beginPath(); c.moveTo(e.x0, e.y0); c.lineTo(e.x1, e.y1);
+    c.lineTo(e.x1 - e.nx * b, e.y1 - e.ny * b); c.lineTo(e.x0 - e.nx * b, e.y0 - e.ny * b); c.closePath();
+    c.fillStyle = rgb(mix(BEV_LO, BEV_HI, t)); c.fill();
+  }
+}
+function litEdges(c, pts, w, raise) {
+  for (const e of edgesOf(pts, true)) {
+    const d = e.d * raise; if (Math.abs(d) < .15) continue;
+    c.beginPath(); c.moveTo(e.x0, e.y0); c.lineTo(e.x1, e.y1);
+    c.strokeStyle = d > 0 ? rgb(EDGE_HI, .2 + .6 * d) : rgb(EDGE_LO, .3 + .6 * -d); c.lineWidth = w; c.stroke();
+  }
+}
+function drawHull(c, hull, x, y, scale, heading, edge, thrust) {
+  c.save(); c.translate(x, y); c.rotate(heading); c.scale(scale, scale); c.lineJoin = "miter";
+  if (thrust > .01) for (const [nx, ny, hw] of hull.nozzles) {
+    const len = 2 + thrust * 9, g = c.createLinearGradient(0, ny, 0, ny + len);
+    g.addColorStop(0, rgb([.70,.96,.98], .8)); g.addColorStop(.3, rgb(CYAN, .45)); g.addColorStop(1, rgb(CYAN, 0));
+    c.beginPath(); c.moveTo(nx - hw, ny); c.lineTo(nx + hw, ny); c.lineTo(nx + hw * .35, ny + len * .6);
+    c.lineTo(nx, ny + len); c.lineTo(nx - hw * .35, ny + len * .6); c.closePath(); c.fillStyle = g; c.fill();
+  }
+  poly(c, hull.outline); c.fillStyle = rgb(BASE); c.fill();
+  c.save(); poly(c, hull.outline); c.clip();
+  const r = hull.reach, g = c.createLinearGradient(r * .45, -r, -r * .45, r);
+  g.addColorStop(0, rgb(mix(DECK, [.22,.38,.44], .4))); g.addColorStop(1, rgb(mix(DECK, [0,0,0], .35)));
+  poly(c, hull.outline); c.fillStyle = g; c.fill();
+  bevelBand(c, hull.outline, hull.bevel);
+  for (const p of hull.parts) { poly(c, p.pts); c.fillStyle = rgb(p.c); c.fill(); if (p.raise) litEdges(c, p.pts, .26, p.raise); }
+  for (const l of hull.lines) {
+    c.beginPath(); l.pts.forEach(([px, py], i) => i ? c.lineTo(px, py) : c.moveTo(px, py));
+    c.setLineDash(l.dash || []); c.strokeStyle = rgb(l.c); c.lineWidth = l.w; c.stroke();
+  }
+  c.setLineDash([]);
+  for (const [tx, ty, tr] of hull.turrets || []) {
+    c.beginPath(); for (const bx of [-.38 * tr, .38 * tr]) { c.moveTo(tx + bx, ty - tr * .5); c.lineTo(tx + bx, ty - tr * 2.5); }
+    c.strokeStyle = rgb(EDGE_HI, .85); c.lineWidth = .3 * tr; c.stroke();
+    const hp = [[-tr,tr*.7],[-tr,-tr*.15],[-tr*.5,-tr*.75],[tr*.5,-tr*.75],[tr,-tr*.15],[tr,tr*.7]].map(([hx, hy]) => [tx + hx, ty + hy]);
+    poly(c, hp); c.fillStyle = rgb(P3); c.fill(); litEdges(c, hp, .26, 1);
+  }
+  for (const [mx, y0, y1, cw] of hull.masts || []) {
+    c.beginPath(); c.moveTo(mx, y0); c.lineTo(mx, y1); c.moveTo(mx - cw, y1 + .9); c.lineTo(mx + cw, y1 + .9);
+    c.strokeStyle = rgb(EDGE_HI, .8); c.lineWidth = .3; c.stroke();
+  }
+  c.restore();
+  poly(c, hull.outline); c.strokeStyle = rgb(edge); c.lineWidth = hull.edge / scale; c.stroke();
+  c.restore();
+}
+// ---- Primitives --------------------------------------------------------------------
+const f = (px, w = 400) => `${w} ${px}px 'Chakra Petch', system-ui, sans-serif`;
+const F_MAP = "15px 'Black Ops One', 'Chakra Petch', system-ui, sans-serif", F_SM = f(12, 600), F_11 = f(11, 600), F_MONO = "12px ui-monospace, 'DejaVu Sans Mono', monospace";
+const insetCut = (cut, d) => cut - d * (2 - Math.SQRT2);       // chamfer of a contour shifted inward by d
+function txt(c, s, x, y, font, col, align = "left") { c.font = font; c.fillStyle = col; c.textAlign = align; c.textBaseline = "middle"; c.fillText(s, x, y); c.textAlign = "left"; }
+function fit(c, s, max, font) { c.font = font; if (c.measureText(s).width <= max) return s; while (s.length > 1 && c.measureText(s + "…").width > max) s = s.slice(0, -1); return s + "…"; }
+const note = (c, s, x, y) => txt(c, s, x, y, f(10, 600), "rgba(159,200,212,.8)");
+function chamferPath(c, x, y, w, h, cut) {
+  c.beginPath(); c.moveTo(x + cut, y); c.lineTo(x + w - cut, y); c.lineTo(x + w, y + cut); c.lineTo(x + w, y + h - cut);
+  c.lineTo(x + w - cut, y + h); c.lineTo(x + cut, y + h); c.lineTo(x, y + h - cut); c.lineTo(x, y + cut); c.closePath();
+}
+function tagPath(c, x, y, w, h, cut) {
+  c.beginPath(); c.moveTo(x + cut, y); c.lineTo(x + w, y); c.lineTo(x + w, y + h - cut);
+  c.lineTo(x + w - cut, y + h); c.lineTo(x, y + h); c.lineTo(x, y + cut); c.closePath();
+}
+// Separated analog corner marks: a short run, one 45° cut, a short run.
+function cornerMarks(c, x, y, w, h, len, cut, col, lw = 1.2) {
+  c.beginPath();
+  for (const [sx, sy, px, py] of [[1, 1, x, y], [-1, 1, x + w, y], [1, -1, x, y + h], [-1, -1, x + w, y + h]]) {
+    c.moveTo(px + sx * len, py); c.lineTo(px + sx * cut, py); c.lineTo(px, py + sy * cut); c.lineTo(px, py + sy * len);
+  }
+  c.strokeStyle = col; c.lineWidth = lw; c.stroke();
+}
+function openCorners(c, x, y, w, h, col, len = 5) {            // Open Corners hover: four short 45° ticks
+  c.strokeStyle = col; c.lineWidth = 1; c.beginPath();
+  c.moveTo(x, y + len); c.lineTo(x + len, y); c.moveTo(x + w - len, y); c.lineTo(x + w, y + len);
+  c.moveTo(x + w, y + h - len); c.lineTo(x + w - len, y + h); c.moveTo(x + len, y + h); c.lineTo(x, y + h - len); c.stroke();
+}
+function lCorners(c, x, y, w, h, len, col) {
+  c.strokeStyle = col; c.lineWidth = 1.2; c.beginPath();
+  [[x, y + len, x, y, x + len, y], [x + w - len, y, x + w, y, x + w, y + len], [x, y + h - len, x, y + h, x + len, y + h], [x + w - len, y + h, x + w, y + h, x + w, y + h - len]]
+    .forEach(([a, b, d, e, g, i]) => { c.moveTo(a, b); c.lineTo(d, e); c.lineTo(g, i); });
+  c.stroke();
+}
+function sweepBand(c, x, y, w, h, p) {                         // one amber sweep, then nothing
+  if (p == null || p >= 1) return;
+  const sx = x - 40 + (w + 80) * p, g = c.createLinearGradient(sx - 40, 0, sx + 40, 0);
+  g.addColorStop(0, rgb(AMBER, 0)); g.addColorStop(.5, rgb(AMBER, .45)); g.addColorStop(1, rgb(AMBER, 0));
+  c.fillStyle = g; c.fillRect(x, y, w, h);
+}
+function keycap(c, x, y, label) {
+  c.font = f(10, 600); const w = Math.max(20, Math.round(c.measureText(label).width) + 12);
+  chamferPath(c, x + .5, y + .5, w - 1, 15, 4); c.fillStyle = "#162934"; c.fill(); c.strokeStyle = "#425d69"; c.lineWidth = 1; c.stroke();
+  txt(c, label, x + w / 2, y + 8.5, f(10, 600), "#c0d3de", "center"); return w;
+}
+function ocButton(c, x, y, w, h, label, fn, glyph) {             // Open Corners: flat tint at rest, corners on hover
+  const id = `b:${label}:${Math.round(x)}:${Math.round(y)}`, hot = S.hover === id;
+  c.fillStyle = hot ? "rgba(120,190,215,.24)" : "rgba(120,180,205,.13)"; c.fillRect(x, y, w, h);
+  if (hot) openCorners(c, x + .5, y + .5, w - 1, h - 1, "#9fdbe4");
+  if (glyph) { c.save(); c.translate(x + w / 2, y + h / 2); c.scale(.82, .82); c.strokeStyle = "#dff6f9"; c.lineWidth = 1.4; glyph(c); c.restore(); }
+  else txt(c, label, x + w / 2, y + h / 2 + .5, F_SM, "#dff6f9", "center");
+  if (HIT) hits.push({x, y, w, h, id, fn});
+}
+// Glass tag. o: {font, edge, bar, glow, segs:[{w, fill, seam, draw}], trace 0..1|null, sweep 0..1|null}
+function tag(c, x, cy, text, o = {}) {
+  const font = o.font || F_MAP, h = 24, cut = 5, px = 7; x = Math.round(x) + .5; const y = Math.round(cy - h / 2) + .5, g = o.glow || 0;
+  c.font = font; const tw0 = px * 2 + Math.ceil(c.measureText(text).width), segs = (o.segs || []).filter(s => s.w > .5);
+  const tw = tw0 + segs.reduce((a, s) => a + s.w, 0);
+  c.save();
+  tagPath(c, x, y, tw, h, cut); c.fillStyle = `rgba(${6 + 10 * g},${14 + 16 * g},${20 + 18 * g},.82)`; c.fill();
+  let sx = x + tw0;
+  for (const s of segs) {
+    c.save(); tagPath(c, x, y, tw, h, cut); c.clip(); c.fillStyle = s.fill; c.fillRect(sx, y, s.w, h);
+    c.beginPath(); c.rect(sx, y, s.w, h); c.clip(); s.draw(sx, s.w, y, h); c.restore();
+    c.beginPath(); c.moveTo(sx, y + 1); c.lineTo(sx, y + h - 1); c.strokeStyle = s.seam; c.lineWidth = 1; c.stroke();
+    sx += s.w;
+  }
+  if (o.sweep != null && o.sweep < 1) { c.save(); tagPath(c, x, y, tw, h, cut); c.clip(); sweepBand(c, x, y, tw, h, o.sweep); c.restore(); }
+  tagPath(c, x, y, tw, h, cut); c.strokeStyle = o.edge || rgb(CYAN, .35); c.lineWidth = 1; c.stroke();
+  if (o.trace != null && o.trace < 1) {
+    const per = 2 * (tw + h); c.setLineDash([per * .16, per]); c.lineDashOffset = -o.trace * per;
+    tagPath(c, x, y, tw, h, cut); c.strokeStyle = rgb([.75,.98,1]); c.lineWidth = 1.6; c.stroke(); c.setLineDash([]); c.lineDashOffset = 0;
+  }
+  if (o.bar) { c.fillStyle = o.bar; c.fillRect(x + .5, y + cut, 2.5, h - cut - .5); }
+  txt(c, text, x + px, y + h / 2 + .5, font, "#eef7f9");
+  c.restore();
+  return {x, y, w: tw, h};
+}
+function drawMark(c, m, x, cy, col) {                            // still state mark in a 6 px box
+  c.fillStyle = c.strokeStyle = col; c.lineWidth = 1.5; c.beginPath();
+  if (m === "line") c.fillRect(x, cy + 3, 6, 1.5);
+  else if (m === "block") c.fillRect(x + .5, cy - 4.5, 4.5, 9);
+  else if (m === "solid") c.fillRect(x, cy - 3, 6, 6);
+  else if (m === "hollow") { c.lineWidth = 1.2; c.strokeRect(x + .6, cy - 2.4, 4.8, 4.8); }
+  else if (m === "check") { c.moveTo(x, cy + .5); c.lineTo(x + 2.2, cy + 3); c.lineTo(x + 6, cy - 3); c.stroke(); }
+  else if (m === "x") { c.moveTo(x + .5, cy - 3); c.lineTo(x + 5.5, cy + 3); c.moveTo(x + 5.5, cy - 3); c.lineTo(x + .5, cy + 3); c.stroke(); }
+  else if (m) txt(c, m, x + 3, cy + 1, f(13, 600), col, "center");
+}
+const G = {
+  reload(c) { c.beginPath(); c.arc(0, 0, 6, -2.70, -.24); c.moveTo(6 * Math.cos(.44), 6 * Math.sin(.44)); c.arc(0, 0, 6, .44, 2.9); c.moveTo(3, -1); c.lineTo(6, -1); c.lineTo(7, -4); c.moveTo(-3, 1); c.lineTo(-6, 1); c.lineTo(-7, 4); c.stroke(); },
+  systems(c) { c.beginPath(); [2, -3, 4].forEach((k, i) => { const x = -5 + 5 * i; c.moveTo(x, -7); c.lineTo(x, k - 1.6); c.moveTo(x, k + 1.6); c.lineTo(x, 7); c.rect(x - 2, k - 1.6, 4, 3.2); }); c.stroke(); },
+  lock(c) { c.beginPath(); c.rect(-7, -1, 14, 9); c.moveTo(-4, -1); c.lineTo(-4, -4); c.arc(0, -4, 4, Math.PI, TAU); c.lineTo(4, -1); c.moveTo(0, 3); c.lineTo(0, 5); c.stroke(); },
+  bell(c) { c.beginPath(); c.moveTo(-7, 4); c.bezierCurveTo(-4, 2, -5, -1, -4, -4); c.bezierCurveTo(-3, -8, 3, -8, 4, -4); c.bezierCurveTo(5, -1, 4, 2, 7, 4); c.closePath(); c.moveTo(2, 4); c.arc(0, 4, 2, 0, Math.PI); c.stroke(); },
+  home(c) { c.beginPath(); c.moveTo(-7, 5); c.lineTo(0, -7); c.lineTo(7, 5); c.lineTo(0, 2); c.closePath(); c.moveTo(0, -3); c.lineTo(0, 1); c.stroke(); },
+  layout(c) { c.beginPath(); c.rect(-7, -6, 8, 12); c.rect(3, -6, 4, 5); c.rect(3, 1, 4, 5); c.stroke(); },
+  sliders(c) { c.beginPath(); for (let i = 0; i < 3; i++) { const y = -5 + 5 * i, x = i === 1 ? 3 : -3; c.moveTo(-7, y); c.lineTo(7, y); c.moveTo(x, y - 1.8); c.lineTo(x, y + 1.8); } c.stroke(); },
+  moon(c) { c.beginPath(); c.arc(0, 0, 7, Math.PI * .30, Math.PI * 1.70); c.arc(3.2, 0, 5.4, Math.PI * 1.62, Math.PI * .38, true); c.closePath(); c.stroke(); },
+  speaker(c) { c.beginPath(); c.moveTo(-7, -2); c.lineTo(-4, -2); c.lineTo(0, -6); c.lineTo(0, 6); c.lineTo(-4, 2); c.lineTo(-7, 2); c.closePath(); c.moveTo(3, -3); c.quadraticCurveTo(5, 0, 3, 3); c.moveTo(5, -5.5); c.quadraticCurveTo(9, 0, 5, 5.5); c.stroke(); },
+};
+function buildBg() {
+  const off = document.createElement("canvas"); off.width = W * DPR; off.height = H * DPR;
+  const o = off.getContext("2d"); o.scale(DPR, DPR);
+  const iw = wall.naturalWidth, ih = wall.naturalHeight;
+  if (iw) { const s2 = Math.max(W / iw, H / ih), dw = iw * s2, dh = ih * s2; o.filter = "blur(6px)"; o.drawImage(wall, (W - dw) / 2 - 24, (H - dh) / 2 - 24, dw + 48, dh + 48); o.filter = "none"; }
+  else { const g = o.createRadialGradient(W * .32, H * .2, 40, W * .5, H * .5, W * .7); g.addColorStop(0, "#1b3442"); g.addColorStop(.55, "#0b1720"); g.addColorStop(1, "#060c11"); o.fillStyle = g; o.fillRect(0, 0, W, H); }
+  o.fillStyle = "rgba(3,8,14,.26)"; o.fillRect(0, 0, W, H);
+  const v = o.createRadialGradient(W * .5, H * .45, H * .25, W * .5, H * .5, W * .62);
+  v.addColorStop(0, "rgba(2,6,10,0)"); v.addColorStop(1, "rgba(2,6,10,.55)"); o.fillStyle = v; o.fillRect(0, 0, W, H);
+  const lb = o.createLinearGradient(0, H * .68, 0, H); lb.addColorStop(0, "rgba(2,6,10,0)"); lb.addColorStop(1, "rgba(2,6,10,.5)"); o.fillStyle = lb; o.fillRect(0, 0, W, H);
+  return off;
+}
+
+// ---- Dock (rail, faces and glyphs from panel-additions-preview.html) ----------------------
+function contour(c, p, inset) {
+  c.beginPath(); const n = p.length;
+  for (let i = 0; i < n; i++) {
+    const a = p[(i + n - 1) % n], b = p[i], d = p[(i + 1) % n];
+    const al = Math.hypot(b.x - a.x, b.y - a.y), bl = Math.hypot(d.x - b.x, d.y - b.y);
+    const u = {x: -(b.y - a.y) / al, y: (b.x - a.x) / al}, v = {x: -(d.y - b.y) / bl, y: (d.x - b.x) / bl};
+    const k = 1 + u.x * v.x + u.y * v.y, x = b.x + inset * (u.x + v.x) / k, y = b.y + inset * (u.y + v.y) / k;
+    i ? c.lineTo(x, y) : c.moveTo(x, y);
+  }
+  c.closePath();
+}
+const PT = a => a.map(([x, y]) => ({x, y}));
+function dockGeo(home = S.view === "home") {
+  const wing = n => 26 + n * 44 + (n - 1) * 8, L = home ? wing(1) : wing(4), R = home ? wing(3) : wing(2), bay = home ? 492 : 618, w = L + bay + R;
+  return {home, L, R, bay, w, X: Math.round((W - w) / 2)};
+}
+function railFace(c, w, left, trayW) {
+  const right = left + trayW, SEAM_IN = 3.6;
+  const p = PT([[13, 10], [left - 10, 10], [left, 0], [right, 0], [right + 10, 10], [w - 13, 10], [w, 23], [w, 49], [w - 13, 62], [13, 62], [0, 49], [0, 23]]);
+  c.save(); contour(c, p, .5); c.clip(); c.fillStyle = "#182832"; c.fillRect(0, 0, w, DOCK_H);
+  const floor = DOCK_H - SEAM_IN, join = SEAM_IN * (Math.SQRT2 - 1), top = SEAM_IN + 1, l = left - 10 + join, r = right + 10 - join;
+  const rec = PT([[l + 10, top], [r - 10, top], [r, top + 10], [r, floor - 9], [r - 9, floor], [l + 9, floor], [l, floor - 9], [l, top + 10]]);
+  c.save(); contour(c, rec, 0); c.clip(); c.fillStyle = "#0b161d"; c.fillRect(0, 0, w, DOCK_H);
+  const strength = [.22, .15, .12, .12, .13, .13, .16, .18];
+  for (let i = 0; i < rec.length; i++) {
+    const a = rec[i], b = rec[(i + 1) % rec.length], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy), fade = i === 0 ? 4 : 3.5;
+    const g = c.createLinearGradient(a.x, a.y, a.x - dy / len * fade, a.y + dx / len * fade);
+    g.addColorStop(0, `rgba(0,0,0,${strength[i]})`); g.addColorStop(.45, `rgba(0,0,0,${strength[i] * .34})`); g.addColorStop(1, "rgba(0,0,0,0)");
+    c.fillStyle = g; c.fillRect(0, 0, w, DOCK_H);
+  }
+  c.restore(); c.restore();
+  c.lineWidth = 1; contour(c, p, .5); c.strokeStyle = "#5c7c8c"; c.stroke(); contour(c, p, SEAM_IN); c.strokeStyle = "#314d5a"; c.stroke();
+}
+function face(c, x, y, glyph) {                                   // mechanical button, resting state
+  const w = 44, h = 36, p = PT([[5, 0], [w - 5, 0], [w, 5], [w, h - 5], [w - 5, h], [5, h], [0, h - 5], [0, 5]]);
+  c.save(); c.translate(x, y); contour(c, p, .6); c.save(); c.clip();
+  c.fillStyle = "#182933"; c.fillRect(0, 0, w, h); c.fillStyle = "rgba(8,19,28,.72)"; c.fillRect(0, h - 3, w, 3); c.fillStyle = "#3d5665"; c.fillRect(5, .92, w - 10, 1); c.restore();
+  contour(c, p, .6); c.strokeStyle = "#3c5968"; c.lineWidth = 1; c.stroke();
+  c.translate(w / 2, h / 2); c.strokeStyle = "#b2cad5"; c.lineWidth = 1.25; c.lineCap = "round"; c.lineJoin = "round"; glyph(c); c.restore();
+}
+
+// =============================================================================================
+// Orchestration core: typed commands → decider → durable event log → projection → reactors.
+// Provider transport is mocked; everything above it is the real pipeline of this prototype.
+// =============================================================================================
+const KEY = "mothership.personal-agent.v1", TXKEY = KEY + ".provider-transcripts";
+const uid = p => `${p}-${Math.random().toString(36).slice(2, 7)}`;
+const clock = () => Date.now();
+const LOG = [];                                                    // the durable orchestration log
+let TX = {};                                                       // provider-owned session history (mock store)
+let P = null;                                                      // projection, rebuilt from LOG
+const subs = [];                                                   // reactors and UI, called after each commit
+
+function emptyProjection() {
+  return {ships: {}, order: [], sessions: {}, tasks: {}, taskOrder: [], requests: {}, msgs: [], memory: [], receipts: {},
+    offer: null, summary: [], usage: {home: 0, "Claude Code": 0, Codex: 0}, rejected: 0, lastCtx: null, homeBusy: false, boots: 0};
+}
+function reduce(p, e) {
+  const d = e.data;
+  switch (e.type) {
+    case "ship.registered": case "ship.created":
+      p.ships[d.shipId] = {...d, created: e.type === "ship.created" ? e.at : 0}; p.order.push(d.shipId); break;
+    case "session.registered": case "session.started":
+      p.sessions[d.sessionId] = {...d, task: null}; break;
+    case "memory.saved": p.memory.push({...d, at: e.at}); break;
+    case "conversation.user_message": p.msgs.push({kind: "user", id: d.msgId, text: d.text, at: e.at}); break;
+    case "conversation.agent_message":
+      p.msgs.push({kind: "agent", id: d.msgId, text: d.text, tools: d.tools || [], mem: d.mem || [], tasks: d.tasks || [], offer: d.offer || null, request: d.request || null, at: e.at});
+      if (d.offer) p.offer = {msgId: d.msgId, ...d.offer}; else if (d.settlesOffer) p.offer = null;     // an offer stays open until answered or replaced
+      if (p.msgs.length > 8) p.summary = summarize(p.msgs.slice(0, -6));
+      break;
+    case "conversation.notice": p.msgs.push({kind: "sys", text: d.text, at: e.at}); break;
+    case "home.turn_started": p.homeBusy = true; p.usage.home++; break;
+    case "home.context_assembled": p.lastCtx = d; break;
+    case "home.turn_completed": p.homeBusy = false; break;
+    case "delegation.committed": {
+      p.receipts[d.key] = e.seq;
+      p.tasks[d.taskId] = {id: d.taskId, ship: d.shipId, session: d.sessionId, provider: d.provider, title: d.title, brief: d.brief, scenario: d.scenario,
+        status: "committed", attempt: 1, line: "Queued", created: e.at, updated: e.at, request: null, result: null, error: null, seen: 0};
+      p.taskOrder.push(d.taskId); break;
+    }
+    case "task.session_bound": p.tasks[d.taskId].session = d.sessionId; break;
+    case "task.started": Object.assign(p.tasks[d.taskId], {status: "running", line: "Started", updated: e.at}); p.sessions[p.tasks[d.taskId].session].task = d.taskId; p.usage[p.tasks[d.taskId].provider]++; break;
+    case "task.progress": Object.assign(p.tasks[d.taskId], {line: d.line, updated: e.at}); break;
+    case "task.request_opened": {
+      const t = p.tasks[d.taskId]; p.requests[d.requestId] = {...d, open: true}; Object.assign(t, {status: "waiting", request: d.requestId, line: "Waiting for you: " + d.action, updated: e.at}); break;
+    }
+    case "task.request_resolved": {
+      const r = p.requests[d.requestId]; r.open = false; r.decision = d.decision; const t = p.tasks[r.taskId];
+      Object.assign(t, {status: "running", request: null, line: d.decision === "allow" ? "Allowed: " + r.action : "Denied: " + r.action, updated: e.at}); break;
+    }
+    case "task.request_expired": { const r = p.requests[d.requestId]; if (r) r.open = false; const t = p.tasks[d.taskId]; if (t) t.request = null; break; }
+    case "task.redirected": Object.assign(p.tasks[d.taskId], {line: "Redirected: " + d.text, updated: e.at}); break;
+    case "task.interrupt_requested": Object.assign(p.tasks[d.taskId], {line: "Stop requested", updated: e.at}); break;
+    case "task.interrupted": { const t = p.tasks[d.taskId]; if (t.request && p.requests[t.request]) p.requests[t.request].open = false;
+      Object.assign(t, {status: "stopped", request: null, line: d.reason || "Stopped", updated: e.at}); break; }
+    case "task.completed": Object.assign(p.tasks[d.taskId], {status: "completed", line: d.summary, result: d, updated: e.at}); break;
+    case "task.failed": Object.assign(p.tasks[d.taskId], {status: "failed", line: d.error, error: d, updated: e.at}); break;
+    case "task.retry_committed": Object.assign(p.tasks[d.taskId], {status: "committed", attempt: d.attempt, line: "Resuming", error: null, updated: e.at}); break;
+    case "delegation.rejected": case "command.rejected": p.rejected++; break;
+    case "system.booted": p.boots++; break;
+  }
+  return p;
+}
+function summarize(old) {                                           // deterministic rolling summary: topics, not transcripts
+  const topics = [];
+  for (const m of old) if (m.kind === "user") topics.push(m.text.length > 60 ? m.text.slice(0, 57) + "…" : m.text);
+  return topics.slice(-5);
+}
+function persist() {
+  try { localStorage.setItem(KEY, JSON.stringify(LOG.slice(-3000))); localStorage.setItem(TXKEY, JSON.stringify(TX)); } catch (_) { /* preview without storage: state lives for this page only */ }
+}
+function commit(events, cmd) {
+  const out = [];
+  for (const ev of events) { const e = {seq: LOG.length + 1, at: clock(), cmd: cmd ? cmd.id : null, by: cmd ? cmd.by : "system", ...ev}; LOG.push(e); reduce(P, e); out.push(e); }
+  persist();
+  for (const e of out) for (const s of subs) s(e);
+  return out;
+}
+
+// ---- Typed commands and the decider ------------------------------------------------------------
+function dispatch(type, data, by = "user") {
+  const cmd = {id: uid("cmd"), type, by};
+  const r = decide(type, data, by);
+  if (r.reject) { commit([{type: "command.rejected", data: {command: type, reason: r.reject, ...r.info}}], cmd); return null; }
+  return commit(r.events, cmd);
+}
+function decide(type, d, by) {
+  const busyTask = shipId => P.taskOrder.map(id => P.tasks[id]).find(t => t.ship === shipId && ["committed", "running", "waiting"].includes(t.status));
+  switch (type) {
+    case "conversation.send": return {events: [{type: "conversation.user_message", data: {msgId: uid("m"), text: d.text}}]};
+    case "ship.create": return {events: [{type: "ship.created", data: d}]};
+    case "delegation.dispatch": {
+      if (by.startsWith("session:")) return {reject: "recursive delegation: ship sessions cannot delegate", info: {from: by}};
+      if (by !== "home") return {reject: "only the Home agent delegates"};
+      if (P.receipts[d.key]) return {reject: "duplicate dispatch", info: {key: d.key, first: P.receipts[d.key]}};
+      if (!P.ships[d.shipId]) return {reject: "unknown ship"};
+      const busy = busyTask(d.shipId); if (busy) return {reject: "ship busy", info: {task: busy.id}};
+      const ship = P.ships[d.shipId], reuse = Object.values(P.sessions).find(s => s.shipId === d.shipId && s.provider === ship.provider);
+      return {events: [{type: "delegation.committed", data: {taskId: uid("task"), shipId: d.shipId, sessionId: reuse ? reuse.sessionId : null, provider: ship.provider,
+        title: d.title, brief: d.brief, scenario: d.scenario, key: d.key, reuse: !!reuse}}]};
+    }
+    case "request.respond": {
+      const r = P.requests[d.requestId], t = r && P.tasks[r.taskId];
+      if (!r || !r.open) return {reject: "request no longer open", info: {requestId: d.requestId}};
+      if (t.attempt !== d.attempt || t.status !== "waiting") return {reject: "stale approval for an earlier attempt", info: {requestId: d.requestId}};
+      return {events: [{type: "task.request_resolved", data: {requestId: d.requestId, decision: d.decision}}]};
+    }
+    case "task.interrupt": {
+      const t = P.tasks[d.taskId]; if (!t || !["committed", "running", "waiting"].includes(t.status)) return {reject: "nothing to stop"};
+      return {events: [{type: "task.interrupt_requested", data: {taskId: d.taskId}}]};
+    }
+    case "task.resume": {
+      const t = P.tasks[d.taskId]; if (!t || !["failed", "stopped"].includes(t.status)) return {reject: "task is not resumable"};
+      if (busyTask(t.ship)) return {reject: "ship busy"};
+      return {events: [{type: "task.retry_committed", data: {taskId: d.taskId, attempt: t.attempt + 1}}]};
+    }
+    case "task.redirect": {
+      const t = P.tasks[d.taskId]; if (!t || t.status !== "running") return {reject: "ship is not running a turn"};
+      return {events: [{type: "task.redirected", data: d}]};
+    }
+    case "memory.save": return {events: [{type: "memory.saved", data: {memId: uid("mem"), text: d.text, source: d.source || "conversation"}}]};
+  }
+  return {reject: "unknown command"};
+}
+
+// ---- Mock provider adapters (the only simulated layer) ---------------------------------------
+// Each scenario is what a provider-backed run would emit. The adapter keeps live runs in memory
+// only, like a real process: a restart loses them and recovery has to reconcile.
+const SCRIPTS = {
+  platform: [
+    [900, "text", "Reading the order list filter and its test."], [600, "tool", "read services/tenant-crm-service/internal/app/query/sales_work.go"],
+    [900, "request", {action: "go test ./services/tenant-crm-service/... -count=20", kind: "test"}],
+    [1600, "text", "Fails 3 of 20. Parallel subtests share one tenant fixture.", true],
+    [800, "request", {action: "edit repo/sales_work_test.go", kind: "edit"}],
+    [1400, "tool", "go test ./services/tenant-crm-service/... -count=20 → ok"],
+    [900, "done", {summary: "Race in the fixture: parallel subtests shared one tenant. Each subtest now gets its own; 20/20 runs pass.", evidence: ["repo/sales_work_test.go · +12 −4"]}]],
+  "platform-it": [
+    [800, "text", "Running the integration suite against the fixed fixture.", true], [1000, "request", {action: "task test:integration SCOPE=tenant-crm", kind: "test"}],
+    [2600, "tool", "integration: 42 passed"], [600, "done", {summary: "Integration suite green: 42 passed.", evidence: ["task test:integration output"]}]],
+  billing: [
+    [900, "text", "Creating the export query on the billing-export worktree.", true], [700, "request", {action: "edit internal/app/query/billing_export.go", kind: "edit"}],
+    [1200, "delegate", "Ask another agent to write the CSV formatter"],
+    [1300, "text", "Wrote the CSV formatter myself; tests pass locally.", true],
+    [900, "request", {action: "git push origin billing-export", kind: "push"}],
+    [1200, "done", {summary: "Billing export drafted and pushed to billing-export; draft PR ready to open.", evidence: ["billing_export.go · +180", "billing_export_test.go · +64"]}]],
+  docs: [
+    [900, "text", "Updating the sell-and-track flow for the order-history change.", true], [700, "request", {action: "edit flows/sell-and-track-customer-items.md", kind: "edit"}],
+    [1700, "fail", {error: "Provider process exited (code 137) during task check.", recoverable: true}]],
+  "docs-resume": [
+    [900, "text", "Resumed the saved session; re-running the docs check.", true], [700, "request", {action: "python3 scripts/check_docs.py", kind: "test"}],
+    [1600, "done", {summary: "Flow doc updated; docs check passes.", evidence: ["flows/sell-and-track-customer-items.md · +18 −6"]}]],
+};
+const AUTONOMY = {read: "allow", edit: "allow", test: "allow", push: "ask", deploy: "ask", delete: "ask"};   // routine work runs; anything leaving the machine asks
+const RUNS = {}, STOPPED = new Set();                            // STOPPED: stopped before the provider turn began                                                    // taskId → live mock run
+const Provider = {
+  startSession(task) {
+    const sessionId = uid("sess"), nativeId = (task.provider === "Codex" ? "thr_" : "ses_") + Math.random().toString(16).slice(2, 10);
+    commit([{type: "session.started", data: {sessionId, shipId: task.ship, provider: task.provider, nativeId}}, {type: "task.session_bound", data: {taskId: task.id, sessionId}}]);
+    tx(sessionId, "policy", `${task.provider} session started · native ${nativeId}`);
+    return sessionId;
+  },
+  startTurn(task, scenario) {
+    if (STOPPED.delete(task.id) || P.tasks[task.id].status === "stopped") return;
+    const run = RUNS[task.id] = {task: task.id, steps: SCRIPTS[scenario].slice(), timer: null, waiting: null, attempt: task.attempt};
+    tx(task.session, "brief", task.brief);
+    commit([{type: "task.started", data: {taskId: task.id, attempt: task.attempt}}]);
+    Provider.next(run);
+  },
+  next(run) {
+    const step = run.steps.shift(); if (!step) return;
+    run.timer = setTimeout(() => { run.timer = null; ingest(run, step[1], step[2], step[3]); }, step[0] / SPEED);
+  },
+  respond(taskId, allow) { const run = RUNS[taskId]; if (!run || !run.waiting) return; const r = run.waiting; run.waiting = null;
+    tx(P.tasks[taskId].session, allow ? "tool" : "warn", allow ? `$ ${r.action}` : `denied: ${r.action}`);
+    if (!allow && r.kind === "push") { run.steps = [[700, "done", {summary: "Billing export drafted; branch left local because the push was denied.", evidence: ["billing_export.go · +180"]}]]; }
+    Provider.next(run); },
+  interrupt(taskId) { const run = RUNS[taskId]; if (!run) { STOPPED.add(taskId); return commit([{type: "task.interrupted", data: {taskId, reason: "Stopped by you"}}]); } clearTimeout(run.timer); delete RUNS[taskId];
+    setTimeout(() => { tx(P.tasks[taskId].session, "warn", "turn interrupted"); commit([{type: "task.interrupted", data: {taskId, reason: "Stopped by you"}}]); }, 500 / SPEED); },
+  steer(taskId, text) { tx(P.tasks[taskId].session, "user", text); setTimeout(() => commit([{type: "task.progress", data: {taskId, line: "Adjusting: " + text}}]), 600 / SPEED); },
+};
+let SPEED = 1;
+function tx(sessionId, role, text) { (TX[sessionId] = TX[sessionId] || []).push({role, text, at: clock()}); persist(); if (S.sheet && P.sessions[sessionId] && P.sessions[sessionId].shipId === S.sheet) renderSheet(); }
+let lastProgress = {};
+function ingest(run, kind, data, milestone) {                       // provider events → normalized domain events
+  const t = P.tasks[run.task]; if (!t || !RUNS[run.task]) return;
+  if (kind === "text") { tx(t.session, "assistant", data); if (milestone) progress(t, data); return Provider.next(run); }
+  if (kind === "tool") { tx(t.session, "tool", "$ " + data); return Provider.next(run); }
+  if (kind === "delegate") {
+    tx(t.session, "tool", `delegate("${data}")`);
+    dispatch("delegation.dispatch", {shipId: t.ship, title: data, key: uid("k")}, "session:" + t.session);
+    tx(t.session, "warn", "tool error: delegation is not available to ship sessions");
+    return Provider.next(run);
+  }
+  if (kind === "request") {
+    const rule = AUTONOMY[data.kind] || "ask";
+    if (rule === "allow") { tx(t.session, "policy", `auto-allowed by policy (${data.kind}): ${data.action}`); run.waiting = data; return Provider.respond(t.id, true); }
+    run.waiting = data; tx(t.session, "warn", `needs approval: ${data.action}`);
+    return commit([{type: "task.request_opened", data: {taskId: t.id, requestId: uid("req"), attempt: t.attempt, action: data.action, kind: data.kind}}]);
+  }
+  if (kind === "done") { delete RUNS[t.id]; tx(t.session, "assistant", data.summary); return commit([{type: "task.completed", data: {taskId: t.id, ...data}}]); }
+  if (kind === "fail") { delete RUNS[t.id]; tx(t.session, "warn", data.error); return commit([{type: "task.failed", data: {taskId: t.id, ...data}}]); }
+}
+function progress(t, line) {                                        // coalesce: at most one milestone per task per 1.5 s
+  const now = clock(); if (now - (lastProgress[t.id] || 0) < 1500 / SPEED) return; lastProgress[t.id] = now;
+  commit([{type: "task.progress", data: {taskId: t.id, line}}]);
+}
+
+// ---- Effect reactor: committed intent → provider I/O ----------------------------------------------
+subs.push(e => {
+  const d = e.data;
+  if (e.type === "delegation.committed") setTimeout(() => { const t = P.tasks[d.taskId]; if (!t.session) Provider.startSession(t); else tx(t.session, "policy", "reusing session · native " + P.sessions[t.session].nativeId); Provider.startTurn(P.tasks[d.taskId], t.scenario); }, 350 / SPEED);
+  if (e.type === "task.retry_committed") setTimeout(() => { const t = P.tasks[d.taskId]; tx(t.session, "policy", `resume native session ${P.sessions[t.session].nativeId} (attempt ${d.attempt})`); Provider.startTurn(t, t.scenario === "docs" ? "docs-resume" : t.scenario); }, 350 / SPEED);
+  if (e.type === "task.request_resolved") Provider.respond(P.requests[d.requestId].taskId, d.decision === "allow");
+  if (e.type === "task.interrupt_requested") Provider.interrupt(d.taskId);
+  if (e.type === "task.redirected") Provider.steer(d.taskId, d.text);
+});
+
+// ---- Wake policy: reasoning only when it can change what happens next ----------------------------
+const WAKE = {"conversation.user_message": "user", "task.completed": "result", "task.failed": "failure", "task.request_opened": "request", "system.recovered": "restart"};
+const wakeQueue = [];
+subs.push(e => { if (WAKE[e.type]) { wakeQueue.push({reason: WAKE[e.type], e}); if (!P.homeBusy && !homeTimer) homeTimer = setTimeout(runHome, 120); } });
+let homeTimer = null;
+function runHome() {
+  homeTimer = null; if (!wakeQueue.length) return;
+  const batch = wakeQueue.splice(0), turnId = uid("turn");
+  commit([{type: "home.turn_started", data: {turnId, reasons: batch.map(b => b.reason)}}]);
+  const ctx = assembleContext(batch);
+  commit([{type: "home.context_assembled", data: ctx}]);
+  setTimeout(() => {                                                // mocked provider turn of the Home session
+    const out = HomeAgent.think(batch, ctx);
+    for (const tool of out.tools) if (tool.run) tool.result = tool.run();
+    commit([{type: "conversation.agent_message", data: {msgId: uid("m"), turnId, text: out.text, tools: out.tools.map(t => ({name: t.name, args: t.args, result: t.result || ""})),
+      mem: ctx.memories.map(m => m.memId), tasks: out.tasks, offer: out.offer, settlesOffer: out.settles, request: out.request}}, {type: "home.turn_completed", data: {turnId}}]);
+    if (wakeQueue.length) homeTimer = setTimeout(runHome, 120);
+  }, 900 / SPEED);
+}
+function assembleContext(batch) {
+  const text = batch.filter(b => b.reason === "user").map(b => b.e.data.text).join(" ").toLowerCase();
+  const memories = P.memory.filter(m => m.tags && m.tags.some(tg => text.includes(tg))).slice(0, 3);
+  const changed = [...new Set(batch.map(b => b.e.data.taskId).filter(Boolean))].map(id => P.tasks[id]);
+  return {reasons: batch.map(b => b.reason), memories, summary: P.summary, recent: Math.min(6, P.msgs.length),
+    digests: changed.map(t => `${P.ships[t.ship].name} · ${t.title} · ${t.status}: ${t.line}`),
+    catalog: /fix|draft|build|update|run|write|billing|docs|test/.test(text) ? P.order.map(id => `${P.ships[id].name} · ${P.ships[id].repo} · ${P.ships[id].provider}`) : [],
+    totalMessages: P.msgs.length, totalEvents: LOG.length};
+}
+
+// ---- The Home agent's reasoning (mocked model, real tool calls) -----------------------------------
+const shipBy = re => P.order.map(id => P.ships[id]).find(s => re.test(s.name.toLowerCase() + " " + s.repo));
+const activeTasks = () => P.taskOrder.map(id => P.tasks[id]).filter(t => ["committed", "running", "waiting"].includes(t.status));
+const HomeAgent = {
+  think(batch, ctx) {
+    const ORDER = {restart: 0, failure: 1, request: 2, result: 3, user: 4};
+    batch = batch.slice().sort((a, b) => ORDER[a.reason] - ORDER[b.reason]);           // news first, then the reply
+    const out = {text: "", tools: [], tasks: [], offer: null, request: null, settles: false}, para = s => { out.text += (out.text ? "\n\n" : "") + s; };
+    const delegate = (shipId, title, brief, scenario, shipName) => {
+      const key = `${shipId}:${scenario}:${batch[0].e.seq}`;
+      out.tools.push({name: "delegate", args: `${shipName || P.ships[shipId].name} · “${title}”`, run: () => { const r = dispatch("delegation.dispatch", {shipId, title, brief, scenario, key}, "home");
+        if (r) { out.tasks.push(r[0].data.taskId); return r[0].data.reuse ? "reused session" : "new session"; } return "rejected"; }});
+    };
+    for (const b of batch) {
+      const d = b.e.data;
+      if (b.reason === "user") this.user(d.text, out, para, delegate, ctx);
+      if (b.reason === "result") this.result(P.tasks[d.taskId], out, para, delegate);
+      if (b.reason === "failure") { const t = P.tasks[d.taskId]; out.tasks.push(t.id);
+        para(`${P.ships[t.ship].name} stopped: ${t.error.error} Its ${t.provider} session is saved, so I can resume it where it left off.`);
+        out.offer = {label: "Resume it", kind: "resume", taskId: t.id}; }
+      if (b.reason === "request") { const t = P.tasks[d.taskId]; out.tasks.push(t.id);
+        para(`${P.ships[t.ship].name} wants to run \`${d.action}\`. That leaves this machine, so it waits for you.`);
+        out.request = {requestId: d.requestId, attempt: d.attempt}; }
+      if (b.reason === "restart") {
+        const cut = d.tasks.map(id => P.tasks[id]);
+        if (!cut.length) para("I'm back after the restart. Nothing was running.");
+        else { para(`I'm back after the restart. ${cut.map(t => P.ships[t.ship].name).join(" and ")} lost ${cut.length > 1 ? "their runs" : "its run"} when Mothership stopped. I can't confirm what finished, so nothing restarts on its own.`);
+          out.tasks.push(...cut.map(t => t.id)); out.offer = {label: cut.length > 1 ? "Resume both" : "Resume it", kind: "resume", taskId: cut.map(t => t.id)}; }
+      }
+    }
+    if (!out.text) out.text = "Okay.";
+    return out;
+  },
+  user(text, out, para, delegate, ctx) {
+    const t = text.toLowerCase(), recall = ctx.memories.map(m => m.text);
+    if (P.offer && /^(yes|yep|yeah|sure|ok|okay|go ahead|do it|please)\b/.test(t)) { out.settles = true; return this.accept(P.offer, out, para, delegate); }
+    if (P.offer && /^(no|nope|later|leave it|not now)\b/.test(t)) { out.settles = true; return para("Okay, I'll leave it."); }
+    if (/\b(stop|cancel|halt|abort)\b/.test(t)) {
+      const target = activeTasks().find(x => t.includes(P.ships[x.ship].name.slice(3).toLowerCase())) || (activeTasks().length === 1 ? activeTasks()[0] : null);
+      if (!target) return para(activeTasks().length ? "Which one? " + activeTasks().map(x => P.ships[x.ship].name).join(", ") + " are working." : "Nothing is running right now.");
+      out.tools.push({name: "task.interrupt", args: P.ships[target.ship].name, run: () => dispatch("task.interrupt", {taskId: target.id}, "home") ? "requested" : "rejected"}); out.tasks.push(target.id);
+      return para(`Asked ${P.ships[target.ship].name} to stop. It confirms once the provider has ended the turn.`);
+    }
+    if (/remember (that )?(.+)/.test(t)) { const fact = text.replace(/.*remember (that )?/i, "");
+      out.tools.push({name: "memory.save", args: `“${fact}”`, run: () => (dispatch("memory.save", {text: fact}, "home"), "saved")}); return para("Noted. I'll keep that."); }
+    if (/\b(status|how.*going|what.*(running|happening)|progress)\b/.test(t)) {
+      out.tools.push({name: "tasks.status", args: "changed since last look", run: () => `${activeTasks().length} active`});
+      const act = activeTasks(); out.tasks.push(...act.map(x => x.id));
+      return para(act.length ? act.map(x => `${P.ships[x.ship].name}: ${x.line}`).join(". ") + "." : "Nothing is running. Everything I handed out has come back.");
+    }
+    if (/round|per[ -]?tenant|per[ -]?branch/.test(t))
+      return para(`Per-tenant keeps one rule for the whole business; per-branch lets each store follow its local cash practice. ${recall.length ? "You run tenants internationally with their own currency and branch time zones, so " : ""}I'd store the rule per tenant with an optional branch override. Nothing to build yet. Want to talk through the override cases first?`);
+    if (/monochrome|design system|orange/.test(t))
+      return para(recall.length ? `You picked direction C on 30 Oct: the first warm-orange palette felt old school. Ink is the primary, and orange is only a signal for focus, the active marker and selection.` : "I don't have that decision saved.");
+    if (/flaky|order list|order-list|filter test/.test(t)) {
+      out.tools.push({name: "ships.find", args: "repo cirius-go-platform, tenant CRM", run: () => "02 Platform (Claude Code session, idle)"});
+      delegate("Platform", "Fix flaky order list filter test", "Find and fix the flaky order list filter test in tenant-crm-service. Run it 20 times. Do not push.", "platform");
+      return para("02 Platform already has an idle Claude Code session in that repo, so I've handed it there. Keep talking; I'll bring the result back.");
+    }
+    if (/billing|export/.test(t)) {
+      out.tools.push({name: "ships.find", args: "billing export worktree", run: () => "no match"});
+      out.tools.push({name: "ships.create", args: "06 Billing · worktree billing-export · Codex", run: () => (dispatch("ship.create", {shipId: "Billing", name: "06 Billing", key: 6, repo: "cirius-go-platform@billing-export", provider: "Codex", x: 1000, y: 330, h: .4}, "home"), "created")});
+      delegate("Billing", "Draft tenant billing export", "Draft a tenant billing CSV export in the tenant CRM. Work only in the billing-export worktree. Ask before pushing.", "billing", "06 Billing");
+      return para("No ship is set up for that, so I opened 06 Billing on a fresh worktree with Codex and started it there. It will ask before pushing anything.");
+    }
+    if (/docs?\b|flow doc|sell.?and.?track/.test(t)) {
+      out.tools.push({name: "ships.find", args: "software knowledge docs", run: () => "05 Docs (Claude Code session, idle)"});
+      delegate("Docs", "Update sell-and-track flow", "Update the sell-and-track flow for the order-history change and run the docs check.", "docs");
+      return para("Sent to 05 Docs, which keeps the knowledge base.");
+    }
+    if (/\b(hi|hello|hey)\b/.test(t)) return para("Hi. What's on your mind?");
+    para("I can think it through with you here, or hand it to a ship if it turns into work. What outcome do you want?");
+  },
+  accept(offer, out, para, delegate) {
+    if (offer.kind === "followup") { delegate(offer.shipId, offer.title, offer.brief, offer.scenario); return para(`Sent to ${P.ships[offer.shipId].name}, same session.`); }
+    if (offer.kind === "resume") {
+      for (const id of [].concat(offer.taskId)) { const t = P.tasks[id]; out.tasks.push(id);
+        out.tools.push({name: "task.resume", args: `${P.ships[t.ship].name} · attempt ${t.attempt + 1}`, run: () => dispatch("task.resume", {taskId: id}, "home") ? "resumed" : "rejected"}); }
+      return para("Resuming from the saved session.");
+    }
+  },
+  result(t, out, para) {
+    out.tasks.push(t.id); const ship = P.ships[t.ship].name;
+    if (t.scenario === "platform") { para(`${ship} is done: ${t.result.summary} The fixture is shared with the integration suite, so I'd run that too.`);
+      out.offer = {label: "Run integration suite", kind: "followup", shipId: "Platform", title: "Run tenant CRM integration suite", brief: "Run the tenant CRM integration suite against the fixed fixture.", scenario: "platform-it"}; return; }
+    if (t.scenario === "platform-it") return para(`${t.result.summary} That closes the flaky test.`);
+    para(`${ship} finished: ${t.result.summary}`);
+  },
+};
+
+// ---- Recovery after a restart: reconcile, never re-send blindly ------------------------------------
+function boot() {
+  let stored = null; try { stored = JSON.parse(localStorage.getItem(KEY) || "null"); TX = JSON.parse(localStorage.getItem(TXKEY) || "{}"); } catch (_) { stored = null; }
+  P = emptyProjection();
+  if (stored && stored.length) { for (const e of stored) { LOG.push(e); reduce(P, e); } P.homeBusy = false; recover(); }
+  else seed();
+}
+function recover() {
+  commit([{type: "system.booted", data: {replayed: LOG.length}}]);
+  const cut = P.taskOrder.map(id => P.tasks[id]).filter(t => ["committed", "running", "waiting"].includes(t.status));
+  const evs = [];
+  for (const t of cut) {
+    if (t.request) evs.push({type: "task.request_expired", data: {taskId: t.id, requestId: t.request}});
+    evs.push({type: "task.interrupted", data: {taskId: t.id, reason: "Interrupted by restart: outcome unknown"}});
+    if (t.session) tx(t.session, "warn", "Mothership restarted: live turn lost; native session kept");
+  }
+  commit(evs);
+  commit([{type: "system.recovered", data: {tasks: cut.map(t => t.id)}}]);
+}
+function seed() {
+  const ships = [
+    {shipId: "Platform", name: "02 Platform", key: 2, repo: "cirius-go-platform", provider: "Claude Code", x: 760, y: 140, h: .5},
+    {shipId: "POS", name: "03 POS", key: 3, repo: "cirius-go-platform@pos", provider: "Codex", x: 1060, y: 170, h: .35},
+    {shipId: "Review", name: "04 Review", key: 4, repo: "pull requests", provider: "Codex", x: 800, y: 520, h: .6},
+    {shipId: "Docs", name: "05 Docs", key: 5, repo: "software knowledge docs", provider: "Claude Code", x: 1040, y: 520, h: .45},
+  ];
+  const sessions = [["Platform", "Claude Code"], ["Docs", "Claude Code"], ["Review", "Codex"]].map(([shipId, provider]) =>
+    ({type: "session.registered", data: {sessionId: uid("sess"), shipId, provider, nativeId: (provider === "Codex" ? "thr_" : "ses_") + Math.random().toString(16).slice(2, 10), discovered: true}}));
+  const mem = [
+    ["The product is international: tenant currency (ISO 4217), branch time zones, English source copy.", ["tenant", "branch", "round", "currency"]],
+    ["Design system direction C (30 Oct): monochrome ink primary, orange #ff4f00 only as a signal.", ["monochrome", "design system", "orange"]],
+    ["Build the simplest version first; expand scope later.", ["build", "billing", "export", "draft"]],
+    ["Never push or deploy without asking.", ["push", "deploy", "billing"]],
+  ].map(([text, tags]) => ({type: "memory.saved", data: {memId: uid("mem"), text, tags, source: "earlier conversations"}}));
+  commit([...ships.map(s => ({type: "ship.registered", data: s})), ...sessions, ...mem, {type: "system.booted", data: {replayed: 0}}], {id: "seed", by: "discovery"});
+  for (const e of sessions) tx(e.data.sessionId, "policy", `Existing ${e.data.provider} session discovered · native ${e.data.nativeId}`);
+  commit([{type: "conversation.agent_message", data: {msgId: uid("m"), text: "Good evening. Four ships are docked; 02 Platform, 05 Docs and 04 Review each have a session I can reuse. What's on your mind?", tools: [], mem: [], tasks: []}}]);
+}
+
+// =============================================================================================
+// Home view: conversation (DOM) and the fleet (canvas)
+// =============================================================================================
+const W = 1280, H = 760, DOCK_H = 62, DY = H - DOCK_H, FRAME_B = DY - 16;
+const K = 1.5 * 1.3, NODE_SC = 1.3 * K, MOTHER_SC = NODE_SC * 1.5;
+const cv = $("cv"), ctx = cv.getContext("2d"); cv.width = W * DPR; cv.height = H * DPR;
+const S = {view: "home", motion: true, hover: null, hoverShip: null, sheet: null, open: {}, disclose: {}, fx: [], typed: {}};
+let HIT = true, bg = null, T = now();
+const hits = [];
+const anim = (t0, dur) => t0 == null || !S.motion ? 1 : clamp((T - t0) / dur, 0, 1);
+const MS = {shipId: "", name: "Mothership", mother: true, x: 560, y: 345, h: .15};
+const sc = s => s.mother ? MOTHER_SC : NODE_SC, reach = s => (s.mother ? SENTINEL : CUTTER).reach * sc(s);
+const ships = () => P.order.map(id => P.ships[id]);
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
+const ago = at => { const s = Math.max(0, Math.round((clock() - at) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`; };
+const STATE = {committed: ["SEND", CYAN, "hollow"], running: ["RUN", CYAN, "block"], waiting: ["WAIT", AMBER, "!"], completed: ["DONE", SELECTED, "check"], failed: ["FAIL", AMBER, "x"], stopped: ["STOP", IDLE, "line"], idle: ["IDLE", IDLE, "line"]};
+const taskOf = sess => { const t = P.taskOrder.map(id => P.tasks[id]).filter(t => t.session === sess.sessionId).pop(); return t; };
+const DART = [[0, -8], [5.6, 6], [0, 3], [-5.6, 6]];
+const SLOTS = [[-.85, 1.1], [.85, 1.1], [0, 1.75]];
+function slot(ship, i) { const r = reach(ship), [lx, ly] = SLOTS[i % 3], ch = Math.cos(ship.h), sh = Math.sin(ship.h), x = lx * r, y = ly * r; return {x: ship.x + x * ch - y * sh, y: ship.y + x * sh + y * ch}; }
+
+// ---- map effects (each plays once) ----
+const fx = o => { if (S.motion) S.fx.push({...o, t0: now()}); };
+function drawFx(c) {
+  S.fx = S.fx.filter(e => now() - e.t0 < e.dur);
+  for (const e of S.fx) {
+    const p = (now() - e.t0) / e.dur;
+    if (e.k === "ring") { c.beginPath(); c.arc(e.x, e.y, 6 + 18 * ease3(p), 0, TAU); c.strokeStyle = rgb(e.col, .85 * (1 - p)); c.lineWidth = 1.3; c.stroke(); }
+    if (e.k === "packet") {
+      const a = e.from, b = e.to, x0 = a.x, y0 = a.y, x1 = b.x, y1 = b.y, cx = (x0 + x1) / 2 - (y1 - y0) * .18, cy = (y0 + y1) / 2 + (x1 - x0) * .18;
+      const pt = q => [(1 - q) ** 2 * x0 + 2 * (1 - q) * q * cx + q * q * x1, (1 - q) ** 2 * y0 + 2 * (1 - q) * q * cy + q * q * y1];
+      if (p < .7) { const h = ease3(p / .7); for (let i = 10; i >= 0; i--) { const [px, py] = pt(Math.max(0, h - i * .02)); c.beginPath(); c.arc(px, py, 2.6 - i * .18, 0, TAU); c.fillStyle = rgb(e.col, (1 - i / 11) * .9); c.fill(); } }
+      else { const q = (p - .7) / .3; c.beginPath(); c.arc(x1, y1, reach(b) * .55 + q * 14, 0, TAU); c.strokeStyle = rgb(e.col, .8 * (1 - q)); c.lineWidth = 1.2; c.stroke(); }
+    }
+    if (e.k === "comms") { const a = Math.atan2(e.to.y - e.from.y, e.to.x - e.from.x), r0 = reach(e.from) + 4;
+      for (let i = 0; i < 3; i++) { c.beginPath(); c.arc(e.from.x, e.from.y, r0 + 18 * ease3(p) + i * 6, a - .22, a + .22); c.strokeStyle = rgb(CYAN, (1 - p) * (.9 - i * .25)); c.lineWidth = 1.4; c.stroke(); } }
+  }
+}
+subs.push(e => {                                                    // domain events drive the map; low-level provider chatter never does
+  if (!P || !booted) return;
+  const d = e.data, shipOf = id => id ? P.ships[id] : MS;
+  if (e.type === "delegation.committed") { fx({k: "comms", from: MS, to: P.ships[d.shipId], dur: .9}); fx({k: "packet", from: MS, to: P.ships[d.shipId], col: READ, dur: 1.1}); }
+  if (e.type === "ship.created") { P.ships[d.shipId].summonT = now(); }
+  if (e.type === "task.completed") { const s = P.ships[P.tasks[d.taskId].ship]; fx({k: "packet", from: s, to: MS, col: SELECTED, dur: 1.1}); }
+  if (e.type === "task.failed") { const s = P.ships[P.tasks[d.taskId].ship]; fx({k: "ring", x: s.x, y: s.y, col: AMBER, dur: .8}); }
+  if (e.type === "task.request_opened") { const s = P.ships[P.tasks[d.taskId].ship]; s.attnT = now(); }
+  scheduleUi();
+});
+let booted = false;
+
+function drawShip(c, s) {
+  let x = s.x, y = s.y, alpha = 1;
+  if (s.summonT != null && S.motion) { const q = clamp((now() - s.summonT) / 1.8, 0, 1), e = ease3(q); x = W + 60 + (s.x - W - 60) * e; y = s.y - 40 * (1 - e); alpha = clamp(q * 3, 0, 1); if (q >= 1) s.summonT = null; s.rx = x; s.ry = y; }
+  else { s.rx = s.x; s.ry = s.y; }
+  c.save(); c.globalAlpha = alpha;
+  const hot = s === S.hoverShip || (S.sheet && S.sheet === s.shipId);
+  drawHull(c, s.mother ? SENTINEL : CUTTER, x, y, sc(s), s.h, s.mother ? CYAN : hot ? SELECTED : IDLE, S.motion && !s.mother ? .55 : 0);
+  c.restore();
+}
+function drawDrones(c, s) {
+  const list = Object.values(P.sessions).filter(x => x.shipId === s.shipId);
+  list.forEach((sess, i) => {
+    const t = taskOf(sess), st = t && !(t.status === "completed" && clock() - t.updated > 20000) ? t.status : "idle", [, col] = STATE[st], p = slot({...s, x: s.rx, y: s.ry}, i);
+    c.save(); c.translate(p.x, p.y); c.rotate(s.h); c.scale(1.15, 1.15);
+    if (S.motion && st === "running") { const g = c.createLinearGradient(0, 3, 0, 13); g.addColorStop(0, rgb([.7, .96, .98], .8)); g.addColorStop(1, rgb(CYAN, 0)); c.beginPath(); c.moveTo(-1.8, 3.6); c.lineTo(1.8, 3.6); c.lineTo(0, 12); c.closePath(); c.fillStyle = g; c.fill(); }
+    poly(c, DART); c.fillStyle = rgb(BASE); c.fill(); poly(c, DART); c.strokeStyle = rgb(col, st === "idle" || st === "stopped" ? .5 : 1); c.lineWidth = 1; c.lineJoin = "miter"; c.stroke();
+    c.restore();
+  });
+}
+function shipTag(c, s) {
+  const list = Object.values(P.sessions).filter(x => x.shipId === s.shipId), attn = P.taskOrder.some(id => P.tasks[id].ship === s.shipId && P.tasks[id].status === "waiting");
+  const segs = [];
+  if (list.length) { const n = String(list.length); c.font = f(12, 600); segs.push({w: 26 + c.measureText(n).width, fill: "rgba(143,217,227,.09)", seam: "rgba(143,217,227,.35)", draw: (sx, _, y, h) => {
+    const cy = y + h / 2; c.save(); c.translate(sx + 10, cy); c.rotate(Math.PI / 2); c.scale(.6, .6); poly(c, DART); c.fillStyle = "#b8eef3"; c.fill(); c.restore(); txt(c, n, sx + 18, cy + .5, f(12, 600), "#dff6f9"); }}); }
+  if (attn) segs.push({w: 16, fill: rgb(AMBER, .22), seam: rgb(AMBER, .7), draw: (sx, _, y, h) => txt(c, "!", sx + 8, y + h / 2 + .5, f(13, 600), rgb(AMBER), "center")});
+  const unfold = s.summonT != null ? 0 : 1; if (!unfold) return null;
+  return tag(c, s.rx + reach(s) + 9, s.ry, s.name, {segs, glow: s === S.hoverShip ? .5 : 0, edge: attn ? rgb(AMBER, .9) : (S.sheet === s.shipId || s === S.hoverShip) ? rgb(SELECTED, .85) : rgb(CYAN, .35),
+    sweep: attn && S.motion ? anim(s.attnT, .7) : null});
+}
+function renderHome(c) {
+  if (!bg) bg = buildBg(); c.drawImage(bg, 0, 0, W, H);
+  c.lineWidth = 1; c.strokeStyle = "rgba(111,145,172,.62)"; chamferPath(c, 6.5, 6.5, W - 13, FRAME_B - 7, 14); c.stroke();
+  c.strokeStyle = "rgba(111,145,172,.35)"; chamferPath(c, 11.5, 11.5, W - 23, FRAME_B - 17, insetCut(14, 5)); c.stroke();
+  const all = [MS, ...ships()];
+  for (const s of all) drawShip(c, s);
+  for (const s of ships()) drawDrones(c, s);
+  drawFx(c);
+  for (const s of all) { const b = shipTag(c, s); if (!s.mother && b) { const r = reach(s), fn = () => openSheet(s.shipId); hits.push({x: s.rx - r, y: s.ry - r, w: 2 * r, h: 2 * r, ship: s, fn}, {x: b.x, y: b.y, w: b.w, h: b.h, ship: s, fn}); } }
+  drawDock(c);
+}
+function telemetry(c, x0, tw) {
+  const lab = "#aac1ce", val = "#dae8ef", sig = "#79b6c2", sep = x => { c.fillStyle = "#2b4150"; c.fillRect(x, 15, 1, 32); };
+  let x = x0 + 12;
+  c.strokeStyle = "#3b5a68"; c.lineWidth = 2; c.beginPath(); c.arc(x + 12, 31, 10, 0, TAU); c.stroke(); c.fillStyle = "rgba(120,230,170,.9)"; c.beginPath(); c.arc(x + 12, 31, 3.5, 0, TAU); c.fill();
+  x += 34; sep(x); x += 11;
+  txt(c, "CPU", x, 18, f(9, 600), lab); txt(c, "34%", x + 96, 18, f(9), val, "right");
+  [22, 40, 28, 54, 38, 61, 29, 37].forEach((v, i) => { c.fillStyle = "#29414c"; c.fillRect(x + i * 12.3, 29, 10, 16); c.fillStyle = sig; c.fillRect(x + i * 12.3, 45 - 16 * v / 100, 10, 16 * v / 100); });
+  x += 106; sep(x); x += 11;
+  txt(c, "RAM", x, 18, f(9, 600), lab); txt(c, "9.6 / 16 GiB", x, 31, f(10, 600), val); c.fillStyle = "#29414c"; c.fillRect(x, 41, 96, 4); c.fillStyle = sig; c.fillRect(x, 41, 58, 4);
+  x += 106; sep(x); x += 11;
+  txt(c, "NET", x, 18, f(9, 600), lab); txt(c, "↓1.2  ↑0.3 Mb/s", x, 36, f(9), val);
+  x += 96; sep(x);
+  const mid = (x + x0 + tw) / 2, d = new Date(); txt(c, d.toTimeString().slice(0, 5), mid, 25, f(14, 600), val, "center"); txt(c, `${d.getDate()}/${d.getMonth() + 1}`, mid, 42, f(9), lab, "center");
+}
+function drawDock(c) {
+  const g = dockGeo(true); c.save(); c.translate(g.X, DY); railFace(c, g.w, g.L, g.bay);
+  telemetry(c, g.L + 7, g.bay - 14); face(c, 13, 18, G.reload); [G.bell, G.lock, G.systems].forEach((gl, i) => face(c, g.w - 57 - i * 52, 18, gl));
+  c.restore();
+}
+function render() { T = now(); hits.length = 0; ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H); renderHome(ctx); }
+function loop() { render(); requestAnimationFrame(loop); }
+
+// ---- Conversation (DOM projection of the event log) ----
+function markSvg(status) {
+  const [, c0, m] = STATE[status], col = rgb(c0, status === "stopped" ? .7 : 1);
+  const p = {line: `<rect x="4" y="10" width="7" height="1.6" fill="${col}"/>`, block: `<rect x="5" y="2.5" width="5" height="10" fill="${col}"/>`, hollow: `<rect x="4.5" y="4.5" width="6" height="6" fill="none" stroke="${col}" stroke-width="1.3"/>`,
+    check: `<path d="M3 8 L6 11 L12 4" fill="none" stroke="${col}" stroke-width="1.7"/>`, x: `<path d="M4 4 L11 11 M11 4 L4 11" stroke="${col}" stroke-width="1.7"/>`}[m]
+    || `<text x="7.5" y="12" text-anchor="middle" font-size="13" font-weight="600" fill="${col}" font-family="Chakra Petch">${m}</text>`;
+  return `<svg class="mk" viewBox="0 0 15 15" aria-hidden="true">${p}</svg>`;
+}
+const STLABEL = {committed: "sending", running: "working", waiting: "waiting for you", completed: "done", failed: "failed", stopped: "stopped"};
+function taskHtml(id) {
+  const t = P.tasks[id]; if (!t) return "";
+  const ship = P.ships[t.ship], open = S.open[id], st = t.status;
+  const acts = [`<button class="ob" data-sheet="${t.ship}">Open ship</button>`];
+  if (["committed", "running", "waiting"].includes(st)) acts.push(`<button class="ob ghost" data-stop="${id}">Stop</button>`);
+  const more = open ? `<div class="more"><div>${esc(t.line)}</div>${t.result ? t.result.evidence.map(x => `<div>· ${esc(x)}</div>`).join("") : ""}<div style="color:#6f8a95">${esc(t.provider)} · attempt ${t.attempt} · ${ago(t.created)} ago</div><div class="acts">${acts.join("")}</div></div>` : "";
+  return `<div class="task ${st}${open ? " open" : ""}" data-task="${id}"><div class="line">${markSvg(st)}<span class="ship">${esc(ship.name)}</span><span class="ti">${esc(t.title)}</span><span class="st">${STLABEL[st]}</span></div>${more}</div>`;
+}
+function fmt(text) { return text.split("\n\n").map(p => `<p>${esc(p).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`).join(""); }
+function msgHtml(m, i) {
+  if (m.kind === "user") return `<div class="m-user">${esc(m.text)}</div>`;
+  if (m.kind === "sys") return `<div class="m-sys">${esc(m.text)}</div>`;
+  const last = i === P.msgs.length - 1, typed = S.typed[m.id] ?? m.text.length, text = typed < m.text.length ? m.text.slice(0, typed) + "▍" : m.text;
+  let h = `<div class="m-agent">${fmt(text)}`;
+  if (typed >= m.text.length) {
+    // tasks this turn touched: the latest state of each, live
+    const ids = [...new Set(m.tasks)].filter(id => LASTREF[id] === i);      // one live line per task, on the latest message about it
+    h += ids.map(taskHtml).join("");
+    if (m.request) { const r = P.requests[m.request.requestId]; const live = r && r.open;
+      h += live ? `<div class="offers"><button class="ob pri" data-allow="${m.request.requestId}" data-att="${m.request.attempt}">Allow</button><button class="ob" data-deny="${m.request.requestId}" data-att="${m.request.attempt}">Deny</button></div>`
+        : `<div class="meta">${r && r.decision ? (r.decision === "allow" ? "Allowed" : "Denied") : "Request closed"}</div>`; }
+    if (m.offer && P.offer && P.offer.msgId === m.id) h += `<div class="offers"><button class="ob pri" data-say="Yes, go ahead">${esc(m.offer.label)}</button><button class="ob ghost" data-say="Not now">Not now</button></div>`;
+    const meta = [];
+    if (m.mem.length) meta.push(`<button data-disc="${m.id}:mem">Used ${m.mem.length} ${m.mem.length > 1 ? "memories" : "memory"} ▸</button>`);
+    if (m.tools.length) meta.push(`<button data-disc="${m.id}:tools">${m.tools.length} ${m.tools.length > 1 ? "actions" : "action"} ▸</button>`);
+    if (meta.length) h += `<div class="meta">${meta.join("")}</div>`;
+    if (S.disclose[m.id + ":mem"]) h += `<div class="disclose">${m.mem.map(id => esc((P.memory.find(x => x.memId === id) || {}).text || "")).map(t => `<div>${t}</div>`).join("")}</div>`;
+    if (S.disclose[m.id + ":tools"]) h += `<div class="disclose">${m.tools.map(t => `<div>${esc(t.name)} · ${esc(t.args)}${t.result ? ` → ${esc(t.result)}` : ""}</div>`).join("")}</div>`;
+  }
+  return h + `</div>`;
+}
+let uiQueued = false, LASTREF = {};
+function scheduleUi() { if (!uiQueued) { uiQueued = true; requestAnimationFrame(() => { uiQueued = false; renderUi(); }); } }
+function renderUi() {
+  const box = $("msgs"), atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  LASTREF = {}; P.msgs.forEach((m, i) => (m.tasks || []).forEach(id => { LASTREF[id] = i; }));
+  const html = P.msgs.map(msgHtml).join("") + (P.homeBusy ? `<div class="typing">Mothership is thinking…</div>` : "");
+  if (html !== S.lastHtml) { box.innerHTML = html; S.lastHtml = html; }
+  if (atBottom || S.stick) { box.scrollTop = box.scrollHeight; S.stick = false; }
+  const act = activeTasks().length;
+  $("agentStatus").innerHTML = `<span class="dot${P.homeBusy ? " busy" : ""}"></span>Claude Code · Home session${act ? ` · ${act} ship${act > 1 ? "s" : ""} working` : ""}`;
+  renderTry(); renderHood(); if (S.sheet) renderSheet();
+}
+// typing effect for new agent messages (presentation only; the event holds the full text)
+subs.push(e => { if (booted && e.type === "conversation.agent_message" && S.motion) { const id = e.data.msgId; S.typed[id] = 0; S.stick = true;
+  const step = () => { S.typed[id] = Math.min(e.data.text.length, S.typed[id] + 4); scheduleUi(); if (S.typed[id] < e.data.text.length) setTimeout(step, 16); }; step(); } });
+
+const TRY = [
+  ["Talk", "What's the difference between rounding cash per tenant and per branch?"],
+  ["Existing ship", "Can you fix the flaky order list filter test?"],
+  ["New ship", "Also draft a billing export for tenants, on its own worktree."],
+  ["Keep talking", "Remind me why we went monochrome in the design system?"],
+  ["Failure", "Update the sell-and-track flow docs for the order history change."],
+  ["Status", "How's it going?"],
+  ["Interrupt", "Stop the billing one."],
+];
+function renderTry() {
+  $("try").innerHTML = `<span>TRY</span>` + TRY.map(([label, text]) => `<button data-say="${esc(text)}" aria-label="${esc(text)}">${esc(label)}</button>`).join("");
+}
+function say(text) { if (!text.trim()) return; S.stick = true; dispatch("conversation.send", {text: text.trim()}); }
+
+// ---- Ship conversation sheet: provider-native history, opened on demand ----
+function openSheet(shipId) { S.sheet = S.sheet === shipId ? null : shipId; $("sheet").classList.toggle("on", !!S.sheet); if (S.sheet) renderSheet(); scheduleUi(); }
+function renderSheet() {
+  const ship = P.ships[S.sheet]; if (!ship) return;
+  const sess = Object.values(P.sessions).filter(s => s.shipId === S.sheet), t = P.taskOrder.map(id => P.tasks[id]).filter(t => t.ship === S.sheet).pop();
+  const rows = sess.flatMap(s => TX[s.sessionId] || []).sort((a, b) => a.at - b.at).slice(-60);
+  const running = t && t.status === "running";
+  const el = $("sheet"), keep = el.querySelector("input") ? el.querySelector("input").value : "", focused = document.activeElement && document.activeElement.id === "shipInput";
+  el.innerHTML = `<header><h3>${esc(ship.name)}</h3><button class="ob ghost x" data-close="1" aria-label="Close">Close</button>
+    <span class="sub">${esc(ship.repo)} · ${esc(ship.provider)}${sess.length ? " · session " + esc(sess[0].nativeId) : " · no session yet"}${t ? " · " + STLABEL[t.status] : ""}</span></header>
+    <div class="tx" id="tx">${rows.map(r => `<div class="r-${r.role}">${esc(r.text)}</div>`).join("") || '<div class="r-policy">No turns yet.</div>'}</div>
+    <div class="composer"><form class="inrow" id="shipForm"><input id="shipInput" autocomplete="off" ${running ? "" : "disabled"} placeholder="${running ? "Redirect " + esc(ship.name) : t && t.status === "waiting" ? "Waiting for your answer in the conversation" : "Idle · ask Mothership to give it work"}" aria-label="Message ${esc(ship.name)}">
+      <button class="ob" type="submit" ${running ? "" : "disabled"}>Send</button>${t && ["committed", "running", "waiting"].includes(t.status) ? `<button class="ob ghost" type="button" data-stop="${t.id}">Stop</button>` : ""}</form></div>`;
+  const txb = $("tx"); txb.scrollTop = txb.scrollHeight;
+  if (keep) el.querySelector("input").value = keep; if (focused) $("shipInput").focus();
+}
+
+// ---- Under the hood ----
+function renderHood() {
+  const tail = LOG.slice(-80).reverse();
+  $("logCount").textContent = `${LOG.length} events`;
+  $("log").innerHTML = tail.map(e => { const cls = e.type.startsWith("home.") || e.type.startsWith("conversation.agent") ? "home" : /rejected/.test(e.type) ? "rej" : "";
+    const brief = e.data.reason || e.data.taskId || e.data.shipId || e.data.text || e.data.requestId || ""; return `<div class="ev ${cls}"><i>#${e.seq} ${e.by}</i> <b>${e.type}</b> ${esc(String(brief).slice(0, 60))}</div>`; }).join("");
+  const c = P.lastCtx;
+  $("ctx").innerHTML = c ? `<div>Woke for: <b>${c.reasons.join(", ")}</b></div><div>Memories retrieved: <b>${c.memories.length}</b> of ${P.memory.length}${c.memories.map(m => `<br>· ${esc(m.text)}`).join("")}</div>
+    <div>Rolling summary: <b>${c.summary.length ? c.summary.length + " earlier topics" : "none yet"}</b>${c.summary.map(s => `<br>· ${esc(s)}`).join("")}</div>
+    <div>Recent messages: <b>${c.recent}</b> of ${c.totalMessages} · event log: ${c.totalEvents} events (not sent)</div>
+    <div>Task digests: <b>${c.digests.length}</b>${c.digests.map(s => `<br>· ${esc(s)}`).join("")}</div>${c.catalog.length ? `<div>Ship catalog: <b>${c.catalog.length}</b> one-line entries</div>` : ""}` : "No turn yet.";
+  const rej = LOG.filter(e => /rejected/.test(e.type)).slice(-3);
+  $("guards").innerHTML = `<div>Home turns: <b>${P.usage.home}</b> · Claude Code turns: <b>${P.usage["Claude Code"]}</b> · Codex turns: <b>${P.usage.Codex}</b></div>
+    <div>Progress events that did not wake Home: <b>${LOG.filter(e => e.type === "task.progress").length}</b></div>
+    <div>Autonomy: read, edit and test run inside the ship; push, deploy and delete ask you.</div>
+    <div>Rejected commands: <b>${P.rejected}</b>${rej.map(e => `<br>· ${esc(e.data.command || "")}: ${esc(e.data.reason)}`).join("")}</div>
+    <div>Memory (${P.memory.length})${P.memory.map(m => `<br>· ${esc(m.text)} <span style="color:#5f7782">(${esc(m.source)})</span>`).join("")}</div>`;
+}
+
+// ---- Input ----
+function onClick(e) {
+  const b = e.target.closest("button, .task"); if (!b) return;
+  const d = b.dataset;
+  if (d.say) say(d.say);
+  else if (d.allow || d.deny) dispatch("request.respond", {requestId: d.allow || d.deny, attempt: +d.att, decision: d.allow ? "allow" : "deny"});
+  else if (d.stop) dispatch("task.interrupt", {taskId: d.stop});
+  else if (d.sheet) openSheet(d.sheet);
+  else if (d.close) openSheet(null);
+  else if (d.disc) { S.disclose[d.disc] = !S.disclose[d.disc]; scheduleUi(); }
+  else if (d.task) { S.open[d.task] = !S.open[d.task]; scheduleUi(); }
+}
+$("chat").addEventListener("click", onClick); $("sheet").addEventListener("click", onClick);
+$("form").addEventListener("submit", e => { e.preventDefault(); const v = $("input").value; $("input").value = ""; say(v); });
+$("sheet").addEventListener("submit", e => { e.preventDefault(); const v = $("shipInput").value.trim(); const t = P.taskOrder.map(id => P.tasks[id]).filter(t => t.ship === S.sheet).pop();
+  if (v && t) { dispatch("task.redirect", {taskId: t.id, text: v}, "user"); $("shipInput").value = ""; } });
+function at(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
+function hitAt(x, y) { for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return h; } return null; }
+cv.addEventListener("pointermove", e => { const h = hitAt(...at(e)); S.hoverShip = h ? h.ship : null; cv.style.cursor = h ? "pointer" : "default"; });
+cv.addEventListener("click", e => { const h = hitAt(...at(e)); if (h) h.fn(); else if (S.sheet) openSheet(null); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && S.sheet) openSheet(null); });
+
+// ---- Controls ----
+function controls() {
+  const c = $("controls"); c.innerHTML = "";
+  const add = (label, fn, pressed) => { const b = document.createElement("button"); b.textContent = label; if (pressed != null) b.setAttribute("aria-pressed", String(pressed)); b.onclick = () => { fn(); controls(); }; c.appendChild(b); };
+  add("Restart Mothership", () => { persist(); location.reload(); });
+  add("Reset demo", () => { try { localStorage.removeItem(KEY); localStorage.removeItem(TXKEY); } catch (_) { /* no storage */ } location.reload(); });
+  add(S.motion ? "Motion on" : "Motion off", () => { S.motion = !S.motion; S.fx = []; });
+  add(SPEED === 1 ? "Speed 1×" : "Speed 3×", () => { SPEED = SPEED === 1 ? 3 : 1; });
+}
+function fitStage() { $("stage").style.transform = `scale(${$("wrap").clientWidth / W})`; }
+new ResizeObserver(fitStage).observe($("wrap"));
+const wall = new Image(); wall.onload = () => { bg = null; }; wall.src = "../../apps/panel/assets/mothership-frost-ring.png";
+boot(); booted = true; controls(); fitStage(); scheduleUi(); requestAnimationFrame(loop);
+setInterval(scheduleUi, 1000);
+$("caption").textContent = "Viewport 1280 × 760 logical px. Click a ship or a task line to open that ship's own conversation.";
+})();
+</script>
+</body>
+</html>

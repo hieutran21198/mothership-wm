@@ -22,6 +22,8 @@ type controller struct {
 	showSwitch                                func(*nodeSwitchView)
 	windowCatalogChanged                      func()
 	membershipChanged                         func()
+	agentsChanged                             func(before, after domainipc.Snapshot, e domainipc.Event)
+	coordinatorChanged                        func(available bool)
 	nodeSwitch                                nodeSwitch
 	mu                                        sync.Mutex
 	state                                     domainipc.Snapshot
@@ -183,6 +185,22 @@ func (c *controller) render() {
 	c.show(v)
 }
 
+// agentView copies the agents and their open requests under c.mu.
+func (c *controller) agentView() domainipc.Snapshot {
+	if !c.online {
+		return domainipc.Snapshot{}
+	}
+	return domainipc.Snapshot{Agents: slices.Clone(c.state.Agents), Requests: slices.Clone(c.state.Requests)}
+}
+
+// notifyAgents runs agentsChanged outside c.mu. An empty event means the
+// whole view was replaced, which tells the human nothing new.
+func (c *controller) notifyAgents(before, after domainipc.Snapshot, e domainipc.Event) {
+	if c.agentsChanged != nil {
+		c.agentsChanged(before, after, e)
+	}
+}
+
 // notifyMembership runs membershipChanged after any change that can alter
 // which Node a window belongs to, including a new snapshot and going offline.
 func (c *controller) notifyMembership() {
@@ -206,6 +224,10 @@ func (c *controller) run() {
 		c.render()
 		c.mu.Unlock()
 		c.notifyMembership()
+		c.notifyAgents(domainipc.Snapshot{}, domainipc.Snapshot{}, domainipc.Event{})
+		if c.coordinatorChanged != nil {
+			c.coordinatorChanged(false)
+		}
 		select {
 		case <-time.After(time.Second):
 		case <-c.ctx.Done():
@@ -260,8 +282,13 @@ func (c *controller) subscribe() error {
 	c.mu.Lock()
 	c.state, c.online, c.message = s, true, "Connected"
 	c.render()
+	agents := c.agentView()
 	c.mu.Unlock()
 	c.notifyMembership()
+	c.notifyAgents(domainipc.Snapshot{}, agents, domainipc.Event{})
+	if c.coordinatorChanged != nil {
+		c.coordinatorChanged(s.CoordinatorRevision != nil)
+	}
 	for {
 		packet, err := domainipc.Read(conn)
 		if err != nil {
@@ -273,8 +300,17 @@ func (c *controller) subscribe() error {
 		}
 		c.mu.Lock()
 		windowCount := len(c.state.Windows)
+		agentEvent := e.Event == domainipc.AgentUpdatedEvent || e.Event == domainipc.AgentRemovedEvent || e.Event == domainipc.RequestUpdatedEvent
+		coordinatorEvent := e.Event == domainipc.CoordinatorPreviewEvent
+		var agentsBefore, agentsAfter domainipc.Snapshot
+		if agentEvent {
+			agentsBefore = c.agentView()
+		}
 		err = reduce(&c.state, e)
 		s := c.state
+		if agentEvent && err == nil {
+			agentsAfter = c.agentView()
+		}
 		if err == nil {
 			if e.Event == domainipc.DomainRenamedEvent {
 				v, _ := domainipc.Decode[domainipc.RenameBody](e.Body)
@@ -282,11 +318,27 @@ func (c *controller) subscribe() error {
 					c.nodeSwitch.recent[i] = v.Name
 				}
 			}
-			c.render()
+			// The rendered view holds no agent fields; their surfaces
+			// update through notifyAgents without redrawing the shell.
+			if !agentEvent && !coordinatorEvent {
+				c.render()
+			}
 		}
 		c.mu.Unlock()
 		if err != nil {
 			return err
+		}
+		if agentEvent {
+			c.notifyAgents(agentsBefore, agentsAfter, e)
+			continue
+		}
+		if coordinatorEvent || e.Event == "domain.created" || e.Event == domainipc.DomainRenamedEvent || e.Event == domainipc.DomainDeletedEvent {
+			if c.coordinatorChanged != nil {
+				c.coordinatorChanged(s.CoordinatorRevision != nil)
+			}
+		}
+		if coordinatorEvent {
+			continue
 		}
 		if c.windowCatalogChanged != nil && (e.Event == "window.updated" || e.Event == "window.closed" || e.Event == domainipc.DomainRenamedEvent) {
 			c.windowCatalogChanged()
@@ -417,113 +469,5 @@ func (c *controller) startCommand(method string, body any, relay uint64, finish 
 	return true
 }
 
-func reduce(s *domainipc.Snapshot, e domainipc.Event) error {
-	if e.Revision != s.Revision+1 {
-		return fmt.Errorf("subscription revision gap")
-	}
-	switch e.Event {
-	case "wm.changed":
-		v, err := domainipc.Decode[domainipc.WMChangedBody](e.Body)
-		if err != nil {
-			return err
-		}
-		s.WMReady, s.Session, s.Selection, s.Windows = v.WMReady, v.Session, v.Selection, nil
-	case "domain.created":
-		v, err := domainipc.Decode[domainipc.NodeProfile](e.Body)
-		if err != nil {
-			return err
-		}
-		s.Domains = append(s.Domains, v.Domain)
-		s.NodeProfiles = append(s.NodeProfiles, v)
-		sort.Strings(s.Domains)
-	case domainipc.DomainRenamedEvent:
-		v, err := domainipc.Decode[domainipc.RenameBody](e.Body)
-		if err != nil {
-			return err
-		}
-		i := slices.Index(s.Domains, v.Domain)
-		if i < 0 || v.Name == "" || slices.Contains(s.Domains, v.Name) {
-			return errors.New("inconsistent Node rename")
-		}
-		s.Domains[i] = v.Name
-		sort.Strings(s.Domains)
-		for i := range s.NodeProfiles {
-			if s.NodeProfiles[i].Domain == v.Domain {
-				s.NodeProfiles[i].Domain = v.Name
-				break
-			}
-		}
-		for i := range s.Windows {
-			if s.Windows[i].Domain == v.Domain {
-				s.Windows[i].Domain = v.Name
-			}
-		}
-	case domainipc.DomainDeletedEvent:
-		v, err := domainipc.Decode[domainipc.DomainBody](e.Body)
-		if err != nil {
-			return err
-		}
-		s.Domains = slices.DeleteFunc(s.Domains, func(name string) bool { return name == v.Domain })
-		s.NodeProfiles = slices.DeleteFunc(s.NodeProfiles, func(n domainipc.NodeProfile) bool { return n.Domain == v.Domain })
-	case "window.updated":
-		v, err := domainipc.Decode[domainipc.Window](e.Body)
-		if err != nil {
-			return err
-		}
-		i := sort.Search(len(s.Windows), func(i int) bool { return s.Windows[i].ID >= v.ID })
-		if i < len(s.Windows) && s.Windows[i].ID == v.ID {
-			s.Windows[i] = v
-		} else {
-			s.Windows = append(s.Windows, domainipc.Window{})
-			copy(s.Windows[i+1:], s.Windows[i:])
-			s.Windows[i] = v
-		}
-	case "window.closed":
-		v, err := domainipc.Decode[domainipc.WindowClosedBody](e.Body)
-		if err != nil {
-			return err
-		}
-		for i, w := range s.Windows {
-			if w.ID == v.WindowID {
-				s.Windows = append(s.Windows[:i], s.Windows[i+1:]...)
-				break
-			}
-		}
-	case domainipc.MapChangedEvent:
-		v, err := domainipc.Decode[domainipc.MapVisibility](e.Body)
-		if err != nil {
-			return err
-		}
-		s.MapVisible = v.Visible
-	case domainipc.NodeLoadoutEvent:
-		v, err := domainipc.Decode[domainipc.LoadoutBody](e.Body)
-		if err != nil {
-			return err
-		}
-		for i := range s.NodeProfiles {
-			if s.NodeProfiles[i].Domain == v.Domain {
-				s.NodeProfiles[i].Loadout = v.Entries
-				break
-			}
-		}
-	case "selection.changed":
-		v, err := domainipc.Decode[domainipc.Selection](e.Body)
-		if err != nil {
-			return err
-		}
-		if v.Domain != "" && v.LastActive > 0 {
-			for i := range s.NodeProfiles {
-				if s.NodeProfiles[i].Domain == v.Domain {
-					s.NodeProfiles[i].LastActive = v.LastActive
-					break
-				}
-			}
-		}
-		v.LastActive = 0
-		s.Selection = v
-	default:
-		return fmt.Errorf("unknown desktopd event %q", e.Event)
-	}
-	s.Revision = e.Revision
-	return nil
-}
+// reduce folds one event into the Panel's view with the shared reducer.
+func reduce(s *domainipc.Snapshot, e domainipc.Event) error { return s.Apply(e) }

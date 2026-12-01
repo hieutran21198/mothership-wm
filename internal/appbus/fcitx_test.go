@@ -1,6 +1,7 @@
 package appbus
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -79,5 +80,15 @@ func TestCopyFcitxConfig(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(empty, "fcitx5")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestStartFcitxReportsMissingDaemonOrBus(t *testing.T) {
+	if _, _, _, err := StartFcitx(t.TempDir(), "wayland-1", "", nil, true, io.Discard); err == nil {
+		t.Fatal("started without the application bus")
+	}
+	t.Setenv("PATH", t.TempDir())
+	if _, _, _, err := StartFcitx(t.TempDir(), "wayland-1", "unix:path=/nonexistent", nil, true, io.Discard); err == nil {
+		t.Fatal("started without an fcitx5 executable")
 	}
 }

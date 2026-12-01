@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+
 	"mothership-wm/internal/domainipc"
 	"mothership-wm/services/desktopd/internal/domain"
 )
@@ -18,9 +20,15 @@ const (
 	WindowClosed       = "window.closed"
 	SelectionChanged   = "selection.changed"
 	NodeLoadoutChanged = domainipc.NodeLoadoutEvent
+	AgentUpdated       = domainipc.AgentUpdatedEvent
+	AgentRemoved       = domainipc.AgentRemovedEvent
+	RequestUpdated     = domainipc.RequestUpdatedEvent
 
 	queueSize      = 16
 	maxSubscribers = 16
+	// Clients other than the shell share this many places, so agents can
+	// never keep a restarted Panel from subscribing.
+	maxGuests = 12
 )
 
 type Selection struct {
@@ -38,6 +46,10 @@ type Snapshot struct {
 	Nodes     []domain.Node
 	Windows   []domain.Window
 	Selection Selection
+	Agents    []domainipc.Agent
+	Requests  []domainipc.AgentRequest
+
+	CoordinatorRevision *uint64
 }
 
 type Update struct {
@@ -49,6 +61,10 @@ type Update struct {
 	Node      domain.Node
 	Window    domain.Window
 	Selection Selection
+	Agent     domainipc.Agent
+	Request   domainipc.AgentRequest
+
+	CoordinatorRevision uint64
 }
 
 // Snapshot returns a copy of the current view, including when WM is absent.
@@ -65,6 +81,11 @@ func (s *Service) snapshot() Snapshot {
 	}
 	if s.ready {
 		v.Session, v.Windows = s.active.ID, s.active.Windows()
+	}
+	v.Agents, v.Requests = s.agentSnapshot()
+	if p := s.coordinatorPreview; p != nil {
+		revision := p.viewRevision()
+		v.CoordinatorRevision = &revision
 	}
 	return v
 }
@@ -83,16 +104,29 @@ func (s *Service) currentSelection() Selection {
 // Subscribe captures a complete view and registers its following deltas under
 // one lock. A closed channel means the client should take a fresh snapshot.
 func (s *Service) Subscribe() (Snapshot, <-chan Update, func(), error) {
+	return s.subscribe(false)
+}
+
+// SubscribeGuest is Subscribe for a client that is not the shell.
+func (s *Service) SubscribeGuest() (Snapshot, <-chan Update, func(), error) {
+	return s.subscribe(true)
+}
+
+func (s *Service) subscribe(guest bool) (Snapshot, <-chan Update, func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.subscribers) >= maxSubscribers {
+	if len(s.subscribers) >= maxSubscribers || (guest && len(s.guests) >= maxGuests) {
 		return Snapshot{}, nil, nil, ErrSubscriptionLimit
 	}
 	ch := make(chan Update, queueSize)
 	if s.subscribers == nil {
 		s.subscribers = make(map[chan Update]struct{})
+		s.guests = make(map[chan Update]struct{})
 	}
 	s.subscribers[ch] = struct{}{}
+	if guest {
+		s.guests[ch] = struct{}{}
+	}
 	return s.snapshot(), ch, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -117,6 +151,7 @@ func (s *Service) publish(update Update) {
 func (s *Service) drop(ch chan Update) {
 	if _, ok := s.subscribers[ch]; ok {
 		delete(s.subscribers, ch)
+		delete(s.guests, ch)
 		close(ch)
 	}
 }
@@ -144,7 +179,7 @@ func (s *Service) setSelection(conn *domain.Session, selection Selection, entry 
 			s.names.Put(n)
 			if s.saveNode != nil {
 				if err := s.saveNode(n); err != nil && s.reportPersistence != nil {
-					s.reportPersistence(err)
+					s.reportPersistence(fmt.Errorf("save Last active: %w", err))
 				}
 			}
 		}

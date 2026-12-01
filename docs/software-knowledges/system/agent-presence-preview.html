@@ -1,0 +1,923 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent presence</title>
+<style>
+  /* Bundled shell fonts, read from the repo by relative path (no network). Falls back to system-ui. */
+  @font-face { font-family: 'Black Ops One'; src: local('Black Ops One'), local('BlackOpsOne-Regular'), url('../../../internal/shellfonts/fonts/black-ops-one/BlackOpsOne-Regular.ttf') format('truetype'); font-display: swap; }
+  @font-face { font-family: 'Chakra Petch'; font-weight: 400; src: local('Chakra Petch'), local('ChakraPetch-Regular'), url('../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-Regular.ttf') format('truetype'); font-display: swap; }
+  @font-face { font-family: 'Chakra Petch'; font-weight: 600; src: local('Chakra Petch SemiBold'), local('ChakraPetch-SemiBold'), url('../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-SemiBold.ttf') format('truetype'); font-display: swap; }
+  :root { --fg: #dfe9ec; --mute: #8aa3ab; --line: #2a3a42; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px 16px 40px; background: #05090d; color: var(--fg); font: 13px/1.45 'Chakra Petch', system-ui, sans-serif; }
+  main { max-width: 1280px; margin: 0 auto; display: grid; gap: 10px; }
+  h1 { font: 20px 'Black Ops One', 'Chakra Petch', sans-serif; margin: 0 0 4px; letter-spacing: .02em; }
+  h2 { font: 600 14px 'Chakra Petch', sans-serif; margin: 10px 0 0; }
+  h3 { font: 600 13px 'Chakra Petch', sans-serif; margin: 0; }
+  p { margin: 0; }
+  .note { color: var(--mute); font-size: 12px; max-width: 1040px; }
+  .note b, li b { color: var(--fg); font-weight: 600; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+  .seg { display: inline-flex; gap: 3px; align-items: center; flex-wrap: wrap; }
+  .seg b { font-weight: 600; margin-right: 4px; color: var(--mute); font-size: 12px; }
+  button { font: 600 12px 'Chakra Petch', system-ui, sans-serif; color: var(--fg); background: transparent; border: 1px solid var(--line);
+    padding: 3px 8px; border-radius: 3px; cursor: pointer; }
+  button[aria-pressed="true"] { border-color: #8fd9e3; color: #c9f3f8; background: rgba(143,217,227,.12); }
+  button:focus-visible { outline: 1px solid #8fd9e3; outline-offset: 2px; }
+  .stage { width: 100%; aspect-ratio: 1280 / 760; background: #05090d; border: 1px solid var(--line); overflow: hidden; }
+  .stage canvas { width: 100%; height: 100%; display: block; outline: none; }
+  .crops { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+  .crop { display: grid; gap: 3px; max-width: 100%; }
+  .crop canvas { max-width: 100%; height: auto; display: block; border: 1px solid var(--line); }
+  .crop span { color: var(--mute); font-size: 12px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+  .card { border: 1px solid var(--line); background: #0a141a; padding: 10px 12px 12px; display: grid; gap: 6px; align-content: start;
+    clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+  .card p { font-size: 12px; color: #b9cbd2; }
+  .badge { justify-self: start; font: 600 11px 'Chakra Petch', system-ui, sans-serif; letter-spacing: .04em; padding: 2px 8px; border: 1px solid; }
+  .badge.base { color: #b8d3da; border-color: #47606b; }
+  .badge.prop { color: #c9f3f8; border-color: #8fd9e3; background: rgba(143,217,227,.1); }
+  ul { margin: 0; padding-left: 18px; font-size: 12px; color: #b9cbd2; }
+  li { margin: 3px 0; }
+  code { font: 12px ui-monospace, 'DejaVu Sans Mono', monospace; color: #b0f0f3; }
+  .info { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 6px 18px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 4px; }
+  th, td { text-align: left; vertical-align: top; padding: 4px 8px 4px 0; border-top: 1px solid var(--line); }
+  th { color: var(--mute); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Agent presence on existing shell surfaces</h1>
+    <p class="note">Concept preview for owner review, 2026-11-30. External AI agents (Codex, Claude Code) shown on the Home ship tag, Node Detail,
+      the toast, Slash and the Node Panel. There is no agent dashboard and no chat window. Every agent, Node, request, time and telemetry value is
+      <b>sample data</b>; ships hold still for review and every action is simulated. Click a ship or its tag to open Detail; the toast, card and
+      Slash buttons answer the open request.</p>
+  </header>
+  <div class="bar" id="bar1"></div>
+  <div class="bar" id="bar2"></div>
+  <div class="stage"><canvas id="cv" tabindex="0" aria-label="Mothership shell viewport mock, 1280 by 760 logical px"></canvas></div>
+  <p class="note" id="layer"></p>
+  <p class="note" id="caption" role="status">Viewport 1280 × 760 logical px, Blur backdrop with scrim, Fleet 130%.</p>
+
+  <h2>Close-ups</h2>
+  <div class="crops">
+    <div class="crop"><canvas id="cropA"></canvas><span id="capA"></span></div>
+    <div class="crop"><canvas id="cropC"></canvas><span id="capC"></span></div>
+    <div class="crop"><canvas id="cropB"></canvas><span id="capB"></span></div>
+    <div class="crop"><canvas id="cropD"></canvas><span id="capD"></span></div>
+    <div class="crop"><canvas id="cropE"></canvas><span id="capE"></span></div>
+  </div>
+
+  <h2>Baseline and proposals</h2>
+  <div class="cards" id="cards"></div>
+
+  <div class="info">
+    <section>
+      <h2>Open questions for the owner</h2>
+      <ul>
+        <li><b>Tag compartment.</b> Which variant (A prompt mark, B runtime code, C state word)? May a waiting agent turn its own compartment amber
+          and replace the separate <code>!</code>, so one compartment says both “agent” and “needs you”? Is an amber <code>×</code> right for
+          Failed, and how long do Completed and Failed hold on the tag: until read, until the next state, or a timeout?</li>
+        <li><b>Detail card.</b> The fleet contract says the card shows no “agent slots”. Approve an exception, like Silent running, for rows of
+          real attached agents only (no agent, no row)? Inline actions (A, B) or the card's action row (C)? Pip only, or pip plus a source caption?</li>
+        <li><b>Approving from a toast.</b> Are pointer buttons acceptable on a surface that never takes keyboard focus, or should approval stay a
+          keyboard action in Slash (variant C)? Should <code>Meta + /</code> open Slash prefilled with the open request, with Approve as the first row?</li>
+        <li><b>Toast reach.</b> With Show toasts on Current Node (the default), a request from Dev raises no toast on Home; only the tag turns
+          amber. Should agent requests always toast, or is the tag plus Detail enough? (Switch <b>Toasts: All Nodes</b> off to see it.)</li>
+        <li><b>Unattached agents.</b> An agent with no Node is shown on Mothership's own tag, Home only. Is that right, or should it ride the
+          unassigned window marker, or stay in the log until <code>agents attach</code> gives it a Node? Mothership has no Detail card, so
+          today its requests can only be answered from the toast and Slash.</li>
+        <li><b>Inside a Node.</b> Nothing extra (A), a still amber corner on the bell (B), or marks on the agent's terminal card (C)? B and C
+          can also combine.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Rule check</h2>
+      <ul>
+        <li><b>Calm map:</b> every agent state is drawn still, including Working. A change plays once: compartment unfold 180 ms or flash
+          500 ms, amber sweep 700 ms, notice pulse and unread unfold as today. Motion Off shows each end state at once; the page stops
+          drawing when nothing is animating.</li>
+        <li><b>Color roles:</b> the agent mark uses steel cyan ink, the unread compartment stays the only solid bright cyan, amber appears only
+          for a waiting agent and the Failed mark. No new hue.</li>
+        <li><b>Geometry:</b> tag cuts stay 5 px at 45° top-left and bottom-right; the agent compartment is one more joined compartment behind a
+          1 px seam with a named occupant. Card and frame insets are built by shifting each edge the same distance. Toast and Slash keep
+          separated corner marks; buttons are Open Corners.</li>
+        <li><b>Node scope:</b> a Node's card and dock list only that Node's agents. Unattached agents and other Nodes never appear inside a Node.</li>
+        <li><b>Existing surfaces only:</b> tag, Detail, toast, Notification Log, Slash and the dock. Nothing new opens.</li>
+      </ul>
+    </section>
+    <section style="grid-column: 1 / -1">
+      <h2>Sample data model</h2>
+      <table id="data"></table>
+      <p class="note">Source: <b>observed</b> by Mothership (connected, needs approval, disconnected), reported by the runtime's <b>hooks</b>, or
+        reported by the agent about <b>itself</b>. Request kinds: <code>approval</code> with the exact command, <code>input</code> with a question
+        and optional choices.</p>
+    </section>
+  </div>
+</main>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const DPR = Math.min(2, window.devicePixelRatio || 1), TAU = Math.PI * 2;
+const now = () => performance.now() / 1000;
+const rgb = (c, a = 1) => `rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const mirror = pts => pts.map(([x, y]) => [-x, y]);
+const sym = r => r.concat(mirror(r.slice(1, -1).reverse()));
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const ease3 = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+// ---- Colours (home-entity-events-preview.html) ------------------------------------
+const BASE = [.080,.168,.216], CYAN = [.56,.85,.89], IDLE = [.61,.77,.81], SEAM = [.04,.10,.13], SELECTED = [.80,.97,.98];
+const AMBER = [.97,.69,.34], GLASS = [.67,.92,.94], MARK = [.44,.70,.76], READ = [.66,.94,.97];
+const LIGHT = (() => { const l = Math.hypot(.55, .84); return [.55 / l, -.84 / l]; })();
+const DECK = [.065,.13,.165], P1 = [.10,.19,.235], P2 = [.14,.25,.30], P3 = [.20,.34,.39];
+const TRENCH = [.02,.05,.07], BEV_HI = [.36,.57,.63], BEV_LO = [.02,.05,.07];
+const EDGE_HI = [.68,.91,.95], EDGE_LO = [.005,.02,.035], BELL = [.28,.46,.52], BELL_D = [.15,.27,.32], THROAT = [.03,.07,.09];
+
+// ---- Approved hulls (ship-hull-preview.html) ------------------------------------
+const both = (pts, c, w, dash) => [{pts, c, w, dash}, {pts: mirror(pts), c, w, dash}];
+const pair = (pts, c, raise = 1) => [{pts, c, raise}, {pts: mirror(pts), c: mix(c, DECK, .3), raise}];
+const rib = (x0, x1, ys, c = SEAM, w = .3) => ys.flatMap(y => both([[x0, y], [x1, y]], c, w));
+const seam = (pts, w = .3) => both(pts, SEAM, w);
+function greebles(seed, zones) {
+  let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const out = [];
+  for (const [x0, y0, x1, y1, n] of zones) for (let i = 0; i < n; i++) {
+    const w = .45 + rnd() * 1.1, h = .35 + rnd() * .8;
+    const x = x0 + rnd() * Math.max(0, x1 - x0 - w), y = y0 + rnd() * Math.max(0, y1 - y0 - h);
+    const r = rnd(), c = r < .45 ? P2 : r < .8 ? P3 : TRENCH;
+    out.push(...pair([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], c, c === TRENCH ? -1 : 1));
+  }
+  return out;
+}
+const SENTINEL = {
+  outline: sym([[0,-18.6],[1.4,-17.6],[2.6,-13.4],[3.4,-12.6],[3.4,-4.4],[4.4,-3.4],[4.4,2.4],[5.6,2.4],[8.2,4.4],[8.2,11.4],[7.4,12.4],[7.7,16],[4.3,16],[4.6,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]]),
+  bevel: 1, edge: 1.1,
+  parts: [
+    ...pair([[0,-16.6],[1.6,-14.6],[2.4,-12.6],[0,-12.2]], P2),
+    ...pair([[0,-4.2],[3.9,-4.2],[3.9,12],[0,12]], P1),
+    ...pair([[0,-11.8],[2.9,-11.8],[2.9,-4.8],[0,-4.8]], P2),
+    ...pair([[0,-10.8],[2,-10.8],[2.4,-10.2],[2.4,-7.8],[0,-7.8]], P3),
+    ...pair([[1,-3.4],[3.6,-3.4],[3.6,1.8],[1,1.8]], [.05,.1,.13], -1),
+    ...pair([[4.8,2.9],[5.5,2.9],[7.7,4.6],[7.7,11.2],[4.8,11.2]], P1),
+    ...greebles(71, [[.4,2.6,3.6,11.4,8],[5,5,7.4,10.8,5]]),
+    ...pair([[4.6,12.4],[7.4,12.4],[7.7,16],[4.3,16]], BELL, 0),
+    ...pair([[5,12.9],[7,12.9],[7.25,15.7],[4.75,15.7]], THROAT, -1),
+    ...pair([[0,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]], BELL_D, 0),
+  ],
+  lines: [
+    ...[1.65,2.3,2.95].flatMap(x => both([[x,-3.4],[x,1.8]], MARK, .16)),
+    ...[-2.1,-.8,.5].flatMap(y => both([[1,y],[3.6,y]], MARK, .16)),
+    ...rib(4.8, 7.7, [6.4,8.4]), ...seam([[0,-12.2],[0,-16.6]], .25),
+    {pts: [[-1.8,-10.3],[1.8,-10.3]], c: GLASS, w: .55, dash: [.45,.25]},
+  ],
+  masts: [[0,-5.4,-7.4,1.6]], turrets: [[0,-13.6,.85]], nozzles: [[6,16,1.5],[-6,16,1.5]],
+};
+const CUTTER = {
+  outline: sym([[0,-13.8],[2.2,-12.2],[3.6,-8],[3.6,-4.4],[4.2,-3.8],[4.2,5.6],[3.2,7.4],[3.2,9],[1.9,9],[2.3,12.4],[0,12.4]]),
+  bevel: .85, edge: 1.1,
+  parts: [
+    ...pair([[0,-12.2],[1.8,-11],[2.8,-8],[0,-8]], P2),
+    ...pair([[0,-7.4],[2.9,-7.4],[2.9,-1],[0,-1]], P1),
+    ...pair([[3,-.4],[3.6,-.4],[3.6,5],[3,5]], P2),
+    ...greebles(17, [[.4,-6.8,2.6,-1.6,4],[.4,5.4,2.6,8.4,3]]),
+    ...pair([[0,0],[2,0],[2.4,.6],[2.4,4.6],[0,4.6]], P2),
+    ...pair([[0,.8],[1.4,.8],[1.7,1.3],[1.7,3],[0,3]], P3),
+    ...pair([[0,5.2],[2.8,5.2],[2.8,8.6],[0,8.6]], P1),
+    ...pair([[0,9],[1.9,9],[2.3,12.4],[0,12.4]], BELL, 0),
+    ...pair([[0,9.5],[1.45,9.5],[1.8,12.2],[0,12.2]], THROAT, -1),
+  ],
+  lines: [
+    ...rib(3, 3.6, [.6,1.6,2.6,3.6]), ...seam([[2.9,-7.4],[2.9,-1]]), ...seam([[0,-12.2],[0,-8]], .25),
+    {pts: [[-1,1.3],[1,1.3]], c: GLASS, w: .45, dash: [.4,.2]},
+  ],
+  nozzles: [[0,12.4,1.9]],
+};
+for (const h of [SENTINEL, CUTTER]) h.reach = Math.max(...h.outline.map(([x, y]) => Math.hypot(x, y)));
+function poly(c, pts) { c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); }
+function signedArea(pts) { let a = 0; for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length]; a += x0 * y1 - x1 * y0; } return a >= 0 ? 1 : -1; }
+function edgesOf(pts, skipAxis) {
+  const s = signedArea(pts), out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < .01 || (skipAxis && Math.abs(x0) < .01 && Math.abs(x1) < .01)) continue;
+    const nx = s * (y1 - y0) / len, ny = -s * (x1 - x0) / len;
+    out.push({x0, y0, x1, y1, nx, ny, d: nx * LIGHT[0] + ny * LIGHT[1]});
+  }
+  return out;
+}
+function bevelBand(c, pts, b) {
+  for (const e of edgesOf(pts, false)) {
+    const t = Math.pow(clamp(e.d * .5 + .5, 0, 1), 1.6);
+    c.beginPath(); c.moveTo(e.x0, e.y0); c.lineTo(e.x1, e.y1);
+    c.lineTo(e.x1 - e.nx * b, e.y1 - e.ny * b); c.lineTo(e.x0 - e.nx * b, e.y0 - e.ny * b); c.closePath();
+    c.fillStyle = rgb(mix(BEV_LO, BEV_HI, t)); c.fill();
+  }
+}
+function litEdges(c, pts, w, raise) {
+  for (const e of edgesOf(pts, true)) {
+    const d = e.d * raise; if (Math.abs(d) < .15) continue;
+    c.beginPath(); c.moveTo(e.x0, e.y0); c.lineTo(e.x1, e.y1);
+    c.strokeStyle = d > 0 ? rgb(EDGE_HI, .2 + .6 * d) : rgb(EDGE_LO, .3 + .6 * -d); c.lineWidth = w; c.stroke();
+  }
+}
+function drawHull(c, hull, x, y, scale, heading, edge, thrust) {
+  c.save(); c.translate(x, y); c.rotate(heading); c.scale(scale, scale); c.lineJoin = "miter";
+  if (thrust > .01) for (const [nx, ny, hw] of hull.nozzles) {
+    const len = 2 + thrust * 9, g = c.createLinearGradient(0, ny, 0, ny + len);
+    g.addColorStop(0, rgb([.70,.96,.98], .8)); g.addColorStop(.3, rgb(CYAN, .45)); g.addColorStop(1, rgb(CYAN, 0));
+    c.beginPath(); c.moveTo(nx - hw, ny); c.lineTo(nx + hw, ny); c.lineTo(nx + hw * .35, ny + len * .6);
+    c.lineTo(nx, ny + len); c.lineTo(nx - hw * .35, ny + len * .6); c.closePath(); c.fillStyle = g; c.fill();
+  }
+  poly(c, hull.outline); c.fillStyle = rgb(BASE); c.fill();
+  c.save(); poly(c, hull.outline); c.clip();
+  const r = hull.reach, g = c.createLinearGradient(r * .45, -r, -r * .45, r);
+  g.addColorStop(0, rgb(mix(DECK, [.22,.38,.44], .4))); g.addColorStop(1, rgb(mix(DECK, [0,0,0], .35)));
+  poly(c, hull.outline); c.fillStyle = g; c.fill();
+  bevelBand(c, hull.outline, hull.bevel);
+  for (const p of hull.parts) { poly(c, p.pts); c.fillStyle = rgb(p.c); c.fill(); if (p.raise) litEdges(c, p.pts, .26, p.raise); }
+  for (const l of hull.lines) {
+    c.beginPath(); l.pts.forEach(([px, py], i) => i ? c.lineTo(px, py) : c.moveTo(px, py));
+    c.setLineDash(l.dash || []); c.strokeStyle = rgb(l.c); c.lineWidth = l.w; c.stroke();
+  }
+  c.setLineDash([]);
+  for (const [tx, ty, tr] of hull.turrets || []) {
+    c.beginPath(); for (const bx of [-.38 * tr, .38 * tr]) { c.moveTo(tx + bx, ty - tr * .5); c.lineTo(tx + bx, ty - tr * 2.5); }
+    c.strokeStyle = rgb(EDGE_HI, .85); c.lineWidth = .3 * tr; c.stroke();
+    const hp = [[-tr,tr*.7],[-tr,-tr*.15],[-tr*.5,-tr*.75],[tr*.5,-tr*.75],[tr,-tr*.15],[tr,tr*.7]].map(([hx, hy]) => [tx + hx, ty + hy]);
+    poly(c, hp); c.fillStyle = rgb(P3); c.fill(); litEdges(c, hp, .26, 1);
+  }
+  for (const [mx, y0, y1, cw] of hull.masts || []) {
+    c.beginPath(); c.moveTo(mx, y0); c.lineTo(mx, y1); c.moveTo(mx - cw, y1 + .9); c.lineTo(mx + cw, y1 + .9);
+    c.strokeStyle = rgb(EDGE_HI, .8); c.lineWidth = .3; c.stroke();
+  }
+  c.restore();
+  poly(c, hull.outline); c.strokeStyle = rgb(edge); c.lineWidth = hull.edge / scale; c.stroke();
+  c.restore();
+}
+
+// ---- Sample data (not live) --------------------------------------------------------
+const AG = [
+  {id: "codex-1", name: "Codex", code: "CX", rt: "codex", node: "Dev", task: "Fix flaky IPC test", focus: true},
+  {id: "claude-2", name: "Claude Code", code: "CC", rt: "claude-code", node: "Review", state: "working", activity: "Reading home-panel.c", task: "Review panel diff", since: "6m"},
+  {id: "claude-3", name: "Claude Code", code: "CC", rt: "claude-code", node: "Dev", state: "idle", activity: "Waiting for a task", task: "Draft flow doc", since: "41m", opt: "multi"},
+  {id: "codex-4", name: "Codex", code: "CX", rt: "codex", node: "", state: "working", activity: "Syncing dotfiles", task: "Host maintenance", since: "3m", opt: "loose"},
+];
+const FOCUS = AG[0], CMD = "nodes delete Review", QUESTION = "Rebase onto main or merge main into the branch?";
+const ST = {
+  connected: {label: "Connected", word: "LINK", src: "observed", rank: 1, activity: "Bridge attached", since: "now", notify: 1, title: "Agent connected", body: ["codex-1 attached to Dev.", "Task: Fix flaky IPC test"], term: "bridge: attached to Mothership as codex-1"},
+  idle: {label: "Idle", word: "IDLE", src: "hooks", rank: 0, activity: "Waiting for a task", since: "2m", term: "› _"},
+  working: {label: "Working", word: "RUN", src: "hooks", rank: 3, activity: "Running tests", since: "12m", term: "• go test ./internal/domainipc …"},
+  waiting_input: {label: "Needs input", word: "INPUT", src: "self", rank: 6, attn: 1, req: "input", activity: "Asked a question", since: "40s", notify: 1, title: "Needs input", body: ["Rebase onto main or merge main", "into the branch?"], term: "? " + QUESTION},
+  waiting_approval: {label: "Needs approval", word: "APPROVE", src: "observed", rank: 7, attn: 1, req: "approval", activity: "Wants to run a command", since: "15s", notify: 1, title: "Needs approval", body: ["codex-1 wants to run", CMD], term: "! approval needed: " + CMD},
+  completed: {label: "Completed", word: "DONE", src: "self", rank: 2, activity: "Tests pass · 3 files changed", since: "1m", notify: 1, title: "Completed", body: ["Fix flaky IPC test", "Tests pass · 3 files changed · 14 min"], term: "✓ tests pass · 3 files changed"},
+  failed: {label: "Failed", word: "FAIL", src: "hooks", rank: 5, activity: "Exit 1 after 3 attempts", since: "20s", notify: 1, title: "Failed", body: ["Fix flaky IPC test", "Exit 1 after 3 attempts"], term: "× exit 1 after 3 attempts"},
+  disconnected: {label: "Disconnected", word: "", src: "observed", rank: -1, gone: 1, activity: "Session ended", since: "now", notify: 1, title: "Agent disconnected", body: ["codex-1 left Dev.", "Session ran 54 min."], term: "bridge: detached"},
+};
+const SRC = {observed: "observed", hooks: "via hooks", self: "self-reported"};
+const S = {view: "home", motion: true, state: "working", prev: "idle", ev: null, on: {p1: true, p2: true, p3: true, p4: true},
+  v: {p1: "A", p2: "A", p3: "A", p4: "B"}, multi: false, loose: false, allNodes: true, slash: null, sel: null, selT: 0,
+  hover: null, hoverShip: null, hoverT: 0, toastGone: false};
+const roster = node => AG.filter(a => a.node === node && (!a.opt || S[a.opt])).map(a => a.focus ? {...a, ...ST[S.state], state: S.state} : {...ST[a.state], ...a});
+const live = node => roster(node).filter(a => !a.gone);
+const fake = key => ({...FOCUS, ...ST[key], state: key});
+const reqText = a => a.req === "approval" ? CMD : QUESTION;
+
+// ---- Scene -------------------------------------------------------------------------
+const W = 1280, H = 760, DOCK_H = 62, DY = H - DOCK_H, FRAME_B = DY - 16;
+const K = 1.5 * 1.3, NODE_SC = 1.3 * K, MOTHER_SC = NODE_SC * 1.5;
+const cv = $("cv"), ctx = cv.getContext("2d"); cv.width = W * DPR; cv.height = H * DPR;
+const MS = {name: "Mothership", node: "", mother: true, x: 230, y: 285, h: Math.PI / 2 - .05};
+const SHIPS = [MS,
+  {name: "02 Dev", node: "Dev", x: 560, y: 170, h: -.69, active: true, desc: "Shell and services", run: "3h 12m", last: "just now", apps: ["#2f6f5b", "#3a5f8a", "#8a5a2f"]},
+  {name: "03 Review", node: "Review", x: 350, y: 480, h: -1.14, desc: "Pull requests and notes", run: "1h 05m", last: "6m ago", apps: ["#3a5f8a", "#6b4a8a"]},
+  {name: "04 Media", node: "Media", x: 930, y: 455, h: .5, unread: 2, desc: "Video and music", run: "54m", last: "22m ago", apps: ["#d9893d", "#c84b4b"]},
+];
+for (const s of SHIPS) s.thrust = s.mother ? 0 : .55;
+const sc = s => s.mother ? MOTHER_SC : NODE_SC, reach = s => (s.mother ? SENTINEL : CUTTER).reach * sc(s);
+let T = 0, busyUntil = 0, running = false, HIT = true, STILL = false, bg = null;
+const hits = [];
+const anim = (t0, dur) => t0 == null || !S.motion || STILL ? 1 : clamp((T - t0) / dur, 0, 1);
+function kick(sec = .6) { busyUntil = Math.max(busyUntil, now() + sec); if (!running) { running = true; requestAnimationFrame(loop); } }
+function loop() { T = now(); render(); if (T < busyUntil) requestAnimationFrame(loop); else running = false; }
+
+// ---- Primitives --------------------------------------------------------------------
+const f = (px, w = 400) => `${w} ${px}px 'Chakra Petch', system-ui, sans-serif`;
+const F_MAP = "15px 'Black Ops One', 'Chakra Petch', system-ui, sans-serif", F_SM = f(12, 600), F_11 = f(11, 600), F_MONO = "12px ui-monospace, 'DejaVu Sans Mono', monospace";
+const insetCut = (cut, d) => cut - d * (2 - Math.SQRT2);       // chamfer of a contour shifted inward by d
+function txt(c, s, x, y, font, col, align = "left") { c.font = font; c.fillStyle = col; c.textAlign = align; c.textBaseline = "middle"; c.fillText(s, x, y); c.textAlign = "left"; }
+function fit(c, s, max, font) { c.font = font; if (c.measureText(s).width <= max) return s; while (s.length > 1 && c.measureText(s + "…").width > max) s = s.slice(0, -1); return s + "…"; }
+const note = (c, s, x, y) => txt(c, s, x, y, f(10, 600), "rgba(159,200,212,.8)");
+function chamferPath(c, x, y, w, h, cut) {
+  c.beginPath(); c.moveTo(x + cut, y); c.lineTo(x + w - cut, y); c.lineTo(x + w, y + cut); c.lineTo(x + w, y + h - cut);
+  c.lineTo(x + w - cut, y + h); c.lineTo(x + cut, y + h); c.lineTo(x, y + h - cut); c.lineTo(x, y + cut); c.closePath();
+}
+function tagPath(c, x, y, w, h, cut) {
+  c.beginPath(); c.moveTo(x + cut, y); c.lineTo(x + w, y); c.lineTo(x + w, y + h - cut);
+  c.lineTo(x + w - cut, y + h); c.lineTo(x, y + h); c.lineTo(x, y + cut); c.closePath();
+}
+// Separated analog corner marks: a short run, one 45° cut, a short run.
+function cornerMarks(c, x, y, w, h, len, cut, col, lw = 1.2) {
+  c.beginPath();
+  for (const [sx, sy, px, py] of [[1, 1, x, y], [-1, 1, x + w, y], [1, -1, x, y + h], [-1, -1, x + w, y + h]]) {
+    c.moveTo(px + sx * len, py); c.lineTo(px + sx * cut, py); c.lineTo(px, py + sy * cut); c.lineTo(px, py + sy * len);
+  }
+  c.strokeStyle = col; c.lineWidth = lw; c.stroke();
+}
+function openCorners(c, x, y, w, h, col, len = 5) {            // Open Corners hover: four short 45° ticks
+  c.strokeStyle = col; c.lineWidth = 1; c.beginPath();
+  c.moveTo(x, y + len); c.lineTo(x + len, y); c.moveTo(x + w - len, y); c.lineTo(x + w, y + len);
+  c.moveTo(x + w, y + h - len); c.lineTo(x + w - len, y + h); c.moveTo(x + len, y + h); c.lineTo(x, y + h - len); c.stroke();
+}
+function lCorners(c, x, y, w, h, len, col) {
+  c.strokeStyle = col; c.lineWidth = 1.2; c.beginPath();
+  [[x, y + len, x, y, x + len, y], [x + w - len, y, x + w, y, x + w, y + len], [x, y + h - len, x, y + h, x + len, y + h], [x + w - len, y + h, x + w, y + h, x + w, y + h - len]]
+    .forEach(([a, b, d, e, g, i]) => { c.moveTo(a, b); c.lineTo(d, e); c.lineTo(g, i); });
+  c.stroke();
+}
+function sweepBand(c, x, y, w, h, p) {                         // one amber sweep, then nothing
+  if (p == null || p >= 1) return;
+  const sx = x - 40 + (w + 80) * p, g = c.createLinearGradient(sx - 40, 0, sx + 40, 0);
+  g.addColorStop(0, rgb(AMBER, 0)); g.addColorStop(.5, rgb(AMBER, .45)); g.addColorStop(1, rgb(AMBER, 0));
+  c.fillStyle = g; c.fillRect(x, y, w, h);
+}
+function keycap(c, x, y, label) {
+  c.font = f(10, 600); const w = Math.max(20, Math.round(c.measureText(label).width) + 12);
+  chamferPath(c, x + .5, y + .5, w - 1, 15, 4); c.fillStyle = "#162934"; c.fill(); c.strokeStyle = "#425d69"; c.lineWidth = 1; c.stroke();
+  txt(c, label, x + w / 2, y + 8.5, f(10, 600), "#c0d3de", "center"); return w;
+}
+function ocButton(c, x, y, w, h, label, fn, glyph) {             // Open Corners: flat tint at rest, corners on hover
+  const id = `b:${label}:${Math.round(x)}:${Math.round(y)}`, hot = S.hover === id;
+  c.fillStyle = hot ? "rgba(120,190,215,.24)" : "rgba(120,180,205,.13)"; c.fillRect(x, y, w, h);
+  if (hot) openCorners(c, x + .5, y + .5, w - 1, h - 1, "#9fdbe4");
+  if (glyph) { c.save(); c.translate(x + w / 2, y + h / 2); c.scale(.82, .82); c.strokeStyle = "#dff6f9"; c.lineWidth = 1.4; glyph(c); c.restore(); }
+  else txt(c, label, x + w / 2, y + h / 2 + .5, F_SM, "#dff6f9", "center");
+  if (HIT) hits.push({x, y, w, h, id, fn});
+}
+// Glass tag. o: {font, edge, bar, glow, segs:[{w, fill, seam, draw}], trace 0..1|null, sweep 0..1|null}
+function tag(c, x, cy, text, o = {}) {
+  const font = o.font || F_MAP, h = 24, cut = 5, px = 7; x = Math.round(x) + .5; const y = Math.round(cy - h / 2) + .5, g = o.glow || 0;
+  c.font = font; const tw0 = px * 2 + Math.ceil(c.measureText(text).width), segs = (o.segs || []).filter(s => s.w > .5);
+  const tw = tw0 + segs.reduce((a, s) => a + s.w, 0);
+  c.save();
+  tagPath(c, x, y, tw, h, cut); c.fillStyle = `rgba(${6 + 10 * g},${14 + 16 * g},${20 + 18 * g},.82)`; c.fill();
+  let sx = x + tw0;
+  for (const s of segs) {
+    c.save(); tagPath(c, x, y, tw, h, cut); c.clip(); c.fillStyle = s.fill; c.fillRect(sx, y, s.w, h);
+    c.beginPath(); c.rect(sx, y, s.w, h); c.clip(); s.draw(sx, s.w, y, h); c.restore();
+    c.beginPath(); c.moveTo(sx, y + 1); c.lineTo(sx, y + h - 1); c.strokeStyle = s.seam; c.lineWidth = 1; c.stroke();
+    sx += s.w;
+  }
+  if (o.sweep != null && o.sweep < 1) { c.save(); tagPath(c, x, y, tw, h, cut); c.clip(); sweepBand(c, x, y, tw, h, o.sweep); c.restore(); }
+  tagPath(c, x, y, tw, h, cut); c.strokeStyle = o.edge || rgb(CYAN, .35); c.lineWidth = 1; c.stroke();
+  if (o.trace != null && o.trace < 1) {
+    const per = 2 * (tw + h); c.setLineDash([per * .16, per]); c.lineDashOffset = -o.trace * per;
+    tagPath(c, x, y, tw, h, cut); c.strokeStyle = rgb([.75,.98,1]); c.lineWidth = 1.6; c.stroke(); c.setLineDash([]); c.lineDashOffset = 0;
+  }
+  if (o.bar) { c.fillStyle = o.bar; c.fillRect(x + .5, y + cut, 2.5, h - cut - .5); }
+  txt(c, text, x + px, y + h / 2 + .5, font, "#eef7f9");
+  c.restore();
+  return {x, y, w: tw, h};
+}
+
+// ---- Proposal 1: agent compartment ---------------------------------------------------
+const MARKS = {
+  A: {idle: "line", working: "block", waiting_input: "!", waiting_approval: "!", completed: "check", failed: "x"},
+  B: {idle: "hollow", working: "solid", waiting_input: "?", waiting_approval: "!", completed: "check", failed: "x"},
+};
+function chevron(c, x, cy, col) { c.beginPath(); c.moveTo(x, cy - 4); c.lineTo(x + 4, cy); c.lineTo(x, cy + 4); c.strokeStyle = col; c.lineWidth = 1.6; c.lineJoin = "miter"; c.stroke(); }
+function drawMark(c, m, x, cy, col) {                            // still state mark in a 6 px box
+  c.fillStyle = c.strokeStyle = col; c.lineWidth = 1.5; c.beginPath();
+  if (m === "line") c.fillRect(x, cy + 3, 6, 1.5);
+  else if (m === "block") c.fillRect(x + .5, cy - 4.5, 4.5, 9);
+  else if (m === "solid") c.fillRect(x, cy - 3, 6, 6);
+  else if (m === "hollow") { c.lineWidth = 1.2; c.strokeRect(x + .6, cy - 2.4, 4.8, 4.8); }
+  else if (m === "check") { c.moveTo(x, cy + .5); c.lineTo(x + 2.2, cy + 3); c.lineTo(x + 6, cy - 3); c.stroke(); }
+  else if (m === "x") { c.moveTo(x + .5, cy - 3); c.lineTo(x + 5.5, cy + 3); c.moveTo(x + 5.5, cy - 3); c.lineTo(x + .5, cy + 3); c.stroke(); }
+  else if (m) txt(c, m, x + 3, cy + 1, f(13, 600), col, "center");
+}
+function hexMark(c, x, y, r, col, core) {
+  c.beginPath(); for (let i = 0; i < 6; i++) { const a = TAU * i / 6 + TAU / 12; c[i ? "lineTo" : "moveTo"](x + r * Math.cos(a), y + r * Math.sin(a)); }
+  c.closePath(); c.strokeStyle = col; c.lineWidth = 1.3; c.stroke(); if (core) { c.fillStyle = col; c.fillRect(x - 1.5, y - 1.5, 3, 3); }
+}
+// One compartment for all agents of a Node: the worst state shows, a count joins it.
+function segFor(c, list, v, open = 1, flash = 0) {
+  const top = [...list].sort((a, b) => b.rank - a.rank)[0], n = list.length, warn = !!top.attn, k = flash;
+  const quiet = top.state === "idle" || top.state === "connected";
+  const ink = warn || top.state === "failed" ? rgb(AMBER) : quiet ? rgb(IDLE, .62) : "#dff6f9";
+  const fill = warn ? `rgba(${80 + 60 * k | 0},${48 + 40 * k | 0},10,.92)` : `rgba(${14 + 100 * k | 0},${40 + 140 * k | 0},${52 + 140 * k | 0},.92)`;
+  const seamCol = warn ? rgb(AMBER, .8) : rgb(CYAN, .5);
+  c.font = F_11; let w, draw;
+  if (v === "A") {
+    const more = n > 1 ? `+${n - 1}` : "", mark = MARKS.A[top.state];
+    w = 28 + (more ? c.measureText(more).width + 3 : 0);
+    draw = (sx, _, y, h) => { const cy = y + h / 2; chevron(c, sx + 7.5, cy, ink); drawMark(c, mark, sx + 14.5, cy, ink); if (more) txt(c, more, sx + 24, cy + .5, F_11, ink); };
+  } else if (v === "B") {
+    const label = top.code + (n > 1 ? `+${n - 1}` : ""), mark = MARKS.B[top.state], lw = c.measureText(label).width;
+    w = 7 + lw + (mark ? 11 : 0) + 7;
+    draw = (sx, _, y, h) => { const cy = y + h / 2; txt(c, label, sx + 7, cy + .5, F_11, ink); if (mark) drawMark(c, mark, sx + 7 + lw + 5, cy, ink); };
+  } else {
+    const word = top.word + (n > 1 ? ` +${n - 1}` : ""), lw = c.measureText(word).width;
+    w = 22 + lw + 7;
+    draw = (sx, _, y, h) => { const cy = y + h / 2; hexMark(c, sx + 11.5, cy, 5, ink, top.state === "working" || warn); txt(c, word, sx + 22, cy + .5, F_11, ink); };
+  }
+  return {w: Math.round(w) * open, fill, seam: seamCol, draw};
+}
+function shipAgentSeg(c, node) {
+  let list = live(node), open = 1, flash = 0; const ev = node === FOCUS.node ? S.ev : null;
+  if (ev) {
+    const alone = !list.some(a => !a.focus);
+    if (ev.to === "disconnected" && alone) { open = 1 - ease3(anim(ev.t0, .18)); list = [fake(ev.from)]; }   // folds back
+    else if (ev.from === "disconnected" && alone) open = ease3(anim(ev.t0, .18));                           // unfolds
+    flash = S.motion && T >= ev.t0 ? clamp(1 - (T - ev.t0) / .5, 0, 1) : 0;                                  // flashes once
+  }
+  return list.length && open > 0 ? segFor(c, list, S.v.p1, open, flash) : null;
+}
+// ---- Implemented baseline compartments (unread, attention) ------------------------------
+function unreadSeg(c, n, from, t0) {
+  const open = from === 0 && n > 0 ? ease3(anim(t0, .18)) : n > 0 ? 1 : 0; if (open <= 0) return null;
+  const k = t0 != null && S.motion && T >= t0 ? clamp(1 - (T - t0) / .5, 0, 1) : 0;
+  return {w: 22 * open, fill: `rgba(${150 + 90 * k | 0},${226 + 25 * k | 0},${235 + 20 * k | 0},.95)`, seam: "rgba(205,248,252,.9)",
+    draw: (sx, w, y, h) => txt(c, String(n), sx + w / 2, y + h / 2 + .5, F_SM, "#03161c", "center")};
+}
+function attnSeg(c, on, ev) {
+  const p = on ? (ev && !ST[ev.from].attn ? ease3(anim(ev.t0, .2)) : 1) : ev && ST[ev.from].attn ? 1 - ease3(anim(ev.t0, .18)) : 0;
+  if (p <= 0) return null;
+  return {w: 20 * p, fill: "rgba(80,48,10,.92)", seam: rgb(AMBER, .8), draw: (sx, w, y, h) => txt(c, "!", sx + w / 2, y + h / 2 + 1, f(13, 600), rgb(AMBER), "center")};
+}
+
+// ---- Home: ships, tags, Detail ---------------------------------------------------------
+function drawShip(c, s) {
+  const sel = s === S.sel;
+  if (sel) {
+    const p = ease3(anim(S.selT, .3)), dx = s.x - MS.x, dy = s.y - MS.y, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+    const x0 = MS.x + ux * (reach(MS) + 7), y0 = MS.y + uy * (reach(MS) + 7), x1 = s.x - ux * (reach(s) + 9), y1 = s.y - uy * (reach(s) + 9);
+    c.setLineDash([7, 6]); c.beginPath(); c.moveTo(x0, y0); c.lineTo(x0 + (x1 - x0) * p, y0 + (y1 - y0) * p);
+    c.strokeStyle = rgb(CYAN, .75); c.lineWidth = 1.3; c.stroke(); c.setLineDash([]);
+  }
+  const target = S.motion && !sel && !s.mother ? .55 : 0;       // thrust is the only ambient motion; ships hold position here
+  s.thrust = S.motion ? s.thrust + (target - s.thrust) * .12 : 0;
+  drawHull(c, s.mother ? SENTINEL : CUTTER, s.x, s.y, sc(s), s.h, s.mother ? CYAN : sel || s === S.hoverShip ? SELECTED : IDLE, s.thrust);
+  if (sel) {                                                     // dashed ring draws in once, then holds still
+    const r = reach(s) + 6, n = 12, pitch = TAU / n, shown = n * ease3(anim(S.selT, .26));
+    c.beginPath();
+    for (let i = 0; i < Math.ceil(shown); i++) { const a = -Math.PI / 2 + i * pitch; c.moveTo(s.x + Math.cos(a) * r, s.y + Math.sin(a) * r); c.arc(s.x, s.y, r, a, a + .6 * pitch * Math.min(1, shown - i)); }
+    c.strokeStyle = rgb(SELECTED, .94); c.lineWidth = 1.15; c.stroke();
+  }
+}
+function shipTag(c, s) {
+  const ev = s.node === FOCUS.node ? S.ev : null, attn = live(s.node).some(a => a.attn), hot = s === S.sel || s === S.hoverShip, segs = [];
+  if (S.on.p1) segs.push(shipAgentSeg(c, s.node));
+  if (s.node === FOCUS.node) segs.push(unreadSeg(c, ST[S.state].notify ? 1 : 0, 0, ev ? ev.t0 + .8 : null));
+  else if (s.unread) segs.push(unreadSeg(c, s.unread, s.unread, null));
+  if (!S.on.p1) segs.push(attnSeg(c, attn, ev));               // baseline: a separate `!` compartment
+  return tag(c, s.x + reach(s) + 9, s.y, s.name, {segs: segs.filter(Boolean), glow: s === S.hoverShip ? .5 : 0,
+    edge: attn ? rgb(AMBER, .9) : hot ? rgb(SELECTED, .85) : rgb(CYAN, .35), bar: s.active ? "#eaffff" : null,
+    trace: s === S.hoverShip && S.motion ? anim(S.hoverT, .48) : null,
+    sweep: attn && ev && S.motion ? anim(ev.t0, .7) : null});
+}
+function noticePulse(c) {                                        // baseline: one pulse toward Mothership per notice
+  const ev = S.ev; if (!ev || !S.motion || !ST[ev.to].notify) return;
+  const a = SHIPS[1], age = T - ev.t0; if (age < 0 || age > 1.25) return;
+  const dx = MS.x - a.x, dy = MS.y - a.y, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+  const x0 = a.x + ux * (reach(a) + 8), y0 = a.y + uy * (reach(a) + 8), x1 = MS.x - ux * (reach(MS) + 7), y1 = MS.y - uy * (reach(MS) + 7);
+  const cx = (x0 + x1) / 2 - uy * 40, cy = (y0 + y1) / 2 + ux * 40, pt = q => [(1 - q) ** 2 * x0 + 2 * (1 - q) * q * cx + q * q * x1, (1 - q) ** 2 * y0 + 2 * (1 - q) * q * cy + q * q * y1];
+  if (age < .8) { const head = ease3(age / .8); for (let i = 14; i >= 0; i--) { const [px, py] = pt(Math.max(0, head - i * .018)); c.beginPath(); c.arc(px, py, 2.6 - i * .14, 0, TAU); c.fillStyle = rgb(READ, (1 - i / 15) * .9); c.fill(); } }
+  else { const rp = (age - .8) / .45; c.beginPath(); c.arc(x1, y1, 4 + rp * 12, 0, TAU); c.strokeStyle = rgb(READ, .8 * (1 - rp)); c.lineWidth = 1.2; c.stroke(); }
+}
+function pip(c, x, cy, col, solid) {                             // solid = observed by Mothership, outlined = reported
+  if (solid) { c.fillStyle = col; c.fillRect(x, cy - 3.5, 7, 7); } else { c.strokeStyle = col; c.lineWidth = 1.3; c.strokeRect(x + .65, cy - 2.85, 5.7, 5.7); }
+}
+function reqButtons(c, xr, y, a, h = 24) {
+  const items = a.req === "approval" ? [["Deny", () => resolve("deny")], ["Approve", () => resolve("approve")]] : [["Answer…", () => openSlash("answer")]];
+  let x = xr; for (const [label, fn] of items) { c.font = F_SM; const bw = Math.round(c.measureText(label).width) + 22; x -= bw; ocButton(c, x, y, bw, h, label, fn); x -= 8; }
+}
+const G = {
+  reload(c) { c.beginPath(); c.arc(0, 0, 6, -2.70, -.24); c.moveTo(6 * Math.cos(.44), 6 * Math.sin(.44)); c.arc(0, 0, 6, .44, 2.9); c.moveTo(3, -1); c.lineTo(6, -1); c.lineTo(7, -4); c.moveTo(-3, 1); c.lineTo(-6, 1); c.lineTo(-7, 4); c.stroke(); },
+  systems(c) { c.beginPath(); [2, -3, 4].forEach((k, i) => { const x = -5 + 5 * i; c.moveTo(x, -7); c.lineTo(x, k - 1.6); c.moveTo(x, k + 1.6); c.lineTo(x, 7); c.rect(x - 2, k - 1.6, 4, 3.2); }); c.stroke(); },
+  lock(c) { c.beginPath(); c.rect(-7, -1, 14, 9); c.moveTo(-4, -1); c.lineTo(-4, -4); c.arc(0, -4, 4, Math.PI, TAU); c.lineTo(4, -1); c.moveTo(0, 3); c.lineTo(0, 5); c.stroke(); },
+  bell(c) { c.beginPath(); c.moveTo(-7, 4); c.bezierCurveTo(-4, 2, -5, -1, -4, -4); c.bezierCurveTo(-3, -8, 3, -8, 4, -4); c.bezierCurveTo(5, -1, 4, 2, 7, 4); c.closePath(); c.moveTo(2, 4); c.arc(0, 4, 2, 0, Math.PI); c.stroke(); },
+  home(c) { c.beginPath(); c.moveTo(-7, 5); c.lineTo(0, -7); c.lineTo(7, 5); c.lineTo(0, 2); c.closePath(); c.moveTo(0, -3); c.lineTo(0, 1); c.stroke(); },
+  layout(c) { c.beginPath(); c.rect(-7, -6, 8, 12); c.rect(3, -6, 4, 5); c.rect(3, 1, 4, 5); c.stroke(); },
+  sliders(c) { c.beginPath(); for (let i = 0; i < 3; i++) { const y = -5 + 5 * i, x = i === 1 ? 3 : -3; c.moveTo(-7, y); c.lineTo(7, y); c.moveTo(x, y - 1.8); c.lineTo(x, y + 1.8); } c.stroke(); },
+  moon(c) { c.beginPath(); c.arc(0, 0, 7, Math.PI * .30, Math.PI * 1.70); c.arc(3.2, 0, 5.4, Math.PI * 1.62, Math.PI * .38, true); c.closePath(); c.stroke(); },
+  speaker(c) { c.beginPath(); c.moveTo(-7, -2); c.lineTo(-4, -2); c.lineTo(0, -6); c.lineTo(0, 6); c.lineTo(-4, 2); c.lineTo(-7, 2); c.closePath(); c.moveTo(3, -3); c.quadraticCurveTo(5, 0, 3, 3); c.moveTo(5, -5.5); c.quadraticCurveTo(9, 0, 5, 5.5); c.stroke(); },
+};
+// Node Detail. Name, description, times, apps and the action row stand in for the approved card; the agent rows are the proposal.
+function detail(c, s, b) {
+  const open = S.motion ? clamp((T - S.selT - .18) / .22, 0, 1) : 1; if (open <= 0) return;
+  const ags = S.on.p2 ? live(s.node) : [], v = S.v.p2, w = 320;
+  const rowH = a => (v === "B" ? 42 : 24) + (a.req ? (v === "A" ? 52 : v === "B" ? 30 : 22) : 0);
+  const agH = ags.length ? ags.reduce((t, a) => t + rowH(a), 12) : 0, h = 114 + agH + 46;
+  let x = Math.round(b.x + b.w + 14); const left = x + w > W - 22; if (left) x = Math.round(s.x - reach(s) - 14 - w);
+  const top = Math.round(clamp(s.y - 60, 26, 556 - h)), cy = clamp(s.y, top + 12, top + h - 12);
+  const ex = ease3(clamp(open * 1.7, 0, 1)), ey = ease3(clamp(open * 1.7 - .7, 0, 1));          // width first, then height
+  c.save(); c.globalAlpha = S.slash ? 0 : open; note(c, ags.length ? `Proposed 2${v} · agent rows in Node Detail` : "Existing Node Detail (simplified stand-in)", x, top - 9); c.globalAlpha = 1;
+  const y0 = cy - 12 - (cy - 12 - top) * ey, y1 = cy + 12 + (top + h - cy - 12) * ey;
+  c.beginPath(); c.rect(left ? x + w + 1 - (w + 2) * ex : x - 1, y0 - 1, (w + 2) * ex, y1 - y0 + 2); c.clip();
+  chamferPath(c, x + .5, top + .5, w - 1, h - 1, 10); c.fillStyle = "#0c1821"; c.fill(); c.strokeStyle = "rgba(111,145,172,.85)"; c.lineWidth = 1; c.stroke();
+  chamferPath(c, x + 4.5, top + 4.5, w - 9, h - 9, insetCut(10, 4)); c.strokeStyle = "rgba(60,90,105,.8)"; c.stroke();
+  if (HIT) hits.push({x, y: top, w, h, id: "card"});
+  const X0 = x + 16, X1 = x + w - 16;
+  txt(c, s.name, X0, top + 26, "17px 'Black Ops One', 'Chakra Petch', system-ui, sans-serif", "#eef7f9");
+  txt(c, s.desc, X0, top + 47, f(12), "#9fbcc6");
+  txt(c, `Running ${s.run}   ·   Last active ${s.last}`, X0, top + 68, f(12), "#c9dbe1");
+  s.apps.forEach((col, i) => { chamferPath(c, X0 + i * 30, top + 82, 22, 22, 4); c.fillStyle = col; c.fill(); });
+  let y = top + 114, footReq = null;
+  if (ags.length) { c.fillStyle = "rgba(60,90,105,.8)"; c.fillRect(X0, y, w - 32, 1); y += 8; }
+  for (const a of ags) {
+    const warn = !!a.attn, quiet = a.state === "idle" || a.state === "connected";
+    const pc = warn || a.state === "failed" ? rgb(AMBER) : quiet ? rgb(IDLE, .7) : "#dff6f9";
+    pip(c, X0, y + 12, pc, a.src === "observed");
+    if (v === "B") {
+      txt(c, a.name, X0 + 14, y + 12.5, F_SM, "#eef7f9"); c.font = F_SM; const nw = c.measureText(a.name).width;
+      txt(c, a.id, X0 + 22 + nw, y + 12.5, f(11), "#7f9aa5"); txt(c, a.label, X1, y + 12.5, F_SM, warn ? rgb(AMBER) : "#c9dbe1", "right");
+      txt(c, fit(c, `${a.activity} · ${a.since} · ${SRC[a.src]}`, w - 46, f(11)), X0 + 14, y + 30, f(11), "#8fa9b3");
+      if (a.req) { c.font = F_SM; const bwid = a.req === "approval" ? 150 : 82; txt(c, fit(c, reqText(a), w - 46 - bwid, F_SM), X0 + 14, y + 56.5, F_SM, "#dff6f9"); reqButtons(c, X1, y + 44, a); }
+    } else {
+      txt(c, a.id, X0 + 14, y + 12.5, F_SM, "#eef7f9"); c.font = F_SM; const iw = c.measureText(a.id).width;
+      txt(c, a.since, X1, y + 12.5, f(11), "#7f9aa5", "right"); c.font = f(11); const sw = c.measureText(a.since).width;
+      txt(c, fit(c, `${a.label} · ${a.activity}`, w - 32 - 14 - iw - 10 - sw - 10, f(12)), X0 + 24 + iw, y + 12.5, f(12), warn ? rgb(AMBER) : "#9fbcc6");
+      if (a.req) { txt(c, fit(c, reqText(a), w - 46, F_SM), X0 + 14, y + 34.5, F_SM, "#dff6f9"); if (v === "A") reqButtons(c, X1, y + 47, a); else footReq = footReq || a; }
+    }
+    y += rowH(a);
+  }
+  const by = top + h - 42;
+  ocButton(c, X1 - 96, by, 96, 26, "Connect", () => say("Simulated: Connect (existing action)."));
+  ocButton(c, X1 - 138, by, 34, 26, "Silent running", () => say("Simulated: Silent running (existing action)."), G.moon);
+  if (footReq) reqButtons(c, X1 - 146, by, footReq, 26);
+  c.restore();
+}
+function renderHome(c) {
+  if (!bg) bg = buildBg(); c.drawImage(bg, 0, 0, W, H);
+  c.lineWidth = 1; c.strokeStyle = "rgba(111,145,172,.62)"; chamferPath(c, 6.5, 6.5, W - 13, FRAME_B - 7, 14); c.stroke();
+  c.strokeStyle = "rgba(111,145,172,.35)"; chamferPath(c, 11.5, 11.5, W - 23, FRAME_B - 17, insetCut(14, 5)); c.stroke();
+  for (const s of SHIPS) drawShip(c, s);
+  noticePulse(c);
+  const boxes = SHIPS.map(s => [s, shipTag(c, s)]);
+  for (const [s, b] of boxes) if (!s.mother) {
+    const r = reach(s), fn = () => select(s);
+    hits.push({x: s.x - r, y: s.y - r, w: 2 * r, h: 2 * r, id: "ship:" + s.node, ship: s, fn}, {x: b.x, y: b.y, w: b.w, h: b.h, id: "ship:" + s.node, ship: s, fn});
+  }
+  const sb = boxes.find(([s]) => s === S.sel); if (sb) detail(c, sb[0], sb[1]);
+}
+const wall = new Image();
+function buildBg() {
+  const off = document.createElement("canvas"); off.width = W * DPR; off.height = H * DPR;
+  const o = off.getContext("2d"); o.scale(DPR, DPR);
+  const iw = wall.naturalWidth, ih = wall.naturalHeight;
+  if (iw) { const s2 = Math.max(W / iw, H / ih), dw = iw * s2, dh = ih * s2; o.filter = "blur(6px)"; o.drawImage(wall, (W - dw) / 2 - 24, (H - dh) / 2 - 24, dw + 48, dh + 48); o.filter = "none"; }
+  else { const g = o.createRadialGradient(W * .32, H * .2, 40, W * .5, H * .5, W * .7); g.addColorStop(0, "#1b3442"); g.addColorStop(.55, "#0b1720"); g.addColorStop(1, "#060c11"); o.fillStyle = g; o.fillRect(0, 0, W, H); }
+  o.fillStyle = "rgba(3,8,14,.26)"; o.fillRect(0, 0, W, H);
+  const v = o.createRadialGradient(W * .5, H * .45, H * .25, W * .5, H * .5, W * .62);
+  v.addColorStop(0, "rgba(2,6,10,0)"); v.addColorStop(1, "rgba(2,6,10,.55)"); o.fillStyle = v; o.fillRect(0, 0, W, H);
+  const lb = o.createLinearGradient(0, H * .68, 0, H); lb.addColorStop(0, "rgba(2,6,10,0)"); lb.addColorStop(1, "rgba(2,6,10,.5)"); o.fillStyle = lb; o.fillRect(0, 0, W, H);
+  return off;
+}
+
+// ---- Dock (rail, faces and glyphs from panel-additions-preview.html) ----------------------
+function contour(c, p, inset) {
+  c.beginPath(); const n = p.length;
+  for (let i = 0; i < n; i++) {
+    const a = p[(i + n - 1) % n], b = p[i], d = p[(i + 1) % n];
+    const al = Math.hypot(b.x - a.x, b.y - a.y), bl = Math.hypot(d.x - b.x, d.y - b.y);
+    const u = {x: -(b.y - a.y) / al, y: (b.x - a.x) / al}, v = {x: -(d.y - b.y) / bl, y: (d.x - b.x) / bl};
+    const k = 1 + u.x * v.x + u.y * v.y, x = b.x + inset * (u.x + v.x) / k, y = b.y + inset * (u.y + v.y) / k;
+    i ? c.lineTo(x, y) : c.moveTo(x, y);
+  }
+  c.closePath();
+}
+const PT = a => a.map(([x, y]) => ({x, y}));
+function dockGeo(home = S.view === "home") {
+  const wing = n => 26 + n * 44 + (n - 1) * 8, L = home ? wing(1) : wing(4), R = home ? wing(3) : wing(2), bay = home ? 492 : 618, w = L + bay + R;
+  return {home, L, R, bay, w, X: Math.round((W - w) / 2)};
+}
+function railFace(c, w, left, trayW) {
+  const right = left + trayW, SEAM_IN = 3.6;
+  const p = PT([[13, 10], [left - 10, 10], [left, 0], [right, 0], [right + 10, 10], [w - 13, 10], [w, 23], [w, 49], [w - 13, 62], [13, 62], [0, 49], [0, 23]]);
+  c.save(); contour(c, p, .5); c.clip(); c.fillStyle = "#182832"; c.fillRect(0, 0, w, DOCK_H);
+  const floor = DOCK_H - SEAM_IN, join = SEAM_IN * (Math.SQRT2 - 1), top = SEAM_IN + 1, l = left - 10 + join, r = right + 10 - join;
+  const rec = PT([[l + 10, top], [r - 10, top], [r, top + 10], [r, floor - 9], [r - 9, floor], [l + 9, floor], [l, floor - 9], [l, top + 10]]);
+  c.save(); contour(c, rec, 0); c.clip(); c.fillStyle = "#0b161d"; c.fillRect(0, 0, w, DOCK_H);
+  const strength = [.22, .15, .12, .12, .13, .13, .16, .18];
+  for (let i = 0; i < rec.length; i++) {
+    const a = rec[i], b = rec[(i + 1) % rec.length], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy), fade = i === 0 ? 4 : 3.5;
+    const g = c.createLinearGradient(a.x, a.y, a.x - dy / len * fade, a.y + dx / len * fade);
+    g.addColorStop(0, `rgba(0,0,0,${strength[i]})`); g.addColorStop(.45, `rgba(0,0,0,${strength[i] * .34})`); g.addColorStop(1, "rgba(0,0,0,0)");
+    c.fillStyle = g; c.fillRect(0, 0, w, DOCK_H);
+  }
+  c.restore(); c.restore();
+  c.lineWidth = 1; contour(c, p, .5); c.strokeStyle = "#5c7c8c"; c.stroke(); contour(c, p, SEAM_IN); c.strokeStyle = "#314d5a"; c.stroke();
+}
+function face(c, x, y, glyph) {                                   // mechanical button, resting state
+  const w = 44, h = 36, p = PT([[5, 0], [w - 5, 0], [w, 5], [w, h - 5], [w - 5, h], [5, h], [0, h - 5], [0, 5]]);
+  c.save(); c.translate(x, y); contour(c, p, .6); c.save(); c.clip();
+  c.fillStyle = "#182933"; c.fillRect(0, 0, w, h); c.fillStyle = "rgba(8,19,28,.72)"; c.fillRect(0, h - 3, w, 3); c.fillStyle = "#3d5665"; c.fillRect(5, .92, w - 10, 1); c.restore();
+  contour(c, p, .6); c.strokeStyle = "#3c5968"; c.lineWidth = 1; c.stroke();
+  c.translate(w / 2, h / 2); c.strokeStyle = "#b2cad5"; c.lineWidth = 1.25; c.lineCap = "round"; c.lineJoin = "round"; glyph(c); c.restore();
+}
+function telemetry(c, x0, tw) {                                  // illustrative readouts, not live values
+  const lab = "#aac1ce", val = "#dae8ef", sig = "#79b6c2", sep = x => { c.fillStyle = "#2b4150"; c.fillRect(x, 15, 1, 32); };
+  let x = x0 + 12;
+  c.strokeStyle = "#3b5a68"; c.lineWidth = 2; c.beginPath(); c.arc(x + 12, 31, 10, 0, TAU); c.stroke(); c.fillStyle = "rgba(120,230,170,.9)"; c.beginPath(); c.arc(x + 12, 31, 3.5, 0, TAU); c.fill();
+  x += 34; sep(x); x += 11;
+  txt(c, "CPU", x, 18, f(9, 600), lab); txt(c, "23%", x + 96, 18, f(9), val, "right");
+  [12, 30, 8, 44, 18, 61, 9, 27].forEach((v, i) => { c.fillStyle = "#29414c"; c.fillRect(x + i * 12.3, 29, 10, 16); c.fillStyle = sig; c.fillRect(x + i * 12.3, 45 - 16 * v / 100, 10, 16 * v / 100); });
+  x += 106; sep(x); x += 11;
+  txt(c, "RAM", x, 18, f(9, 600), lab); txt(c, "7.8 / 16 GiB", x, 31, f(10, 600), val); c.fillStyle = "#29414c"; c.fillRect(x, 41, 96, 4); c.fillStyle = sig; c.fillRect(x, 41, 47, 4);
+  x += 106; sep(x); x += 11;
+  txt(c, "NET", x, 18, f(9, 600), lab); txt(c, "↓4.2  ↑0.6 Mb/s", x, 36, f(9), val);
+  x += 96; sep(x);
+  const mid = (x + x0 + tw) / 2; txt(c, "14:32", mid, 25, f(14, 600), val, "center"); txt(c, "30/11", mid, 42, f(9), lab, "center");
+}
+const WINS = [["Ghostty", "#24414f", "agent"], ["Zed", "#2c3c52", "focus"], ["Brave", "#3c3448"], ["Files", "#284034"]];
+function drawDock(c, home) {
+  const g = dockGeo(home); c.save(); c.translate(g.X, DY); railFace(c, g.w, g.L, g.bay);
+  if (g.home) {
+    telemetry(c, g.L + 7, g.bay - 14); face(c, 13, 18, G.reload);
+    [G.bell, G.lock, G.systems].forEach((gl, i) => face(c, g.w - 57 - i * 52, 18, gl));
+  } else {
+    [G.home, G.layout, G.sliders, G.moon].forEach((gl, i) => face(c, 13 + i * 52, 18, gl));
+    [G.bell, G.speaker].forEach((gl, i) => face(c, g.w - 57 - i * 52, 18, gl));
+    const here = live(FOCUS.node), top = [...here].sort((a, b) => b.rank - a.rank)[0], attn = here.some(a => a.attn), p4 = S.on.p4 ? S.v.p4 : "";
+    const sweep = attn && S.ev && S.motion ? anim(S.ev.t0, .7) : null;
+    WINS.forEach(([app, col, role], i) => {
+      const x = g.L + 16 + i * 78, y = 12, w = 72, h = 41;
+      c.fillStyle = col; c.fillRect(x, y, w, h); c.fillStyle = "rgba(255,255,255,.09)"; c.fillRect(x, y, w, 6);
+      c.fillStyle = "rgba(255,255,255,.07)"; for (let k = 0; k < 3; k++) c.fillRect(x + 6, y + 12 + k * 7, w * (.35 + .15 * ((k + i) % 3)), 3);
+      if (role === "focus") { lCorners(c, x, y, w, h, 6, "#77dce8"); c.fillStyle = "#77dce8"; c.fillRect(x + w / 2 - 8, y + h + 2, 16, 1.5); }
+      if (role === "agent" && p4 === "C" && top) {              // C: still agent mark on the terminal card, existing amber corner while waiting
+        const ink = attn || top.state === "failed" ? rgb(AMBER) : "#b0f0f3";
+        c.fillStyle = "rgba(6,14,20,.86)"; c.fillRect(x + w - 21, y + h - 14, 19, 12);
+        c.save(); c.translate(x + w - 18, y + h - 8); c.scale(.8, .8); chevron(c, 0, 0, ink); drawMark(c, MARKS.A[top.state], 7, 0, ink); c.restore();
+        if (attn) { c.fillStyle = rgb(AMBER); c.beginPath(); c.moveTo(x + w - 11, y); c.lineTo(x + w, y); c.lineTo(x + w, y + 11); c.closePath(); c.fill(); sweepBand(c, x, y, w, h, sweep); }
+      }
+    });
+    if (p4 === "B" && attn) {                                    // B: still amber 45° corner fitted inside the bell face
+      const bx = g.w - 57, by = 18, d = 3, kx = 39 - d * Math.SQRT2;
+      c.save(); c.beginPath(); c.rect(bx + 1, by + 1, 42, 34); c.clip(); sweepBand(c, bx, by, 44, 36, sweep); c.restore();
+      c.fillStyle = rgb(AMBER); c.beginPath(); c.moveTo(bx + 44 - d - 11, by + d); c.lineTo(bx + kx + d, by + d); c.lineTo(bx + 44 - d, by + 44 - d - kx);
+      c.lineTo(bx + 44 - d, by + d + 11); c.closePath(); c.fill();
+    }
+  }
+  c.restore();
+}
+function renderNode(c) {
+  c.fillStyle = "#070d12"; c.fillRect(0, 0, W, H);
+  const bot = DY - 6, win = (x, w, title, focus, lines) => {
+    c.fillStyle = "#0d161c"; c.fillRect(x, 8, w, bot - 8); c.fillStyle = "#121f27"; c.fillRect(x, 8, w, 26);
+    c.strokeStyle = focus ? "rgba(143,217,227,.5)" : "rgba(60,90,105,.6)"; c.lineWidth = 1; c.strokeRect(x + .5, 8.5, w - 1, bot - 9);
+    txt(c, title, x + 12, 21.5, f(11), "#8fa6b2");
+    lines.forEach((l, i) => txt(c, l, x + 14, 56 + i * 20, F_MONO, !focus && i === lines.length - 1 ? "#dff6f9" : "#62798a"));
+  };
+  win(8, 772, "Zed — mothership-wm / apps/panel/home-panel.c  (focused, sample)", true, ["static void home_panel_refresh(HomePanel *self) {", "  /* sample editor content */", "}"]);
+  win(788, 484, "Ghostty — codex · Fix flaky IPC test  (sample)", false, ["$ codex \"Fix flaky IPC test\"", "• read internal/domainipc/reduce.go", "• edit internal/domainipc/reduce.go", ST[S.state].term]);
+  note(c, "In Node: Dev · sample app windows; the window frame is not under review. Other Nodes and unattached agents never mark this dock.", 22, bot - 16);
+}
+
+// ---- Toast (336 × 104 analog display) and Slash ---------------------------------------------
+function toastSpec(key = S.state, force) {
+  const st = ST[key]; if (!st.notify) return null;
+  if (!force && (S.toastGone || (S.view === "home" && !S.allNodes))) return null;
+  const req = S.on.p3 ? st.req : null;
+  return {st, req, v: S.v.p3, h: req && S.v.p3 === "B" ? 132 : 104};
+}
+function drawToast(c, x, y, sp, alpha = 1) {
+  const {st, req, v, h} = sp, w = 336, x0 = x + 18, body = "#c4d4dd";
+  c.save(); c.globalAlpha = alpha;
+  chamferPath(c, x + .5, y + .5, w - 1, h - 1, 6); c.fillStyle = "rgba(12,24,35,.97)"; c.fill(); c.strokeStyle = "rgba(100,139,159,.55)"; c.lineWidth = 1; c.stroke();
+  cornerMarks(c, x - 2.5, y - 2.5, w + 5, h + 5, 18, 6, "rgba(143,183,198,.9)", 1.3);
+  if (HIT) hits.push({x, y, w, h, id: "toast", fn: () => say("Simulated: the toast body focuses codex-1's terminal in Dev (existing Connect to a window).")});
+  txt(c, `${FOCUS.node} · ${FOCUS.name}`, x0, y + 19, F_11, "#9fb3c0"); txt(c, "14:32", x + w - 44, y + 19, f(11), "#6f8592", "right");
+  c.beginPath(); c.moveTo(x + w - 28, y + 14); c.lineTo(x + w - 18, y + 24); c.moveTo(x + w - 18, y + 14); c.lineTo(x + w - 28, y + 24); c.strokeStyle = "#9fb3c0"; c.lineWidth = 1.4; c.stroke();
+  if (HIT) hits.push({x: x + w - 36, y: y + 6, w: 26, h: 26, id: "toast-x", fn: () => { S.toastGone = true; say("Simulated: × dismisses the toast only. The request stays open and its log entry stays unread."); }});
+  txt(c, st.title, x0, y + 40, f(15, 600), "#e6f1f6");
+  if (!req) st.body.forEach((l, i) => txt(c, l, x0, y + 63 + i * 18, f(12), body));
+  else {
+    const a = {req}, text = reqText(a), mode = req === "approval" ? "approve" : "answer";
+    const reqLine = yy => {
+      if (req === "approval") { c.font = F_SM; c.fillStyle = "rgba(143,217,227,.09)"; c.fillRect(x0 - 5, yy - 9, c.measureText(text).width + 10, 18); txt(c, text, x0, yy, F_SM, "#dff6f9"); }
+      else txt(c, fit(c, text, w - 36, f(12)), x0, yy, f(12), "#dff6f9");
+    };
+    const keys = (kx, ky) => { kx += keycap(c, kx, ky, "Meta") + 4; return kx + keycap(c, kx, ky, "/") + 8; };
+    const slashHit = (hx, hy, hw, hh) => { if (HIT) hits.push({x: hx, y: hy, w: hw, h: hh, id: "toast-slash", fn: () => openSlash(mode)}); };
+    if (v === "B") {                                              // taller: two body lines, then an action row
+      if (req === "approval") { txt(c, st.body[0], x0, y + 62, f(12), body); reqLine(y + 82); } else st.body.forEach((l, i) => txt(c, l, x0, y + 62 + i * 18, f(12), "#dff6f9"));
+      const kx = keys(x0, y + 104); txt(c, req === "approval" ? "approve · deny" : "answer in Slash", kx, y + 112.5, f(11), "#8fa9b3"); slashHit(x0, y + 100, 150, 24);
+      reqButtons(c, x + w - 14, y + 100, a, 24);
+    } else if (v === "A") {                                       // same footprint: the request replaces the body
+      reqLine(y + 60); keys(x0, y + 77); slashHit(x0, y + 74, 60, 22); reqButtons(c, x + w - 14, y + 74, a, 22);
+    } else {                                                      // no buttons: Slash is the only path
+      reqLine(y + 60); const kx = keys(x0, y + 77); txt(c, `agents ${mode} codex-1` + (req === "input" ? " …" : ""), kx, y + 85.5, F_SM, "#a4e0ea");
+      keycap(c, x + w - 18 - 38, y + 77, "Enter"); slashHit(x0, y + 74, w - 36, 22);
+    }
+  }
+  c.restore();
+}
+function openSlash(mode) {
+  const st = ST[S.state], jump = id => () => say(`Simulated: agents ${id} focuses that agent's window (implemented).`);
+  if (mode === "answer") S.slash = {label: "Proposed 3 · Slash opens prefilled from the request", chips: ["agents", "answer", "codex-1"], say: "Proposed: Slash opens prefilled with agents answer codex-1. Choices sent with the request list as rows and complete with Tab, or type any text; Enter sends.",
+    rows: [["choice", "Rebase onto main", "", () => resolve("answer")], ["choice", "Merge main into the branch", "", () => resolve("answer")]]};
+  else if (mode === "approve") S.slash = {label: "Proposed 3 · Slash opens prefilled from the request", chips: ["agents", "approve", "codex-1"], say: "Proposed: Slash opens prefilled from the open request. Enter runs the selected row; Esc leaves the request open.",
+    rows: [["approve", CMD, "Dev · Codex", () => resolve("approve")], ["deny", CMD, "Dev · Codex", () => resolve("deny")]]};
+  else S.slash = {label: "Implemented baseline · agents commands in Slash", chips: ["agents"], say: "Implemented baseline: agents lists connected agents as Node · state · activity. Commands: approve, deny, answer, tell, interrupt, resume, attach, detach, disconnect. Ids complete with Tab.",
+    rows: [...AG.filter(a => (!a.opt || S[a.opt]) && !(a.focus && st.gone)).map(a => { const r = roster(a.node).find(o => o.id === a.id); return ["agent", a.id, `${a.node || "No Node"} · ${r.label} · ${r.activity}`, jump(a.id)]; }),
+      ["command", "approve", "Approve an agent's pending request", () => say("Simulated: Tab completes approve, then an agent id.")], ["command", "deny", "Deny an agent's pending request", () => say("Simulated: Tab completes deny, then an agent id.")]].slice(0, 5)};
+  say(S.slash.say); kick(.4); sync();
+}
+function drawSlash(c) {
+  const sl = S.slash, w = 480, x = Math.round(W / 2 - w / 2), ph = 37, py = DY - 16 - ph, rh = 48;
+  const dh = 12 + sl.rows.length * rh + 28, dy = py - 9 - dh;
+  const pane = (px, pyy, pw, phh) => { chamferPath(c, px, pyy, pw, phh, 7); c.fillStyle = "rgba(9,21,31,.97)"; c.fill(); cornerMarks(c, px + .5, pyy + .5, pw - 1, phh - 1, 21, 7, "rgba(125,209,230,.88)", 1); };
+  pane(x, dy, w, dh); pane(x, py, w, ph); hits.push({x, y: dy, w, h: py + ph - dy, id: "slash"});
+  txt(c, sl.label, x - 12, py + ph / 2, f(10, 600), "rgba(159,200,212,.8)", "right");
+  sl.rows.forEach(([kind, name, info, fn], i) => {
+    const ry = dy + 8 + i * rh, id = "row" + i;
+    if (i === 0 || S.hover === id) { c.fillStyle = "rgba(5,14,21,.55)"; c.fillRect(x + 8, ry, w - 16, rh - 6); lCorners(c, x + 8.5, ry + .5, w - 17, rh - 7, 6, i === 0 ? "#93eaf1" : "rgba(147,234,241,.55)"); }
+    txt(c, kind.toUpperCase(), x + 22, ry + 21.5, f(10, 600), "#a2bfce"); txt(c, name, x + 92, ry + 21.5, f(14, 600), "#dcebf4");
+    if (info) { c.font = f(14, 600); const nw = c.measureText(name).width; txt(c, fit(c, info, w - 92 - nw - 44, f(12)), x + w - 22, ry + 21.5, f(12), "#a2bfce", "right"); }
+    hits.push({x: x + 8, y: ry, w: w - 16, h: rh - 6, id, fn});
+  });
+  const fy = dy + dh - 46;
+  let kx = x + w - 15; for (const k of ["Esc", "Enter", "Tab", "↓", "↑"]) { c.font = f(10, 600); const kw = Math.max(20, Math.round(c.measureText(k).width) + 12); kx -= kw; keycap(c, kx, fy + 22, k); kx -= 4; }
+  txt(c, "/", x + 16, py + ph / 2 + .5, f(14, 600), "#a4e0ea");
+  let cx = x + 32;
+  sl.chips.forEach((t, i) => {
+    c.font = f(13, 600); const cw = Math.round(c.measureText(t).width) + 18, last = i === sl.chips.length - 1;
+    chamferPath(c, cx + .5, py + 7.5, cw - 1, 22, 4); c.fillStyle = last ? "#173845" : "#0f2531"; c.fill(); c.strokeStyle = last ? "#93eaf1" : "rgba(115,190,210,.55)"; c.lineWidth = 1; c.stroke();
+    txt(c, t, cx + 9, py + 19, f(13, 600), last ? "#ecffff" : i === 0 ? "#a4e0ea" : "#dcebf4"); cx += cw + 5;
+  });
+  c.fillStyle = "#aaf1f4"; c.fillRect(cx + 2, py + 10, 1.5, 17);       // still caret
+  return dy;
+}
+
+// ---- Frame, close-ups ------------------------------------------------------------------------
+function render() {
+  const c = ctx; c.setTransform(DPR, 0, 0, DPR, 0, 0); hits.length = 0; HIT = true;
+  if (S.view === "home") renderHome(c); else renderNode(c);
+  drawDock(c);
+  const slashTop = S.slash ? drawSlash(c) : null, sp = toastSpec();
+  if (sp) {                                                      // centered over the bell, 16 px above the dock; above an open dialog with 8 px
+    const g = dockGeo(); let x = clamp(g.X + g.w - 35 - 168, 8, W - 344), y = DY - 16 - sp.h;
+    if (slashTop != null) { x = W / 2 - 168; y = slashTop - 8 - sp.h; }
+    const a = S.ev ? anim(S.ev.t0, .18) : 1; c.globalAlpha = a;
+    note(c, sp.req ? `Proposed 3${sp.v} · request toast` : "Implemented baseline · toast", x, y - 11); c.globalAlpha = 1;
+    drawToast(c, x, y, sp, a);
+  }
+}
+function cropCtx(id, z, wu, hu) {
+  const el = $(id); el.width = wu * z * DPR; el.height = hu * z * DPR; el.style.width = wu * z + "px";
+  const c = el.getContext("2d"); c.setTransform(z * DPR, 0, 0, z * DPR, 0, 0);
+  const g = c.createLinearGradient(0, 0, wu, hu); g.addColorStop(0, "#16303c"); g.addColorStop(1, "#0a161d"); c.fillStyle = g; c.fillRect(0, 0, wu, hu);
+  return c;
+}
+function crops() {
+  HIT = false;
+  const key = S.state, st = ST[key], cur = st.gone ? [] : [fake(key)], v = S.v.p1, edge = on => on ? rgb(AMBER, .9) : rgb(CYAN, .35), cap = "#9fb8c2";
+  let c = cropCtx("cropA", 4, 200, 84);
+  ["A", "B", "C"].forEach((vv, i) => { const cy = 15 + i * 27; txt(c, vv, 5, cy, f(9, 600), cap);
+    tag(c, 16, cy, "02 Dev", {bar: "#eaffff", edge: edge(st.attn), segs: [cur.length ? segFor(c, cur, vv) : null, unreadSeg(c, st.notify ? 1 : 0, 1, null)].filter(Boolean)}); });
+  $("capA").textContent = `Tag × 4 · variants A, B, C at “${st.label}”` + (st.gone ? " (no agent, no compartment)" : "") + (st.notify ? " · with the existing unread compartment" : "");
+  c = cropCtx("cropB", 3, 340, 166);
+  Object.keys(ST).forEach((k, i) => { const x = 8 + (i >> 2) * 170, y = 6 + (i % 4) * 40; txt(c, ST[k].label + (ST[k].gone ? " · no compartment" : ""), x, y + 5, f(9, 600), cap);
+    tag(c, x, y + 25, "02 Dev", {bar: "#eaffff", edge: edge(ST[k].attn), segs: ST[k].gone ? [] : [segFor(c, [fake(k)], v)]}); });
+  $("capB").textContent = `State sheet × 3 · variant ${v}, all eight lifecycle states, drawn still`;
+  c = cropCtx("cropC", 3, 226, 126);
+  const two = [...cur, {...ST.idle, ...AG[2]}], twoAttn = two.some(a => a.attn);
+  txt(c, "Two agents in Dev · worst state plus a count", 8, 9, f(9, 600), cap);
+  tag(c, 8, 29, "02 Dev", {bar: "#eaffff", edge: edge(twoAttn), segs: [segFor(c, two, v)]});
+  txt(c, "Unattached agent · Mothership's own tag", 8, 51, f(9, 600), cap);
+  tag(c, 8, 71, "Mothership", {segs: [segFor(c, [{...ST.working, ...AG[3]}], v)]});
+  txt(c, "Implemented baseline · waiting, separate !", 8, 93, f(9, 600), cap);
+  tag(c, 8, 113, "02 Dev", {bar: "#eaffff", edge: edge(true), segs: [unreadSeg(c, 1, 1, null), attnSeg(c, true, null)]});
+  $("capC").textContent = `Counts, unattached and baseline × 3 · variant ${v}`;
+  const sp = toastSpec(st.notify ? key : "waiting_approval", true);
+  c = cropCtx("cropD", 2, 360, 156); drawToast(c, 12, 12, sp);
+  $("capD").textContent = `Toast × 2 · ${sp.req ? "proposed 3" + sp.v : "implemented baseline"} · “${sp.st.label}”` + (st.notify ? "" : " (approval sample: the current state raises no toast)");
+  const g = dockGeo(false), p4 = S.on.p4 ? S.v.p4 : "";
+  c = cropCtx("cropE", 3, 344, 70); STILL = true;
+  for (const [sx, dx, w] of [[g.L - 6, 4, 196], [g.w - 126, 212, 128]]) { c.save(); c.beginPath(); c.rect(dx, 0, w, 70); c.clip(); c.translate(dx - sx - g.X, 4 - DY); drawDock(c, false); c.restore(); }
+  STILL = false;
+  $("capE").textContent = `Node Panel × 3 · agent's terminal card and the bell · ${p4 ? "proposed 4" + p4 : "implemented baseline"} at “${st.label}”` + (p4 === "A" || !p4 ? " (nothing extra)" : st.attn || p4 === "C" ? "" : " (the bell corner shows only while a request is open)");
+  HIT = true;
+}
+
+// ---- Simulation and controls --------------------------------------------------------------------
+function say(msg) { $("caption").textContent = msg; }
+function setState(key, replay) {
+  if (!replay) { if (key === S.state) return; S.prev = S.state; S.state = key; }
+  S.ev = {t0: now(), from: S.prev, to: S.state}; S.toastGone = false; S.slash = null;
+  say(`${replay ? "Replayed" : "Event"}: codex-1 ${ST[S.prev].label} → ${ST[S.state].label}` + (ST[S.state].notify ? " · notice, unread compartment and toast as today" : " · no notification for this state")
+    + (ST[S.state].attn ? " · amber attention holds until answered" : ""));
+  kick(2.8); sync();
+}
+function resolve(kind) {
+  const was = S.state; S.prev = was; S.state = "working"; S.ev = {t0: now(), from: was, to: "working"}; S.slash = null; S.toastGone = false;
+  say(`Simulated: agents ${kind} codex-1 sent · the request closes, amber clears and codex-1 returns to Working.`); kick(2.8); sync();
+}
+function select(s) { if (S.sel === s) S.sel = null; else { S.sel = s; S.selT = now(); } kick(1.4); }
+const ui = [];
+function seg(parent, label, items) {                             // items: [text, isOn | null, onClick]
+  const el = document.createElement("span"); el.className = "seg";
+  if (label) { const b = document.createElement("b"); b.textContent = label; el.appendChild(b); }
+  for (const [text, on, fn] of items) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.onclick = () => { fn(); sync(); };
+    if (on) ui.push(() => b.setAttribute("aria-pressed", String(!!on()))); el.appendChild(b);
+  }
+  parent.appendChild(el);
+}
+function sync() {
+  for (const u of ui) u();
+  const on = Object.keys(S.on).filter(k => S.on[k]).map(k => k[1] + S.v[k]);
+  $("layer").innerHTML = `<b>Showing:</b> Implemented baseline` + (on.length ? ` + Proposed ${on.join(" · ")} (needs owner approval)` : " only") + ` · Motion ${S.motion ? "on" : "off (end states)"} · sample data`;
+  const all = AG.filter(a => !a.opt || S[a.opt]).map(a => roster(a.node).find(o => o.id === a.id));
+  $("data").innerHTML = "<tr><th>id</th><th>name</th><th>runtime</th><th>node</th><th>state</th><th>state source</th><th>activity</th><th>task</th><th>since</th></tr>" +
+    all.map(a => `<tr><td>${a.id}</td><td>${a.name}</td><td>${a.rt}</td><td>${a.node || "— (unattached)"}</td><td>${a.state}</td><td>${SRC[a.src]}</td><td>${a.activity}</td><td>${a.task}</td><td>${a.since}</td></tr>`).join("");
+  crops(); kick(.6);
+}
+const PROPS = [
+  {k: "p1", t: "1 · Ship tag agent compartment", where: "Home · Node glass tag",
+    p: "One joined compartment behind a 1 px seam, first after the name: an agent works in this Node, and the worst state among its agents. Still in every state, Working included. Connect unfolds it (180 ms), a state change flashes it once (500 ms), disconnect folds it. A waiting agent turns this compartment amber and it replaces the separate <code>!</code>; the amber contour and the single sweep stay as today. With several agents the worst state shows and <code>+1</code> counts the others. No agent, no compartment. An agent with no Node sits on Mothership's own tag.",
+    v: {A: "<b>Prompt mark.</b> A 45° chevron plus a state mark: underscore idle, block working, check done, amber × failed, ! waiting. 28 px.",
+      B: "<b>Runtime code.</b> <code>CX</code> / <code>CC</code> plus a pip: outlined idle, solid working, ? input, ! approval. Names the runtime.",
+      C: "<b>Hex and state word.</b> LINK, IDLE, RUN, INPUT, APPROVE, DONE, FAIL. Widest, needs no decoding."}},
+  {k: "p2", t: "2 · Node Detail agent rows", where: "Home · Node Detail card",
+    p: "One row per agent attached to this Node, between the app icons and the action row: name, state, activity, how long. Real data only; no agent, no section. The pip tells who established the state: solid = observed by Mothership, outlined = reported. An open request adds its exact command or question and Open Corners actions. Needs an explicit exception to “no agent slots” in the fleet contract.",
+    v: {A: "<b>One line, pip only.</b> Approve / Deny or Answer… sit inline under the request.",
+      B: "<b>Two lines with a source caption</b> (observed, via hooks, self-reported). Actions share the request line.",
+      C: "<b>One line, actions in the card's action row</b>, left of Silent running. Acts on the oldest open request."}},
+  {k: "p3", t: "3 · Request toast with actions", where: "Home and Node · toast over the bell",
+    p: "The toast keeps its source line, title, dismiss and corner marks. An approval shows the exact command; an input request shows the question. It still never takes keyboard focus: the keyboard path is <code>Meta + /</code>, which opens Slash prefilled (<code>agents answer codex-1 </code>), and Enter confirms. Clicking the body still jumps to the agent's window.",
+    v: {A: "<b>Same 336 × 104 footprint.</b> The request replaces the body; Approve / Deny on the last row.",
+      B: "<b>336 × 132.</b> Keeps two body lines and adds an action row with the Slash hint spelled out.",
+      C: "<b>No buttons.</b> One hint line; approval stays a keyboard action in Slash."}},
+  {k: "p4", t: "4 · In-Node presence", where: "Node Panel dock",
+    p: "Inside a Node the terminal is usually in view, so this stays minimal. Only this Node's agents count. Switch View to In Node: Dev and pick a waiting state.",
+    v: {A: "<b>Nothing extra</b> beyond today's bell, toast and Notification Log.",
+      B: "<b>Bell corner.</b> A still amber 45° corner fitted inside the bell face while a request from this Node is open; one sweep when it appears. It would be the first status mark on a mechanical button face.",
+      C: "<b>Terminal card.</b> A small still prompt mark in the card's lower-right while an agent is attached, plus the existing amber attention corner while it waits."}},
+];
+function build() {
+  const b1 = $("bar1"), b2 = $("bar2"), cards = $("cards");
+  seg(b1, "View", [["Home", () => S.view === "home", () => { S.view = "home"; S.slash = null; }], ["In Node: Dev", () => S.view === "node", () => { S.view = "node"; S.sel = null; S.slash = null; }]]);
+  const setAll = v => { for (const k in S.on) S.on[k] = v; };
+  seg(b1, "Layer", [["Implemented baseline", () => !Object.values(S.on).some(Boolean), () => setAll(false)], ["Proposed", () => Object.values(S.on).every(Boolean), () => setAll(true)]]);
+  seg(b1, "codex-1 state", Object.keys(ST).map(k => [ST[k].label, () => S.state === k, () => setState(k)]));
+  seg(b2, "Sample", [["2 agents in Dev", () => S.multi, () => { S.multi = !S.multi; }], ["Unattached agent", () => S.loose, () => { S.loose = !S.loose; }], ["Toasts: All Nodes", () => S.allNodes, () => { S.allNodes = !S.allNodes; }]]);
+  seg(b2, "Motion", [["On", () => S.motion, () => { S.motion = true; }], ["Off", () => !S.motion, () => { S.motion = false; }]]);
+  seg(b2, "", [["Replay event", null, () => setState(S.state, true)], ["Slash", () => !!S.slash, () => { if (S.slash) S.slash = null; else openSlash(); }]]);
+  const base = document.createElement("section"); base.className = "card";
+  base.innerHTML = `<span class="badge base">Implemented baseline</span><h3>What the native build does today</h3>
+    <p>No new visuals. The agent's bridge connects to the desktop service and Mothership observes which Node its terminal lives in.</p>
+    <ul><li>Agent events arrive as Node-scoped notifications: toast <b>Dev · Codex</b>, a Notification Log entry, the bright-cyan unread compartment and one notice pulse toward Mothership.</li>
+    <li>While an agent waits for the human, its Node tag holds the existing amber attention state: amber contour, <code>!</code> compartment, one sweep.</li>
+    <li>Answer from Slash: <code>agents approve codex-1</code>, <code>deny</code>, <code>answer</code>, <code>tell</code>, <code>interrupt</code>, <code>disconnect</code>; <code>agents codex-1</code> jumps to its window. Ids complete with Tab.</li></ul>`;
+  cards.appendChild(base);
+  for (const pr of PROPS) {
+    const el = document.createElement("section"); el.className = "card";
+    el.innerHTML = `<span class="badge prop">Proposed — needs owner approval</span><h3>${pr.t}</h3><p class="note">${pr.where}</p><div class="bar"></div><p>${pr.p}</p>
+      <ul>${Object.entries(pr.v).map(([k, d]) => `<li><b>${k}</b> — ${d}</li>`).join("")}</ul>`;
+    const bar = el.querySelector(".bar");
+    seg(bar, "Show", [["Off", () => !S.on[pr.k], () => { S.on[pr.k] = false; }], ["On", () => S.on[pr.k], () => { S.on[pr.k] = true; }]]);
+    seg(bar, "Variant", Object.keys(pr.v).map(k => [k, () => S.v[pr.k] === k, () => { S.v[pr.k] = k; S.on[pr.k] = true; }]));
+    cards.appendChild(el);
+  }
+}
+function toScene(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; }
+function hitAt(px, py) { for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (px >= h.x && px <= h.x + h.w && py >= h.y && py <= h.y + h.h) return h; } return null; }
+cv.addEventListener("pointermove", e => {
+  const h = hitAt(...toScene(e)), id = h ? h.id : null, ship = h && h.ship || null;
+  if (ship !== S.hoverShip) { S.hoverShip = ship; S.hoverT = now(); kick(.7); }
+  if (id !== S.hover) { S.hover = id; kick(.3); }
+  cv.style.cursor = h && h.fn ? "pointer" : "default";
+});
+cv.addEventListener("pointerleave", () => { S.hover = null; S.hoverShip = null; kick(.3); });
+cv.addEventListener("click", e => {
+  T = now(); render();                                            // hit regions match the current state
+  const h = hitAt(...toScene(e));
+  if (S.slash && !(h && /^(slash|row|toast-slash)/.test(h.id))) { S.slash = null; sync(); return; }   // outside click only dismisses Slash
+  if (h && h.fn) h.fn(); else if (!h) S.sel = null;
+  sync(); kick(1.4);
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { if (S.slash) S.slash = null; else S.sel = null; sync(); }
+  else if (e.key === "Enter" && S.slash && (e.target === document.body || e.target === cv)) { const r = S.slash.rows[0]; if (r && r[3]) r[3](); sync(); }
+});
+wall.onload = () => { bg = null; kick(.3); };
+wall.onerror = () => {};                                          // procedural backdrop stays
+wall.src = "../../../apps/panel/assets/mothership-frost-ring.png";
+build(); S.sel = SHIPS[1]; S.selT = now(); sync(); kick(1.6);
+if (document.fonts) {
+  for (const font of [F_MAP, f(12), F_SM]) document.fonts.load(font).catch(() => {});
+  document.fonts.ready.then(sync);
+  document.fonts.addEventListener && document.fonts.addEventListener("loadingdone", sync);
+}
+})();
+</script>
+</body>
+</html>

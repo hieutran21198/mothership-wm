@@ -25,9 +25,11 @@ basic window management.
 
 ### User commands
 
-The Panel command registry defines public names, arguments, scope, availability
-and confirmation. Slash uses the same metadata for discovery, completion and
-help. The execution boundary accepts a command name, resolved arguments and
+The command registry in `internal/command` defines public names, arguments,
+scope, availability, confirmation and the access a caller other than the
+human needs. It has no UI dependency. Slash uses the same metadata for
+discovery, completion and help, and desktopd uses it to list and authorize
+commands for [agents](#agent-plane). The execution boundary accepts a command name, resolved arguments and
 the acknowledged view. It returns the operation result through a completion
 callback. GTK controls and keyboard adapters share the command or call the
 same operation when their interaction needs additional state.
@@ -43,6 +45,74 @@ Commands use installed desktop entry IDs or live session Window IDs;
 display names and window titles are completion labels. A client can use
 the registry and typed execution boundary without emulating Slash.
 See the [Command Center flow](../software-knowledges/flows/use-command-center.md#slash-in-a-node).
+
+### Agent plane
+
+External agent runtimes take part through desktopd, not through the Panel
+or the WM. See the [Agent artifact](../software-knowledges/artifacts/agent.md)
+for rules and [agent sessions](desktopd-client-ipc.md#agent-sessions) for the wire.
+
+| Plane | Owner | Decision |
+| --- | --- | --- |
+| Command | `internal/command` | One registry for Slash, shell controls, desktopd and agents. Each entry carries an access class; a new entry is human-only. No second command list. |
+| State | desktopd | The existing snapshot and ordered event stream, extended with agents and their open requests. Clients fold events with one shared reducer. Agent status is coalesced and rate limited before it is published. |
+| Integration | `mothership mcp` | A stdio MCP server per runtime (`internal/agentbridge`) that holds the agent's session, follows the stream and exposes seven tools. It carries no policy. Lifecycle hooks report through `mothership agent report`. |
+| Presentation | Panel | Agent notices, the Node attention mark and the Slash `agents` commands are derived from the stream. The Panel also executes the commands it owns when desktopd relays them. |
+
+desktopd authorizes every agent command, stores a command that needs
+approval, and runs the stored command when the human approves. It runs
+Node and view operations through the same serialized WM path as the
+shell. For a command the Panel owns it writes one packet on the Panel's
+`shell.serve` connection and waits up to five seconds for the result; the
+Panel executes it on the GTK thread with the same registry checks as
+Slash, for the agent's Node instead of the shown view. Nothing on this
+path carries frames or input, and the WM is involved only when an approved
+view command runs.
+
+The external presence bridge uses stdio MCP so it can work with multiple
+independently started runtimes. Home Comms can also supervise local Codex
+App Server and Claude Agent SDK turns in the regular session. The provider
+owns sign-in, inference, native sessions, and tool execution. desktopd
+owns scoped delegation, operator decisions, attempt state, and the visible
+conversation. See [Home Comms](#home-comms).
+
+**Trust boundary.** The socket is private to the user and the session.
+desktopd identifies a peer with `SO_PEERCRED` and `/proc`: it places an
+agent by its nearest window-owning ancestor, accepts `shell.serve` only
+from this session's Panel binary, and refuses shell methods to any process
+inside a live agent's process tree. These checks stop an agent and its
+tools from acting as the human by accident or simple misuse. They are not
+isolation between programs of one user; that remains the job of the
+runtime's own sandbox and approvals, which Mothership neither replaces nor
+bypasses.
+
+### Home Comms
+
+The supply of work is the conversation inside the left side of Home. The
+Center Map reflows into the remaining frame. A fleet selection and the
+matching delegation row address the same Node. Panel keeps the draft
+and selected detail locally. The WM changes only authenticated pointer
+routing, so a focused composer and fleet contacts can coexist.
+
+desktopd extends its existing Coordinator journal and ordered subscription.
+A typed operator command or a scoped provider tool commits intent before
+running a provider effect. Provider session IDs, starts, approvals and
+outcomes return as facts. Text deltas are coalesced into an in-memory
+projection and published at most five times a second per active turn.
+A detail query reads the selected task. Rendering and input stay off this
+stream. After restart, active runs are recorded as interrupted with unknown
+outcomes. Starting another turn is an explicit decision.
+
+| Boundary | Owner |
+| --- | --- |
+| Runtime | Codex App Server uses stdio JSON-RPC. The optional Claude runner uses the official Agent SDK and in-process MCP tools. Both retain native permission and session semantics. Provider processes are bounded to a turn in this candidate. |
+| Coordination | desktopd checks a provider tool against the active operator-initiated Home turn, configured workspace and concurrency limits. A result or failure can trigger one Home follow-up. A follow-up cannot delegate. |
+| Switch | Home chooses a provider between turns. The visible conversation remains continuous, with a bounded handoff of up to six recent messages when needed. Each provider resumes its own history. Each ship attempt and retry stays bound to its original provider and workspace. |
+| Trust | Only Home has desktop delegation tools. Ship runtime processes cannot speak to the private desktop socket as the operator. Provider sandboxes and permission modes govern filesystem, shell and network behavior. |
+| Recovery | A local private bounded journal stores orchestration facts, provider session locators, visible messages and compact results. Provider history remains in the runtime's own store. No separate broker, database, or inference service is required. |
+
+See [Work with agents](../software-knowledges/flows/work-with-agents.md#home-comms)
+and [Home Chat profiles and setup](../../services/desktopd/README.md#home-chat).
 
 ### GTK theme boundary
 
@@ -77,28 +147,38 @@ apps launched from a replaced Panel keep running and stop with the
 session. A candidate must have the same Wayland and desktopd contract
 as the running session; WM or desktopd changes still need a new session.
 
-### Wayland input method (proposed)
+### Wayland input method
 
 The WM relays `zwp_text_input_v3` for the focused surface to Fcitx 5 over
-`zwp_input_method_v2` on the existing seat. Mothership handles its shortcuts
-before passing keys and modifiers to an active input-method grab. Fcitx uses
-`zwp_virtual_keyboard_v1` to forward unhandled keys. Deliver those events to
-the same focus target while the activation is current, bypassing the WM
-shortcut handler and the grab. Keep Wayland keyboard focus stable when the
-virtual keyboard comes and goes. See the [Fcitx Wayland guide](https://fcitx-im.org/wiki/Using_Fcitx_5_on_Wayland)
+`zwp_input_method_v2` on the existing seat ([relay](../../apps/wm/input-method.c)).
+The relay follows the seat's keyboard focus, so a focus change, a closed
+window or lost session focus deactivates the field and hides its popup, and
+later composition for the old field is dropped. Mothership handles its
+shortcuts before passing keys and modifiers to an active input-method grab.
+Fcitx uses `zwp_virtual_keyboard_v1` to forward unhandled keys. Those events
+go to the current focus target, bypassing the WM shortcut handler and the
+grab. The physical keyboard stays on the seat while Fcitx's keymap matches
+it, so Wayland keyboard focus and the client keymap stay stable when the
+virtual keyboard comes and goes. When Fcitx exits, its grab ends and
+ordinary delivery resumes. See the [Fcitx Wayland guide](https://fcitx-im.org/wiki/Using_Fcitx_5_on_Wayland)
 and [Fcitx's virtual keyboard lifecycle discussion](https://github.com/swaywm/sway/issues/8143).
 
-The session launcher starts the installed Fcitx 5 on opt-in, once the WM is
-ready. Use the session's private application bus and authorize the launcher’s
-Fcitx Wayland connection for input-method and virtual-keyboard access. The
-nested daemon uses a session-local copy of the user's Fcitx configuration so
-testing does not write back to the parent desktop's profile. The native daemon
-uses the user's normal Fcitx configuration.
+The session launcher starts the installed `fcitx5` once the WM is ready, when
+the user's environment selects Fcitx (`XMODIFIERS=@im=fcitx` or an `fcitx` IM
+module variable). It uses the session's private application bus and the child
+display. The launcher writes `i<PID>` on the existing Panel identity pipe;
+only that client sees the input-method and virtual-keyboard globals, and
+`i0` withdraws it when Fcitx exits. The nested daemon uses a session-local
+copy of the user's Fcitx configuration so testing does not write back to the
+parent desktop's profile. The native daemon uses the user's normal Fcitx
+configuration. A missing daemon or bus is reported and the session starts
+without it. On exit the launcher asks Fcitx to quit over the bus, then signals it.
 
-Place Fcitx candidate surfaces using the focused client's caret rectangle and
-the WM's logical surface placement. Keep the popup inside the output and above
-the client without giving it keyboard focus. Hide it when the text input
-loses focus. See the [input method flow](../software-knowledges/flows/use-fcitx-input-method.md).
+Candidate popups sit in their own scene layer above every other layer. The
+WM places each one below the focused client's caret rectangle, flipped above
+when there is more room, and slid inside the output ([placement](../../apps/wm/input-popup.h)).
+A popup takes pointer input but never keyboard focus. See the
+[input method flow](../software-knowledges/flows/use-fcitx-input-method.md).
 
 ## First milestones
 

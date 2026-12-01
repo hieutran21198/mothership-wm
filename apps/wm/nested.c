@@ -242,7 +242,7 @@ struct nested {
 	} screenshot;
 	bool map_aim_enabled,map_aim_valid;
 	double map_aim_x,map_aim_y;
-	bool fleet_input_enabled, video_frost_requested;
+	bool fleet_input_enabled, comms_map, video_frost_requested;
 	int video_frost_margin;
 	enum map_tray_corner video_frost_tray;
 	struct video_frost *video_frost;
@@ -2950,17 +2950,17 @@ static void map_pointer_set_zoom(struct wl_client *client,struct wl_resource *re
 	if(wm->output) wlr_output_schedule_frame(wm->output);
 }
 
-static bool map_target(struct nested *wm,struct wlr_surface *panel) {
+static bool map_target(struct nested *wm,struct wlr_surface *panel,bool contact) {
 	return wm->fleet_input_enabled && home_fleet(wm) && wm->map_pointer &&
-		wm->panel && !wm->panel->wants_keyboard && panel==wm->panel->layer->surface && wm->map_hud &&
-		wm->map_hud->layer->surface->mapped;
+		wm->panel && (!wm->panel->wants_keyboard || (contact && wm->comms_map)) &&
+		panel==wm->panel->layer->surface && wm->map_hud && wm->map_hud->layer->surface->mapped;
 }
 
 static bool map_contact(void *data,struct wlr_surface *panel,double x,double y,uint32_t phase) {
 	struct nested *wm=data;
 	if (phase!=MOTHERSHIP_MAP_POINTER_V1_CONTACT_PHASE_CANCEL) {
 		struct nested_hit hit=hit_view(wm,x,y);
-		if(!map_target(wm,panel) || !map_frame_contains(wm->parent_window.width,
+		if(!map_target(wm,panel,true) || !map_frame_contains(wm->parent_window.width,
 			wm->parent_window.height,wm->fleet_margin,x,y) || hit.pin || hit.pip) return false;
 	}
 	if (!wm->map_pointer) return false;
@@ -2978,7 +2978,7 @@ static bool map_contact(void *data,struct wlr_surface *panel,double x,double y,u
 static void map_aim(struct nested *wm,bool inside,double x,double y) {
 	if(!wm->map_pointer || !wm->map_aim_enabled) return;
 	struct wlr_surface *panel=inside?nested_seat_map_position(wm->seat,&x,&y):NULL;
-	bool valid=inside && map_target(wm,panel) &&
+	bool valid=inside && map_target(wm,panel,false) &&
 		map_arcade_contains(wm->parent_window.width,wm->parent_window.height,wm->fleet_margin,x,y) &&
 		!hit_view(wm,x,y).surface;
 	if(valid==wm->map_aim_valid && (!valid || (wm->map_aim_x==x && wm->map_aim_y==y))) return;
@@ -3151,7 +3151,7 @@ static void map_pointer_close_home_window(struct wl_client *client,struct wl_res
 	(void)client;
 	struct nested *wm=wl_resource_get_user_data(resource);
 	if(!authenticated_panel(wm,resource) || !wm->panel ||
-			!map_target(wm,wm->panel->layer->surface)) return;
+			!map_target(wm,wm->panel->layer->surface,false)) return;
 	uint64_t id=((uint64_t)hi<<32)|lo;
 	struct xdg_view *view=id?find_view(wm,id):NULL;
 	if(!view || !view->mapped || !view->catalogued || view->assigned || view->dialog) return;
@@ -3174,6 +3174,14 @@ static void set_pip_home_cover(struct wl_client *client,struct wl_resource *res,
 	if(wm->map_pointer!=res || wm->pip_home_covered==(covered!=0)) return;
 	wm->pip_home_covered=covered!=0;
 	if(wm->output) wlr_output_schedule_frame(wm->output);
+}
+
+static void map_pointer_set_comms_map(struct wl_client *client,struct wl_resource *resource,uint32_t enabled) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!authenticated_panel(wm,resource) || wm->comms_map==(enabled!=0)) return;
+	wm->comms_map=enabled!=0;
+	nested_seat_cancel_map_pointer(wm->seat);
 }
 
 static const struct mothership_map_pointer_v1_interface map_pointer_requests={
@@ -3205,6 +3213,7 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.mark_window_attention=map_pointer_mark_window_attention,
 	.set_attention_quiet=map_pointer_set_attention_quiet,
 	.window_action=map_pointer_window_action,
+	.set_comms_map=map_pointer_set_comms_map,
 };
 
 // Reset the Panel-only state the map pointer carried. A replacement Panel
@@ -3235,6 +3244,7 @@ static void map_pointer_detach(struct nested *wm) {
 	video_frost_hide(wm->video_frost);
 	wm->map_aim_enabled=wm->map_aim_valid=false;
 	wm->fleet_input_enabled=false;
+	wm->comms_map=false;
 	nested_seat_cancel_map_pointer(wm->seat);
 }
 
@@ -3261,7 +3271,7 @@ static void home_hover(struct nested *wm,bool inside,double x,double y) {
 		return;
 	struct wlr_surface *panel=inside && !wm->map_aim_enabled && wm->fleet_input_enabled?
 		nested_seat_map_position(wm->seat,&x,&y):NULL;
-	bool valid=panel && map_target(wm,panel) &&
+	bool valid=panel && map_target(wm,panel,true) &&
 		map_frame_contains(wm->parent_window.width,wm->parent_window.height,wm->fleet_margin,x,y);
 	if(valid) {
 		struct nested_hit hit=hit_view(wm,x,y);
@@ -6964,6 +6974,10 @@ done:
 	}
 	if (wm.new_decoration.notify != NULL) {
 		wl_list_remove(&wm.new_decoration.link);
+	}
+	if (wm.request_activate.notify != NULL) {
+		wl_list_remove(&wm.request_activate.link);
+		wm.request_activate.notify = NULL;
 	}
 	for(unsigned i=0;i<SCENE_GLASS_COUNT;i++) scene_glass_destroy(wm.scene_glass[i].glass);
 	for(int i=0;i<NODE_WINDOWS/2;i++) {

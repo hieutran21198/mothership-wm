@@ -9,6 +9,12 @@ If the private service cannot start, owned launches retain their unavailable
 bus and internal Mothership notices still work. Portal forwarding and app
 notification actions are not supported in this slice.
 
+An [agent](work-with-agents.md#what-the-person-sees) is a third sender.
+Its notices are filed under the Node it works in, or Home when it has
+none, with the agent's name as the app. A request from an agent shows its
+toast in any view unless toasts are off or the current Node runs silent
+(open decision in that Flow).
+
 Mothership notices have an explicit source. For app notices, resolve the
 credential PID against the current WM session's mapped window list. Several
 windows of one PID must agree on the Node. A mapped window with no named

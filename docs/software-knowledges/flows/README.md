@@ -7,7 +7,7 @@ Artifact for its operation, payload and errors rather than duplicating them.
 
 - [Boot the WM inside a Wayland session](boot-nested-wayland-compositor.md).
 - [Route input between two nested windows](focus-nested-windows.md): isolated protocol acceptance.
-- [Compose text with Fcitx 5](use-fcitx-input-method.md) (draft).
+- [Compose text with Fcitx 5](use-fcitx-input-method.md).
 
 - [Focus a Domain](focus-domain.md): design accepted local command and WM handoff.
 
@@ -60,6 +60,10 @@ Design approved 2026-11-30, not implemented. See the
 - [Switch the input method from the Panel](switch-input-method-from-panel.md).
 - [Open boards from the Home readouts](open-readout-boards.md).
 - [Replace the Panel live](replace-panel-live.md).
+
+Implemented 2026-11-30 for owner review:
+
+- [Work with agents](work-with-agents.md).
 
 Parked 2026-11-30: [Time a silent run](time-silent-running.md), [Drop onto a preview card](drop-onto-preview-card.md).
 

@@ -8,6 +8,10 @@ Flows for behavior, and Artifacts for domain rules.
 - [Mothership WM system overview](mothership-wm.md): actors, current slice, and planned parts.
 - [Home fleet UI contract](center-map-ui.md): frame, ships, routes and Node Detail.
 
+- [Agent presence preview](agent-presence-preview.html): proposed agent
+  marks on ship tags, Node Detail, the request toast and the Node Panel.
+  Not approved and not built.
+
 - [Mothership shell design system](shell-design.md): shared visual rules,
   component contracts, and review checks; not a runtime contract.
 

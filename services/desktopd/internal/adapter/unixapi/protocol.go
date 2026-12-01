@@ -19,6 +19,13 @@ func (d *desktop) request(ctx context.Context, c *net.UnixConn, packet string) {
 		return
 	}
 	badBody := func() { sendFailure(c, req.ID, "invalid_body", "invalid request body") }
+	if shellOnly(req.Method) && d.agentPeer(c) != "" {
+		sendFailure(c, req.ID, "forbidden", errAgentOnly.Error())
+		return
+	}
+	if d.agentMethod(ctx, c, req) {
+		return
+	}
 	switch req.Method {
 	case domainipc.SnapshotMethod, domainipc.SubscribeMethod, domainipc.HomeMethod, domainipc.DefaultNodeMethod, domainipc.OverviewMethod, domainipc.MapShowMethod, domainipc.MapHideMethod:
 		if _, err := domainipc.Decode[domainipc.Empty](req.Body); err != nil {
@@ -68,6 +75,44 @@ func (d *desktop) request(ctx context.Context, c *net.UnixConn, packet string) {
 			return
 		}
 		sendSuccess(c, req.ID)
+	case domainipc.CoordinatorPreviewGet:
+		// Home uses the same private operator socket and process-tree guard
+		// as the rest of the shell. Provider tools take a scoped in-process path.
+		b, err := domainipc.Decode[domainipc.PreviewQuery](req.Body)
+		if err != nil || (b.Node != "" && !domain.ValidName(b.Node)) {
+			badBody()
+			return
+		}
+		v, err := d.service.CoordinatorPreviewView(b)
+		if err != nil {
+			sendCommandError(c, req.ID, err)
+			return
+		}
+		_ = sendBody(c, req.ID, v)
+	case domainipc.CoordinatorModelsGet:
+		b, err := domainipc.Decode[domainipc.PreviewModelQuery](req.Body)
+		if err != nil || !domain.ValidName(b.Provider) {
+			badBody()
+			return
+		}
+		models, err := d.service.CoordinatorModels(ctx, b.Provider)
+		if err != nil {
+			sendCommandError(c, req.ID, err)
+			return
+		}
+		_ = sendBody(c, req.ID, domainipc.PreviewModels{Models: models})
+	case domainipc.CoordinatorPreviewCommand:
+		b, err := domainipc.Decode[domainipc.PreviewCommand](req.Body)
+		if err != nil || (b.Node != "" && !domain.ValidName(b.Node)) {
+			badBody()
+			return
+		}
+		v, err := d.service.CoordinatorPreviewCommand(b)
+		if err != nil {
+			sendCommandError(c, req.ID, err)
+			return
+		}
+		_ = sendBody(c, req.ID, v)
 	case domainipc.CreateMethod:
 		b, err := domainipc.Decode[domainipc.CreateBody](req.Body)
 		if err != nil || !domain.ValidName(b.Domain) || !domain.ValidDescription(b.Description) {
@@ -247,9 +292,30 @@ func (d *desktop) request(ctx context.Context, c *net.UnixConn, packet string) {
 
 func sendCommandError(c *net.UnixConn, id uint64, err error) {
 	code := "rejected"
+	var agentError agentCommandError
 	switch {
+	case errors.As(err, &agentError):
+		code = agentError.code
+	case errors.Is(err, app.ErrHumanOnly):
+		code = "forbidden"
+	case errors.Is(err, app.ErrUnknownAgent):
+		code = "unknown_agent"
+	case errors.Is(err, app.ErrAgentGone):
+		code = "agent_gone"
+	case errors.Is(err, app.ErrAgentLimit):
+		code = "agent_limit"
+	case errors.Is(err, app.ErrAgentRate):
+		code = "rate_limited"
+	case errors.Is(err, app.ErrNoOpenRequest), errors.Is(err, app.ErrStaleRequest):
+		code = "no_open_request"
+	case errors.Is(err, errShellUnavailable):
+		code = "shell_unavailable"
+	case errors.Is(err, errShellTimeout):
+		code = "outcome_unknown"
 	case errors.Is(err, app.ErrUnavailable):
 		code = "wm_unavailable"
+	case errors.Is(err, app.ErrCoordinatorPreviewDisabled):
+		code = "unavailable"
 	case errors.Is(err, domain.ErrStaleSession):
 		code = "stale_session"
 	case errors.Is(err, domain.ErrUnknownWindow):
@@ -300,6 +366,7 @@ func sendSnapshot(c *net.UnixConn, id uint64, s app.Snapshot) bool {
 	wire := domainipc.Snapshot{
 		Revision: s.Revision, WMReady: s.WMReady, Session: s.Session, Domains: s.Domains, MapVisible: s.WMReady && s.Selection.Kind == app.SelectionAcknowledged && s.Selection.Home && !s.Selection.DefaultNode,
 		Windows: make([]domainipc.Window, 0, len(s.Windows)), Selection: selectionWire(s.Selection),
+		Agents: s.Agents, Requests: s.Requests, CoordinatorRevision: s.CoordinatorRevision,
 	}
 	for _, n := range s.Nodes {
 		wire.NodeProfiles = append(wire.NodeProfiles, nodeWire(n))
@@ -337,13 +404,26 @@ func eventWire(u app.Update) domainipc.Event {
 		body = sel
 	case app.NodeLoadoutChanged:
 		body = domainipc.LoadoutBody{Domain: u.Domain, Entries: append([]string{}, u.Node.Loadout...)}
+	case app.AgentUpdated:
+		body = u.Agent
+	case app.AgentRemoved:
+		body = domainipc.AgentRef{Agent: u.Agent.ID}
+	case app.RequestUpdated:
+		body = u.Request
+	case domainipc.CoordinatorPreviewEvent:
+		body = domainipc.PreviewRevision{Revision: u.CoordinatorRevision}
 	}
 	raw, _ := json.Marshal(body)
 	return domainipc.Event{Revision: u.Revision, Event: u.Kind, Body: raw}
 }
 
 func (d *desktop) subscribe(ctx context.Context, c *net.UnixConn, id uint64) {
-	snapshot, updates, unsubscribe, err := d.service.Subscribe()
+	// Only the Panel takes a reserved place; see SubscribeGuest.
+	subscribe := d.service.SubscribeGuest
+	if trustedShell(peerProcess(c)) {
+		subscribe = d.service.Subscribe
+	}
+	snapshot, updates, unsubscribe, err := subscribe()
 	if err != nil {
 		sendFailure(c, id, "subscription_limit", err.Error())
 		return

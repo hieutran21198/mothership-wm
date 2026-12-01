@@ -11,6 +11,8 @@ can enforce it. A Flow may depend on those rules without owning them. Use
 
 - [Domain](domain.md): design accepted ownership of live Window membership.
 
+- [Agent](agent.md): an external participant's session, lifecycle, Node and permissions.
+
 ## Template
 
 ```markdown

@@ -9,7 +9,15 @@ char *panelSlashCommands(void) {
 		"windows\tFind windows\twindow\tGlobal\twindows <window>\t\n"
 		"windows close\tAsk a window to close\twindow?\tNode\twindows close [window]\t\n"
 		"systems wifi scan\tScan networks\t\tHome\tsystems wifi scan\t\n"
+		"agents approve\tApprove a request\tagent\tGlobal\tagents approve <agent>\t\n"
+		"agents answer\tAnswer a question\tagent,text\tGlobal\tagents answer <agent> <text>\t\n"
 		"help\tHelp\tcommand?\tGlobal\thelp [command]\t\n");
+}
+
+char *panelSlashAgentRows(char *command) {
+	if(g_str_equal(command,"agents approve"))
+		return g_strdup("codex-1\tCodex · Dev · Needs approval · Run nodes connect Lab\n");
+	return g_strdup("codex-1\tCodex · Dev · Working\nclaude-code-1\tClaude Code · Home · Needs input · Which database?\n");
 }
 
 const char *map_hud_shortcut(int slot) {
@@ -36,7 +44,7 @@ static void query(const char *text) {
 
 static void discovery(void) {
 	query("");
-	g_assert_cmpuint(results->len,==,4);
+	g_assert_cmpuint(results->len,==,5);
 	g_assert_cmpstr(row(0)->name,==,"nodes");
 	g_assert_cmpstr(row(2)->name,==,"systems");
 	g_assert_null(row(2)->command);
@@ -67,6 +75,26 @@ static void node_completion(void) {
 	g_assert_true(row(0)->ready);
 	g_assert_cmpstr(row(0)->args[0],==,"Dev");
 	g_assert_cmpstr(row(0)->args[1],==,"Backend");
+}
+
+// Agent rows come from the Shell service: the row names what the agent is
+// doing, and its ID is the argument and the chip.
+static void agent_completion(void) {
+	query("agents approve ");
+	g_assert_cmpuint(results->len,==,1);
+	g_assert_cmpstr(row(0)->name,==,"Codex · Dev · Needs approval · Run nodes connect Lab");
+	g_assert_cmpstr(row(0)->args[0],==,"codex-1");
+	g_assert_cmpstr(row(0)->detail,==,"codex-1");
+	g_assert_true(row(0)->ready);
+	query("agents answer database");
+	g_assert_cmpuint(results->len,==,1);
+	g_assert_cmpstr(row(0)->args[0],==,"claude-code-1");
+	g_assert_false(row(0)->ready);
+	query("agents answer claude-code-1 Use SQLite");
+	g_assert_cmpuint(results->len,==,1);
+	g_assert_cmpstr(row(0)->args[0],==,"claude-code-1");
+	g_assert_cmpstr(row(0)->args[1],==,"Use SQLite");
+	g_assert_true(row(0)->ready);
 }
 
 static void window_completion(void) {
@@ -103,6 +131,7 @@ int main(int argc,char **argv) {
 	g_test_add_func("/slash/discovery",discovery);
 	g_test_add_func("/slash/nodes",node_completion);
 	g_test_add_func("/slash/windows",window_completion);
+	g_test_add_func("/slash/agents",agent_completion);
 	int result=g_test_run();
 	g_ptr_array_unref(results);
 	g_ptr_array_unref(commands);

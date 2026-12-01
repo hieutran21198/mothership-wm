@@ -5,6 +5,7 @@
 enum home_action { HOME_CENTER, HOME_RELOAD, HOME_AUDIO, HOME_LOCK, HOME_NOTIFICATIONS, HOME_ACTIONS };
 enum { HOME_HEIGHT=SHELL_DOCK_HEIGHT, HOME_BOTTOM=SHELL_DOCK_BOTTOM };
 enum { NODE_TELEMETRY_SCREEN_HEIGHT=51, NODE_TELEMETRY_FULL_WIDTH=380,
+	NODE_TELEMETRY_PREFERRED_WIDTH=478,
 	NODE_TELEMETRY_GAP=16, NODE_TELEMETRY_MIN_WIDTH=156, NODE_PREVIEW_MIN_WIDTH=208 };
 // Readouts sit inside the shared Node display: 7 px side inset, and the
 // same vertical offset as the Node telemetry layer (dock top + 4, centered 47 px).
@@ -63,6 +64,9 @@ GtkWidget *home_dock_status_opener(void);
 void home_dock_status_open(gboolean open);
 // The privacy watch's state, posted on the GTK thread (privacy.go statusPost).
 void home_dock_status_post(const char *);
+// Fcitx's current input method as a keycap between NET and the time
+// (input_method.go). An empty label hides it.
+void home_dock_input_method_post(const char *label,const char *accessible,int switchable);
 void home_slash_face(GtkDrawingArea *,cairo_t *,int,int,gpointer);
 void home_dock_sample(int,const int *,int,double,double,double,double,gboolean,int,int,const char *,const char *);
 void home_apps_glyph(cairo_t *);

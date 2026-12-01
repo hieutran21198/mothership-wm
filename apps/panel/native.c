@@ -18,6 +18,7 @@
 #include "home-panel.h"
 #include "map-guide.h"
 #include "slash-ui.h"
+#include "coordinator-preview.h"
 #include "analog-glass.h"
 #include "analog-button.h"
 #include "mission-log.h"
@@ -156,12 +157,16 @@ static void open_slash(gboolean in_node);
 static void open_node_notice(GtkButton *,gpointer);
 static void open_system_tray(GtkButton *,gpointer);
 static void close_slash(void);
+static void close_coordinator(void);
+static gboolean open_coordinator(const char *prefill);
+static void open_coordinator_button(void);
 static void close_dock_settings(void);
 static void open_dock_settings(void);
 static void dock_cancel(GtkButton *,gpointer);
 static void home_action(enum home_action);
 static gboolean editing_input(void);
 static gboolean home_fleet_input(void);
+static gboolean home_fleet_pointer(void);
 static void open_map_settings(GtkButton *,gpointer);
 static void cancel_map_settings(GtkButton *,gpointer);
 
@@ -289,6 +294,10 @@ static void return_keys(void) {
 
 static void schedule_region(void);
 
+static gboolean home_split_comms(void) {
+	return home_visible && map_pointer_comms_supported() && output_width>=800;
+}
+
 static gboolean set_input_region(gpointer data) {
 	region_pending = FALSE;
 	GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
@@ -296,7 +305,7 @@ static gboolean set_input_region(gpointer data) {
 		return G_SOURCE_REMOVE;
 	}
 	cairo_region_t *region=cairo_region_create();
-	if(turn_back_target || screenshot_visible() || slash_open || notice_log_visible() || mission_log_visible() || systems_board_visible() || readout_board_shown() || node_volume_keys || media_keys || tray_keys || (window_picker && gtk_widget_get_visible(window_picker)) || card_menu_visible() ||
+	if(turn_back_target || screenshot_visible() || slash_open || (coordinator_preview_visible() && !home_split_comms()) || notice_log_visible() || mission_log_visible() || systems_board_visible() || readout_board_shown() || node_volume_keys || media_keys || tray_keys || (window_picker && gtk_widget_get_visible(window_picker)) || card_menu_visible() ||
 		(node_settings && gtk_widget_get_visible(node_settings))) {
 		// Receive the surrounding press/release pair while a popup is
 		// open so its dismiss click never reaches the underlying app.
@@ -304,6 +313,8 @@ static gboolean set_input_region(gpointer data) {
 		cairo_region_union_rectangle(region,&outside);
 	}
 	GtkWidget *part[]={dock,node_dock,node_settings,entry_button,form,notice_log_visible()?notice_log_widget():NULL,
+		coordinator_preview_visible()?coordinator_preview_widget():NULL,
+		coordinator_preview_detail_widget(),coordinator_preview_opener_widget(),
 		mission_log_visible()?mission_log_widget():NULL,systems_board_visible()?systems_board_widget():NULL,
 		readout_board_shown()?readout_board_widget():NULL,
 		notice_toast_target(),notice_close_target(),node_volume_widget(),
@@ -354,6 +365,7 @@ static gboolean readout_opener_hit(double x,double y) {
 	return popup_click_inside(home_dock_status_opener(),x,y);
 }
 static GtkWidget *active_dock_popup(void) {
+	if(coordinator_preview_visible() && !home_split_comms()) return coordinator_preview_widget();
 	return card_menu_visible()?card_menu_widget():media_player_visible()?media_player_widget():
 		systems_board_visible()?systems_board_widget():readout_board_shown()?readout_board_widget():
 		notice_log_visible()?notice_log_widget():
@@ -365,6 +377,8 @@ static GtkWidget *active_dock_popup(void) {
 static GtkWidget *toast_anchor_dialog(void) {
 	if(turn_back_target) return turn_back_card;
 	if(expanded) return form;
+	GtkWidget *detail=coordinator_preview_detail_widget();
+	if(home_split_comms() && detail && gtk_widget_get_visible(detail)) return detail;
 	return active_dock_popup();
 }
 static void dismiss_popup_press(GtkGestureClick *click,int count,double x,double y,gpointer data) {
@@ -379,7 +393,7 @@ static void dismiss_popup_press(GtkGestureClick *click,int count,double x,double
 		return;
 	}
 	GtkWidget *popup=active_dock_popup();
-	if(!popup || popup_click_inside(popup,x,y) || readout_opener_hit(x,y) ||
+	if(!popup || popup_click_inside(popup,x,y) || (popup!=coordinator_preview_widget() && readout_opener_hit(x,y)) ||
 		(popup==node_settings && popup_click_inside(node_actions[2],x,y)) ||
 		(popup==node_volume_widget() && popup_click_inside(node_speaker,x,y)) ||
 		(popup==media_player_widget() && popup_click_inside(media_player_strip(),x,y)) ||
@@ -396,6 +410,7 @@ static void dismiss_popup_release(GtkGestureClick *click,int count,double x,doub
 	GdkEventSequence *sequence=gtk_gesture_single_get_current_sequence(GTK_GESTURE_SINGLE(click));
 	if(gtk_gesture_get_sequence_state(gesture,sequence)!=GTK_EVENT_SEQUENCE_CLAIMED) return;
 	if(card_menu_close()) return;
+	if(coordinator_preview_visible() && !home_split_comms()) {close_coordinator();return;}
 	if(slash_open) close_slash();
 	else if(window_picker && gtk_widget_get_visible(window_picker)) dismiss_window_picker(0);
 	else if(media_player_close() || systems_board_close() || readout_board_close()) return;
@@ -727,15 +742,17 @@ static void loadout_action(GtkButton *button,gpointer data) {
 }
 
 void panel_map_click(double x,double y) {
-	if (!home_fleet_input() || map_hud_arcade_active()) return;
+	if (!home_fleet_pointer() || map_hud_arcade_active()) return;
 	// Wayland fleet contacts bypass GTK's normal click-to-focus handling.
 	if(gtk_window_get_focus(window)==system_tray_map_button()) gtk_window_set_focus(window,NULL);
 	map_hud_click(x,y,connect_map_selection);
+	if(home_split_comms() && coordinator_preview_visible())
+		panelCoordinatorMapSelected((char *)map_hud_selected());
 }
 
 // The WM sends the contact sequence only on uncovered Home background.
 void panel_map_contact(uint32_t phase,double x,double y) {
-	if (phase==MOTHERSHIP_MAP_POINTER_V1_CONTACT_PHASE_CANCEL || !home_fleet_input() ||
+	if (phase==MOTHERSHIP_MAP_POINTER_V1_CONTACT_PHASE_CANCEL || !home_fleet_pointer() ||
 			map_hud_arcade_active()) {
 		cancel_fleet_press();
 		map_hud_window_cancel();
@@ -761,7 +778,11 @@ void panel_map_contact(uint32_t phase,double x,double y) {
 }
 
 void panel_home_hover(int valid,double x,double y) {
-	map_hud_window_hover(valid && home_fleet_input(),x,y);
+	map_hud_window_hover(valid && home_fleet_pointer(),x,y);
+}
+
+void panel_coordinator_select(const char *name) {
+	map_hud_select_contact(name);
 }
 
 static void lose_window_focus(GObject *window, GParamSpec *prop, gpointer data) {
@@ -774,6 +795,7 @@ static void lose_window_focus(GObject *window, GParamSpec *prop, gpointer data) 
 		cancel_fleet_press();
 		map_hud_window_cancel();
 		if (slash_open) close_slash();
+		close_coordinator();
 		if(picker_mouse) dismiss_window_picker(0);
 		card_menu_close();
 		if(media_keys)media_player_close();
@@ -800,11 +822,15 @@ static gboolean editing_input(void) {
 	return FALSE;
 }
 
-static gboolean home_fleet_input(void) {
+static gboolean home_fleet_pointer(void) {
 	return home_visible && enabled && gtk_window_is_active(window) && !expanded && !turn_back_target &&
-		!slash_open && !relay_target && !editing_input() &&
+		!slash_open && (coordinator_preview_visible()?home_split_comms():!editing_input()) && !relay_target &&
 		!notice_log_visible() && !mission_log_visible() && !systems_board_visible() && !readout_board_shown() &&
 		!screenshot_visible() && !picker_serial && !node_switcher_visible() && !node_volume_keys && !media_keys && !tray_keys;
+}
+
+static gboolean home_fleet_input(void) {
+	return home_fleet_pointer() && !coordinator_preview_visible();
 }
 
 static gboolean start_arcade(void) {
@@ -844,6 +870,23 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
 	if(screenshot_visible()) return FALSE;
 	const GdkModifierType commands=GDK_SHIFT_MASK|GDK_CONTROL_MASK|GDK_ALT_MASK|GDK_SUPER_MASK|GDK_META_MASK|GDK_HYPER_MASK;
 	guint lower=gdk_keyval_to_lower(key);
+	if(coordinator_preview_visible()) {
+		if(key==GDK_KEY_Escape) {
+			if(coordinator_preview_composing()) return FALSE;
+			if(coordinator_preview_close_choice()) return TRUE;
+			close_coordinator();
+			return TRUE;
+		}
+		if(key==GDK_KEY_c && !(mods & commands) && home_visible && !editing_input()) {
+			close_coordinator();
+			return TRUE;
+		}
+		if(key==GDK_KEY_slash && !(mods & commands) && home_visible && !editing_input()) {
+			open_slash(FALSE);
+			return TRUE;
+		}
+		return FALSE;
+	}
 	if(notice_log_visible() && (lower==GDK_KEY_w || lower==GDK_KEY_a)) return FALSE;
 	// The Mission Log owns its day keys and Escape; L and Q close it too.
 	if(mission_log_visible() && (lower==GDK_KEY_a || lower==GDK_KEY_d || key==GDK_KEY_Left ||
@@ -873,6 +916,8 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
 		arcade_entry_held=TRUE;
 		return TRUE;
 	}
+	if(key==GDK_KEY_c && !(mods & commands) && home_fleet_input() && coordinator_preview_widget())
+		return open_coordinator("");
 	if (relay_target && home_visible) {
 		if(key==GDK_KEY_Escape && !(mods & commands) && !relay_revealing)
 			cancel_connect_relay();
@@ -1105,6 +1150,7 @@ static gboolean apply_update(gpointer data) {
 	gboolean node_changed=default_node!=(u->default_node!=0) ||
 		g_strcmp0(current_node?current_node:"",u->node)!=0;
 	gboolean entered_node=node_changed && (*u->node || u->default_node);
+	if(node_changed || was_home!=home_visible) close_coordinator();
 	if(slash_open && slash_in_node && node_changed) close_slash();
 	default_node=u->default_node;
 	g_free(current_node);
@@ -1640,6 +1686,14 @@ static void update_dock(void) {
 	}
 	notice_layout(output_width,output_height,home_dock_notice_center(),HOME_HEIGHT+HOME_BOTTOM+16);
 	mission_log_layout(output_width,output_height,output_width/2,HOME_HEIGHT+HOME_BOTTOM+16);
+	gboolean split=home_split_comms();
+	int comms_top=frame.y+18;
+	if(active_corner==MAP_TRAY_TOP_LEFT) comms_top+=MAP_TRAY_DEPTH;
+	coordinator_preview_layout(output_width,output_height,frame.x+18,comms_top,
+		frame.x+frame.width-18,frame.y+frame.height-15,split);
+	coordinator_preview_opener(home_visible && visible && !expanded && !slash_open && !relay_target &&
+		!coordinator_preview_visible() && !map_hud_arcade_active());
+	map_pointer_comms_map(split && coordinator_preview_visible());
 	systems_board_layout(output_width,output_height,home_dock_systems_center(),
 		HOME_HEIGHT+HOME_BOTTOM+16);
 	// Systems is Mothership scope: it never stays open inside a Node.
@@ -1693,12 +1747,15 @@ static void update_dock(void) {
 		gboolean show=saved_home_guide && visible && width>0 &&
 			output_height>=HOME_HEIGHT+HOME_BOTTOM+16+height+24+lift &&
 			!expanded && !slash_open &&
-			!mission_log_visible() && home_visible;
+			!mission_log_visible() && !coordinator_preview_visible() && home_visible;
 		// Reserve the guide's footprint even while a popup temporarily hides it.
 		int guide_space=saved_home_guide && width>0 ? height+2*MAP_PANEL_GAP : 0;
 		int start=MAX(home_dock_left(),map_hud_outer_margin()+MAP_PANEL_GAP);
 		int left=gtk_widget_get_direction(home_guide)==GTK_TEXT_DIR_RTL ? output_width-start-width : start;
-		map_hud_viewport(output_width,output_height,guide_space,left,guide_space?width:0);
+		int comms=coordinator_preview_reserved();
+		map_hud_viewport(output_width,output_height,comms?0:guide_space,left,
+			comms?0:guide_space?width:0,comms);
+		if(comms) coordinator_preview_position_detail(map_hud_selected());
 		gtk_widget_set_visible(home_guide,show && !map_hud_arcade_active());
 		gtk_widget_set_margin_bottom(home_guide,HOME_HEIGHT+HOME_BOTTOM+16+MAP_PANEL_GAP+lift);
 		if(show) {
@@ -1785,6 +1842,7 @@ static gboolean home_actions_available(void) {
 static void open_slash(gboolean in_node) {
 	if(expanded || slash_open) return;
 	if(in_node && gtk_widget_get_visible(node_settings)) return;
+	close_coordinator();
 	media_player_close();
 	dismiss_window_picker(0);
 	notice_log_close();
@@ -1884,6 +1942,35 @@ static void close_slash(void) {
 	slash_ui_hide();
 	return_keys();
 	update_dock();
+}
+static void close_coordinator(void) {
+	if(!coordinator_preview_hide()) return;
+	return_keys();
+	update_dock();
+}
+static gboolean open_coordinator(const char *prefill) {
+	if(!coordinator_preview_widget() || expanded || !enabled || turn_back_target || relay_target ||
+			screenshot_visible() || map_hud_arcade_active() || (!home_visible && !node_dock_shown()))
+		return FALSE;
+	close_slash();
+	slash_ui_finish_close();
+	media_player_close();
+	notice_log_close();
+	mission_log_dismiss();
+	systems_board_close();
+	readout_board_close();
+	system_tray_close();
+	node_volume_close();
+	dismiss_window_picker(0);
+	gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
+	// Settle the split geometry before the conversation starts and an
+	// existing selection positions its detail.
+	coordinator_preview_show(prefill);
+	update_dock();
+	return TRUE;
+}
+static void open_coordinator_button(void) {
+	open_coordinator("");
 }
 static void display_close(void) {
 	if(dock_settings_open && gtk_widget_get_visible(display_settings_body))dock_cancel(NULL,NULL);
@@ -2433,6 +2520,7 @@ static void close_notice_navigation_popups(void) {
 	close_turn_back();
 	if(expanded) set_expanded(FALSE);
 	close_slash();
+	close_coordinator();
 	node_settings_close();
 	system_tray_close();
 	node_volume_close();
@@ -2485,7 +2573,7 @@ static void node_panel_update(void) {
 	const int inner=g.tray-2*inset-g.media-status;
 	const int telemetry_room=inner-gap-NODE_PREVIEW_MIN_WIDTH;
 	gboolean telemetry_visible=saved_node_telemetry && telemetry_room>=NODE_TELEMETRY_MIN_WIDTH;
-	int readout=telemetry_visible?MIN(NODE_TELEMETRY_FULL_WIDTH,telemetry_room):0;
+	int readout=telemetry_visible?MIN(NODE_TELEMETRY_PREFERRED_WIDTH,telemetry_room):0;
 	int start=g.left_wing+inset+status+(telemetry_visible?readout+gap:0);
 	int tray_space=MAX(1,inner-(telemetry_visible?readout+gap:0));
 	// Home and Node share one dock. The preview lane and readout layer wait
@@ -2846,6 +2934,11 @@ const char *panel_native_command(const char *name,const char *arg) {
 			map_hud_arcade_active() || screenshot_visible())
 		return "The shell is busy. Try again after the current action.";
 
+	if(strcmp(name,"coordinate")==0) {
+		if(!home_visible && arg && *arg) return "Return to Home to talk to Mothership.";
+		return open_coordinator(arg)?NULL:"The coordinator preview is unavailable.";
+	}
+	close_coordinator();
 	if(g_str_has_prefix(name,"media ")) {
 		return media_player_transport(name+sizeof("media ")-1)?NULL:"No player in this view supports that action.";
 	}
@@ -3265,6 +3358,7 @@ static void init_home_controls(GtkOverlay *overlay) {
 	gtk_overlay_add_overlay(overlay,slash_box);
 	notice_init(overlay,notice_region_changed);
 	mission_log_init(overlay,schedule_region);
+	coordinator_preview_init(overlay,close_coordinator,open_coordinator_button,schedule_region);
 	node_volume_init(overlay,volume_region_changed);
 	systems_board_init(overlay,systems_region_changed);
 	systems_board_set_opener(open_systems);
@@ -3565,6 +3659,30 @@ int panel_init(void) {
 		".slash-empty { padding: 10px; color: #a2bfce; }"
 		".home-slash entry { color: #e1edf8; caret-color: #aaf1f4; background: transparent; border: 0; border-radius: 0; box-shadow: none; outline: none; margin: 0; padding: 0 4px; min-height: 25px; }"
 		".home-slash entry:focus-within { outline: none; box-shadow: none; }"
+		".coordinator-composer entry { border-bottom: 1px solid #3b5968; padding: 1px 6px; }"
+		".coordinator-composer entry:focus-within { border-bottom-color: #9fdae1; }"
+		".coordinator-composer entry placeholder { color: #a2bfce; }"
+		".coordinator-settings entry { color: #e1edf8; caret-color: #aaf1f4; background: #0a1621; "
+		"border: 0; border-bottom: 1px solid #45626f; border-radius: 0; box-shadow: none; padding: 0 7px; min-height: 28px; }"
+		".coordinator-settings entry:focus-within { outline: none; box-shadow: none; border-bottom-color: #9fdae1; }"
+		".coordinator-settings entry placeholder { color: #8eafb9; }"
+		".coordinator-choice { color: #e1edf8; background: #0a1621; border: 0; "
+		"border-bottom: 1px solid #45626f; border-radius: 0; box-shadow: none; padding: 0 7px; min-height: 28px; }"
+		".coordinator-choice:hover, .coordinator-choice:focus-visible { border-bottom-color: #9fdae1; }"
+		".coordinator-choice-list { color: #e1edf8; background: #111f2b; }"
+		".coordinator-choice-list row { padding: 2px 7px; min-height: 22px; }"
+		".coordinator-choice-list row:hover, .coordinator-choice-list row:selected { background: #244551; }"
+		".coordinator-content { padding: 15px 17px 14px; }"
+		".coordinator-rule { border-bottom: 1px solid alpha(#86b0bf,.33); padding-bottom: 8px; }"
+		".coordinator-meta { color: #8eafb9; font-weight: 600; letter-spacing: .13em; font-size: .8em; }"
+		".coordinator-content label.coordinator-title { font-size: 1.55em; }"
+		".coordinator-content label.shell-system-title, .coordinator-content label.notification-title { color: #e4f9ff; }"
+		".coordinator-content label.notification-body { color: #d2e6ed; }"
+		".coordinator-meta.coordinator-attention { color: #ffd089; }"
+		".coordinator-sender { color: #9dd8e5; font-size: .82em; font-weight: 600; }"
+		".coordinator-operator { color: #c6f1f9; font-size: .82em; font-weight: 600; }"
+		".coordinator-message { color: #d2e6ed; padding-bottom: 6px; }"
+		".coordinator-delegation { min-height: 25px; }"
 		".window-picker-trigger { font-size: 13px; font-weight: 700; }"
 		".window-picker-tile { background: rgba(12, 27, 37, .40); border: 1px solid rgba(115, 173, 193, .38);"
 		"min-width: 0; min-height: 0; padding: 0; border-radius: 0; box-shadow: none; }"

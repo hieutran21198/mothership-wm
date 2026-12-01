@@ -70,6 +70,8 @@ in an empty entry removes the last completed term.
 | `windows close` | Ask the focused app in the current Node to close. Add a window search or ID to choose a different member of that Node. |
 | `node layout stage` | Switch the current Node to Stage. Use `node layout restore-flow` to restore its previous Flow layout. |
 | `screenshot window` | Open snipping in Window mode. Click the target and use the existing copy or save controls. |
+| `agents approve codex-1` | Approve the request a connected [agent](../../docs/software-knowledges/flows/work-with-agents.md) is waiting on. `agents deny` refuses it and `agents answer codex-1 <text>` answers a question. Tab completes the agent. |
+| `agents tell codex-1 <text>` | Send a goal or guidance. `agents interrupt` asks it to stop, and `agents codex-1` goes to its window. |
 
 The app catalog uses the active Node at launch. A window launched from
 Home appears as an unassigned marker. Brave opens a new window in the

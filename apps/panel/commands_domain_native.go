@@ -29,6 +29,9 @@ func runDomainCommand(name string, args []string, ctx commandContext, done func(
 	if done == nil {
 		done = func(error) {}
 	}
+	if runAgentCommand(name, args, ctx, done) {
+		return true
+	}
 	switch name {
 	case "home":
 		active.submitCommand(domainipc.HomeMethod, domainipc.Empty{}, 0, done)
@@ -39,11 +42,11 @@ func runDomainCommand(name string, args []string, ctx commandContext, done func(
 	case "nodes number":
 		openNumberedNode(args[0], ctx, done)
 	case "nodes rename":
-		renamePanelNode(args[0], args[1], ctx.session, done)
+		renamePanelNode(args[0], args[1], ctx.Session, done)
 	case "nodes delete", "nodes force-delete":
 		deletePanelNode(args[0], name == "nodes force-delete", done)
 	case "nodes launch", "node launch":
-		node := ctx.node
+		node := ctx.Node
 		if name == "nodes launch" {
 			node = args[0]
 		}
@@ -70,9 +73,9 @@ func runDomainCommand(name string, args []string, ctx commandContext, done func(
 		if restore {
 			mode = domainipc.Flow
 		}
-		layoutPanelNode(ctx.node, mode, restore, done)
+		layoutPanelNode(ctx.Node, mode, restore, done)
 	case "node next":
-		active.submitCommand(domainipc.NextMethod, domainipc.DomainBody{Domain: ctx.node}, 0, done)
+		active.submitCommand(domainipc.NextMethod, domainipc.DomainBody{Domain: ctx.Node}, 0, done)
 	case "node silent":
 		done(runSilentCommand(args, ctx))
 	case "notifications mark-read":
@@ -91,7 +94,7 @@ func runDomainCommand(name string, args []string, ctx commandContext, done func(
 		if name == "files" {
 			key, executable = "com.system76.CosmicFiles.desktop", "cosmic-files"
 		}
-		done(launchPanelApp(nil, key, executable, false, ctx.node, ctx.session))
+		done(launchPanelApp(nil, key, executable, false, ctx.Node, ctx.Session))
 	default:
 		return false
 	}
@@ -104,7 +107,7 @@ func createPanelNode(node string, done func(error)) {
 
 func openNumberedNode(raw string, ctx commandContext, done func(error)) {
 	slot, _ := strconv.Atoi(raw)
-	if slot == 1 && ctx.defaultNode {
+	if slot == 1 && ctx.DefaultNode {
 		active.connect("", 0, done)
 		return
 	}
@@ -136,7 +139,7 @@ func deletePanelNode(node string, force bool, done func(error)) {
 }
 
 func runLoadoutCommand(name string, args []string, ctx commandContext, done func(error)) {
-	node := ctx.node
+	node := ctx.Node
 	if name == "nodes launch-on-entry" && len(args) > 1 {
 		node = args[1]
 	} else if name != "nodes launch-on-entry" && len(args) > 0 {
@@ -163,7 +166,7 @@ func runLoadoutCommand(name string, args []string, ctx commandContext, done func
 
 func commandWindowRef(ctx commandContext, raw string) domainipc.WindowRef {
 	id, _ := strconv.ParseUint(raw, 10, 64)
-	return domainipc.WindowRef{Session: ctx.session, WindowID: id}
+	return domainipc.WindowRef{Session: ctx.Session, WindowID: id}
 }
 
 func focusPanelWindow(ref domainipc.WindowRef, done func(error)) {
@@ -190,8 +193,8 @@ func layoutPanelNode(node, mode string, restoreFlow bool, done func(error)) {
 }
 
 func runSilentCommand(args []string, ctx commandContext) error {
-	node := ctx.node
-	if node == "" && ctx.inNode {
+	node := ctx.Node
+	if node == "" && ctx.InNode {
 		node = noticeDefault
 	}
 	if node == "" {
@@ -216,10 +219,10 @@ func runSilentCommand(args []string, ctx commandContext) error {
 }
 
 func commandNotificationScope(ctx commandContext) string {
-	if ctx.inNode && ctx.node == "" {
+	if ctx.InNode && ctx.Node == "" {
 		return noticeDefault
 	}
-	return ctx.node
+	return ctx.Node
 }
 
 func launchCatalogApp(id string, ctx commandContext) error {
@@ -235,7 +238,7 @@ func launchCatalogApp(id string, ctx commandContext) error {
 	if C.g_app_info_should_show((*C.GAppInfo)(unsafe.Pointer(info))) == 0 {
 		return errors.New("That app is unavailable in the installed app catalog.")
 	}
-	return launchPanelApp(info, id, C.GoString(executable), dbus != 0, ctx.node, ctx.session)
+	return launchPanelApp(info, id, C.GoString(executable), dbus != 0, ctx.Node, ctx.Session)
 }
 
 func launchPanelApp(info *C.GDesktopAppInfo, id, executable string, dbus bool, node, session string) error {

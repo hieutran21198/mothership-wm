@@ -20,23 +20,26 @@ import (
 	"strings"
 	"time"
 	"unsafe"
+
+	"mothership-wm/internal/domainipc"
 )
 
 func panelCommandContext() commandContext {
 	ctx := commandContext{
-		defaultNode:   C.panel_default_node_enabled() != 0,
-		screenshot:    C.panel_screenshot_enabled() != 0,
-		windowActions: C.panel_window_actions_available() != 0,
-		nativeSession: os.Getenv("MOTHERSHIP_NATIVE_SESSION") == "1",
+		DefaultNode:        C.panel_default_node_enabled() != 0,
+		Screenshot:         C.panel_screenshot_enabled() != 0,
+		WindowActions:      C.panel_window_actions_available() != 0,
+		NativeSession:      os.Getenv("MOTHERSHIP_NATIVE_SESSION") == "1",
+		CoordinatorPreview: os.Getenv(domainipc.CoordinatorPreviewEnv) != "",
 	}
 	if active != nil {
 		active.mu.Lock()
 		defer active.mu.Unlock()
 		if active.state.Selection.State == "acknowledged" {
-			ctx.node = active.state.Selection.Domain
-			ctx.inNode = ctx.node != "" || active.state.Selection.View == "home_node"
+			ctx.Node = active.state.Selection.Domain
+			ctx.InNode = ctx.Node != "" || active.state.Selection.View == "home_node"
 		}
-		ctx.session = active.state.Session
+		ctx.Session = active.state.Session
 	}
 	return ctx
 }
@@ -45,13 +48,13 @@ func panelCommandContext() commandContext {
 // originate from the controller; callers marshal UI feedback as needed.
 func submitPanelCommand(name string, args []string, done func(error)) {
 	ctx := panelCommandContext()
-	ctx.confirmed = true // Native controls perform their own confirmation.
+	ctx.Confirmed = true // Native controls perform their own confirmation.
 	executeCommand(name, args, ctx, dispatchPanelCommand, done)
 }
 
 func dispatchPanelCommand(name string, args []string, ctx commandContext, done func(error)) {
 	spec, _ := lookupCommand(name)
-	switch spec.route {
+	switch spec.Route {
 	case domainCommand:
 		if active != nil && runDomainCommand(name, args, ctx, done) {
 			return
@@ -61,8 +64,8 @@ func dispatchPanelCommand(name string, args []string, ctx commandContext, done f
 		if len(args) > 0 {
 			arg = args[0]
 		}
-		if spec.operation != "" {
-			operation, arg = strings.SplitN(name, " ", 2)[0], spec.operation
+		if spec.Operation != "" {
+			operation, arg = strings.SplitN(name, " ", 2)[0], spec.Operation
 		}
 		cname, carg := C.CString(operation), C.CString(arg)
 		message := C.GoString(C.panel_native_command(cname, carg))
@@ -106,11 +109,11 @@ func panelSlashCommands() *C.char {
 	ctx := panelCommandContext()
 	slashCommandContext = ctx
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\t%t\n", ctx.node, ctx.defaultNode)
+	fmt.Fprintf(&b, "%s\t%t\n", ctx.Node, ctx.DefaultNode)
 	for _, spec := range commandRegistry {
-		if spec.available(ctx) {
-			fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\n", spec.name, spec.description,
-				spec.arguments, spec.scope, spec.usage(), spec.confirmation)
+		if spec.Available(ctx) {
+			fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\n", spec.Name, spec.Description,
+				spec.Arguments, spec.Scope, spec.Usage(), spec.Confirmation)
 		}
 	}
 	return C.CString(b.String())
@@ -131,15 +134,15 @@ func panelSlashRun(name, first, second *C.char, request C.uint64_t, confirmed C.
 		C.free(unsafe.Pointer(value))
 	}
 	ctx := panelCommandContext()
-	if ctx.session != slashCommandContext.session {
+	if ctx.Session != slashCommandContext.Session {
 		message("The session changed. Reopen Slash and try again.")
 		return
 	}
-	if ctx.node != slashCommandContext.node || ctx.inNode != slashCommandContext.inNode {
+	if ctx.Node != slashCommandContext.Node || ctx.InNode != slashCommandContext.InNode {
 		message("The current view changed. Reopen Slash and try again.")
 		return
 	}
-	ctx.confirmed = confirmed != 0
+	ctx.Confirmed = confirmed != 0
 	executeCommand(command, args, ctx, dispatchPanelCommand, func(err error) {
 		switch {
 		case err != nil:
@@ -158,7 +161,7 @@ var windowActions = map[uint32]func(error){}
 
 func runWindowCommand(spec commandSpec, args []string, done func(error)) {
 	var id uint64
-	op := spec.operation
+	op := spec.Operation
 	if op == "" {
 		op = args[0] // Reorder uses a validated direction instead of an ID.
 	} else if len(args) != 0 {

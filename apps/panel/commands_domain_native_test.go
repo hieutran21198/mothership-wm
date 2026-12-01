@@ -55,7 +55,7 @@ func TestDomainCommandsSendExistingDesktopRequests(t *testing.T) {
 			conn.Close()
 		}
 	}()
-	ctx := commandContext{inNode: true, node: "Dev", session: "test-session"}
+	ctx := commandContext{InNode: true, Node: "Dev", Session: "test-session"}
 	cases := []struct {
 		name, method, body, message string
 		args                        []string
@@ -87,7 +87,7 @@ func TestDomainCommandsSendExistingDesktopRequests(t *testing.T) {
 			default:
 				t.Fatal("command sent no request")
 			}
-			if got := notificationSnapshot().Selection.Domain; got != ctx.node {
+			if got := notificationSnapshot().Selection.Domain; got != ctx.Node {
 				t.Fatalf("command reply changed selection to %q without a subscription update", got)
 			}
 		})

@@ -7,7 +7,7 @@ Each criterion names the Flow scenario that demonstrates it.
 - [Open a nested Wayland compositor](boot-nested-wayland-compositor.md): complete
   for one client on COSMIC.
 - [Focus one of two nested windows](focus-nested-windows.md): complete for two nested windows on COSMIC.
-- [Type with Fcitx 5 in Wayland apps](use-fcitx-input-method.md) (draft).
+- [Type with Fcitx 5 in Wayland apps](use-fcitx-input-method.md).
 
 - [Switch the main view between Domains](focus-domain.md): design accepted for review.
 
@@ -57,6 +57,11 @@ Design approved 2026-11-30, not implemented. See the
 - [See and switch the input method from the Panel](switch-input-method.md).
 - [Open boards from the Home readouts](open-readout-boards.md).
 - [Replace the Panel in a running session](replace-panel-live.md).
+
+Implemented 2026-11-30 for owner review; new visuals only proposed in the
+[Agent presence preview](../system/agent-presence-preview.html):
+
+- [Work alongside external agents on one desktop](work-with-agents.md).
 
 Parked 2026-11-30: [Drop dragged data into any window](drop-into-any-window.md).
 

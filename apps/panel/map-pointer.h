@@ -3,6 +3,8 @@
 #include <gtk/gtk.h>
 void map_pointer_init(GtkWindow *window);
 void map_pointer_fleet_enabled(gboolean enabled,int margin);
+gboolean map_pointer_comms_supported(void);
+void map_pointer_comms_map(gboolean enabled);
 void map_pointer_aim_enabled(gboolean);
 void map_pointer_video_frost(gboolean,int margin);
 void map_pointer_video_frost_tray(int corner);

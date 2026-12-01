@@ -77,6 +77,7 @@ static gboolean window_unavailable;
 extern char *panelSlashCommands(void);
 extern void panelSlashRun(char *,char *,char *,uint64_t,int);
 extern char *panelSlashWindowRows(char *,int);
+extern char *panelSlashAgentRows(char *);
 gboolean panel_request_window_list(uint32_t serial);
 static void refresh(void);
 
@@ -325,6 +326,25 @@ static const char *form_rows(const struct slash_command *cmd,const char *query) 
 	if(g_str_equal(type,"node")) {
 		node_rows(cmd,first,value,ready);
 		return "No matching Nodes.";
+	}
+	if(g_str_equal(type,"agent")) {
+		// The Shell service lists the agents this command can name as
+		// "id\tdescription" lines from desktopd state.
+		g_autofree char *text=panelSlashAgentRows((char *)cmd->path);
+		g_auto(GStrv) lines=g_strsplit(text?text:"","\n",-1);
+		g_autofree char *fold=g_utf8_casefold(value,-1);
+		for(guint i=0;lines[i];i++) {
+			char *tab=strchr(lines[i],'\t');
+			if(!tab) continue;
+			*tab=0;
+			const char *id=lines[i],*note=tab+1;
+			if(!match(id,fold,FALSE) && !match(note,fold,FALSE)) continue;
+			if(g_str_equal(id,value)) chosen=(int)results->len;
+			struct suggestion *row=add_row(COMMAND_GENERIC,note,cmd->path,cmd,first?first:id,first?id:NULL,ready);
+			row->chip=g_strdup(id);
+			row->detail=g_strdup(id);
+		}
+		return "No agent matches this command.";
 	}
 	if(strchr(type,'|')) {
 		g_auto(GStrv) choices=g_strsplit(type,"|",-1);

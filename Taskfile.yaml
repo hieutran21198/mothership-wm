@@ -101,6 +101,15 @@ tasks:
     desc: Build the private local Domain daemon and command client
     cmds:
       - go build -tags tray -o "${MOTHERSHIP_BUILD_DIR:-bin}/mothership-desktopd" ./services/desktopd/cmd/desktopd
+      - |
+        set -eu
+        sdk_dir=services/desktopd/internal/agentprovider/claude
+        installed_sdk="${MOTHERSHIP_BUILD_DIR:-bin}/agentproviders/claude"
+        mkdir -p "$installed_sdk"
+        cp "$sdk_dir/runner.mjs" "$sdk_dir/package.json" "$sdk_dir/package-lock.json" "$installed_sdk/"
+        if [ -d "$sdk_dir/node_modules" ]; then
+          cp -a --reflink=auto "$sdk_dir/node_modules" "$installed_sdk/"
+        fi
 
   desktopd:test:
     desc: Test local Domain policy and protocol
@@ -196,6 +205,22 @@ tasks:
     cmds:
       - bash scripts/mothership-select select "$MOTHERSHIP_CANDIDATE"
 
+  mothership:review-coordinator:
+    desc: Open the experimental Home personal agent in a private nested profile
+    env:
+      MOTHERSHIP_CANDIDATE: '{{.CANDIDATE}}'
+      MOTHERSHIP_REVIEW_PROFILE: '{{.PROFILE | default "bin/command-center-review"}}'
+    cmds:
+      - devenv shell --offline --profile panel-native -- bash scripts/mothership-review-coordinator "$MOTHERSHIP_CANDIDATE" "$MOTHERSHIP_REVIEW_PROFILE"
+
+  mothership:review-coordinator-providers:
+    desc: Open Home Comms with local agent providers in a private nested profile
+    env:
+      MOTHERSHIP_CANDIDATE: '{{.CANDIDATE}}'
+      MOTHERSHIP_REVIEW_PROFILE: '{{.PROFILE | default "bin/command-center-providers"}}'
+    cmds:
+      - devenv shell --offline --profile panel-native -- bash scripts/mothership-review-coordinator "$MOTHERSHIP_CANDIDATE" "$MOTHERSHIP_REVIEW_PROFILE" providers
+
   mothership:rollback:
     desc: Select the previous candidate for the next Mothership Dev login
     cmds:
@@ -218,6 +243,13 @@ tasks:
       MOTHERSHIP_CANDIDATE: '{{.CANDIDATE}}'
     cmds:
       - devenv shell --offline --profile panel-native -- bash scripts/mothership-smoke-swap "$MOTHERSHIP_CANDIDATE"
+
+  mothership:smoke-agent:
+    desc: Verify the agent contract end to end in a headless candidate session with a scripted MCP client
+    env:
+      MOTHERSHIP_CANDIDATE: '{{.CANDIDATE}}'
+    cmds:
+      - devenv shell --offline --profile panel-native -- bash scripts/mothership-smoke-agent "$MOTHERSHIP_CANDIDATE"
 
   mothership:smoke-native:
     desc: Verify a candidate starts and exits with a headless output and no parent

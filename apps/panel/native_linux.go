@@ -12,6 +12,7 @@ package main
 #include "shortcut-settings.h"
 #include "system-tray.h"
 #include "media-bus.h"
+#include "fcitx-bus.h"
 */
 import "C"
 
@@ -115,6 +116,10 @@ func main() {
 	active = &controller{
 		ctx: ctx, path: path, show: showNative, showSwitch: showNativeNodeSwitch,
 		windowCatalogChanged: refreshComms, membershipChanged: nodeAttentionMembership,
+		agentsChanged: panelAgentsChanged,
+	}
+	if os.Getenv(domainipc.CoordinatorPreviewEnv) != "" {
+		active.coordinatorChanged = coordinatorChanged
 	}
 	checkSilentMarker()
 	apps = &appLauncher{
@@ -144,8 +149,11 @@ func main() {
 		if shared {
 			caddr := C.CString(address)
 			C.system_tray_connect(caddr)
+			// The session's Fcitx 5 runs on the shared bus only.
+			C.fcitx_bus_connect(caddr)
 			C.free(unsafe.Pointer(caddr))
 			defer C.system_tray_disconnect()
+			defer C.fcitx_bus_disconnect()
 		}
 	}
 	stopBrowserOpener := func() {}
@@ -158,6 +166,7 @@ func main() {
 		configWarning("browser opener: %v", err)
 	}
 	go active.run()
+	go serveShellCommands(ctx, active)
 	panelShortcutRequest(-1, 0, 0, 0, 0)
 	volumeDone := make(chan struct{})
 	go func() { defer close(volumeDone); runNodeVolume(ctx, active) }()

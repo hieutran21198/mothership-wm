@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# Reference integration run: a real Codex CLI session operates a headless
+# candidate session through `mothership mcp`. Codex starts inside a window
+# of Node Dev, so Mothership places it there. A stand-in for the person
+# answers its question and approves its view change with `mothership agent`.
+# It uses your Codex login and makes real model calls. It never uses the
+# caller's session sockets, and Codex runs read-only in an empty directory.
+set -eu
+[ "$#" -ge 1 ] && [ -n "$1" ] || { echo 'Usage: mothership-demo-codex CANDIDATE_DIR [OUTPUT_DIR]' >&2; exit 2; }
+candidate="$(realpath -e -- "$1")"
+[ -f "$candidate/.mothership-candidate" ] || { echo 'Use a completed candidate.' >&2; exit 1; }
+command -v codex >/dev/null || { echo 'The Codex CLI is not installed.' >&2; exit 1; }
+codex login status >/dev/null 2>&1 || { echo 'Codex is not logged in; run `codex login` first.' >&2; exit 1; }
+test_root="$(mktemp -d)"
+out="${2:-}"
+pid=
+window=
+cleanup() {
+  if [ -n "$out" ]; then
+    mkdir -p "$out"
+    cp -f "$test_root"/{codex.jsonl,codex.stderr,codex-last.txt,human.log,agents.txt} "$out"/ 2>/dev/null || true
+    cp -f "$test_root/state/mothership-wm/notifications.json" "$out"/ 2>/dev/null || true
+  fi
+  if [ -n "$window" ]; then kill -TERM "$window" 2>/dev/null || true; fi
+  if [ -n "$pid" ]; then
+    kill -TERM "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  rm -rf -- "$test_root"
+}
+trap cleanup EXIT
+fail() {
+  { tail -n 20 "$test_root/codex.stderr"; tail -n 20 "$test_root/stderr"; } >&2 2>/dev/null || true
+  echo "Codex reference run failed: $*" >&2
+  exit 1
+}
+mkdir -m 0700 "$test_root"/{home,run,config,state,data,bin,work}
+mkdir -p "$test_root/data/applications"
+private=(env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u MOTHERSHIP_SESSION -u DBUS_SESSION_BUS_ADDRESS
+  HOME="$test_root/home" XDG_RUNTIME_DIR="$test_root/run"
+  XDG_CONFIG_HOME="$test_root/config" XDG_STATE_HOME="$test_root/state" XDG_DATA_HOME="$test_root/data"
+  WLR_RENDERER=pixman GSK_RENDERER=cairo GTK_A11Y=none MOTHERSHIP_NATIVE_TEST_HEADLESS=1)
+
+cat >"$test_root/window.c" <<'C'
+#include <gtk/gtk.h>
+#include <unistd.h>
+int main(void) {
+	const char *run=g_getenv("MOTHERSHIP_SMOKE_RUNTIME");
+	if(run && fork()==0) { execl(run,run,(char *)NULL); _exit(127); }
+	g_unsetenv("MOTHERSHIP_SMOKE_RUNTIME");
+	g_set_prgname("org.mothership.SmokeWindow");
+	gtk_init();
+	GtkWidget *w=gtk_window_new();
+	gtk_window_set_default_size(GTK_WINDOW(w),480,320);
+	gtk_window_present(GTK_WINDOW(w));
+	for(;;) g_main_context_iteration(NULL,TRUE);
+}
+C
+cc -std=c11 -Wall -Wextra -Werror "$test_root/window.c" $(pkg-config --cflags --libs gtk4) -o "$test_root/bin/smoke-window" ||
+  { echo 'Could not build the test window; run in the panel-native devenv profile.' >&2; exit 1; }
+cat >"$test_root/data/applications/org.mothership.SmokeWindow.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Mothership Smoke Window
+Exec=$test_root/bin/smoke-window
+DESKTOP
+
+"${private[@]}" "$candidate/mothership" --native >"$test_root/stdout" 2>"$test_root/stderr" &
+pid=$!
+socket=
+for ((i=0; i<150; i++)); do
+  socket="$(sed -n 's/^MOTHERSHIP_WAYLAND=//p' "$test_root/stdout")"
+  if [[ "$socket" == "$test_root/run/"* ]] && [ -S "$socket" ]; then break; fi
+  if ! kill -0 "$pid" 2>/dev/null; then break; fi
+  sleep 0.1
+done
+[[ "$socket" == "$test_root/run/"* ]] && [ -S "$socket" ] || fail 'no shell readiness'
+session="$(dirname -- "$socket")"
+inside=("${private[@]}" XDG_RUNTIME_DIR="$session")
+desktopd() { "${inside[@]}" "$candidate/mothership-desktopd" "$@"; }
+human() { "${inside[@]}" "$candidate/mothership" agent "$@"; }
+
+prompt='You are running inside the Mothership desktop. Use only the mothership MCP tools; do not run shell commands or edit files. Carry out this workflow and report progress with mothership_status as you go:
+1. Read the desktop state and list the commands you may request.
+2. Create a Node named Lab and attach to it.
+3. Launch the app org.mothership.SmokeWindow.desktop into your Node and wait until its window is there.
+4. Ask the person (kind input) whether the result should be called alpha or beta, and wait for their answer.
+5. Request to switch the person'"'"'s view to Node Lab with the command nodes connect, and wait for their decision.
+6. Set your status to completed with an activity line that includes the answer and the ID of the window you launched.
+Finish with a short summary of what you did and what the person decided.'
+printf '%s\n' "$prompt" >"$test_root/prompt.txt"
+
+# Codex keeps your real HOME for its login. Only the bridge needs the
+# session: Codex passes XDG_RUNTIME_DIR to it through env_vars.
+cat >"$test_root/bin/runtime" <<RUNTIME
+#!/usr/bin/env bash
+cd "$test_root/work"
+HOME="$HOME" XDG_RUNTIME_DIR="$session" exec codex exec --ephemeral --ignore-user-config --skip-git-repo-check \\
+  --sandbox read-only --json -C "$test_root/work" -o "$test_root/codex-last.txt" \\
+  -c 'mcp_servers.mothership.command="$candidate/mothership"' \\
+  -c 'mcp_servers.mothership.args=["mcp"]' \\
+  -c 'mcp_servers.mothership.env_vars=["XDG_RUNTIME_DIR"]' \\
+  -c 'mcp_servers.mothership.default_tools_approval_mode="approve"' \\
+  - <"$test_root/prompt.txt" >"$test_root/codex.jsonl" 2>"$test_root/codex.stderr"
+RUNTIME
+chmod 0700 "$test_root/bin/runtime"
+
+desktopd create Dev >/dev/null || fail 'create Dev'
+"${inside[@]}" WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland MOTHERSHIP_SMOKE_RUNTIME="$test_root/bin/runtime" \
+  "$test_root/bin/smoke-window" </dev/null >/dev/null 2>"$test_root/window.stderr" &
+window=$!
+host=
+for ((i=0; i<100; i++)); do
+  host="$(desktopd list 2>/dev/null | sed -n 's/^window \([0-9]*\) mapped$/\1/p' | head -n 1)"
+  [ -n "$host" ] && break
+  sleep 0.1
+done
+[ -n "$host" ] || fail 'the host window never mapped'
+desktopd assign "$(desktopd list | sed -n 's/^session //p')" "$host" Dev >/dev/null || fail 'assign the host window to Dev'
+
+# The person: answer questions with "beta", approve a switch to Lab, deny
+# anything else. Stop when Codex exits.
+: >"$test_root/human.log"
+codex_running() { pgrep -f "codex exec --ephemeral.*$test_root/work" >/dev/null 2>&1; }
+seen=
+for ((i=0; i<1200; i++)); do
+  list="$(human list 2>/dev/null || true)"
+  request="$(printf '%s\n' "$list" | sed -n 's/^request \([0-9]*\)\t\([a-z0-9-]*\)\t\([a-z]*\)\t\(.*\)$/\1|\2|\3|\4/p' | head -n 1)"
+  if [ -n "$request" ] && [ "$request" != "$seen" ]; then
+    seen="$request"
+    IFS='|' read -r _ agent kind title <<<"$request"
+    case "$kind:$title" in
+      input:*) human answer "$agent" beta && echo "answered: $title -> beta" >>"$test_root/human.log" ;;
+      approval:'Run nodes connect Lab') human approve "$agent" && echo "approved: $title" >>"$test_root/human.log" ;;
+      approval:*) human deny "$agent" 'Not part of this run' && echo "denied: $title" >>"$test_root/human.log" ;;
+    esac
+  fi
+  if [ "$i" -gt 20 ] && ! codex_running; then break; fi
+  sleep 0.5
+done
+codex_running && fail 'Codex did not finish in ten minutes'
+human list >"$test_root/agents.txt" 2>&1 || true
+
+echo '--- person'; cat "$test_root/human.log"
+echo '--- agents after the run'; cat "$test_root/agents.txt"
+echo '--- desktop'; desktopd list
+echo '--- Codex summary'; cat "$test_root/codex-last.txt" 2>/dev/null || true
+echo
+grep -q 'answered: ' "$test_root/human.log" || fail 'Codex never asked its question'
+grep -q 'approved: Run nodes connect Lab' "$test_root/human.log" || fail 'Codex never requested the view change'
+desktopd list | grep -Eq '^window [0-9]+ mapped Lab$' || fail 'no launched window in Node Lab'
+grep -q '"Title": "Completed"' "$test_root/state/mothership-wm/notifications.json" || fail 'the Panel did not record the result'
+kill -TERM "$window" 2>/dev/null || true
+window=
+kill -TERM "$pid"
+wait "$pid" || fail 'session stop'
+pid=
+printf 'Codex reference run passed.\n'

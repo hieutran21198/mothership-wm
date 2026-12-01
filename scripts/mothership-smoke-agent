@@ -1,0 +1,207 @@
+#!/usr/bin/env bash
+# Headless agent smoke: start a candidate session with no parent and drive
+# the agent contract end to end with a scripted MCP client. A runtime
+# stand-in starts inside a real window, so desktopd places the agent from
+# the kernel's process tree. It checks discovery, a Node of its own, an app
+# launched through the Panel, approval and its guard, a question, guidance,
+# the result, and the Panel's notification record. It needs no model or
+# network and never uses the caller's session sockets.
+set -eu
+[ "$#" -eq 1 ] && [ -n "$1" ] || { echo 'Usage: mothership-smoke-agent CANDIDATE_DIR' >&2; exit 2; }
+candidate="$(realpath -e -- "$1")"
+[ -f "$candidate/.mothership-candidate" ] || { echo 'Use a completed candidate.' >&2; exit 1; }
+test_root="$(mktemp -d)"
+pid=
+window=
+cleanup() {
+  { exec 7>&-; exec 8<&-; } 2>/dev/null || true
+  if [ -n "$window" ]; then kill -TERM "$window" 2>/dev/null || true; fi
+  if [ -n "$pid" ]; then
+    kill -TERM "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  if [ -n "${MOTHERSHIP_SMOKE_KEEP:-}" ]; then
+    echo "Kept $test_root" >&2
+  else
+    rm -rf -- "$test_root"
+  fi
+}
+trap cleanup EXIT
+fail() {
+  { echo '--- session stdout'; cat "$test_root/stdout"; echo '--- session stderr'; tail -n 40 "$test_root/stderr"; } >&2 || true
+  echo "Headless agent smoke failed: $*" >&2
+  exit 1
+}
+mkdir -m 0700 "$test_root"/{home,run,config,state,data,bin}
+mkdir -p "$test_root/data/applications"
+private=(env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY -u MOTHERSHIP_SESSION -u DBUS_SESSION_BUS_ADDRESS
+  HOME="$test_root/home" XDG_RUNTIME_DIR="$test_root/run"
+  XDG_CONFIG_HOME="$test_root/config" XDG_STATE_HOME="$test_root/state" XDG_DATA_HOME="$test_root/data"
+  WLR_RENDERER=pixman GSK_RENDERER=cairo GTK_A11Y=none MOTHERSHIP_NATIVE_TEST_HEADLESS=1)
+
+# One plain window. With MOTHERSHIP_SMOKE_RUNTIME it first starts that
+# program as its child, the way a terminal hosts an agent runtime.
+cat >"$test_root/window.c" <<'C'
+#include <gtk/gtk.h>
+#include <unistd.h>
+int main(void) {
+	const char *run=g_getenv("MOTHERSHIP_SMOKE_RUNTIME");
+	if(run && fork()==0) { execl(run,run,(char *)NULL); _exit(127); }
+	g_unsetenv("MOTHERSHIP_SMOKE_RUNTIME");
+	g_set_prgname("org.mothership.SmokeWindow");
+	gtk_init();
+	GtkWidget *w=gtk_window_new();
+	gtk_window_set_title(GTK_WINDOW(w),"Mothership smoke window");
+	gtk_window_set_default_size(GTK_WINDOW(w),480,320);
+	gtk_window_present(GTK_WINDOW(w));
+	for(;;) g_main_context_iteration(NULL,TRUE);
+}
+C
+cc -std=c11 -Wall -Wextra -Werror "$test_root/window.c" $(pkg-config --cflags --libs gtk4) -o "$test_root/bin/smoke-window" ||
+  { echo 'Could not build the test window; run in the panel-native devenv profile.' >&2; exit 1; }
+cat >"$test_root/data/applications/org.mothership.SmokeWindow.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Mothership Smoke Window
+Exec=$test_root/bin/smoke-window
+DESKTOP
+
+# The runtime stand-in: it runs the bridge as its child, like Codex runs an
+# MCP server, and on SIGUSR1 tries to approve its own request.
+cat >"$test_root/bin/runtime" <<RUNTIME
+#!/usr/bin/env bash
+trap '"$candidate/mothership" agent approve smoke-1 >"$test_root/self-approve" 2>&1; echo "exit=\$?" >>"$test_root/self-approve"' USR1
+"$candidate/mothership" mcp --name 'Smoke Agent' --runtime smoke <&0 &
+bridge=\$!
+echo \$\$ >"$test_root/runtime.pid"
+while kill -0 "\$bridge" 2>/dev/null; do wait "\$bridge" 2>/dev/null || true; done
+RUNTIME
+chmod 0700 "$test_root/bin/runtime"
+
+"${private[@]}" "$candidate/mothership" --native >"$test_root/stdout" 2>"$test_root/stderr" &
+pid=$!
+socket=
+for ((i=0; i<150; i++)); do
+  socket="$(sed -n 's/^MOTHERSHIP_WAYLAND=//p' "$test_root/stdout")"
+  if [[ "$socket" == "$test_root/run/"* ]] && [ -S "$socket" ]; then break; fi
+  if ! kill -0 "$pid" 2>/dev/null; then break; fi
+  sleep 0.1
+done
+[[ "$socket" == "$test_root/run/"* ]] && [ -S "$socket" ] || fail 'no shell readiness'
+session="$(dirname -- "$socket")"
+inside=("${private[@]}" XDG_RUNTIME_DIR="$session")
+desktopd() { "${inside[@]}" "$candidate/mothership-desktopd" "$@"; }
+human() { "${inside[@]}" "$candidate/mothership" agent "$@"; }
+notices="$test_root/state/mothership-wm/notifications.json"
+# until_ok TRIES COMMAND...: retry for a state that arrives by event.
+until_ok() {
+  local tries="$1"; shift
+  for ((n=0; n<tries; n++)); do
+    if "$@" >/dev/null 2>&1; then return 0; fi
+    sleep 0.1
+  done
+  return 1
+}
+noticed() { grep -q "\"Title\": \"$1\"" "$notices" 2>/dev/null; }
+
+# A window in Node Dev hosts the runtime.
+desktopd create Dev >/dev/null || fail 'create Dev'
+mkfifo "$test_root/to-agent" "$test_root/from-agent"
+"${inside[@]}" WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland MOTHERSHIP_SMOKE_RUNTIME="$test_root/bin/runtime" \
+  "$test_root/bin/smoke-window" <"$test_root/to-agent" >"$test_root/from-agent" 2>"$test_root/window.stderr" &
+window=$!
+exec 7>"$test_root/to-agent" 8<"$test_root/from-agent"
+host=
+for ((i=0; i<100; i++)); do
+  host="$(desktopd list 2>/dev/null | sed -n 's/^window \([0-9]*\) mapped$/\1/p' | head -n 1)"
+  [ -n "$host" ] && break
+  sleep 0.1
+done
+[ -n "$host" ] || { cat "$test_root/window.stderr" >&2; fail 'the host window never mapped'; }
+wm_session="$(desktopd list | sed -n 's/^session //p')"
+desktopd assign "$wm_session" "$host" Dev >/dev/null || fail 'assign the host window to Dev'
+
+id=0
+reply=
+send() { id=$((id+1)); printf '{"jsonrpc":"2.0","id":%d,"method":"%s","params":%s}\n' "$id" "$1" "$2" >&7; }
+receive() { IFS= read -r -t "${1:-30}" reply <&8 || fail "no MCP reply to request $id"; }
+tool() { send tools/call "{\"name\":\"$1\",\"arguments\":$2}"; receive "${3:-30}"; }
+expect() { [[ "$reply" == *"$1"* ]] || fail "expected '$1' in: $reply"; }
+refuse() { [[ "$reply" != *"$1"* ]] || fail "did not expect '$1' in: $reply"; }
+
+# 1. Connect and discover.
+send initialize '{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}'
+receive; expect '"protocolVersion":"2025-06-18"'; expect '"instructions"'
+printf '{"jsonrpc":"2.0","method":"notifications/initialized"}\n' >&7
+tool mothership_state '{}'
+expect '\"id\": \"smoke-1\"'; expect '\"node\": \"Dev\"'; expect "\\\"window_id\\\": $host"
+expect '\"human_view\": \"Home\"'; expect '\"source\": \"mothership\"'
+tool mothership_commands '{}'
+expect 'nodes new <name>'; expect 'view, needs approval'; refuse 'agents approve'; refuse 'systems bluetooth'
+until_ok 50 noticed Connected || fail 'the Panel did not record the agent arrival'
+grep -q '"Source": "Dev"' "$notices" && grep -q '"App": "Smoke Agent"' "$notices" || fail 'the arrival is not scoped to Node Dev'
+
+# 2. A Node of its own, and an app launched into it by the Panel.
+tool mothership_status '{"state":"working","activity":"Preparing a Lab","task":"Smoke the agent contract"}'
+expect 'Reported.'
+human list | grep -q $'smoke-1\tSmoke Agent\tDev\tworking (agent)' || fail "status is not visible: $(human list)"
+tool mothership_run '{"command":"nodes new","args":["Lab"]}'; expect 'Done.'
+tool mothership_attach '{"node":"Lab"}'; expect 'Done.'
+tool mothership_run '{"command":"apps","args":["org.mothership.SmokeWindow.desktop"]}' 40; expect 'Done.'
+tool mothership_wait '{"seconds":20}' 40
+expect 'Node Lab'; expect 'org.mothership.SmokeWindow'
+tool mothership_state '{}'
+[[ "$reply" =~ \\\"name\\\":\ \\\"Lab\\\"[^\]]*\\\"id\\\":\ ([0-9]+) ]] || fail "no window in Lab: $reply"
+launched="${BASH_REMATCH[1]}"
+[ "$launched" != "$host" ] || fail 'the launched window is the host window'
+
+# 3. What an agent may not do.
+tool mothership_run '{"command":"systems"}'; expect '"isError":true'; expect 'person at the seat'
+tool mothership_run '{"command":"nodes delete","args":["Dev"]}'; expect 'Approval pending'
+human deny smoke-1 'Dev stays' || fail 'deny'
+tool mothership_wait '{"seconds":10}' 20; expect 'was not approved'; expect 'Dev stays'
+desktopd list | grep -q "^window $host mapped Dev$" || fail 'a denied command changed the desktop'
+
+# 4. A view change waits for the person; the agent cannot approve itself.
+tool mothership_run '{"command":"nodes connect","args":["Lab"]}'; expect 'Approval pending'
+until_ok 50 noticed 'Run nodes connect Lab' || fail 'the Panel did not record the approval request'
+human list | grep -q 'waiting_approval (mothership)' || fail "approval wait is not observed: $(human list)"
+kill -USR1 "$(cat "$test_root/runtime.pid")"
+until_ok 50 grep -q 'exit=' "$test_root/self-approve" || fail 'the self-approval attempt did not finish'
+grep -q 'exit=1' "$test_root/self-approve" && grep -q 'agents use commands.run' "$test_root/self-approve" ||
+  fail "an agent approved its own request: $(cat "$test_root/self-approve")"
+send tools/call '{"name":"mothership_wait","arguments":{"seconds":30}}'
+human approve smoke-1 || fail 'approve'
+receive 40; expect 'approved request'; expect 'view is now Node Lab'
+
+# 5. A question, guidance and a stop request.
+send tools/call '{"name":"mothership_ask","arguments":{"kind":"input","title":"Ship today or Monday?","options":["Today","Monday"],"wait_seconds":30}}'
+until_ok 50 noticed 'Ship today or Monday?' || fail 'the Panel did not record the question'
+human answer smoke-1 Monday || fail 'answer'
+receive 40; expect 'answered request'; expect 'Monday'
+human tell smoke-1 Wrap up now || fail 'tell'
+human interrupt smoke-1 || fail 'interrupt'
+tool mothership_status '{"activity":"Wrapping up"}'
+expect 'The person says: Wrap up now'; expect 'asked you to stop'
+human list | grep -q 'stop requested' || fail 'the stop request is not visible'
+
+# 6. The result, then the session's end.
+tool mothership_status '{"state":"completed","activity":"Lab is ready with one window"}'
+until_ok 50 noticed Completed || fail 'the Panel did not record the result'
+human list | grep -q $'smoke-1\tSmoke Agent\tLab\tcompleted (agent)\tLab is ready with one window' || fail "result: $(human list)"
+if desktopd list | grep -q "^window $launched mapped Lab$"; then :; else fail 'the launched window is not in Lab'; fi
+exec 7>&-
+until_ok 80 sh -c "XDG_RUNTIME_DIR='$session' '$candidate/mothership' agent list | grep -q 'disconnected (mothership)'" ||
+  fail "the closed runtime is not shown as disconnected: $(human list)"
+until_ok 50 noticed Disconnected || fail 'the Panel did not record the disconnect'
+human disconnect smoke-1 || fail 'dismiss the record'
+human list | grep -q 'No agents are connected.' || fail 'the record was not dismissed'
+exec 8<&-
+
+kill -TERM "$window" 2>/dev/null || true
+window=
+kill -TERM "$pid"
+wait "$pid" || fail 'session stop'
+pid=
+[ ! -e "$session" ] || fail 'session runtime left behind'
+printf 'Headless agent smoke passed; native visual acceptance of toasts and map attention is still required.\n'

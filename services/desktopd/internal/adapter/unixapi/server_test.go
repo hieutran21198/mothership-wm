@@ -30,6 +30,11 @@ func newTestServer(t *testing.T) testServer {
 
 func testServerWithConfig(t *testing.T, config string) testServer {
 	t.Helper()
+	return testServerWithService(t, config, &app.Service{})
+}
+
+func testServerWithService(t *testing.T, config string, service *app.Service) testServer {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "desktopd.sock")
 	l, err := net.ListenUnix("unixpacket", &net.UnixAddr{Name: path, Net: "unixpacket"})
 	if err != nil {
@@ -37,7 +42,7 @@ func testServerWithConfig(t *testing.T, config string) testServer {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- ServeWithConfig(ctx, l, &app.Service{}, nil, config) }()
+	go func() { done <- ServeWithConfig(ctx, l, service, nil, config) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {

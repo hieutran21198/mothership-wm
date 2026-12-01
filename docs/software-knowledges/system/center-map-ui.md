@@ -66,7 +66,9 @@ previews disagree on labels, badges, colors or idle motion, these rules win.
   - *Needs attention:* a System Tray item in NeedsAttention whose process
     belongs to exactly one Node's live members, by the
     [Node Volume](home-panel.md#node-volume) ownership rule. An item that
-    resolves to no single Node marks none.
+    resolves to no single Node marks none. A Node where an
+    [agent waits for the person](../flows/work-with-agents.md#what-the-person-sees)
+    is marked the same way (implemented 2026-11-30, awaiting owner review).
   - *Planet:* connecting fades the planet in (300 ms), runs its battery arc
     from empty and then sends the landing pulse. Crossing to 20% or less turns
     the arc and compartment amber and sends one amber ring out (900 ms).
@@ -129,6 +131,15 @@ still keeps clear of the others and brakes when selected.
   A new Node in Docked mode appears in a free spot and a deleted Node
   disappears. Other Home effects still follow Motion.
 
+**C** opens Comms in the left bay inside Home's frame
+at normal desktop widths. The fleet fits the remaining frame on the right
+and keeps its hull and label contacts while the composer has keyboard focus.
+A delegation row locates its actual ship. Select a ship to open its Detail,
+with delegated work and exact approval actions when available. Close Comms
+to restore the fleet's full frame. The draft stays in the composer.
+On narrow outputs, Comms uses its compact layout. See
+[Home Comms](../flows/work-with-agents.md#home-comms).
+
 Click a hull or its label to select it, open Detail and draw the named
 Node's dashed route to Mothership. Escape or a blank click clears the
 selection. Dragging across a ship cancels the click. Shell popups and the
@@ -152,8 +163,8 @@ previews defaults, Cancel or Escape rolls back, and Save writes the values.
   when available, and icons for identifiable mapped member apps in one opaque
   card with paired chamfered contours. Running time and Last active share one
   row with clock and pulse icons. Show “No windows open” only when live
-  membership is known empty. Do not show dummy fields, agent slots, or
-  notification and volume controls in the card. The exception for ship status
+  membership is known empty. Do not show dummy fields or placeholder agent
+  slots, or notification and volume controls in the card. The exception for ship status
   (owner-approved 2026-11-27) is the **Silent running** action: an analog
   Open Corners button with a crescent, 8 logical px left of Connect and the
   same size. On keeps the persistent tint and fills the crescent. Clicking

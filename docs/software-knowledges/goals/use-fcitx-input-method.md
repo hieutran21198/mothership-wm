@@ -1,6 +1,11 @@
 # Type with Fcitx 5 in Wayland apps
 
-**Draft for owner review.**
+**Status:** Approved by the owner 2026-11-30 with [See and switch the input
+method from the Panel](switch-input-method.md). Implemented: the session
+launcher runs Fcitx 5 and the WM relays text input, popups and forwarded
+keys ([flow](../flows/use-fcitx-input-method.md)). A headless session showed
+Fcitx activating for a GTK4 entry and surviving a killed daemon; G-IME-1 to
+G-IME-3 are not yet accepted in a nested or native session.
 
 A user needs to use their configured Fcitx 5 input engine in Mothership to
 enter text in Wayland applications in both nested and native sessions.
