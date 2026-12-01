@@ -39,7 +39,7 @@ extra process gates, duplicate runbooks, or stale copies of task handoffs.
 Keep the Panel theme and the GTK application theme independent. The
 [shell design](docs/software-knowledges/system/shell-design.md) owns Panel visuals,
 and the Panel owns its GTK base and settings inside its own process. The
-[application theme](themes/Mothership-Analog/README.md) is selected through
+[application theme in the selected pack](themes/README.md) is selected through
 the user's GTK4 settings. The Panel must keep its own theme when the global
 application theme changes. Client processes use their own GTK settings and
 app-specific overrides. Follow the [GTK theme boundary](docs/architecture/README.md#gtk-theme-boundary).

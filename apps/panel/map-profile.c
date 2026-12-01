@@ -1,5 +1,6 @@
 //go:build linux && cgo && panel
 
+#include "../../internal/shellpaint/paint.h"
 #include "map-profile.h"
 #include "analog-button.h"
 #include "shell-type.h"
@@ -54,7 +55,7 @@ static void rim(cairo_t *cr,struct profile_rect inner) {
 
 static void label(cairo_t *cr,const char *value,double x,double y,double w,double size,gboolean strong) {
 	PangoLayout *layout=pango_cairo_create_layout(cr);
-	PangoFontDescription *font=shell_font_description(strong?SHELL_DISPLAY_FALLBACK:NULL,size,
+	PangoFontDescription *font=shell_font_description(strong?shell_display_font:NULL,size,
 		strong?PANGO_WEIGHT_NORMAL:PANGO_WEIGHT_MEDIUM);
 	pango_layout_set_font_description(layout,font);
 	pango_layout_set_text(layout,value,-1);
@@ -74,7 +75,7 @@ static void label(cairo_t *cr,const char *value,double x,double y,double w,doubl
 		pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
 	}
 	cairo_move_to(cr,x,y);
-	cairo_set_source_rgb(cr,strong?.91:.61,strong?.96:.71,strong?.99:.79);
+	shell_ink(cr,strong?shell.text:shell.accent,1);
 	pango_cairo_show_layout(cr,layout);
 	pango_font_description_free(font);
 	g_object_unref(layout);
@@ -230,16 +231,20 @@ static void icons_resolve(GtkWidget *widget,struct profile_data *d) {
 void profile_draw_chrome(cairo_t *cr,struct profile_rect r,gboolean flat) {
 	cutout(cr,r,PROFILE_CORNER);
 	if(flat) {
-		cairo_set_source_rgb(cr,.055,.105,.15);
+		shell_ink(cr,shell.glass,1);
 		cairo_fill_preserve(cr);
 	} else {
 		cairo_pattern_t *p=cairo_pattern_create_linear(r.x,r.y,r.x,r.y+r.h);
-		cairo_pattern_add_color_stop_rgb(p,0,.085,.16,.21);
-		cairo_pattern_add_color_stop_rgb(p,1,.055,.103,.151);
+		shell_stop(p,0,shell.header,1);
+		shell_stop(p,1,shell.glass,1);
 		cairo_set_source(cr,p);cairo_fill_preserve(cr);cairo_pattern_destroy(p);
 	}
-	cairo_set_source_rgb(cr,.50,.64,.71);cairo_set_line_width(cr,1.3);cairo_stroke(cr);
-	rim(cr,r);
+	shell_ink(cr,shell.edge,1);cairo_set_line_width(cr,1.3);cairo_stroke(cr);
+	if(shell.machined) {
+  cairo_save(cr); cairo_translate(cr,r.x,r.y);
+  shell_frame_material(cr,r.w,r.h,5,5,5); cairo_restore(cr);
+ }
+ rim(cr,r);
 }
 
 // Silent running: a crescent, filled while the Node runs silent.
@@ -249,7 +254,7 @@ static void stealth_glyph(cairo_t *cr,struct profile_rect b,gboolean on) {
 	cairo_arc(cr,cx-1,cy,8.5,G_PI*.30,G_PI*1.70);
 	cairo_arc_negative(cr,cx+2.9,cy,6.6,G_PI*1.62,G_PI*.38);
 	cairo_close_path(cr);
-	cairo_set_source_rgb(cr,.69,.90,.94);
+	shell_ink(cr,shell.text,1);
 	if(on) cairo_fill_preserve(cr);
 	cairo_set_line_width(cr,1.5);
 	cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
@@ -349,7 +354,7 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 	}
 	analog_button_paint(cr,b.x,b.y,b.w,b.h,button_state);
 	cairo_save(cr);cairo_translate(cr,b.x+b.w*.5,b.y+b.h*.5);cairo_rotate(cr,.60);
-	cairo_set_source_rgb(cr,.69,.90,.94);
+	shell_ink(cr,shell.text,1);
 	cairo_move_to(cr,0,-13);cairo_curve_to(cr,7,-8,6,-1,4,4);
 	cairo_line_to(cr,7,8);cairo_line_to(cr,7,12);cairo_line_to(cr,2,10);
 	cairo_line_to(cr,-2,10);cairo_line_to(cr,-7,12);cairo_line_to(cr,-7,8);cairo_line_to(cr,-4,4);

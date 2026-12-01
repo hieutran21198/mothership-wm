@@ -663,25 +663,8 @@ void system_tray_init(GtkOverlay *root,void (*fn)(void)) {
 	gtk_widget_set_halign(pane,GTK_ALIGN_START);
 	gtk_widget_set_valign(pane,GTK_ALIGN_END);
 	gtk_overlay_set_child(GTK_OVERLAY(pane),analog_glass_new());
-	GtkCssProvider *skin=gtk_css_provider_new();
-	gtk_css_provider_load_from_string(skin,
-		".system-tray-title { color: #d7e9f3; font-size: 14px; }"
-		".map-tray-button, .map-tray-button:hover, .map-tray-button:active, .map-tray-button:focus-visible {"
-			"background: none; border: 0; border-radius: 0; padding: 0; margin: 0; box-shadow: none; outline: none; min-width: 0; min-height: 0; }"
-		".map-tray-slot { background: #09192380; border-right: 1px solid #52778859; color: #b2d4df; }"
-		".map-tray-slot.map-tray-attention { box-shadow: inset 0 -1px #e2aa59; }"
-		".map-tray-attention { background: #d2994026; color: #ffd28e; }"
-		".map-tray-mark { font-size: 10px; font-weight: bold; margin-right: 3px; }"
-		".map-tray-row { padding: 3px 4px; min-height: 35px; color: #d7eef5; }"
-		".map-tray-row.map-tray-attention { color: #ffd28e; }"
-		".map-tray-state { font-size: 11px; color: #ffd28e; }"
-		"@keyframes tray-down { from { transform: translateY(-4px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }"
-		"@keyframes tray-up { from { transform: translateY(4px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }"
-		".system-tray-enter-down { animation: tray-down 160ms ease-out; }"
-		".system-tray-enter-up { animation: tray-up 160ms ease-out; }"
-		".system-tray-menu separator { background: #355660; border: 0; min-height: 1px; }");
-	gtk_style_context_add_provider_for_display(gtk_widget_get_display(pane),GTK_STYLE_PROVIDER(skin),GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	g_object_unref(skin);
+
+
 	GtkWidget *body=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
 	gtk_widget_set_margin_start(body,12);gtk_widget_set_margin_end(body,12);
 	gtk_widget_set_margin_top(body,10);gtk_widget_set_margin_bottom(body,10);

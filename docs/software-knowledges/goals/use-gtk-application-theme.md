@@ -1,4 +1,4 @@
-# Use the Mothership Analog theme in GTK applications
+# Use a Mothership theme in GTK applications
 
 A Mothership user needs the high-contrast analog appearance in GTK application
 windows they choose to theme.
@@ -11,3 +11,4 @@ windows they choose to theme.
 | G-GTK-4 | The user can make the installed theme the default for new GTK4 application processes. | [F-GTK-4](../flows/use-gtk-application-theme.md#scenarios) |
 | G-GTK-5 | The Panel keeps its own appearance when GTK4 clients use the global application theme. | [F-GTK-5](../flows/use-gtk-application-theme.md#scenarios) |
 | G-GTK-6 | Applications that follow the system appearance receive a dark preference when Mothership Analog is applied. | [F-GTK-8](../flows/use-gtk-application-theme.md#scenarios) |
+| G-GTK-7 | Users can validate a pack containing both shell and GTK themes and select either appearance independently. | [F-GTK-9](../flows/use-gtk-application-theme.md#scenarios) |

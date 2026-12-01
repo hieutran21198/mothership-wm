@@ -1,5 +1,6 @@
 //go:build linux && cgo && panel
 
+#include "../../internal/shellpaint/paint.h"
 #include "map-intro.h"
 #include "shell-paint.h"
 #include <math.h>
@@ -64,7 +65,15 @@ static void steady_frame_piece(GtkSnapshot *s,graphene_rect_t frame,graphene_rec
 		const GdkRGBA *border,enum map_tray_corner tray) {
 	if (bounds.size.width<=0 || bounds.size.height<=0) return;
 	cairo_t *cr=gtk_snapshot_append_cairo(s,&bounds);
-	map_frame_strokes_tray(cr,frame.origin.x,frame.origin.y,frame.size.width,frame.size.height,border,tray);
+	if(shell.machined) {
+  cairo_save(cr);
+  map_frame_outline_tray(cr,frame.origin.x,frame.origin.y,frame.size.width,frame.size.height,0,tray);
+  cairo_clip(cr);
+  cairo_translate(cr,frame.origin.x,frame.origin.y);
+  shell_frame_material(cr,frame.size.width,frame.size.height,4,4,4);
+  cairo_restore(cr);
+ }
+ map_frame_strokes_tray(cr,frame.origin.x,frame.origin.y,frame.size.width,frame.size.height,border,tray);
 	cairo_destroy(cr);
 }
 void map_frame_snapshot(GtkSnapshot *snap,graphene_rect_t frame,const GdkRGBA *border,enum map_tray_corner tray) {

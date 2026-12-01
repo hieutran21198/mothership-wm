@@ -1,5 +1,6 @@
 //go:build linux && cgo && panel
 
+#include "../../internal/shellpaint/paint.h"
 #include "coordinator-preview.h"
 #include "analog-button.h"
 #include "analog-glass.h"
@@ -94,23 +95,24 @@ static void draw_comms_surface(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpoi
 	const double cut=GPOINTER_TO_INT(data);
 	if(MIN(w,h)<2*cut) return;
 	cairo_pattern_t *fill=cairo_pattern_create_linear(w*.12,0,w*.85,h);
-	cairo_pattern_add_color_stop_rgba(fill,0,.057,.146,.191,.98);
-	cairo_pattern_add_color_stop_rgba(fill,.47,.029,.067,.100,.97);
-	cairo_pattern_add_color_stop_rgba(fill,1,.035,.085,.117,.97);
+	shell_stop(fill,0,shell.header,.98);
+	shell_stop(fill,.47,shell.glass,.98);
+	shell_stop(fill,1,shell.well,.98);
 	comms_shape(cr,0,0,w,h,cut);
 	cairo_set_source(cr,fill);
 	cairo_fill(cr);
 	cairo_pattern_destroy(fill);
 
 	cairo_pattern_t *seam=cairo_pattern_create_linear(0,0,w,h);
-	cairo_pattern_add_color_stop_rgba(seam,0,.53,.78,.82,.94);
-	cairo_pattern_add_color_stop_rgba(seam,.44,.24,.37,.42,.86);
-	cairo_pattern_add_color_stop_rgba(seam,1,.46,.69,.79,.82);
+	shell_stop(seam,0,shell.member_edge,.94);
+	shell_stop(seam,.44,shell.header,.86);
+	shell_stop(seam,1,shell.edge,.82);
 	comms_shape(cr,.5,.5,w-1,h-1,cut-(2-sqrt(2))*.5);
 	cairo_set_source(cr,seam);
 	cairo_set_line_width(cr,1);
 	cairo_stroke(cr);
 	cairo_pattern_destroy(seam);
+ if(shell.machined) shell_frame_material(cr,w,h,5,5,5);
 }
 
 static void draw_insignia(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer unused) {
@@ -119,7 +121,7 @@ static void draw_insignia(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer 
 	cairo_set_source_rgba(cr,.28,.55,.63,.23);
 	cairo_fill(cr);
 	cairo_scale(cr,w/40.,h/40.);
-	cairo_set_source_rgb(cr,.68,.91,.94);
+	shell_ink(cr,shell.accent,1);
 	cairo_set_line_width(cr,1.45);
 	cairo_move_to(cr,7,14);cairo_line_to(cr,7,9);cairo_line_to(cr,12,4);cairo_line_to(cr,20,4);
 	cairo_move_to(cr,33,25);cairo_line_to(cr,33,31);cairo_line_to(cr,28,36);cairo_line_to(cr,20,36);

@@ -1,5 +1,6 @@
 //go:build linux && cgo && panel
 
+#include "../../internal/shellpaint/paint.h"
 #include "home-panel.h"
 #include "analog-button.h"
 #include "fcitx-bus.h"
@@ -83,7 +84,7 @@ static void contour(cairo_t *cr,const struct point *p,int n,double inset) {
 }
 
 #define HOUSING_SEAM_INSET 3.6
-#define ANALOG_BAY_FILL 0x0b161d
+#define ANALOG_BAY_FILL shell.glass
 
 static void housing_strokes(cairo_t *cr,const struct point *p,int n,unsigned rim,unsigned seam) {
 	contour(cr,p,n,.5);cairo_set_line_width(cr,1);ink(cr,rim);cairo_stroke(cr);
@@ -110,7 +111,8 @@ void home_node_dock_face(cairo_t *cr,int w,int tray_x,int tray_width) {
 		{w-13,10},{w,23},{w,49},{w-13,62},{13,62},{0,49},{0,23}};
 	cairo_save(cr);
 	contour(cr,p,G_N_ELEMENTS(p),.5);cairo_clip(cr);
-	ink(cr,0x182832);cairo_paint(cr);
+	ink(cr,shell.metal);cairo_paint(cr);
+ if(shell.machined) shell_frame_material(cr,w,HOME_HEIGHT,7,8,6);
 	// This opening belongs to the analog display, not the metal outline.
 	// Keep its paint inside the chamfers and the existing housing seam.
 	const double floor=HOME_HEIGHT-HOUSING_SEAM_INSET;
@@ -148,7 +150,7 @@ void home_node_dock_face(cairo_t *cr,int w,int tray_x,int tray_width) {
 	cairo_set_source(cr,reflection);cairo_paint(cr);cairo_pattern_destroy(reflection);
 	cairo_restore(cr);
 	cairo_restore(cr);
-	housing_strokes(cr,p,G_N_ELEMENTS(p),0x5c7c8c,0x314d5a);
+	housing_strokes(cr,p,G_N_ELEMENTS(p),shell.edge,shell.well);
 }
 static void paint_rail(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user) {
 	(void)a;(void)h;(void)user;
@@ -293,7 +295,7 @@ static void ime_keycap(cairo_t *cr,PangoLayout *l,double x,double y) {
 	contour(cr,p,G_N_ELEMENTS(p),.5);
 	cairo_set_source_rgba(cr,20/255.,42/255.,52/255.,.7);cairo_fill_preserve(cr);
 	ink(cr,0x4e7482);cairo_set_line_width(cr,1);cairo_stroke(cr);
-	text_center(cr,l,x+w/2,y+3,ime_label,11,PANGO_WEIGHT_BOLD,0xdae8ef);
+	text_center(cr,l,x+w/2,y+3,ime_label,11,PANGO_WEIGHT_BOLD,shell.text);
 	if(ime_pulse>=0 && ime_pulse<1) {
 		// One cyan ring when Fcitx reports a new method.
 		cairo_arc(cr,x+w/2,y+h/2,4+16*ime_pulse,0,2*G_PI);
@@ -329,7 +331,7 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 	(void)a;(void)h;(void)user;
 	PangoLayout *l=pango_cairo_create_layout(cr);
 	char buf[80];
-	unsigned label=0xaac1ce,value=0xdae8ef,signal=0x79b6c2;
+	unsigned label=shell.text,value=shell.text,signal=shell.accent;
 	if(w<106) {
 		if(w>=53) text_at(cr,l,(w-34)/2.,10,clock_label,12,PANGO_WEIGHT_BOLD,value);
 		if(w>=46) text_at(cr,l,(w-29)/2.,29,date_label,9,PANGO_WEIGHT_MEDIUM,label);
@@ -349,7 +351,7 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 	// Columns fill their content width, so the readouts sit on one even rhythm.
 	const struct telemetry_columns c=telemetry_columns(w);
 	const double gutter=c.gutter,y=6;
-	if(health_span) fill(cr,c.health,9,1,32,0x2b4150);
+	if(health_span) fill(cr,c.health,9,1,32,shell.edge);
 	double x=c.cpu,right=c.right,cw=c.cw,rw=c.rw,nw=c.nw;
 	text_at(cr,l,x,y,"CPU",9,PANGO_WEIGHT_SEMIBOLD,label);
 	if(cpu>=0) g_snprintf(buf,sizeof buf,"%d%%",cpu);else g_strlcpy(buf,"—",sizeof buf);
@@ -357,19 +359,19 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 	double pitch=ncpu?(cw+2)/ncpu:0;
 	if(pitch>=3.) for(int i=0;i<ncpu;i++) {
 		double bx=x+i*pitch,bw=pitch-2,by=23;
-		fill(cr,bx,by,bw,16,0x29414c);
+		fill(cr,bx,by,bw,16,shell.header);
 		if(cores[i]>=0) {
 			double amount=16*cores[i]/100.;
 			fill(cr,bx,by+16-amount,bw,amount,signal);
 		}
 	}
-	x+=cw+gutter;fill(cr,x,9,1,32,0x2b4150);x+=1+gutter;
+	x+=cw+gutter;fill(cr,x,9,1,32,shell.edge);x+=1+gutter;
 	text_at(cr,l,x,y,"RAM",9,PANGO_WEIGHT_SEMIBOLD,label);
 	if(ram_total>0) g_snprintf(buf,sizeof buf,"%.1f / %.0f GiB",ram_used,ram_total);else g_strlcpy(buf,"—",sizeof buf);
 	text_at(cr,l,x,18,buf,10,PANGO_WEIGHT_SEMIBOLD,value);
-	fill(cr,x,35,rw,4,0x29414c);
+	fill(cr,x,35,rw,4,shell.header);
 	if(ram_total>0) fill(cr,x,35,rw*ram_used/ram_total,4,signal);
-	x+=rw+gutter;fill(cr,x,9,1,32,0x2b4150);x+=1+gutter;
+	x+=rw+gutter;fill(cr,x,9,1,32,shell.edge);x+=1+gutter;
 	text_at(cr,l,x,y,"NET",9,PANGO_WEIGHT_SEMIBOLD,label);
 	if(network_known) {
 		double peak=.1;
@@ -379,10 +381,10 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 		g_snprintf(buf,sizeof buf,"↓%.1f  ↑%.1f Mb/s",down,up);
 	} else g_strlcpy(buf,"—",sizeof buf);
 	text_at(cr,l,x,29,buf,9,PANGO_WEIGHT_MEDIUM,value);
-	x+=nw+gutter;fill(cr,x,9,1,32,0x2b4150);x+=1+gutter;
+	x+=nw+gutter;fill(cr,x,9,1,32,shell.edge);x+=1+gutter;
 	if(c.ime) {
 		ime_keycap(cr,l,x,IME_KEY_TOP);
-		x+=IME_KEY_WIDTH+gutter;fill(cr,x,9,1,32,0x2b4150);x+=1+gutter;
+		x+=IME_KEY_WIDTH+gutter;fill(cr,x,9,1,32,shell.edge);x+=1+gutter;
 	}
 	double mid=(x+right)/2;
 	text_center(cr,l,mid,7,clock_label,14,PANGO_WEIGHT_BOLD,value);
@@ -396,7 +398,7 @@ static void status_lamp(cairo_t *cr,double x,double y) {
 	cairo_pattern_add_color_stop_rgba(glow,1,.89,.66,.34,0);
 	cairo_arc(cr,x,y,7,0,2*G_PI);cairo_set_source(cr,glow);cairo_fill(cr);
 	cairo_pattern_destroy(glow);
-	cairo_arc(cr,x,y,3,0,2*G_PI);ink(cr,0xe3a857);cairo_fill(cr);
+	cairo_arc(cr,x,y,3,0,2*G_PI);ink(cr,shell.accent);cairo_fill(cr);
 }
 static void text_fit(cairo_t *cr,PangoLayout *l,double x,double y,const char *s,
 		int size,PangoWeight weight,unsigned color,double max) {
@@ -419,18 +421,18 @@ static void paint_status(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user
 	if(span>=60) {
 		PangoLayout *l=pango_cairo_create_layout(cr);
 		if(status_count==1) {
-			text_at(cr,l,18,7,status_label[0],9,PANGO_WEIGHT_BOLD,0xe3a857);
-			text_fit(cr,l,6,23,status_app[0],11,PANGO_WEIGHT_SEMIBOLD,0xdae8ef,STATUS_SLOT_WIDTH);
+			text_at(cr,l,18,7,status_label[0],9,PANGO_WEIGHT_BOLD,shell.accent);
+			text_fit(cr,l,6,23,status_app[0],11,PANGO_WEIGHT_SEMIBOLD,shell.text,STATUS_SLOT_WIDTH);
 		} else for(int i=0;i<2;i++) {
 			double y=8+19*i;
-			text_at(cr,l,18,y,status_label[i],9,PANGO_WEIGHT_BOLD,0xe3a857);
+			text_at(cr,l,18,y,status_label[i],9,PANGO_WEIGHT_BOLD,shell.accent);
 			int lw=0;pango_layout_get_pixel_size(l,&lw,NULL);
-			text_fit(cr,l,22+lw,y,status_app[i],9,PANGO_WEIGHT_SEMIBOLD,0xdae8ef,STATUS_SLOT_WIDTH-16-lw);
+			text_fit(cr,l,22+lw,y,status_app[i],9,PANGO_WEIGHT_SEMIBOLD,shell.text,STATUS_SLOT_WIDTH-16-lw);
 		}
 		g_object_unref(l);
 	}
 	for(int i=0;i<status_count;i++) status_lamp(cr,10,ly[i]);
-	fill(cr,span-10,9,1,32,0x2b4150);
+	fill(cr,span-10,9,1,32,shell.edge);
 	if(status_ring>=0 && status_ring<1) {
 		// One ring when an app starts capturing; it stays inside the glass.
 		cairo_arc(cr,10,ly[0],4+9*status_ring,0,2*G_PI);
@@ -547,8 +549,8 @@ static void mechanical_face(cairo_t *cr,int w,int h,GtkWidget *button,
 	contour(cr,p,G_N_ELEMENTS(p),.6);
 	cairo_save(cr);
 	cairo_clip_preserve(cr);
-	unsigned raised=bright?0x244553:hover?0x233d4b:0x182933;
-	unsigned sunk=bright?0x132c37:0x0b1923;
+	unsigned raised=bright?shell.active_header:hover?shell.header:shell.metal;
+	unsigned sunk=shell.well;
 	ink(cr,safe?mix_ink(raised,sunk,travel):0x14222c);
 	cairo_paint(cr);
 	if (safe) {
@@ -562,7 +564,8 @@ static void mechanical_face(cairo_t *cr,int w,int h,GtkWidget *button,
 		cairo_set_source_rgba(cr,.015,.044,.068,.7*travel);
 		cairo_rectangle(cr,1,1.9+travel,w-2,2);cairo_fill(cr);
 	}
-	cairo_restore(cr);
+	if(safe && travel<.5 && !bright)shell_key_material(cr,0,0,w,h);
+ cairo_restore(cr);
 	contour(cr,p,G_N_ELEMENTS(p),.6);
 	ink(cr,bright?0x83c7d2:hover?0x658795:safe?0x3c5968:0x314552);
 	cairo_set_line_width(cr,1);cairo_stroke(cr);
@@ -584,7 +587,7 @@ static void draw_icon(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
 	cairo_save(cr);
 	cairo_translate(cr,w*.5,h*.5+(safe?button_depression(widget):0));
 	if(w<30) {double scale=CLAMP((w-3)/17.,.1,.85);cairo_scale(cr,scale,scale);}
-	ink(cr,!safe?0x62818f:active?0xb0f0f3:0xb2cad5);
+	ink(cr,!safe?0x62818f:active?shell.active_ink:shell.metal_ink);
 	cairo_set_line_width(cr,1.25);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
 	switch(act) {
 	case HOME_CENTER:
@@ -1253,13 +1256,13 @@ static void paint_node_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpoin
 		char buf[32];
 		double y=(h-51)*.5;
 		if(cpu>=0) g_snprintf(buf,sizeof buf,"CPU %d%%",cpu); else g_strlcpy(buf,"CPU —",sizeof buf);
-		text_at(cr,layout,left,y+7,buf,9,PANGO_WEIGHT_SEMIBOLD,0xdae8ef);
+		text_at(cr,layout,left,y+7,buf,9,PANGO_WEIGHT_SEMIBOLD,shell.text);
 		if(ram_total>0) g_snprintf(buf,sizeof buf,"RAM %.0f%%",100*ram_used/ram_total);
 		else g_strlcpy(buf,"RAM —",sizeof buf);
-		text_at(cr,layout,left,y+20,buf,9,PANGO_WEIGHT_MEDIUM,0xaac1ce);
-		if(w>=211) text_at(cr,layout,left,y+33,network_known?"NET active":"NET —",9,PANGO_WEIGHT_MEDIUM,0xaac1ce);
-		text_at(cr,layout,w-43,y+9,clock_label,12,PANGO_WEIGHT_BOLD,0xdae8ef);
-		text_at(cr,layout,w-40,y+28,date_label,9,PANGO_WEIGHT_MEDIUM,0xaac1ce);
+		text_at(cr,layout,left,y+20,buf,9,PANGO_WEIGHT_MEDIUM,shell.text);
+		if(w>=211) text_at(cr,layout,left,y+33,network_known?"NET active":"NET —",9,PANGO_WEIGHT_MEDIUM,shell.text);
+		text_at(cr,layout,w-43,y+9,clock_label,12,PANGO_WEIGHT_BOLD,shell.text);
+		text_at(cr,layout,w-40,y+28,date_label,9,PANGO_WEIGHT_MEDIUM,shell.text);
 		g_object_unref(layout);
 	}
 	if(w>=HEALTH_MIN_WIDTH) {

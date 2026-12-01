@@ -1,6 +1,7 @@
 //go:build linux && cgo && panel
 
 #include "map-tag.h"
+#include "../../internal/shellpaint/paint.h"
 #include "shell-type.h"
 #include <math.h>
 
@@ -16,6 +17,7 @@ static void rgba(cairo_t *cr,GdkRGBA c,double alpha) { cairo_set_source_rgba(cr,
 
 void map_tag_style_init(struct map_tag_style *s,double height) {
 	*s=(struct map_tag_style){.height=height,.edge=map_tag_steel,.ink={.93,.97,.98,1},.reveal=1,.trace=-1,.sweep=-1};
+ if(shell.machined) s->ink=(GdkRGBA){((shell.metal_ink>>16)&255)/255.,((shell.metal_ink>>8)&255)/255.,(shell.metal_ink&255)/255.,1};
 }
 
 void map_tag_path(cairo_t *cr,double x,double y,double w,double h,double cut) {
@@ -56,7 +58,8 @@ graphene_rect_t map_tag_draw(cairo_t *cr,double x,double cy,PangoLayout *text,
 	}
 	map_tag_path(cr,x,y,w,h,cut);
 	double g=CLAMP(s->glow,0,1);
-	cairo_set_source_rgba(cr,(6+10*g)/255.,(14+16*g)/255.,(20+18*g)/255.,.8);
+	if(shell.machined) shell_ink(cr,shell.metal,.97);
+	else cairo_set_source_rgba(cr,(6+10*g)/255.,(14+16*g)/255.,(20+18*g)/255.,.8);
 	cairo_fill(cr);
 	double sx=x+head;
 	for(int i=0;i<n;i++) {

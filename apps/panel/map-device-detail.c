@@ -129,7 +129,7 @@ static void contour(cairo_t *cr,struct profile_rect r) {
 static int label(cairo_t *cr,const char *text,double x,double y,int width,int size,
 		gboolean heading,int lines,PangoAlignment align,unsigned color) {
 	g_autoptr(PangoLayout) layout=pango_cairo_create_layout(cr);
-	g_autoptr(PangoFontDescription) font=shell_font_description(heading?SHELL_DISPLAY_FALLBACK:NULL,size,PANGO_WEIGHT_NORMAL);
+	g_autoptr(PangoFontDescription) font=shell_font_description(heading?shell_display_font:NULL,size,PANGO_WEIGHT_NORMAL);
 	pango_layout_set_font_description(layout,font);
 	pango_layout_set_text(layout,text,-1);
 	pango_layout_set_width(layout,width*PANGO_SCALE);

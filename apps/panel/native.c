@@ -148,6 +148,7 @@ static GtkWidget *toast_mode_input[3];
 static guint settings_close_id;
 static gboolean settings_motion_alternate;
 enum { SETTINGS_MOTION_MS=250 };
+int panel_settings_motion_ms(void) { return SETTINGS_MOTION_MS; }
 static int saved_toast_mode;
 static void update_dock(void);
 static void media_reposition(void);
@@ -3540,7 +3541,14 @@ char *panel_saved_gtk_theme(void) {
 	return g_key_file_get_string(settings, "Settings", "gtk-theme-name", NULL);
 }
 
-int panel_init(void) {
+void panel_theme_css(const char *path) {
+ GtkCssProvider *skin=gtk_css_provider_new();
+ gtk_css_provider_load_from_path(skin,path);
+ gtk_style_context_add_provider_for_display(gdk_display_get_default(),GTK_STYLE_PROVIDER(skin),
+  GTK_STYLE_PROVIDER_PRIORITY_APPLICATION+3);
+ g_object_unref(skin);
+}
+int panel_init(const char *css) {
 	if (!gtk_init_check() || gtk_layer_get_protocol_version() < 4) {
 		return 0;
 	}
@@ -3560,137 +3568,6 @@ int panel_init(void) {
 	gtk_layer_set_keyboard_mode(window, KEYS_NONE);
 
 	GtkCssProvider *skin = gtk_css_provider_new();
-	g_autofree char *css=g_strdup_printf(
-		"window.mothership-shell { background: transparent; font-family: \"%s\", sans-serif; font-size: 14px; font-weight: 500; }"
-		"window.mothership-shell .heading { font-weight: 600; }"
-		".mothership-controls { background-color: #172435; border-radius: 10px; padding: 8px; }"
-		".mothership-controls .heading, .mothership-controls .shell-readout { color: #EDF5FB; }"
-		".mothership-controls button { padding-left: 8px; padding-right: 8px; }"
-		".mothership-controls.mothership-settings-surface { background-color: #172435; }"
-		".mothership-settings-surface entry, .mothership-settings-surface button { min-height: 22px; padding-top: 2px; padding-bottom: 2px; }"
-		".mothership-settings-label { color: #EDF5FB; }"
-		".display-choice > button { color: #d6e8f0; background: #172a34; border: 1px solid #3b5867; border-radius: 2px; }"
-		".display-choice > button:hover { background: #203b47; border-color: #6da5b6; }"
-		".mothership-controls.shell-settings-positioned { background: transparent; padding: 0; }"
-		"@keyframes home-settings-slide { from { transform: translateY(34px); opacity: 0; }"
-		" to { transform: translateY(0px); opacity: 1; } }"
-		"@keyframes home-settings-replay { from { transform: translateY(34px); opacity: 0; }"
-		" to { transform: translateY(0px); opacity: 1; } }"
-		"@keyframes map-settings-slide { from { transform: translateX(44px); opacity: 0; }"
-		" to { transform: translateX(0px); opacity: 1; } }"
-		"@keyframes map-settings-replay { from { transform: translateX(44px); opacity: 0; }"
-		" to { transform: translateX(0px); opacity: 1; } }"
-		"@keyframes home-settings-leave { from { transform: translateY(0px); opacity: 1; }"
-		" to { transform: translateY(34px); opacity: 0; } }"
-		"@keyframes map-settings-leave { from { transform: translateX(0px); opacity: 1; }"
-		" to { transform: translateX(44px); opacity: 0; } }"
-		".settings-enter, .settings-enter-again, .settings-exit { animation-duration: %dms; animation-timing-function: ease-in-out; }"
-		".home-settings-motion.settings-enter { animation-name: home-settings-slide; }"
-		".home-settings-motion.settings-exit { animation-name: home-settings-leave; }"
-		".map-settings-motion.settings-enter { animation-name: map-settings-slide; }"
-		".map-settings-motion.settings-exit { animation-name: map-settings-leave; }"
-		".home-settings-motion.settings-enter-again { animation-name: home-settings-replay; }"
-		".map-settings-motion.settings-enter-again { animation-name: map-settings-replay; }"
-		".settings-exit { animation-fill-mode: forwards; }"
-		".shell-settings-content { padding: 17px 21px; color: #b8cedb; font-size: 14px; }"
-		".shell-settings-content separator, .system-tray-divider { background: #304b59; min-height: 1px; }"
-		".home-settings-scroll scrollbar.vertical { margin-left: 6px; padding: 0; border: 0; "
-		"background: transparent; background-image: none; box-shadow: none; }"
-		".home-settings-scroll scrollbar.vertical trough { min-width: 6px; padding: 0; border: 0; "
-		"background: #101d26; background-image: none; box-shadow: none; border-radius: 0; }"
-		".home-settings-scroll scrollbar.vertical slider { min-width: 6px; min-height: 24px; margin: 0; "
-		"padding: 0; border: 0; border-radius: 0; box-shadow: none; background: #45616f; background-image: none; }"
-		".home-settings-scroll scrollbar.vertical slider:hover, "
-		".home-settings-scroll scrollbar.vertical slider:active { background: #7195a4; }"
-		".shell-settings-title { font-size: 19px; font-weight: 400; color: #e0edf4; }"
-		".turn-back-scrim { background: rgba(3, 11, 20, .55); }"
-		".turn-back-body { color: #b8cedb; }"
-		".turn-back-body .shell-system-title { color: #e0edf4; }"
-		".turn-back-delete:not(:disabled) label { color: #f1cb86; }"
-		".shell-settings-title, window.mothership-shell .shell-system-title { font-family: \"" SHELL_DISPLAY_FONT "\", \"Chakra Petch\", sans-serif; font-weight: 400; }"
-		".shell-settings-section { font-size: 11px; color: #84abba; font-weight: bold; }"
-		".shell-settings-hint { font-size: 12px; color: #a3becb; }"
-		".shell-settings-content button, .shell-settings-key { color: #cee0e7; border: 1px solid #3b5665; "
-		"background: #162632; border-radius: 3px; box-shadow: none; padding: 2px 8px; min-height: 23px; }"
-		".shell-settings-content button:checked, .shell-settings-content .shell-settings-save { "
-		"background: #203d4b; border-color: #77b6c6; color: #eef9fa; }"
-		".shell-settings-content button:hover { background: #294653; }"
-		".shell-settings-content .shell-settings-link { color: #a9c9d8; background: transparent; border-color: transparent; padding-left: 0; }"
-		".shell-settings-content .shell-settings-link:hover { color: #eef9fa; }"
-		".shell-settings-content button:disabled { color: #77929b; }"
-		".shell-settings-content entry, .shell-settings-content spinbutton, .shell-settings-content spinbutton text { "
-		"color: #e1edf8; background: #142633; border-color: #3b5665; box-shadow: none; }"
-		".map-tray-position popover > contents, .map-tray-position popover > arrow { "
-		"color: #e1edf8; background: #10222e; border: 1px solid #52717f; border-radius: 0; }"
-		".map-tray-position popover listview, .map-tray-position popover row { background: #10222e; }"
-		".map-tray-position popover row label, .map-tray-position popover row image { color: #e1edf8; }"
-		".map-tray-position popover row:hover, .map-tray-position popover row:selected { background: #244451; }"
-		".map-fleet-size trough, .map-fleet-size highlight { "
-		"min-height: 4px; border: 0; border-radius: 0; box-shadow: none; background-image: none; }"
-		".map-fleet-size trough { background: #273c48; }"
-		".map-fleet-size highlight { min-width: 2px; margin: 0; padding: 0; background: #639bad; }"
-		".map-fleet-size slider { min-width: 12px; min-height: 14px; background: #b8dee7; "
-		"margin: -4px 0; padding: 0; border: 1px solid #537482; border-radius: 0; box-shadow: none; }"
-		".map-fleet-size:focus-visible slider { border-color: #eef9fa; }"
-		".shell-settings-content spinbutton text { padding-left: 8px; padding-right: 8px; }"
-		".shell-settings-content button.home-mechanical-button, "
-		".shell-settings-content button.home-mechanical-button:hover, "
-		".shell-settings-content button.home-mechanical-button:active, "
-		".shell-settings-content button.home-mechanical-button:checked { "
-		"border: 0; border-radius: 0; box-shadow: none; background: transparent; "
-		"padding: 0; min-height: 29px; outline-color: transparent; }"
-		".home-mechanical-button .home-mechanical-label { padding: 2px 9px; "
-		"transition: transform 105ms ease-out; }"
-		".home-mechanical-button:active .home-mechanical-label, "
-		".home-mechanical-spin button:active image { transform: translateY(1px); transition: transform 60ms ease-out; }"
-		".shell-settings-content button.home-mechanical-primary, "
-		".shell-settings-content button.home-mechanical-button:checked { color: #eef9fa; }"
-		".shell-settings-content .home-mechanical-spin button { box-shadow: inset 0 -2px #101e27; }"
-		".shell-settings-content .home-mechanical-spin button:active { background: #10212b; box-shadow: none; }"
-		".home-dock-button { min-height: 0; min-width: 0; padding: 0; border: 0; border-radius: 0; margin: 0; background: transparent; box-shadow: none; outline-offset: -3px; }"
-		".home-dock-button:focus-visible { outline-color: transparent; }"
-		".node-dock-action .home-mechanical-label { padding: 0; }"
-		".home-slash { color: #a4e0ea; padding: 5px 15px; min-height: 37px; }"
-		".slash-suggestions { padding: 12px 15px; color: #dcebf4; }"
-		".slash-row, .slash-row:hover, .slash-row:active { background: transparent; border: 0; box-shadow: none; padding: 0; margin: 0; transform: none; transition: none; }"
-		".slash-row label { color: #dcebf4; }"
-		".slash-row-line { padding: 0 11px; }"
-		".slash-row label.slash-row-detail { color: #a2bfce; font-size: 0.86em; }"
-		".slash-empty { padding: 10px; color: #a2bfce; }"
-		".home-slash entry { color: #e1edf8; caret-color: #aaf1f4; background: transparent; border: 0; border-radius: 0; box-shadow: none; outline: none; margin: 0; padding: 0 4px; min-height: 25px; }"
-		".home-slash entry:focus-within { outline: none; box-shadow: none; }"
-		".coordinator-composer entry { border-bottom: 1px solid #3b5968; padding: 1px 6px; }"
-		".coordinator-composer entry:focus-within { border-bottom-color: #9fdae1; }"
-		".coordinator-composer entry placeholder { color: #a2bfce; }"
-		".coordinator-settings entry { color: #e1edf8; caret-color: #aaf1f4; background: #0a1621; "
-		"border: 0; border-bottom: 1px solid #45626f; border-radius: 0; box-shadow: none; padding: 0 7px; min-height: 28px; }"
-		".coordinator-settings entry:focus-within { outline: none; box-shadow: none; border-bottom-color: #9fdae1; }"
-		".coordinator-settings entry placeholder { color: #8eafb9; }"
-		".coordinator-choice { color: #e1edf8; background: #0a1621; border: 0; "
-		"border-bottom: 1px solid #45626f; border-radius: 0; box-shadow: none; padding: 0 7px; min-height: 28px; }"
-		".coordinator-choice:hover, .coordinator-choice:focus-visible { border-bottom-color: #9fdae1; }"
-		".coordinator-choice-list { color: #e1edf8; background: #111f2b; }"
-		".coordinator-choice-list row { padding: 2px 7px; min-height: 22px; }"
-		".coordinator-choice-list row:hover, .coordinator-choice-list row:selected { background: #244551; }"
-		".coordinator-content { padding: 15px 17px 14px; }"
-		".coordinator-rule { border-bottom: 1px solid alpha(#86b0bf,.33); padding-bottom: 8px; }"
-		".coordinator-meta { color: #8eafb9; font-weight: 600; letter-spacing: .13em; font-size: .8em; }"
-		".coordinator-content label.coordinator-title { font-size: 1.55em; }"
-		".coordinator-content label.shell-system-title, .coordinator-content label.notification-title { color: #e4f9ff; }"
-		".coordinator-content label.notification-body { color: #d2e6ed; }"
-		".coordinator-meta.coordinator-attention { color: #ffd089; }"
-		".coordinator-sender { color: #9dd8e5; font-size: .82em; font-weight: 600; }"
-		".coordinator-operator { color: #c6f1f9; font-size: .82em; font-weight: 600; }"
-		".coordinator-message { color: #d2e6ed; padding-bottom: 6px; }"
-		".coordinator-delegation { min-height: 25px; }"
-		".window-picker-trigger { font-size: 13px; font-weight: 700; }"
-		".window-picker-tile { background: rgba(12, 27, 37, .40); border: 1px solid rgba(115, 173, 193, .38);"
-		"min-width: 0; min-height: 0; padding: 0; border-radius: 0; box-shadow: none; }"
-		".window-picker-tile:hover { background: rgba(54, 91, 106, .32); }"
-		".window-picker-tile:focus-visible { outline-color: #88c7d2; outline-offset: -2px; }"
-		".home-notice { color: #dbedfa; background: #101e28; border: 1px solid #607f91; padding: 6px 10px; }"
-		".mothership-render-fps { color: #EDF5FB; background: #172435; "
-		"padding: 4px 8px; font-size: 12px; }",shell_font_family(),SETTINGS_MOTION_MS);
 	gtk_css_provider_load_from_string(skin,css);
 	gtk_style_context_add_provider_for_display(gdk_display_get_default(),
 		GTK_STYLE_PROVIDER(skin), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);

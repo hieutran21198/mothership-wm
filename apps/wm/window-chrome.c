@@ -1,5 +1,6 @@
 //go:build linux && cgo && wlroots
 
+#include "../../internal/shellpaint/paint.h"
 #include "window-chrome.h"
 #include <cairo.h>
 #include <drm_fourcc.h>
@@ -104,21 +105,20 @@ static void path(cairo_t *cr,const struct point *p,size_t n) {
 
 static void button(cairo_t *cr,struct wlr_box b,int which,bool focused,bool active) {
 	if (!b.width) return;
-	// Idle reads as a flat glyph on the header. A selected placement
-	// receives a restrained tint, never a raised button face.
-	if(active) {
+	bool key = shell.machined && shell_key_material(cr,b.x,b.y,b.width,b.height);
+ if(active) {
 		const double x=b.x+2,y=b.y+2,w=b.width-4,h=b.height-4,k=3;
 		const struct point p[]={{x+k,y},{x+w-k,y},{x+w,y+k},{x+w,y+h-k},
 			{x+w-k,y+h},{x+k,y+h},{x,y+h-k},{x,y+k}};
 		path(cr,p,sizeof(p)/sizeof(p[0]));
-		cairo_set_source_rgba(cr,.19,.56,.68,focused?.24:.15);
+		shell_ink(cr,shell.focus,focused?.24:.15);
 		cairo_fill(cr);
 	}
 
 	cairo_save(cr);
 	cairo_translate(cr,b.x+b.width*.5,b.y+b.height*.5);
 	cairo_scale(cr,(b.width-1)/22.,(b.height-1)/22.);
-	cairo_set_source_rgba(cr,active?.72:.76,active?.98:.88,.94,focused?.95:.70);
+	shell_ink(cr,key?shell.metal_ink:focused?shell.active_ink:shell.header_ink,1);
 	cairo_set_line_width(cr,1.25);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_SQUARE);
 	cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);
@@ -162,7 +162,7 @@ static void title(cairo_t *cr,const struct window_chrome *c) {
 	for (char *cursor=line;*cursor;cursor++) if (*cursor=='\n'||*cursor=='\r'||*cursor=='\t') *cursor=' ';
 	PangoLayout *layout=pango_cairo_create_layout(cr);
 	PangoFontDescription *font=pango_font_description_new();
-	pango_font_description_set_family(font,"Chakra Petch,Monospace");
+	pango_font_description_set_family(font,shell_ui_font);
 	pango_font_description_set_weight(font,PANGO_WEIGHT_SEMIBOLD);
 	pango_font_description_set_absolute_size(font,13*PANGO_SCALE);
 	pango_layout_set_font_description(layout,font);
@@ -172,7 +172,7 @@ static void title(cairo_t *cr,const struct window_chrome *c) {
 	pango_layout_set_text(layout,line,-1);
 	int height;
 	pango_layout_get_pixel_size(layout,NULL,&height);
-	cairo_set_source_rgba(cr,.84,.93,.98,c->focused?1:.74);
+	shell_ink(cr,c->focused?shell.active_ink:shell.header_ink,1);
 	cairo_move_to(cr,x,CONTROL_CENTER_Y-height*.5);
 	pango_cairo_show_layout(cr,layout);
 	g_free(line);
@@ -194,9 +194,10 @@ static void keycap(cairo_t *cr,double x,double y,double w) {
 	const double l=x+i,r=x+w-i,t=y+i,b=y+KEYCAP_H-i;
 	const struct point p[]={{l+k,t},{r-k,t},{r,t+k},{r,b-k},{r-k,b},{l+k,b},{l,b-k},{l,t+k}};
 	path(cr,p,sizeof(p)/sizeof(p[0]));
-	ink(cr,0x162934);
+	if(shell_key_material(cr,x,y,w,KEYCAP_H))return;
+ ink(cr,shell.metal);
 	cairo_fill_preserve(cr);
-	ink(cr,0x425d69);
+	ink(cr,shell.edge);
 	cairo_set_line_width(cr,1);
 	cairo_stroke(cr);
 }
@@ -218,7 +219,7 @@ static void footer_hints(cairo_t *cr,const struct window_chrome *c) {
 	g_free(valid);
 	PangoLayout *layout=pango_cairo_create_layout(cr);
 	PangoFontDescription *font=pango_font_description_new();
-	pango_font_description_set_family(font,"Chakra Petch,Sans");
+	pango_font_description_set_family(font,shell_ui_font);
 	pango_font_description_set_weight(font,PANGO_WEIGHT_SEMIBOLD);
 	pango_font_description_set_absolute_size(font,10*PANGO_SCALE);
 	pango_layout_set_font_description(layout,font);
@@ -239,10 +240,11 @@ static void footer_hints(cairo_t *cr,const struct window_chrome *c) {
 		const int label_w=text_width(layout,label);
 		if(x+key_w+KEYCAP_LABEL_GAP+label_w>right) break;
 		keycap(cr,x,y,key_w);
-		ink(cr,0xc0d3de);
+		ink(cr,shell.metal_ink);
 		cairo_move_to(cr,x+(key_w-text_width(layout,chord))*.5,y+(KEYCAP_H-text_h)*.5);
 		pango_cairo_show_layout(cr,layout);
 		x+=key_w+KEYCAP_LABEL_GAP;
+  ink(cr,shell.text);
 		pango_layout_set_text(layout,label,-1);
 		cairo_move_to(cr,x,y+(KEYCAP_H-text_h)*.5);
 		pango_cairo_show_layout(cr,layout);
@@ -285,14 +287,14 @@ static void draw_outline(cairo_t *cr,const struct window_chrome *c) {
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_BUTT);
 	cairo_set_line_width(cr,line);
 	const double alpha=c->focused?(member?.61:.96):(member?.30:.48);
-	cairo_set_source_rgba(cr,c->focused?.32:.35,c->focused?.90:.70,.92,alpha);
+	shell_ink(cr,c->focused?shell.focus:shell.member_edge,shell.machined?1:alpha);
 	cairo_stroke(cr);
 	if(!c->focused) return;
 
 	const double inset=dt+arm;
 	const double pattern[]={FOCUS_DASH,FOCUS_DASH};
 	cairo_set_dash(cr,pattern,2,0);
-	cairo_set_source_rgba(cr,.32,.90,.92,alpha*.70);
+	shell_ink(cr,shell.focus,shell.machined?1:alpha*.70);
 	dash_edge(cr,inset,dt,1,0,c->w-2*inset);
 	dash_edge(cr,inset,c->h-dt,1,0,c->w-2*inset);
 	dash_edge(cr,dt,inset,0,1,c->h-2*inset);
@@ -309,19 +311,29 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 	cairo_save(cr);
 	cairo_clip(cr);
 	// Members show the shared Group backdrop through their bezels.
-	if(!member) {
-		cairo_set_source_rgba(cr,.023,.069,.104,.57);
+	if(shell.machined) {
+  shell_ink(cr,c->focused?shell.metal:shell.member_edge,1);cairo_paint(cr);
+  if(!member)shell_frame_material(cr,c->w,c->h,WINDOW_CHROME_TOP,WINDOW_CHROME_EDGE,WINDOW_CHROME_BOTTOM);
+  if(strip==TOP){
+   cairo_rectangle(cr,member?3:WINDOW_CHROME_EDGE,member?3:2,c->w-2*(member?3:WINDOW_CHROME_EDGE),WINDOW_CHROME_TOP-(member?6:4));
+   shell_ink(cr,c->focused?shell.active_header:shell.header,1);cairo_fill(cr);
+  }else if(strip==BOTTOM){
+   cairo_rectangle(cr,3,c->h-WINDOW_CHROME_BOTTOM,c->w-6,WINDOW_CHROME_BOTTOM-3);
+   shell_ink(cr,shell.glass,1);cairo_fill(cr);
+  }
+ }else if(!member) {
+  shell_ink(cr,shell.well,.57);
 		cairo_paint(cr);
 		if(strip==TOP || strip==BOTTOM) {
 			double top=strip==TOP?0:c->h-WINDOW_CHROME_BOTTOM;
 			int height=strip==TOP?WINDOW_CHROME_TOP:WINDOW_CHROME_BOTTOM;
 			cairo_rectangle(cr,0,top,c->w,height);
-			cairo_set_source_rgba(cr,.038,.097,.128,.42);
+			shell_ink(cr,c->focused?shell.active_header:shell.header,.42);
 			cairo_fill(cr);
 		}
 	}
 	if(strip==TOP) {
-		cairo_set_source_rgba(cr,.31,.59,.68,member?.14:.25);
+		shell_ink(cr,shell.edge,member?.35:.55);
 		cairo_set_line_width(cr,.75);
 		cairo_move_to(cr,WINDOW_CHROME_EDGE,WINDOW_CHROME_TOP-.5);
 		cairo_line_to(cr,c->w-WINDOW_CHROME_EDGE,WINDOW_CHROME_TOP-.5);
@@ -329,7 +341,7 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 	} else if(strip==BOTTOM) {
 		// The footer mirrors the header band and its separator.
 		const double top=c->h-WINDOW_CHROME_BOTTOM;
-		cairo_set_source_rgba(cr,.31,.59,.68,member?.14:.25);
+		shell_ink(cr,shell.edge,member?.35:.55);
 		cairo_set_line_width(cr,.75);
 		cairo_move_to(cr,WINDOW_CHROME_EDGE,top+.5);
 		cairo_line_to(cr,c->w-WINDOW_CHROME_EDGE,top+.5);
@@ -340,7 +352,7 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 	if(strip==BOTTOM) {
 		footer_hints(cr,c);
 		if(c->resizable) {
-			cairo_set_source_rgba(cr,.45,.81,.86,c->focused?.82:.55);
+			shell_ink(cr,shell.focus,c->focused?.82:.55);
 			cairo_set_line_width(cr,1.25);
 			cairo_move_to(cr,c->w-20,c->h-7);
 			cairo_line_to(cr,c->w-7,c->h-20);
@@ -351,7 +363,7 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 	}
 	if(strip!=TOP) return;
 	if(c->pinned) {
-		cairo_set_source_rgb(cr,1,.77,.46);
+		shell_ink(cr,shell.accent,1);
 		cairo_set_line_width(cr,1.5);
 		for(int x=24;x<60 && x+4<c->w-8;x+=6) {
 			cairo_move_to(cr,x,8.5);
@@ -390,13 +402,13 @@ bool window_chrome_pin_tile(struct wlr_scene_buffer *scene,int width,int height,
 		{width-cut,height-inset},{inset,height-inset},{inset,cut},
 	};
 	path(cr,contour,6);
-	cairo_set_source_rgb(cr,.063,.106,.149);
+	shell_ink(cr,shell.glass,1);
 	cairo_fill_preserve(cr);
-	cairo_set_source_rgb(cr,.396,.545,.604);
+	shell_ink(cr,shell.edge,1);
 	cairo_set_line_width(cr,1);
 	cairo_stroke(cr);
 	// Steel cyan: amber is reserved for attention (HUD language, center-map-ui.md).
-	cairo_set_source_rgb(cr,.56,.85,.89);
+	shell_ink(cr,shell.accent,1);
 	cairo_set_line_width(cr,1.35);
 	for(int x=5;pinned && x<13 && x+2<width-1;x+=4) {
 		cairo_move_to(cr,x,5);
@@ -472,7 +484,7 @@ static void return_preview_labels(cairo_t *cr,int width,int bottom,const char *t
 		if(*cursor=='\n' || *cursor=='\r' || *cursor=='\t') *cursor=' ';
 	PangoLayout *layout=pango_cairo_create_layout(cr);
 	PangoFontDescription *font=pango_font_description_new();
-	pango_font_description_set_family(font,"Chakra Petch,Sans");
+	pango_font_description_set_family(font,shell_ui_font);
 	pango_font_description_set_weight(font,PANGO_WEIGHT_SEMIBOLD);
 	pango_font_description_set_absolute_size(font,13*PANGO_SCALE);
 	pango_layout_set_font_description(layout,font);
@@ -507,13 +519,13 @@ static struct chrome_pixels *draw_return_preview(int width,int height,double sca
 		{right-cut,bottom},{left+cut,bottom},{left,bottom-cut},{left,top+cut},
 	};
 	path(cr,points,sizeof(points)/sizeof(points[0]));
-	cairo_set_source_rgba(cr,.067,.118,.17,.96);
+	shell_ink(cr,shell.glass,.96);
 	cairo_fill_preserve(cr);
-	ink(cr,hovered?0x68e4ee:0x507185);
+	ink(cr,hovered?shell.focus:shell.edge);
 	cairo_set_line_width(cr,1);
 	cairo_stroke(cr);
 	const int pad=WINDOW_RETURN_PAD;
-	ink(cr,0x1e3444);
+	ink(cr,shell.header);
 	cairo_rectangle(cr,pad,pad,width-2*pad,height-pad-WINDOW_RETURN_FOOTER);
 	cairo_fill(cr);
 	return_preview_labels(cr,width,height,title);
@@ -719,9 +731,9 @@ static struct wlr_buffer *resize_stripe_tile(void) {
 	cairo_t *cr=cairo_create(img);
 	const int extent=RESIZE_TILE_PIXELS/2;
 	cairo_scale(cr,2,2);
-	cairo_set_source_rgba(cr,.023,.069,.104,.22);
+	shell_ink(cr,shell.well,.22);
 	cairo_paint(cr);
-	cairo_set_source_rgba(cr,.52,.87,.90,.26);
+	shell_ink(cr,shell.focus,.26);
 	cairo_set_line_width(cr,1.5);
 	for (int p=0;p<=2*extent;p+=RESIZE_STRIPE_PERIOD) {
 		cairo_move_to(cr,p,0);
@@ -759,7 +771,7 @@ struct window_resize_preview *window_resize_preview_create(struct wlr_scene_tree
 		cairo_line_to(cr,1.25,CUT+1.25);
 		cairo_line_to(cr,CUT+1.25,1.25);
 		cairo_line_to(cr,RESIZE_MARK,1.25);
-		cairo_set_source_rgba(cr,.62,.94,.96,.96);
+		shell_ink(cr,shell.focus,.96);
 		cairo_set_line_width(cr,2);
 		cairo_stroke(cr);
 		struct chrome_pixels *pixels=finish_pixels(cr,img,RESIZE_MARK_PIXELS,RESIZE_MARK_PIXELS);
@@ -862,9 +874,9 @@ bool window_chrome_pip(struct wlr_scene_buffer *target,int width,int height,doub
 	const struct point contour[]={{cut,in},{w-cut,in},{w,cut},{w,h-cut},
 		{w-cut,h},{cut,h},{in,h-cut},{in,cut}};
 	path(cr,contour,8);
-	cairo_set_source_rgb(cr,.04,.08,.12);
+	shell_ink(cr,shell.glass,1);
 	cairo_fill(cr);
-	cairo_set_source_rgb(cr,.64,.80,.85);
+	shell_ink(cr,shell.member_edge,1);
 	cairo_set_line_width(cr,1.15);
 	for(int i=0;i<4;i++) {
 		cairo_save(cr);
@@ -876,10 +888,10 @@ bool window_chrome_pip(struct wlr_scene_buffer *target,int width,int height,doub
 		cairo_stroke(cr);
 		cairo_restore(cr);
 	}
-	cairo_set_source_rgb(cr,.24,.34,.39);
+	shell_ink(cr,shell.edge,1);
 	cairo_set_line_width(cr,1);
 	cairo_move_to(cr,2,PIP_HEADER-.5);cairo_line_to(cr,width-2,PIP_HEADER-.5);cairo_stroke(cr);
-	cairo_set_source_rgb(cr,.79,.87,.90);
+	shell_ink(cr,shell.text,1);
 	const double y=PIP_HEADER*.5,x=width-PIP_CONTROL*.5;
 	cairo_move_to(cr,x-3,y-3);cairo_line_to(cr,x+3,y+3);
 	cairo_move_to(cr,x+3,y-3);cairo_line_to(cr,x-3,y+3);

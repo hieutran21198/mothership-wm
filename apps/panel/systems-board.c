@@ -169,7 +169,7 @@ static double text(cairo_t *cr,const char *s,double x,double y,double max,double
 	for(int i=0;i<16 && fonts[i].f;i++)
 		if(fonts[i].title==title && fonts[i].size==key && fonts[i].weight==(int)weight) {f=fonts[i].f;break;}
 	if(!f) {
-		f=shell_font_description(title?SHELL_DISPLAY_FALLBACK:NULL,size,weight);
+		f=shell_font_description(title?shell_display_font:NULL,size,weight);
 		spare=f;
 		for(int i=0;i<16;i++) if(!fonts[i].f) {fonts[i].title=title;fonts[i].size=key;fonts[i].weight=weight;fonts[i].f=f;spare=NULL;break;}
 	}

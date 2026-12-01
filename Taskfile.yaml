@@ -25,6 +25,18 @@ tasks:
     cmds:
       - go test ./apps/wm
 
+  wm:test-theme:
+    desc: Render compact and large Atlas member frames with the compositor paint code
+    cmds:
+      - |
+        set -eu
+        out="$(mktemp)"
+        trap 'rm -f "$out"' EXIT
+        cc -std=gnu11 -DWLR_USE_UNSTABLE apps/wm/tests/theme-frame.c internal/shellpaint/paint.c \
+          $(pkg-config --cflags --libs wlroots-0.20 wayland-server pangocairo libdrm) -lm -o "$out"
+        colors="$(python3 -c 'import json; c=json.load(open("themes/atlas/pack.json"))["shell"]["colors"]; print(" ".join(c[k][1:] for k in ("active_header","header","member_edge","well")))')"
+        "$out" $colors
+
   wm:test-flow-group:
     desc: Test split and gap bounds for Flow groups
     cmds:
@@ -155,20 +167,52 @@ tasks:
       - ./internal/wayland/generate-map-pointer.sh panel
       - CGO_ENABLED=1 go build -tags panel -o "${MOTHERSHIP_BUILD_DIR:-bin}/mothership-command-center" ./apps/panel
 
-  theme:install:
-    desc: Install Mothership Analog and its Framed variant
+  theme:build:
+    desc: Bundle the standalone theme tool and supplied packs with a native build
     cmds:
-      - sh themes/Mothership-Analog/install.sh
+      - |
+        set -eu
+        out="${MOTHERSHIP_BUILD_DIR:-bin}"
+        mkdir -p "$out"
+        CGO_ENABLED=1 go build -tags gtk -o "$out/mothership-theme" ./cmd/mothership-theme
+        for id in classic atlas; do
+          mkdir -p "$out/themes/$id"
+          cp -R "themes/$id/pack.json" "themes/$id/shell.css" "themes/$id/gtk-4.0" "themes/$id/assets" "$out/themes/$id/"
+        done
+
+  theme:validate:
+    desc: Validate the shell and GTK4 parts of a theme pack
+    env:
+      PACK_DIR: '{{.PACK | default "themes/classic"}}'
+    cmds:
+      - go run -tags gtk ./cmd/mothership-theme validate "$PACK_DIR"
+
+  theme:install:
+    desc: Install a validated pack and both GTK4 decoration variants
+    env:
+      PACK_DIR: '{{.PACK | default "themes/classic"}}'
+    cmds:
+      - go run -tags gtk ./cmd/mothership-theme install "$PACK_DIR"
+
+  theme:select:
+    desc: Select the shell pack for the next Panel and WM startup
+    env:
+      PACK_DIR: '{{.PACK | default "themes/classic"}}'
+    cmds:
+      - go run -tags gtk ./cmd/mothership-theme select "$PACK_DIR"
 
   theme:apply:
-    desc: Set Mothership Analog and prefer dark application appearance
+    desc: Select both the shell pack and its GTK4 application theme
+    env:
+      PACK_DIR: '{{.PACK | default "themes/classic"}}'
     cmds:
-      - sh themes/Mothership-Analog/apply.sh
+      - go run -tags gtk ./cmd/mothership-theme apply "$PACK_DIR"
 
   theme:test:
-    desc: Check Mothership Analog in a native GTK4 process
+    desc: Test pack validation, installation, selection and GTK4 rendering in temporary XDG directories
     cmds:
-      - sh themes/Mothership-Analog/tests/test.sh
+      - go test -tags gtk ./cmd/mothership-theme ./themes
+      - sh themes/tests/test.sh
 
   mothership:run:
     env:
@@ -190,8 +234,8 @@ tasks:
         candidate="$(mktemp -d "$PWD/bin/candidates/build-XXXXXXXX")"
         trap 'rm -rf -- "$candidate"' EXIT
         export MOTHERSHIP_BUILD_DIR="$candidate"
-        devenv shell --offline --profile wm-native -- task wm:test wm:test-frost wm:test-flow-group wm:test-flow-order wm:test-attention wm:test-panel-identity wm:test-input-popup desktopd:test wm:build desktopd:build
-        devenv shell --offline --profile panel-native -- task panel:test panel:test-native panel:test-slash panel:test-map-drift panel:build
+        devenv shell --offline --profile wm-native -- task wm:test wm:test-frost wm:test-theme wm:test-flow-group wm:test-flow-order wm:test-attention wm:test-panel-identity wm:test-input-popup desktopd:test wm:build desktopd:build
+        devenv shell --offline --profile panel-native -- task panel:test panel:test-native panel:test-slash panel:test-map-drift panel:build theme:build
         go test ./cmd/mothership ./internal/appbus
         go build -o "$candidate/mothership" ./cmd/mothership
         touch "$candidate/.mothership-candidate"

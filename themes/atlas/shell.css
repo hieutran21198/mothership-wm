@@ -1,0 +1,34 @@
+/* The Home settings form sits on the chassis. Fleet and command overlays use glass. */
+.home-settings-motion .shell-settings-content {
+  background-color: @mht_metal;
+  color: @mht_metal_ink;
+}
+.home-settings-motion .shell-settings-title,
+.home-settings-motion .shell-settings-content label {
+  color: @mht_metal_ink;
+}
+.home-settings-motion .shell-settings-content button label,
+.home-settings-motion .shell-settings-key {
+  color: @mht_text;
+}
+.home-settings-motion .shell-settings-content button.home-mechanical-button label,
+.home-mechanical-label {
+  color: @mht_metal_ink;
+}
+.home-settings-motion .shell-settings-content entry,
+.home-settings-motion .shell-settings-content spinbutton text,
+.home-slash entry {
+  background-color: @mht_glass;
+  color: @mht_text;
+  caret-color: @mht_accent;
+}
+.slash-suggestions .slash-row-detail,
+.coordinator-composer .shell-readout,
+.notification-meta {
+  color: @mht_accent;
+}
+.shell-settings-content button:focus-visible,
+button.analog-button:focus-visible {
+  outline: 2px solid @mht_focus;
+  outline-offset: -2px;
+}

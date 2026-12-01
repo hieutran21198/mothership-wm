@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "id": "classic",
+  "gtk_theme": "Mothership-Analog",
+  "shell": {
+    "finish": "glass",
+    "colors": {
+      "metal": "#132532",
+      "metal_ink": "#D9F0F4",
+      "well": "#071119",
+      "glass": "#102331",
+      "text": "#D8EDF8",
+      "edge": "#7895A5",
+      "member_edge": "#7794A3",
+      "header": "#152B37",
+      "header_ink": "#C0DBE4",
+      "active_header": "#1C3947",
+      "active_ink": "#D6EDFA",
+      "focus": "#82E6EB",
+      "accent": "#F7B057",
+      "map_text": "#EDF5FB",
+      "map_border": "#7895A5"
+    },
+    "ui_font": "Chakra Petch",
+    "display_font": "Black Ops One"
+  },
+  "gtk_scheme": "dark"
+}

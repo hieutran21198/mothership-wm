@@ -1,5 +1,6 @@
 //go:build linux && cgo && wlroots
 
+#include "../../internal/shellpaint/paint.h"
 #include "group-chrome.h"
 #include <cairo.h>
 #include <drm_fourcc.h>
@@ -18,6 +19,7 @@ struct group_strip { struct wlr_scene_buffer *image; };
 struct group_chrome {
 	struct wlr_scene_tree *tree,*divider_tree;
 	struct group_strip strips[4];
+ struct wlr_scene_buffer *well;
 	struct wlr_scene_buffer *grips[2];
 	int w,h;
 	double scale,grip_scale;
@@ -106,8 +108,9 @@ static void text(cairo_t *cr,const char *value,const char *font,double size,int 
 
 static void paint_minimize(cairo_t *cr,struct wlr_box box) {
 	cairo_save(cr);
+	if(shell.machined) shell_key_material(cr,box.x,box.y,box.width,box.height);
 	cairo_translate(cr,box.x+box.width*.5,box.y+box.height*.5);
-	cairo_set_source_rgb(cr,.82,.93,.96);
+	shell_ink(cr,shell.metal_ink,1);
 	cairo_set_line_width(cr,1.25);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_SQUARE);
 	cairo_move_to(cr,-5,2);cairo_line_to(cr,5,2);
@@ -122,14 +125,19 @@ static struct group_pixels *paint(struct group_chrome *g,struct wlr_box b,bool h
 	cairo_t *cr=cairo_create(p->surface);
 	cairo_scale(cr,g->scale,g->scale);cairo_translate(cr,-b.x,-b.y);
 	contour(cr,g->w,g->h,.5,GROUP_CUT);
-	cairo_set_source_rgba(cr,.39,.68,.76,g->focused?.83:.52);
+	if(shell.machined){
+  shell_ink(cr,shell.metal,1);cairo_fill_preserve(cr);
+  shell_frame_material(cr,g->w,g->h,GROUP_FRAME_RAIL,GROUP_FRAME_PAD,GROUP_FRAME_PAD);
+  contour(cr,g->w,g->h,.5,GROUP_CUT);
+ }
+ shell_ink(cr,shell.edge,g->focused?.83:.52);
 	cairo_set_line_width(cr,1);cairo_stroke(cr);
 	if(header) {
 		char name[32];snprintf(name,sizeof(name),"GROUP %02u",g->number);
-		cairo_set_source_rgb(cr,.82,.94,.96);
+		shell_ink(cr,shell.metal_ink,1);
 		struct wlr_box button=minimize_box(g);
 		int title_end=button.x-GROUP_BUTTON_EDGE;
-		text(cr,name,"Black Ops One, Chakra Petch, Sans",15,GROUP_BUTTON_EDGE,12,title_end-GROUP_BUTTON_EDGE);
+		text(cr,name,shell_display_font,15,GROUP_BUTTON_EDGE,12,title_end-GROUP_BUTTON_EDGE);
 		paint_minimize(cr,button);
 	}
 	return finish_pixels(p,cr,pw,ph);
@@ -144,7 +152,7 @@ static bool paint_grip(struct wlr_scene_buffer *grip,int width,int height,double
 	for(int offset=-6;offset<=6;offset+=6) {
 		double x=width*.5+(columns?0:offset),y=height*.5+(columns?offset:0);
 		cairo_arc(cr,x,y,2,0,2*M_PI);
-		cairo_set_source_rgba(cr,.76,.91,.94,.92);
+		shell_ink(cr,shell.focus,.92);
 		cairo_fill_preserve(cr);
 		cairo_set_source_rgba(cr,.03,.08,.12,.85);
 		cairo_set_line_width(cr,1);
@@ -162,12 +170,30 @@ static bool header_accepts_input(struct wlr_scene_buffer *buffer,double *sx,doub
 	return *sy>=GROUP_FRAME_RAIL || group_chrome_minimize_at(g,*sx,*sy);
 }
 
+static bool well_accepts_input(struct wlr_scene_buffer *buffer, double *x, double *y) {
+ (void)buffer; (void)x; (void)y; return false;
+}
+
 struct group_chrome *group_chrome_create(struct wlr_scene_tree *parent) {
 	struct group_chrome *g=calloc(1,sizeof(*g));if(!g)return NULL;
 	g->tree=wlr_scene_tree_create(parent);
 	if(!g->tree){free(g);return NULL;}
-	for(int i=0;i<4;i++) {
-		g->strips[i].image=wlr_scene_buffer_create(g->tree,NULL);
+	if(shell.machined){
+  struct group_pixels *pixel = create_pixels(1, 1);
+  if (pixel) {
+   cairo_t *cr = cairo_create(pixel->surface);
+   shell_ink(cr, shell.well, 1);
+   cairo_paint(cr);
+   if (finish_pixels(pixel, cr, 1, 1)) {
+    g->well = wlr_scene_buffer_create(g->tree, &pixel->buffer);
+    wlr_buffer_drop(&pixel->buffer);
+   }
+  }
+  if (!g->well) { group_chrome_destroy(g); return NULL; }
+  g->well->point_accepts_input = well_accepts_input;
+ }
+ for(int i=0;i<4;i++) {
+  g->strips[i].image=wlr_scene_buffer_create(g->tree,NULL);
 		if(!g->strips[i].image){group_chrome_destroy(g);return NULL;}
 	}
 	g->divider_tree=wlr_scene_tree_create(parent);
@@ -197,7 +223,8 @@ void group_chrome_place(struct group_chrome *g,int x,int y,int w,int h,double sc
 	wlr_scene_node_set_enabled(&g->tree->node,true);
 	if(g->w==w && g->h==h && g->scale==scale && g->number==number && g->focused==focus)return;
 	g->w=w;g->h=h;g->scale=scale;g->number=number;g->focused=focus;
-	const int cap=GROUP_FRAME_PAD+1;
+	if(g->well){wlr_scene_node_set_position(&g->well->node,GROUP_FRAME_PAD,GROUP_FRAME_RAIL);wlr_scene_buffer_set_dest_size(g->well,w-2*GROUP_FRAME_PAD,h-GROUP_FRAME_RAIL-GROUP_FRAME_PAD);}
+ const int cap=GROUP_FRAME_PAD+1;
 	struct wlr_box boxes[]={{0,0,w,GROUP_FRAME_TOP},{0,h-cap,w,cap},
 		{0,GROUP_FRAME_TOP,cap,h-GROUP_FRAME_TOP-cap},
 		{w-cap,GROUP_FRAME_TOP,cap,h-GROUP_FRAME_TOP-cap}};

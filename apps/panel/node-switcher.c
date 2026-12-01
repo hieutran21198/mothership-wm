@@ -1,5 +1,6 @@
 //go:build linux && cgo && panel
 
+#include "../../internal/shellpaint/paint.h"
 #include "node-switcher.h"
 #include <math.h>
 #include "map-fleet.h"
@@ -93,13 +94,13 @@ static void outline(cairo_t *cr, double x, double y, double w, double h,
 static void face(cairo_t *cr, int w, int h) {
 	outline(cr,0,0,w,h,9,.5);
 	cairo_pattern_t *glass = cairo_pattern_create_linear(0,0,w*.45,h);
-	cairo_pattern_add_color_stop_rgba(glass,0,.078,.165,.216,.93);
-	cairo_pattern_add_color_stop_rgba(glass,1,.039,.090,.141,.97);
+	shell_stop(glass,0,shell.header,.98);
+	shell_stop(glass,1,shell.glass,.97);
 	cairo_set_source(cr,glass);
 	cairo_fill_preserve(cr);
 	cairo_pattern_destroy(glass);
 	cairo_set_line_width(cr,1);
-	cairo_set_source_rgba(cr,.48,.61,.67,.95);
+	shell_ink(cr,shell.edge,.95);
 	cairo_stroke(cr);
 }
 
@@ -107,7 +108,7 @@ static void selection(cairo_t *cr, double w) {
 	const int h = 91;
 	const double inset = .5, cut = 6 - inset * (2 - G_SQRT2), arm = 13;
 	outline(cr,0,0,w,h,6,0);
-	cairo_set_source_rgba(cr,.17,.41,.47,.40);
+	shell_ink(cr,shell.focus,.24);
 	cairo_fill(cr);
 	for (int sx = -1; sx <= 1; sx += 2) {
 		for (int sy = -1; sy <= 1; sy += 2) {
@@ -120,7 +121,7 @@ static void selection(cairo_t *cr, double w) {
 		}
 	}
 	cairo_set_line_width(cr,1);
-	cairo_set_source_rgba(cr,.55,.86,.92,1);
+	shell_ink(cr,shell.focus,1);
 	cairo_stroke(cr);
 }
 
@@ -217,9 +218,9 @@ static void draw_strip(cairo_t *cr, struct strip_geometry g) {
 	rule(cr,width,189,padding);
 
 	g_autoptr(PangoLayout) layout = pango_cairo_create_layout(cr);
-	g_autoptr(PangoFontDescription) title_font = shell_font_description(SHELL_DISPLAY_FALLBACK,
+	g_autoptr(PangoFontDescription) title_font = shell_font_description(shell_display_font,
 		19,PANGO_WEIGHT_NORMAL);
-	g_autoptr(PangoFontDescription) node_font = shell_font_description(SHELL_DISPLAY_FALLBACK,
+	g_autoptr(PangoFontDescription) node_font = shell_font_description(shell_display_font,
 		17,PANGO_WEIGHT_NORMAL);
 	g_autoptr(PangoFontDescription) body = shell_font_description(NULL,13,PANGO_WEIGHT_NORMAL);
 	g_autoptr(PangoAttrList) text_attributes = pango_attr_list_new();

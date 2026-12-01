@@ -195,17 +195,8 @@ void node_volume_init(GtkOverlay *root,void (*region)(void)) {
 	gtk_label_set_wrap(GTK_LABEL(notice),TRUE);
 	gtk_widget_add_css_class(notice,"notification-meta");
 	gtk_box_append(GTK_BOX(body),notice);
-	GtkCssProvider *skin=gtk_css_provider_new();
-	gtk_css_provider_load_from_string(skin,
-		".node-volume-row { padding: 8px 2px; }"
-		".node-dock-action.node-volume-trigger, .node-dock-action.node-volume-trigger image { color: #c1e3ef; -gtk-icon-style: symbolic; }"
-		".node-volume-app-icon { background: #172b3a; border: 1px solid #365160; border-radius: 3px; }"
-		".node-volume-content scale { padding: 2px 0; }"
-		".node-volume-content scale trough { background: #364957; min-height: 3px; border: none; box-shadow: none; }"
-		".node-volume-content scale highlight { background: #82cedd; border: none; box-shadow: none; }"
-		".node-volume-content scale slider { background: #c3dce7; min-width: 10px; min-height: 10px; border: none; box-shadow: none; }");
-	gtk_style_context_add_provider_for_display(gdk_display_get_default(),GTK_STYLE_PROVIDER(skin),GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	g_object_unref(skin);
+
+
 }
 
 GtkWidget *node_volume_widget(void) {return pane;}

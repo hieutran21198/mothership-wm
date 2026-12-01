@@ -34,7 +34,9 @@ import (
 
 	"mothership-wm/internal/appbus"
 	"mothership-wm/internal/domainipc"
+	"mothership-wm/internal/shellpaint"
 	"mothership-wm/internal/userconfig"
+	"mothership-wm/themes"
 )
 
 var active *controller
@@ -76,11 +78,32 @@ func main() {
 		// Keep the GTK compositor on OpenGL rather than selecting Vulkan.
 		_ = os.Setenv("GSK_RENDERER", "gl")
 	}
-	cleanupTypography := installShellTypography(filepath.Dir(path))
+	pack := themes.Runtime()
+	shellpaint.Apply(pack)
+	mapBase = pack.Shell
+	if pack.Dir != "" {
+		image, err := readWallpaper("", filepath.Join(pack.Dir, "assets", "wallpaper.png"))
+		if err == nil {
+			defaultMapWallpaper = image
+		} else if !os.IsNotExist(err) {
+			configWarning("theme wallpaper: %v", err)
+		}
+	}
+	cleanupTypography := installShellTypography(filepath.Dir(path), pack.Shell.UI)
 	defer cleanupTypography()
-	if C.panel_init() == 0 {
+	baseCSS := C.CString(pack.PanelCSS(int(C.panel_settings_motion_ms())))
+	defer C.free(unsafe.Pointer(baseCSS))
+	if C.panel_init(baseCSS) == 0 {
 		cleanupTypography()
 		fail(fmt.Errorf("could not open native Command Center in the nested WM"))
+	}
+	if pack.Dir != "" {
+		dir := C.CString(pack.Dir)
+		C.map_hull_materials(dir)
+		C.free(unsafe.Pointer(dir))
+		path := C.CString(filepath.Join(pack.Dir, "shell.css"))
+		C.panel_theme_css(path)
+		C.free(unsafe.Pointer(path))
 	}
 	home, _ := os.UserHomeDir()
 	preferencePaths = panelConfigPaths{user: userconfig.Path(home), theme: os.Getenv("MOTHERSHIP_MAP_THEME"), wallpaper: os.Getenv("MOTHERSHIP_WALLPAPER_CONFIG")}

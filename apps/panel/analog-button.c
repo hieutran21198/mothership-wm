@@ -1,5 +1,6 @@
 //go:build linux && cgo && panel
 
+#include "../../internal/shellpaint/paint.h"
 #include "analog-button.h"
 
 struct tone { unsigned fill,edge; };
@@ -27,12 +28,12 @@ void analog_button_paint(cairo_t *cr,double x,double y,double w,double h,GtkStat
 	gboolean hover=!off && (state&GTK_STATE_FLAG_PRELIGHT);
 	gboolean on=!off && state&GTK_STATE_FLAG_CHECKED;
 	// Selection is persistent; active and hover are transient.
-	struct tone palette=off?(struct tone){0x10202b,0x304554}:
-		state&GTK_STATE_FLAG_ACTIVE?(struct tone){0x244f62,0xacf0f5}:
-		on?(struct tone){0x1c404c,0x8ce7e7}:
-		lit?(struct tone){0x1a3646,0x88cbd9}:
-		state&GTK_STATE_FLAG_PRELIGHT?(struct tone){0x193746,0x7cc3d2}:
-		(struct tone){0x102331,0x527383};
+	struct tone palette=off?(struct tone){shell.well,shell.edge}:
+		state&GTK_STATE_FLAG_ACTIVE?(struct tone){shell.header,shell.focus}:
+		on?(struct tone){shell.header,shell.focus}:
+		lit?(struct tone){shell.header,shell.focus}:
+		state&GTK_STATE_FLAG_PRELIGHT?(struct tone){shell.header,shell.edge}:
+		(struct tone){shell.glass,shell.edge};
 	double cut=CLAMP(MIN(w,h)*.13,2.,5.),inset=2.5;
 	double bw=w-2*inset,bh=h-2*inset;
 	double arm=MIN(.28*MIN(bw,bh),cut+7);
@@ -47,10 +48,10 @@ void analog_button_paint(cairo_t *cr,double x,double y,double w,double h,GtkStat
 		edge_corner(cr,x+bw,y+bh,-1,-1,cut,arm);
 		edge_corner(cr,x,y+bh,1,-1,cut,arm);
 		if(lit) {
-			source(cr,0x9cedf5,.12);cairo_set_line_width(cr,4.0);cairo_stroke_preserve(cr);
-			source(cr,0x9cedf5,.19);cairo_set_line_width(cr,2.5);cairo_stroke_preserve(cr);
+			source(cr,shell.focus,.12);cairo_set_line_width(cr,4.0);cairo_stroke_preserve(cr);
+			source(cr,shell.focus,.19);cairo_set_line_width(cr,2.5);cairo_stroke_preserve(cr);
 		}
-		source(cr,lit?0xb3e8ee:palette.edge,1.);
+		source(cr,lit?shell.focus:palette.edge,1.);
 		cairo_set_line_width(cr,lit?1.4:1.15);cairo_stroke(cr);
 	}
 	cairo_restore(cr);
@@ -69,7 +70,7 @@ void analog_button_attention(cairo_t *cr,double w,double h,gboolean corner,doubl
 	cairo_clip(cr);
 	if(sweep>=0 && sweep<1) {
 		double band=MAX(3.,bw/4),head=x-band+(bw+band)*sweep;
-		source(cr,0xf7b057,.42*4*sweep*(1-sweep));
+		source(cr,shell.accent,.42*4*sweep*(1-sweep));
 		cairo_rectangle(cr,head,y,band,bh);
 		cairo_fill(cr);
 	}
@@ -78,7 +79,7 @@ void analog_button_attention(cairo_t *cr,double w,double h,gboolean corner,doubl
 		cairo_line_to(cr,x+bw,y);
 		cairo_line_to(cr,x+bw,y+size);
 		cairo_close_path(cr);
-		source(cr,0xf7b057,1.);
+		source(cr,shell.accent,1.);
 		cairo_fill(cr);
 	}
 	cairo_restore(cr);
@@ -97,22 +98,6 @@ static void paint_changed(GtkWidget *button,GtkStateFlags old,gpointer area) {
 }
 
 void analog_button_style(GtkWidget *button,int pad_x,int pad_y) {
-	static gboolean installed;
-	if(!installed) {
-		GtkCssProvider *skin=gtk_css_provider_new();
-		gtk_css_provider_load_from_string(skin,
-			"button.analog-button { background: transparent; background-image: none; "
-			"border: 0; border-radius: 0; padding: 0; margin: 0; min-width: 0; min-height: 0; "
-			"box-shadow: none; outline: none; text-shadow: none; transform: none; color: #c4dae5; }"
-			"button.analog-button:hover, button.analog-button:active, "
-			"button.analog-button:focus-visible { color: #effcff; }"
-			"button.analog-button:checked { color: #a3f2f1; }"
-			"button.analog-button:disabled { color: #728693; }");
-		gtk_style_context_add_provider_for_display(gtk_widget_get_display(button),GTK_STYLE_PROVIDER(skin),
-			GTK_STYLE_PROVIDER_PRIORITY_APPLICATION+1);
-		g_object_unref(skin);
-		installed=TRUE;
-	}
 	GtkWidget *content=gtk_button_get_child(GTK_BUTTON(button));
 	g_return_if_fail(content && !gtk_widget_has_css_class(button,"analog-button"));
 	g_object_ref(content);

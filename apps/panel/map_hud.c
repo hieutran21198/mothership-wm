@@ -1,5 +1,6 @@
 //go:build linux && cgo && panel
 
+#include "../../internal/shellpaint/paint.h"
 #include <gtk/gtk.h>
 #include <librsvg/rsvg.h>
 #include <math.h>
@@ -163,7 +164,7 @@ int map_hud_set_font(const char *family, double size) {
     g_clear_pointer(&label_font, pango_font_description_free);
     const char *effective=known?family:shell_font_family();
     label_font=shell_font_description(effective,MAP_TAG_NAME_SIZE,
-        !g_ascii_strcasecmp(effective,SHELL_DISPLAY_FONT)?PANGO_WEIGHT_NORMAL:
+        !g_ascii_strcasecmp(effective,shell_display_font)?PANGO_WEIGHT_NORMAL:
         !g_ascii_strcasecmp(effective,shell_font_family())?PANGO_WEIGHT_SEMIBOLD:PANGO_WEIGHT_MEDIUM);
     if(detail_layer) gtk_widget_queue_draw(detail_layer);
     sync_pin_layout();
@@ -763,6 +764,17 @@ static void draw_fleet_ship_under(cairo_t *cr,gboolean mothership,gboolean selec
 	fleet_art_thrust(cr,art,thrust,mothership);
 }
 
+static cairo_surface_t *hull_materials[2];
+void map_hull_materials(const char *dir) {
+ const char *names[]={"cutter.png","flagship.png"};
+ for (unsigned i=0;i<G_N_ELEMENTS(names);i++) {
+  g_autofree char *path=g_build_filename(dir,"assets",names[i],NULL);
+  cairo_surface_t *image=cairo_image_surface_create_from_png(path);
+  if(cairo_surface_status(image)==CAIRO_STATUS_SUCCESS) hull_materials[i]=image;
+  else cairo_surface_destroy(image);
+ }
+}
+
 // The deck and its plating, clipped inside the one external hull edge.
 static void draw_fleet_plating(cairo_t *cr,gboolean mothership) {
 	const struct fleet_point *p;
@@ -774,7 +786,13 @@ static void draw_fleet_plating(cairo_t *cr,gboolean mothership) {
 	cairo_fill_preserve(cr);
 	cairo_save(cr);
 	cairo_clip(cr);
-	fleet_art_paint(cr,art,p,n);
+	cairo_surface_t *image=hull_materials[mothership?1:0];
+ if (image) {
+   cairo_translate(cr,mothership?-8.2:-4.2,mothership?-18.6:-13.8);
+   cairo_scale(cr,(mothership?16.4:8.4)/cairo_image_surface_get_width(image),
+                  (mothership?34.6:26.2)/cairo_image_surface_get_height(image));
+   cairo_set_source_surface(cr,image,0,0);cairo_paint(cr);
+ } else fleet_art_paint(cr,art,p,n);
 	cairo_restore(cr);
 }
 
@@ -2801,7 +2819,7 @@ static void snapshot_home_ring(GtkSnapshot *snap,double x,double y,double radius
 
 static void snapshot_home_dock_hint(GtkWidget *widget,GtkSnapshot *snap,const struct home_drag_geometry *aim) {
 	g_autoptr(PangoLayout) label=gtk_widget_create_pango_layout(widget,"Release to dock");
-	PangoFontDescription *font=pango_font_description_from_string("Chakra Petch 8");
+	PangoFontDescription *font=shell_font_description(NULL, 10.67, PANGO_WEIGHT_NORMAL);
 	pango_layout_set_font_description(label,font);
 	pango_font_description_free(font);
 	int width,height;
@@ -2978,7 +2996,7 @@ static void home_windows_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 			graphene_rect_t bounds=GRAPHENE_RECT_INIT(home_preview.x,home_preview.y+home_preview.h,home_preview.w,15);
 			cairo_t *cr=gtk_snapshot_append_cairo(snap,&bounds);
 			PangoLayout *label=pango_cairo_create_layout(cr);
-			PangoFontDescription *font=pango_font_description_from_string("Chakra Petch 8");
+			PangoFontDescription *font=shell_font_description(NULL, 10.67, PANGO_WEIGHT_NORMAL);
 			pango_layout_set_font_description(label,font);
 			pango_font_description_free(font);
 			pango_layout_set_text(label,"Move to a Node to work",-1);

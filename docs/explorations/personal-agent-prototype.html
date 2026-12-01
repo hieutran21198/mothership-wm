@@ -1068,7 +1068,7 @@ function controls() {
 }
 function fitStage() { $("stage").style.transform = `scale(${$("wrap").clientWidth / W})`; }
 new ResizeObserver(fitStage).observe($("wrap"));
-const wall = new Image(); wall.onload = () => { bg = null; }; wall.src = "../../apps/panel/assets/mothership-frost-ring.png";
+const wall = new Image(); wall.onload = () => { bg = null; }; wall.src = "../../themes/classic/assets/wallpaper.png";
 boot(); booted = true; controls(); fitStage(); scheduleUi(); requestAnimationFrame(loop);
 setInterval(scheduleUi, 1000);
 $("caption").textContent = "Viewport 1280 × 760 logical px. Click a ship or a task line to open that ship's own conversation.";

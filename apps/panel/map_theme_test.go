@@ -60,7 +60,7 @@ func TestMapThemeFallbackAndLocalAsset(t *testing.T) {
 }
 
 func TestMapSampleTheme(t *testing.T) {
-	path := "themes/orbital.json"
+	path := "testdata/map-override/override.json"
 	theme := loadMapTheme(path, func(f string, a ...any) { t.Fatalf(f, a...) })
 	asset, err := readMapIcon(path, theme.Icons["Dev"])
 	if err != nil || !strings.Contains(string(asset), "<svg") {

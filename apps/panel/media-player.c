@@ -920,50 +920,7 @@ void media_player_init(GtkOverlay *root,GtkFixed *dock,void (*toggle)(void),void
 	gtk_widget_set_visible(notice,FALSE);
 	gtk_box_append(GTK_BOX(body),notice);
 
-	GtkCssProvider *skin=gtk_css_provider_new();
-	gtk_css_provider_load_from_string(skin,
-		".media-body { padding: 13px 20px 15px; color: #d9e9ed; }"
-		".media-heading { color: #bbced6; font-size: 15px; }"
-		".media-state { color: #9cdfe3; font-size: 10px; letter-spacing: 1.2px; }"
-		".media-title { color: #f0fafb; font-size: 32px; font-weight: bold; }"
-		".media-narrow .media-title { font-size: 25px; }"
-		".media-artist { color: #acc4cf; font-size: 13px; }"
-		".media-time { color: #adc7d0; font-size: 10px; }"
-		".media-footer { margin-top: 10px; }"
-		".media-tray { color: #d9e9ed; border-left: 1px solid #28434d; }"
-		".media-tray-track { color: #eef8fa; font-size: 12px; font-weight: bold; }"
-		".media-tray-app { color: #9db6c1; font-size: 10px; }"
-		".media-tray-track, .media-tray-app, .media-clock { text-shadow: 0 0 3px #0b161d, 0 0 6px #0b161d; }"
-		".media-clock { font-size: 10px; font-feature-settings: \"tnum\"; }"
-		".media-clock-elapsed { color: #d4e6ec; font-weight: 600; }"
-		".media-clock-divider { color: #4f6a75; }"
-		".media-clock-total { color: #87a1ac; }"
-		"button.analog-button.media-play-glyph { color: #a3f2f1; }"
-		"button.analog-button.media-play-glyph:hover, button.analog-button.media-play-glyph:active,"
-		" button.analog-button.media-play-glyph:focus-visible { color: #d8fbfa; }"
-		"button.analog-button.media-play-glyph:disabled { color: #728693; }"
-		".media-tray progressbar trough, .media-tray progressbar progress { min-height: 2px; min-width: 0; border: 0; margin: 0; padding: 0; }"
-		".media-tray progressbar trough { background: #233e48; }"
-		".media-tray progressbar progress { background: #8cdce2; }"
-		"button.media-source { min-width: 0; min-height: 26px; color: #abc4ce; background: transparent; border: 0; "
-		"border-radius: 0; padding: 0 6px; box-shadow: none; font-size: 11px; }"
-		"button.media-source:checked { color: #c1eff1; box-shadow: inset 0 -1px #75c8d0; }"
-		"button.media-source:hover { background: #18323e; }"
-		"button.media-primary { color: #0c2631; background: transparent; border-radius: 0; border: 0; padding: 0; box-shadow: none; outline: none; }"
-		"scale.media-seek { padding: 0; min-height: 14px; }"
-		"scale.media-seek trough, scale.media-seek highlight, scale.media-seek slider { background: transparent; background-image: none; border: 0; margin: 0; padding: 0; box-shadow: none; }"
-		"scale.media-seek trough, scale.media-seek highlight { min-height: 2px; min-width: 0; }"
-		"scale.media-seek slider { min-width: 7px; min-height: 8px; }"
-		"scale.media-seek.media-tray-seek { min-height: 12px; }"
-		"@keyframes media-reveal { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }"
-		"@keyframes media-reveal-again { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }"
-		"@keyframes media-dismiss { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(12px); } }"
-		".media-reveal { animation: media-reveal 165ms ease-out; }"
-		".media-reveal-again { animation: media-reveal-again 165ms ease-out; }"
-		".media-dismiss { animation: media-dismiss 165ms ease-out; }"
-	);
-	gtk_style_context_add_provider_for_display(gtk_widget_get_display(pane),GTK_STYLE_PROVIDER(skin),GTK_STYLE_PROVIDER_PRIORITY_APPLICATION+2);
-	g_object_unref(skin);
+
 	GtkWidget *mounts[]={wide,compact};
 	for(guint i=0;i<G_N_ELEMENTS(mounts);i++) {
 		g_signal_connect(mounts[i],"map",G_CALLBACK(strip_mapping),NULL);

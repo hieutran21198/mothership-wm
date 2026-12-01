@@ -910,7 +910,7 @@ document.addEventListener("keydown", e => {
 });
 wall.onload = () => { bg = null; kick(.3); };
 wall.onerror = () => {};                                          // procedural backdrop stays
-wall.src = "../../../apps/panel/assets/mothership-frost-ring.png";
+wall.src = "../../../themes/classic/assets/wallpaper.png";
 build(); S.sel = SHIPS[1]; S.selT = now(); sync(); kick(1.6);
 if (document.fonts) {
   for (const font of [F_MAP, f(12), F_SM]) document.fonts.load(font).catch(() => {});

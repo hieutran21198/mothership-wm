@@ -66,6 +66,9 @@ material.
   Keep it below live windows and inside its slot and the work area above
   the rail. A missing thumbnail keeps the title and action available.
 
+
+In the Atlas pack the group has a recessed dark well. Each member has an opaque rim and title bar. Focus changes the title surface, lettering and corner marks together. Shared material edges retain their logical size across output scales. [Shell design](shell-design.md#theme-ownership)
+
 ## Picture-in-picture frame
 
 Use the compact Open Corners bezel from the [PiP preview](pip-preview.html).

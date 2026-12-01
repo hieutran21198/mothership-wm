@@ -16,7 +16,7 @@ import (
 	"mothership-wm/internal/shellfonts"
 )
 
-func installShellTypography(runtimeDir string) func() {
+func installShellTypography(runtimeDir, name string) func() {
 	fonts, cleanup, err := shellfonts.Extract(runtimeDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "mothership-command-center: shell font: %v; using Sans\n", err)
@@ -27,7 +27,7 @@ func installShellTypography(runtimeDir string) func() {
 		C.panel_add_shell_font(path)
 		C.free(unsafe.Pointer(path))
 	}
-	family := C.CString(defaultShellFamily)
+	family := C.CString(name)
 	C.panel_use_shell_family(family)
 	C.free(unsafe.Pointer(family))
 	return cleanup

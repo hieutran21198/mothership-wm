@@ -1,6 +1,6 @@
 # Use the analog theme in a GTK application
 
-The user can install [Mothership Analog](../../../themes/Mothership-Analog/README.md)
+The user can install the GTK4 application theme from any [validated theme pack](../../../themes/README.md)
 and select it for one new GTK4 application process or as the user's default.
 GTK owns theme discovery, widget rendering, and keyboard navigation. The Panel
 follows its [own GTK theme settings](../../architecture/README.md#gtk-theme-boundary).
@@ -32,6 +32,7 @@ the appearance of menus, indicators, and other stock widget states.
 | F-GTK-3 | The user launched an app with a per-process theme override | The user exits the app and starts it normally | GTK resolves the theme from the user's normal GTK settings. | G-GTK-3 |
 | F-GTK-4 | The theme is installed | The user runs `task theme:apply` and starts a plain GTK4 app | GTK resolves Mothership Analog through the user's GTK4 settings or the session Settings portal. | G-GTK-4 |
 | F-GTK-5 | The user selected Mothership Analog globally or inherited it through `GTK_THEME` | The Panel starts and launches a GTK4 client | The Panel renders on its pinned base. The client resolves the user's GTK app settings and any client theme override. | G-GTK-5 |
-| F-GTK-6 | The user installed the Framed variant and uses an app window with a Mothership frame | The user starts the GTK4 process with the [Framed settings](../../../themes/Mothership-Analog/README.md#use-the-mothership-frame) | Standard GTK title buttons follow the variant's empty button layout. App toolbars remain available. | G-GTK-3 |
+| F-GTK-6 | The user installed the Framed variant and uses an app window with a Mothership frame | The user starts the GTK4 process with the [Framed settings](../../../themes/classic/README.md#use-the-mothership-frame) | Standard GTK title buttons follow the variant's empty button layout. App toolbars remain available. | G-GTK-3 |
 | F-GTK-7 | The user saved a GTK4 theme | The user launches Ghostty from Mothership | The launcher passes the explicit session override if present. Otherwise it reads and passes the saved theme for each launch. | G-GTK-5 |
 | F-GTK-8 | The Mothership session provides the Settings portal | The user applies Mothership Analog and an app reads the desktop appearance | The portal reports a dark preference. A libadwaita app set to follow system appearance uses dark mode. | G-GTK-6 |
+| F-GTK-9 | A user has a local pack | They validate it and select its shell | Validation checks both shell and GTK. Selection updates the next WM and Panel startup independently of client defaults. | G-GTK-7 |

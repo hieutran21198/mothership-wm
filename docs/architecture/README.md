@@ -121,10 +121,13 @@ The Panel pins GTK's built-in `Default` base and color scheme in its own
 It clears the inherited `GTK_THEME` before GTK initializes and passes that
 value to apps it launches as a client override.
 
-[Mothership Analog](../../themes/Mothership-Analog/README.md) is a named theme
-for plain GTK4 clients. The [apply task](../../themes/Mothership-Analog/README.md#apply-as-the-user-gtk4-default)
-sets the theme and the dark appearance preference. The existing private GTK
-portal publishes the preference through `org.freedesktop.portal.Settings`.
+Each [theme pack](../../themes/README.md) contains the native shell appearance
+and a named GTK4 client theme. The WM and Panel resolve one shell selection at
+startup. The compositor paints frames and groups from its process-local palette
+and cached material images. The Panel applies the same roles and pack CSS on its
+pinned GTK base. Shell selection and client GTK selection are independent.
+The apply task selects both and publishes the client scheme through the existing
+`org.freedesktop.portal.Settings` backend.
 The Ghostty launcher also reads the saved theme for each launch when there
 is no explicit override. Keep application styling at the theme level. A
 shared GTK4 user stylesheet has a higher priority and can override Panel

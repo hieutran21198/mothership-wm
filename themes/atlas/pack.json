@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "id": "atlas",
+  "gtk_theme": "Mothership-Atlas",
+  "shell": {
+    "finish": "machined",
+    "colors": {
+      "metal": "#DED2B9",
+      "metal_ink": "#322D23",
+      "well": "#1A201F",
+      "glass": "#292F25",
+      "text": "#F5E3BB",
+      "edge": "#A49A81",
+      "member_edge": "#929E98",
+      "header": "#414F4D",
+      "header_ink": "#F2F3E8",
+      "active_header": "#E3DAC3",
+      "active_ink": "#242B25",
+      "focus": "#A9FFF0",
+      "accent": "#FFD086",
+      "map_text": "#302E25",
+      "map_border": "#8F8571"
+    },
+    "ui_font": "Chakra Petch",
+    "display_font": "Black Ops One"
+  },
+  "gtk_scheme": "dark"
+}

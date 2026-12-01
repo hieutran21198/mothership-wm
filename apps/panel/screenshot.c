@@ -943,14 +943,5 @@ void screenshot_init(GtkWindow *window, GtkOverlay *root, GtkWidget *normal_entr
     gtk_accessible_update_property(GTK_ACCESSIBLE(cancel_button), GTK_ACCESSIBLE_PROPERTY_LABEL, "Cancel screenshot", -1);
     g_signal_connect(canvas, "resize", G_CALLBACK(toolbar_reflow), NULL);
 
-    GtkCssProvider *style = gtk_css_provider_new();
-    gtk_css_provider_load_from_string(style,
-        ".screenshot-message { color: #dceef5; background: #101e28; border: 1px solid #547884; padding: 3px 8px; }"
-        ".screenshot-message.screenshot-error { color: #ffded0; border-color: #9c6659; }"
-        ".screenshot-shortcut { font-size: 0.8em; opacity: 0.84; }"
-        "button.screenshot-primary.analog-button { color: #a8f1f4; }"
-        "button.screenshot-primary.analog-button:disabled { color: #728693; }");
-    gtk_style_context_add_provider_for_display(gtk_widget_get_display(surface), GTK_STYLE_PROVIDER(style),
-        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 2);
-    g_object_unref(style);
+
 }

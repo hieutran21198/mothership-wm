@@ -5,7 +5,10 @@
 
 int panel_add_shell_font(const char *path);
 void panel_use_shell_family(const char *family);
-int panel_init(void);
+void map_hull_materials(const char *dir);
+void panel_theme_css(const char *path);
+int panel_settings_motion_ms(void);
+int panel_init(const char *css);
 char *panel_saved_gtk_theme(void);
 void panel_run(void);
 void panel_quit(void);

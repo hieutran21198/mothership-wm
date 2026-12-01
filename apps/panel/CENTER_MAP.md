@@ -59,7 +59,7 @@ and `font_size` (8–28 logical px) apply to fleet labels. The default is
 Black Ops One at 13 px, with the shell font as fallback. `icons` maps exact Node names to local SVGs.
 Relative paths resolve beside the configuration file. If an icon cannot
 load, Panel uses the standard single-engine ship. The [sample
-theme](themes/orbital.json) demonstrates overrides.
+theme](testdata/map-override/override.json) demonstrates overrides.
 
 Stored `animation` levels 0, 1 and 2 remain valid. Off skips the opening
 sweep and Connect relay. Retired `grid` and `pan_speed_percent` values

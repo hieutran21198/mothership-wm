@@ -1,5 +1,6 @@
 //go:build linux && cgo && panel
 
+#include "../../internal/shellpaint/paint.h"
 #include "map-guide.h"
 #include "map-tag.h"
 #include "shell-type.h"
@@ -20,9 +21,9 @@ static void face(cairo_t *cr,double w,double h,double cut,double inset) {
 }
 static void keycap(cairo_t *cr,double w,double h,double cut,gboolean active) {
 	face(cr,w,h,cut,.5);
-	ink(cr,active?0x245360:0x162934);
+	ink(cr,active?0x245360:shell.metal);
 	cairo_fill_preserve(cr);
-	ink(cr,active?0x93eaf1:0x425d69);
+	ink(cr,active?0x93eaf1:shell.edge);
 	cairo_set_line_width(cr,1);
 	cairo_stroke(cr);
 }
@@ -31,13 +32,13 @@ static void key(cairo_t *cr,PangoLayout *layout,int x,int y,int width,const char
 	keycap(cr,width,17,4,active);
 	pango_layout_set_text(layout,text,-1);
 	int w,h;pango_layout_get_pixel_size(layout,&w,&h);
-	ink(cr,active?0xecffff:0xc0d3de);
+	ink(cr,active?shell.focus:shell.metal_ink);
 	cairo_move_to(cr,(width-w)*.5,(17-h)*.5);
 	pango_cairo_show_layout(cr,layout);
 	cairo_restore(cr);
 }
 static void legend(cairo_t *cr,PangoLayout *layout,int x,int y,const char *label) {
-	ink(cr,0xc0d3de);
+	ink(cr,shell.text);
 	pango_layout_set_text(layout,label,-1);
 	cairo_move_to(cr,x,y+2);
 	pango_cairo_show_layout(cr,layout);
@@ -239,7 +240,7 @@ void home_guide_draw(cairo_t *cr,int width,gboolean default_node) {
 	int height=HOME_GUIDE_STRIP_HEIGHT+HOME_GUIDE_ROW_PITCH*(rows-1);
 	// Dark glass in the tag shape with a steel-cyan contour.
 	map_tag_path(cr,.5,.5,strip-1,height-1,GUIDE_CUT);
-	cairo_set_source_rgba(cr,6/255.,14/255.,20/255.,.82);cairo_fill_preserve(cr);
+	shell_ink(cr,shell.glass,.94);cairo_fill_preserve(cr);
 	cairo_set_source_rgba(cr,map_tag_steel.red,map_tag_steel.green,map_tag_steel.blue,.35);
 	cairo_set_line_width(cr,1);cairo_stroke(cr);
 	PangoLayout *glyph=guide_layout(cr,11,PANGO_WEIGHT_SEMIBOLD),*label=guide_layout(cr,12,PANGO_WEIGHT_NORMAL);
@@ -247,7 +248,7 @@ void home_guide_draw(cairo_t *cr,int width,gboolean default_node) {
 	for(int i=0;i<n;i++) {
 		double cx=x[i]+.5,cy=inset+row[i]*HOME_GUIDE_ROW_PITCH+.5,mid=cy-.5+GUIDE_CAP*.5;
 		map_tag_path(cr,cx,cy,GUIDE_CAP-1,GUIDE_CAP-1,GUIDE_CAP_CUT);
-		cairo_set_source_rgba(cr,24/255.,44/255.,54/255.,.95);cairo_fill_preserve(cr);
+		shell_ink(cr,shell.header,.95);cairo_fill_preserve(cr);
 		cairo_set_source_rgba(cr,map_tag_steel.red,map_tag_steel.green,map_tag_steel.blue,.45);cairo_stroke(cr);
 		int w,h;
 		pango_layout_set_text(glyph,key[i],-1);

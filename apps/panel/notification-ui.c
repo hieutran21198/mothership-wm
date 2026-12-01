@@ -276,26 +276,8 @@ static void filter(GtkDropDown *b,GParamSpec *prop,gpointer unused) {
 }
 void notice_init(GtkOverlay *root,void (*region)(void)) {
 	on_region=region;
-	GtkCssProvider *skin=gtk_css_provider_new();
-	gtk_css_provider_load_from_string(skin,
-		".notification-content { padding: 14px 17px; color: #d7e9f3; }"
-		".notification-log-content { padding: 18px 21px; }"
-		".notification-log-entry { padding: 10px 12px; }"
-		".notification-content separator { background: #355660; border: 0; min-height: 1px; }"
-		".notification-title { font-weight: bold; font-size: 16px; }"
-		".notification-meta { color: #a2bfce; font-size: 12px; }"
-		".notification-empty { color: #a2bfce; padding: 14px 12px; }"
-		".notification-group { color: #8adee8; font-weight: bold; }"
-		".notification-unread { color: #70ddeb; }"
-		".notification-log-scroll scrollbar.vertical { min-width: 9px; margin-left: 5px; background: #111f27; border: 0; }"
-		".notification-log-scroll scrollbar.vertical trough { min-width: 9px; background: #111f27; border: 0; border-radius: 0; }"
-		".notification-log-scroll scrollbar.vertical slider { min-width: 5px; min-height: 24px; margin: 0 2px;"
-		" background: #426b78; border: 0; border-radius: 0; box-shadow: none; }"
-		".notification-log-scroll scrollbar.vertical:hover slider { background: #6297a5; }"
-		".notification-log-scroll scrollbar.vertical slider:active,"
-		".notification-log-scroll scrollbar.vertical.dragging slider { background: #85c9d5; }");
-	gtk_style_context_add_provider_for_display(gdk_display_get_default(),GTK_STYLE_PROVIDER(skin),GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	g_object_unref(skin);
+
+
 	GtkWidget *body;
 	log_pane=overlay_content(&body);
 	gtk_widget_set_focusable(log_pane,TRUE);

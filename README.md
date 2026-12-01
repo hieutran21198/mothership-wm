@@ -66,7 +66,7 @@ from the host. A Panel that fails within 20 seconds is rolled back. See
 
 - [apps/wm](apps/wm/README.md): compositor and window policy.
 - [apps/panel](apps/panel/README.md): GTK4 shell surface and command palette.
-- [Mothership Analog](themes/Mothership-Analog/README.md), an optional theme for GTK4 applications.
+- [Theme packs](themes/README.md) for the shell and GTK4 applications, including Atlas, Classic and the user-pack validator.
 - [services/desktopd](services/desktopd/README.md): live Domain assignments, view selection and agent sessions.
 - [internal/agentbridge](internal/agentbridge/README.md): connect Codex, Claude Code or another agent runtime with `mothership mcp`.
 - [services/flow](services/flow/README.md): flow membership and command routing.

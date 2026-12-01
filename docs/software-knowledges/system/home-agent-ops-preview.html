@@ -947,7 +947,7 @@ function syncControls() {
 function fitStage() { const w = $("wrap").clientWidth; $("stage").style.transform = `scale(${w / W})`; }
 new ResizeObserver(fitStage).observe($("wrap"));
 wall.onload = () => { bg = null; };
-wall.src = "../../../apps/panel/assets/mothership-frost-ring.png";
+wall.src = "../../../themes/classic/assets/wallpaper.png";
 const m = /node=(\w+)/.exec(location.hash); if (m && shipOf(m[1])) connect(m[1]);
 syncControls(); fitStage(); requestAnimationFrame(loop);
 })();

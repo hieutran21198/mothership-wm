@@ -242,19 +242,8 @@ void card_menu_init(GtkOverlay *root,void (*on_closed)(void)) {
 	gtk_widget_set_valign(pane,GTK_ALIGN_END);
 	gtk_widget_set_size_request(pane,MENU_WIDTH,-1);
 	gtk_overlay_set_child(GTK_OVERLAY(pane),analog_glass_new());
-	GtkCssProvider *skin=gtk_css_provider_new();
-	gtk_css_provider_load_from_string(skin,
-		".card-menu-row, .card-menu-row:hover, .card-menu-row:active, .card-menu-row:focus,"
-		" .card-menu-row:focus-visible, .card-menu-row:disabled { background: transparent; border: 0;"
-		" box-shadow: none; outline: none; padding: 0; margin: 0; min-height: 0; transform: none; transition: none; }"
-		".card-menu-line { padding: 0 10px; }"
-		".card-menu-row label { color: #dae8ef; font-size: 12px; font-weight: 600; }"
-		".card-menu-row.card-menu-close label { color: #f0c78f; }"
-		".card-menu-row label.card-menu-status { color: #8fb0bf; font-size: 11px; font-weight: 500; }"
-		".card-menu-row:disabled label { color: #6f8a96; }");
-	gtk_style_context_add_provider_for_display(gtk_widget_get_display(pane),GTK_STYLE_PROVIDER(skin),
-		GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	g_object_unref(skin);
+
+
 	GtkWidget *body=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
 	gtk_widget_set_margin_start(body,6);gtk_widget_set_margin_end(body,6);
 	gtk_widget_set_margin_top(body,8);gtk_widget_set_margin_bottom(body,8);

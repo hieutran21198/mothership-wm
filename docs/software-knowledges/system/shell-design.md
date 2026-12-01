@@ -9,6 +9,10 @@ to explore and review changes.
 The [Home Panel](home-panel.md) owns the native dock and its controls.
 The [Home fleet](center-map-ui.md) owns the frame, ships and their interactions.
 
+## Theme ownership
+
+A [theme pack](../../../themes/README.md) supplies the shell and GTK4 client appearances. Atlas uses the [reviewed cockpit materials](../../explorations/atlas-shell-review.html). The outer chassis frames a charcoal group well. Each window has its own rim, a slate inactive title and an ivory focused title with dark lettering. Separated cyan marks identify keyboard focus. Keys retain their edges at compact widths. The compositor owns hit geometry and the Panel owns interaction and reduced-motion timing.
+
 ## Foundations
 
 Use these named roles across shell components rather than choosing a new

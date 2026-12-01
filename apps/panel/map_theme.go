@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"mothership-wm/internal/domainipc"
+	"mothership-wm/themes"
 )
 
 const defaultShellFamily = "Chakra Petch"
@@ -32,8 +33,10 @@ type mapTheme struct {
 	Icons       map[string]string `json:"icons"`
 }
 
+var mapBase = themes.Classic().Shell
+
 func defaultMapTheme() mapTheme {
-	return mapTheme{Grid: "#324C62", Text: "#EDF5FB", Stroke: "#759BB0", BorderColor: "#7895A5", FontFamily: defaultMapLabelFamily, FontSize: 13, PanSpeed: defaultMapPanSpeed}
+	return mapTheme{Grid: "#324C62", Text: mapBase.Colors["map_text"], Stroke: "#759BB0", BorderColor: mapBase.Colors["map_border"], FontFamily: mapBase.Display, FontSize: 13, PanSpeed: defaultMapPanSpeed}
 }
 
 var mapColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)

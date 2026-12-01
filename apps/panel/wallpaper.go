@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	_ "embed"
 	"fmt"
 	"image/png"
 	"os"
@@ -10,10 +9,10 @@ import (
 	"strings"
 
 	"mothership-wm/internal/domainipc"
+	"mothership-wm/themes"
 )
 
-//go:embed assets/mothership-frost-ring.png
-var defaultMapWallpaper []byte
+var defaultMapWallpaper = themes.ClassicWallpaper
 
 const (
 	maxWallpaperPixels = 4096 * 4096
