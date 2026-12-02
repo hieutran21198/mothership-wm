@@ -3,6 +3,7 @@
 #include <gtk/gtk.h>
 #include <math.h>
 #include "retained-paint.h"
+#include "home-panel.h"
 #include "shell-paint.h"
 #include "../../internal/shellpaint/paint.h"
 
@@ -14,7 +15,7 @@ typedef struct {
 	cairo_surface_t *image;
 	GskPath *frame;
 	int margin;
-	int last_w,last_h,last_margin;
+	int last_w,last_h,last_margin,last_gap;
 	enum map_tray_corner tray,last_tray;
 	gboolean contain,frost,blur_attempted;
 } RetainedPaint;
@@ -22,10 +23,10 @@ typedef struct {
 typedef struct { GtkWidgetClass parent_class; } RetainedPaintClass;
 G_DEFINE_TYPE(RetainedPaint,retained_paint,GTK_TYPE_WIDGET)
 
-static GskPath *outline(int w,int h,int margin,double pad,enum map_tray_corner tray) {
+static GskPath *outline(int w,int h,int margin,int gap,double pad,enum map_tray_corner tray) {
 	cairo_surface_t *surface=cairo_recording_surface_create(CAIRO_CONTENT_ALPHA,NULL);
 	cairo_t *cr=cairo_create(surface);
-	struct map_frame_box box=map_frame_layout(w,h,margin);
+	struct map_frame_box box=map_frame_layout(w,h,margin,gap);
 	map_frame_outline_tray(cr,box.x,box.y,box.width,box.height,pad,tray);
 	cairo_path_t *shape=cairo_copy_path(cr);
 	GskPathBuilder *b=gsk_path_builder_new();
@@ -37,12 +38,13 @@ static GskPath *outline(int w,int h,int margin,double pad,enum map_tray_corner t
 }
 
 static void paths(RetainedPaint *p,int w,int h,int margin) {
+	int gap=panel_home_gap();
 	if (p->frame && p->last_w==w && p->last_h==h &&
-			p->last_margin==margin && p->last_tray==p->tray) return;
+			p->last_margin==margin && p->last_gap==gap && p->last_tray==p->tray) return;
 	g_clear_pointer(&p->frame,gsk_path_unref);
-	p->frame=outline(w,h,margin,.5,p->tray);
+	p->frame=outline(w,h,margin,gap,.5,p->tray);
 	p->last_w=w;p->last_h=h;p->last_margin=margin;
-	p->last_tray=p->tray;
+	p->last_tray=p->tray;p->last_gap=gap;
 }
 
 static void image_released(gpointer p) { cairo_surface_destroy(p); }
@@ -78,7 +80,7 @@ static void retained_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	graphene_rect_t box=GRAPHENE_RECT_INIT(fit.x,fit.y,fit.width,fit.height);
 	gtk_snapshot_push_clip(snap,&screen);
 	gtk_snapshot_append_texture(snap,p->texture,&box);
-	if (p->frost && p->blur && map_frame_available(w,h)) {
+	if (p->frost && p->blur && map_frame_available(w,h,panel_home_gap())) {
 		paths(p,w,h,p->margin);
 		gtk_snapshot_push_fill(snap,p->frame,GSK_FILL_RULE_WINDING);
 		gtk_snapshot_push_opacity(snap,.82);

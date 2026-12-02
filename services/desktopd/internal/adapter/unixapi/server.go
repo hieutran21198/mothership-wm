@@ -79,6 +79,7 @@ func ServeWithConfig(ctx context.Context, l *net.UnixListener, useCases *app.Ser
 		fmt.Fprintln(os.Stderr, "desktopd: shortcuts config ignored:", err)
 	}
 	d := desktop{service: useCases, removeNode: remove, configPath: configPath, shortcuts: shortcuts}
+	useCases.UseCoordinatorDesktop(d.relay)
 	cancel := context.AfterFunc(ctx, func() {
 		l.Close()
 		d.mu.Lock()

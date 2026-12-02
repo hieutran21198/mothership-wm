@@ -33,7 +33,7 @@ typedef struct { GtkDrawingAreaClass parent_class; } ScreenshotCanvasClass;
 G_DEFINE_TYPE(ScreenshotCanvas, screenshot_canvas, GTK_TYPE_DRAWING_AREA)
 
 static GtkWindow *owner;
-static GtkWidget *surface, *picture, *canvas, *message, *controls;
+static GtkWidget *surface, *picture, *canvas, *message, *controls, *cluster;
 static GtkWidget *modes[3], *copy_button, *save_button, *cancel_button, *entry;
 static void (*prepare_session)(gboolean), (*update_region)(void), (*show_notice)(const char *);
 static GWeakRef previous_focus;
@@ -803,6 +803,7 @@ void panel_screenshot_frame(int fd, int width, int height, int stride, int logic
     active = TRUE;
     prepare_session(FALSE);
     area = (struct rectangle){0};
+    gtk_widget_set_margin_bottom(cluster, panel_gap() + HOME_HEIGHT + 16);
     gtk_widget_set_visible(surface, TRUE);
     gboolean missing_target = opening_mode == CAPTURE_WINDOW && targets->len == 0;
     set_mode(missing_target ? CAPTURE_AREA : opening_mode);
@@ -906,10 +907,9 @@ void screenshot_init(GtkWindow *window, GtkOverlay *root, GtkWidget *normal_entr
     g_signal_connect(gesture, "cancel", G_CALLBACK(drag_cancel), NULL);
     gtk_widget_add_controller(canvas, GTK_EVENT_CONTROLLER(gesture));
 
-    GtkWidget *cluster = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
+    cluster = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
     gtk_widget_set_halign(cluster, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(cluster, GTK_ALIGN_END);
-    gtk_widget_set_margin_bottom(cluster, HOME_BOTTOM + HOME_HEIGHT + 16);
     gtk_widget_set_margin_start(cluster, 8);
     gtk_widget_set_margin_end(cluster, 8);
     gtk_overlay_add_overlay(GTK_OVERLAY(surface), cluster);

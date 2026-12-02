@@ -30,12 +30,13 @@ previews disagree on labels, badges, colors or idle motion, these rules win.
   Secondary facts sit in joined compartments at the right end, each behind a
   1 px seam: unread count, attention mark, battery level, signal bars,
   offline mark. The whole tag is the name's hit target. The active Node (the
-  most recently connected) shows a bright 2.5 px bar inside the tag's left
-  edge instead of amber.
-- **Color roles:** steel cyan for the fleet, routes, selection and commands;
-  solid bright cyan for something to read (the unread compartment and the
-  notice pulse); amber only for attention and warnings; green for Wi-Fi;
-  purple for Bluetooth; crimson for the Void.
+  most recently connected) shows a 2.5 px focus bar inside the tag's left edge.
+- **Color roles.** The shell pack supplies tag faces, ink and signals. Use
+  its focus colors for the fleet, routes, selection, the active Node bar and
+  commands. The unread compartment uses the focus color on glass and a
+  focus-tinted metal face on the machined chart. A Wi-Fi lock on a metal tag
+  uses its ink color. Reserve amber for attention and warnings, green for
+  Wi-Fi signal, purple for Bluetooth and crimson for the Void.
 - **Motion tiers:** ambient motion is roaming and thrust only. States are drawn
   still: selection ring, route dashes, comms arcs, cloak, planets and beacons.
   Events play once and settle: packets, notice pulses, burst rings, music
@@ -185,8 +186,8 @@ previews defaults, Cancel or Escape rolls back, and Save writes the values.
 - Show the real Node name, optional description, Running time and Last active
   when available, and icons for identifiable mapped member apps in one opaque
   card with paired chamfered contours. Running time and Last active share one
-  row with clock and pulse icons. Show “No windows open” only when live
-  membership is known empty. Do not show dummy fields or placeholder agent
+  row with clock and pulse icons. Show “No windows open” in a separate row
+  below the readings when live membership is known empty. Do not show dummy fields or placeholder agent
   slots, or notification and volume controls in the card. The exception for ship status
   (owner-approved 2026-11-27) is the **Silent running** action: an analog
   Open Corners button with a crescent, 8 logical px left of Connect and the
@@ -599,6 +600,7 @@ against this contract. Use matched zoom for geometry comparisons.
 | Open four concurrent ship requests, including two attempts on the same ship | All four remain individually reachable. Open a row and check the exact task and attempt. Repeat using the keyboard with Comms initially closed. |
 | Transfer work from one ship to another, open its goal, then turn Motion Off | The handoff plays once while Home is visible. The step and both endpoint names persist. Compare full Home and the selected Detail at 100% and 150%, including a compact frame and a long goal title. Reconnecting shows the current state. |
 | Open Slash, Settings and arcade | Each owns its keys. Dismissal restores Home. The arcade keeps its own movement and aim within the playfield. |
+| Preview Atlas from Classic with an active Node, unread count and secured Wi-Fi beacon | The active bar and unread count follow the draft's focus colors. Attention remains distinct, the lock reads on the tag face, and cancel restores the active pack's colors. |
 | Open the System Tray in each frame corner | Compare full Home and detail crops at 100% and 150%. The shoulder and tip cuts line up with the pocket, and the card clears the inner frame. Follow [F-TRAY-1](../flows/use-system-tray.md#f-tray-1) for input and dismissal. |
 | Exercise Fleet Settings at 100% and 150% output scale | Slide Fleet size from 50% to 150% and verify attached rings and effects follow the hulls. Check the label hit targets and route clearance at both ends of the slider. Toggle Docked and Freely while moving and verify the same anchors throughout settling and departure. Check Transparent, Blur and Color, a 15 FPS cap while roaming, and Save, Reset and Cancel. |
 | Exercise the HUD language at 100% and 150% over the bundled wallpaper, Blur and Color | Every name is a tag with the approved cuts and compartments. Hover, select and clear a ship; dock a window; deliver a notice; raise and clear a tray attention item owned by one Node; connect a headset and drop its battery below 20%; lose and regain internet; open and close a window. Each event plays once and settles, nothing loops on the idle map, and Motion Off shows each end state at once. Compare against the [entity events preview](home-entity-events-preview.html). |

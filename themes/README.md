@@ -4,6 +4,10 @@ A pack supplies the compositor and Panel appearance together with a named GTK4 a
 
 ## Install and select
 
+Press **T** on Home to [preview and switch the shell theme live](../docs/software-knowledges/flows/use-gtk-application-theme.md#switch-the-shell-theme-from-home).
+Classic and Atlas are bundled, and packs registered by the installer also
+appear in the switcher.
+
 Run the following tasks from the project root. They automatically use the offline `panel-native` profile when the shell lacks GTK4 development files. Pass a local directory in `PACK`. The default is `themes/classic`.
 
 | Task | Result |

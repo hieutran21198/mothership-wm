@@ -1,13 +1,17 @@
 # Replace the Panel live
 
-**Status:** Design approved by the owner 2026-11-30 ([Panel additions preview](../system/panel-additions-preview.html)); implemented 2026-11-30 with its prerequisite launcher handoff (apps outlive the Panel, PID re-sent to the WM). Launcher tests and the headless `task mothership:smoke-swap` pass; nested and physical TTY acceptance are pending. Supports
+**Status:** Design approved by the owner 2026-11-30 ([Panel additions preview](../system/panel-additions-preview.html)); implemented 2026-11-30 with its prerequisite launcher handoff. Launcher tests and headless `task mothership:smoke-swap` pass. A two-build nested run of `task mothership:apply-panel` verified process continuity, window membership, the active Node, the desktopd command relay and rollback. Visual checks and physical TTY acceptance are pending. Supports
 [Replace the Panel in a running session](../goals/replace-panel-live.md).
 
-Trigger and preconditions: the owner runs
-`task mothership:swap-panel CANDIDATE=/absolute/candidate` after
-`task mothership:candidate` has built and checked that candidate. The
-running session must have been started by a `mothership` launcher that
-supports replacement. A session started before that cannot be swapped.
+Trigger and preconditions: the owner runs `task mothership:apply-panel`
+after editing Panel source, or `task mothership:swap-panel CANDIDATE=/absolute/candidate`
+with a tested build. `apply-panel` builds a swap client from a copy of the
+working source and checks the session with `replace-panel --check` before
+running the Panel checks and compiling the Panel from the same source. The
+check leaves the session alone. `apply-panel` publishes the finished build
+under `bin/panel-updates/` and requests the swap. The launcher checks the
+contract again before accepting it. The running session must have been
+started by a `mothership` launcher that supports replacement.
 The candidate's Panel must use the same `mothership_map_pointer_v1` and
 desktopd client contract as the running WM and desktopd. This is a
 Panel-only change; WM or desktopd changes still need a new session.
@@ -86,8 +90,8 @@ and PiP; saved user config; `notifications.json`; the Silent marker; MPRIS
 players. Terminals launched earlier keep `BROWSER` pointing to the old
 candidate's `mothership-command-center --open-url`; that client
 connects to the socket the new Panel serves, so keep the old candidate
-directory, as the [dev session flow](use-native-dev-session.md) already
-requires.
+or Panel update directory for the life of the session. See the
+[dev session flow](use-native-dev-session.md) for full candidate selection.
 
 ## Scenarios
 

@@ -23,7 +23,7 @@ struct video_frost {
 	struct wlr_swapchain *outputs;
 	struct wlr_buffer *scratch;
 	struct wlr_texture *input;
-	int width,height,view_w,view_h,margin;
+	int width,height,view_w,view_h,margin,dock_gap;
 	enum map_tray_corner tray;
 	uint32_t seq,format;
 	struct wlr_surface *wallpaper;
@@ -137,19 +137,19 @@ static void frame_clip(pixman_region32_t *clip,int w,int h,double scale,
 	pixman_region32_fini(&recess);
 }
 
-enum video_frost_result video_frost_update(struct video_frost *f,struct wlr_surface *wallpaper,int w,int h,int margin,
+enum video_frost_result video_frost_update(struct video_frost *f,struct wlr_surface *wallpaper,int w,int h,int margin,int dock_gap,
 		enum map_tray_corner tray) {
 	if (!f) return FROST_FALLBACK;
-	if (!wallpaper || !wallpaper->mapped || !f->output->swapchain || !map_frame_available(w,h) ||
+	if (!wallpaper || !wallpaper->mapped || !f->output->swapchain || !map_frame_available(w,h,dock_gap) ||
 		surface_has_explicit_sync(wallpaper) ||
 		wallpaper->current.transform!=WL_OUTPUT_TRANSFORM_NORMAL) {video_frost_hide(f);return FROST_FALLBACK;}
-	if (f->wallpaper==wallpaper && f->view_w==w && f->view_h==h && f->margin==margin && f->tray==tray &&
+	if (f->wallpaper==wallpaper && f->view_w==w && f->view_h==h && f->margin==margin && f->dock_gap==dock_gap && f->tray==tray &&
 		(f->failed || (f->visible && f->seq==wallpaper->current.seq)))
 		return f->failed?FROST_FALLBACK:FROST_HIT;
-	f->wallpaper=wallpaper;f->view_w=w;f->view_h=h;f->margin=margin;f->tray=tray;
+	f->wallpaper=wallpaper;f->view_w=w;f->view_h=h;f->margin=margin;f->dock_gap=dock_gap;f->tray=tray;
 	struct wlr_texture *src=wlr_surface_get_texture(wallpaper);
 	if (!src) {video_frost_hide(f);return FROST_FALLBACK;}
-	struct map_frame_box view=map_frame_layout(w,h,margin);
+	struct map_frame_box view=map_frame_layout(w,h,margin,dock_gap);
 	double scale=fmin(960./w,540./h);
 	int ow=(int)(view.width*scale),oh=(int)(view.height*scale);
 	int cut=(int)ceil(MAP_FRAME_CUT*scale);

@@ -11,6 +11,7 @@ void shell_fonts(const char *ui, const char *display) {
   shell_display_font = g_strdup(display);
 }
 struct shell_palette shell;
+unsigned shell_generation;
 
 enum { WHITE = SHELL_WHITE, BLACK = SHELL_BLACK };
 enum { METAL_BEVEL=2, METAL_LIP=2, METAL_OPENING_GAP=1 };

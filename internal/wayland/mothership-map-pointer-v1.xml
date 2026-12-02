@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="39">
+  <interface name="mothership_map_pointer_v1" version="41">
     <description summary="nested Home fleet and shell input">
       Route primary-button sequences inside the focused Home frame to the
       shell. Coordinates are logical and local to the viewport. Arcade can
@@ -528,5 +528,29 @@
       </description>
       <arg name="enabled" type="uint"/>
     </request>
+    <request name="set_shell_theme" since="40">
+      <description summary="save and apply a shell theme from Home">
+        The authenticated Panel sends a bundled pack ID or an absolute
+        pack directory after preparing its appearance. The WM validates
+        and saves the selection before changing the compositor palette.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="selection" type="string"/>
+    </request>
+    <event name="shell_theme_result" since="40">
+      <arg name="serial" type="uint"/>
+      <arg name="error" type="string" summary="empty on success"/>
+    </event>
+    <request name="set_dock_gap" since="41">
+      <description summary="set the preferred space below the dock">
+        The authenticated Panel sets a gap from 0 to 64 logical pixels.
+        The compositor uses zero when the active window or group is maximized.
+      </description>
+      <arg name="preferred" type="uint"/>
+    </request>
+    <event name="dock_gap" since="41">
+      <arg name="preferred" type="uint"/>
+      <arg name="effective" type="uint"/>
+    </event>
   </interface>
 </protocol>

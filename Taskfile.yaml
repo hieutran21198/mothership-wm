@@ -275,6 +275,13 @@ tasks:
     cmds:
       - bash scripts/mothership-select rollback
 
+  mothership:apply-panel:
+    desc: Test, build and replace only the Panel in a running session
+    env:
+      MOTHERSHIP_SESSION: '{{.SESSION}}'
+    cmds:
+      - bash scripts/mothership-apply-panel
+
   mothership:swap-panel:
     desc: Replace the Panel in a running session with a tested candidate's Panel
     env:

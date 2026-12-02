@@ -12,3 +12,4 @@ windows they choose to theme.
 | G-GTK-5 | The Panel keeps its own appearance when GTK4 clients use the global application theme. | [F-GTK-5](../flows/use-gtk-application-theme.md#scenarios) |
 | G-GTK-6 | Applications that follow the system appearance receive a dark preference when Mothership Analog is applied. | [F-GTK-8](../flows/use-gtk-application-theme.md#scenarios) |
 | G-GTK-7 | Users can validate a pack containing both shell and GTK themes and select either appearance independently. | [F-GTK-9](../flows/use-gtk-application-theme.md#scenarios) |
+| G-GTK-8 | A user can preview and switch the Mothership shell from Home while client windows stay open and GTK4 app settings stay independent. | [F-GTK-10 through F-GTK-12](../flows/use-gtk-application-theme.md#switch-the-shell-theme-from-home) |

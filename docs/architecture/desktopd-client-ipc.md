@@ -209,6 +209,11 @@ each with its own `id`.
 | `agents.disconnect` | Shell | `{"agent":"codex-1"}` | `{}`; closes a live session and removes the record |
 | `shell.serve` | Panel | `{}` | `{}`; then desktopd writes `{"run":1,"name":"apps","args":["…"],"node":"Lab","agent":"codex-1"}` and reads `{"run":1,"error":""}` on that connection |
 
+A Home command on the same relay supplies a `view` with the approved WM
+session, shown Node, whether that view is inside a Node, and any named
+Node targets with their creation times. The Panel checks these values
+against its current snapshot before dispatch.
+
 A directive is `{"kind":"answer","request":5,"text":"…"}`,
 `{"kind":"approval","request":5,"approved":true,"error":""}` (a nonempty
 `error` is the approved command's failure; `text` carries a denial note),

@@ -7,6 +7,7 @@
 #include "shell-paint.h"
 #include "../../internal/shellpaint/paint.h"
 #include "retained-paint.h"
+#include "home-panel.h"
 #include "map_hud.h"
 #include "wallpaper-video.h"
 #include "map-pointer.h"
@@ -22,13 +23,14 @@ static GdkPaintable *glass_video_source;
 static gulong glass_video_tick;
 static bool contain_image;
 static gboolean frost_enabled;
-static int frost_margin;
+static int frost_margin,frost_panel_gap;
 static enum map_tray_corner frost_tray=MAP_TRAY_HIDDEN;
 
 void wallpaper_update_frost(gboolean enabled, int outer_margin) {
-	bool changed = frost_enabled != enabled || (enabled && frost_margin != outer_margin);
+	bool changed = frost_enabled != enabled || (enabled && (frost_margin != outer_margin || frost_panel_gap!=panel_home_gap()));
 	frost_enabled = enabled;
 	frost_margin = outer_margin;
+	frost_panel_gap=panel_home_gap();
 	map_pointer_video_frost(video && frost_enabled,frost_margin);
 	if (changed && !video) retained_wallpaper_update(wallpaper_accelerated,frost_enabled,frost_margin,frost_tray);
 }
@@ -62,6 +64,10 @@ void *wallpaper_prepare(const unsigned char *data,size_t size) {
 		return NULL;
 	}
 	return image;
+}
+
+void *wallpaper_ref_prepared(void *prepared) {
+	return cairo_surface_reference(prepared);
 }
 
 static void video_glass_frame(GdkPaintable *source,gpointer data) {

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,43 @@ import (
 
 	"mothership-wm/internal/domainipc"
 )
+
+func TestNotificationApprovalRejectsReplacedAndOfflineRequests(t *testing.T) {
+	r := domainipc.AgentRequest{ID: 42, Agent: "codex-1", Kind: domainipc.RequestApproval,
+		State: domainipc.RequestOpen, Command: "nodes connect Dev", Created: 100}
+	a := notificationApproval{request: r, generation: 2}
+	s := domainipc.Snapshot{Requests: []domainipc.AgentRequest{r}}
+	if !a.available(s, 2) {
+		t.Fatal("the displayed request must be actionable")
+	}
+	if a.available(s, 3) || a.available(domainipc.Snapshot{}, 2) {
+		t.Fatal("a reconnect or disconnect must invalidate the displayed request")
+	}
+	s.Requests[0].ID++
+	if a.available(s, 2) {
+		t.Fatal("the replacement must get its own decision")
+	}
+	s.Requests[0] = r
+	s.Requests[0].State = domainipc.RequestExpired
+	if a.available(s, 2) {
+		t.Fatal("an expired request must not be actionable")
+	}
+}
+
+func TestNotificationLogKeepsPendingApprovalsWhenCleared(t *testing.T) {
+	a := &notificationApproval{status: "Approval needed"}
+	l := notificationLog{entries: []notification{{id: 1, Source: "Dev", approval: a}, {id: 2, Source: "Dev"}}}
+	if err := l.deleteEntry(1); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.clear(""); err != nil || len(l.entries) != 1 || l.entries[0].id != 1 {
+		t.Fatalf("clear removed the pending approval: %+v, %v", l.entries, err)
+	}
+	a.status = "Rejected"
+	if err := l.clear(""); err != nil || len(l.entries) != 0 {
+		t.Fatalf("clear kept a settled approval: %+v, %v", l.entries, err)
+	}
+}
 
 func TestNotificationOriginUsesOnlyUnambiguousLiveNodeAndWindow(t *testing.T) {
 	state := domainipc.Snapshot{WMReady: true, Session: "test-session", Selection: domainipc.Selection{Domain: "Review"}, Windows: []domainipc.Window{
@@ -98,6 +136,28 @@ func TestToastRouting(t *testing.T) {
 	}
 }
 
+func TestNotificationAppGroupsFollowNewestEntry(t *testing.T) {
+	entries := []notification{
+		{App: "Brave", id: 5},
+		{App: "System", id: 4},
+		{App: "Brave", id: 3},
+		{id: 2},
+		{App: "App", id: 1},
+	}
+	groups := groupNotificationApps(entries)
+	names := make([]string, 0, len(groups))
+	var order []uint32
+	for _, group := range groups {
+		names = append(names, group.name)
+		for _, entry := range group.entries {
+			order = append(order, entry.id)
+		}
+	}
+	if !slices.Equal(names, []string{"Brave", "System", "App"}) || !slices.Equal(order, []uint32{5, 3, 4, 2, 1}) {
+		t.Fatalf("groups %v, entry order %v", names, order)
+	}
+}
+
 func TestNotificationHistoryPersistsSourceAndReadState(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	l := openNotificationLog()
@@ -135,7 +195,7 @@ func TestToastModeSavesWithHomeOptions(t *testing.T) {
 		t.Fatal(p.toastMode)
 	}
 	mode := toastOff
-	if err := p.saveHomePreferences(path, nil, nil, &mode, nil); err != nil {
+	if err := p.saveHomePreferences(path, nil, nil, &mode, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadPanelPreferences(panelConfigPaths{user: path}, strictPreferenceWarnings(t)).toastMode; got != toastOff {

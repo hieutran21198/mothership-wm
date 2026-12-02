@@ -41,7 +41,13 @@ func panelAgentsChanged(before, after domainipc.Snapshot, e domainipc.Event) {
 	notices := agentNotices(before, after, e)
 	onGTK(func() {
 		syncNodeAttention()
+		if e.Event == "" || e.Event == domainipc.RequestUpdatedEvent {
+			syncNotificationApprovals(e)
+		}
 		for _, n := range notices {
+			if n.approval != nil {
+				continue // Approval notices follow the live request projection.
+			}
 			deliverNotification(notification{Source: n.source, App: n.app, Title: n.title, Body: n.body},
 				notificationSnapshot(), n.request)
 		}
@@ -124,6 +130,19 @@ func runRelayedCommand(run domainipc.ShellRun, done func(error)) {
 		return
 	}
 	ctx := panelCommandContext()
+	if view := run.View; view != nil {
+		if active == nil || ctx.Session != view.Session || ctx.Node != view.Node || ctx.InNode != view.InNode {
+			done(errors.New("The desktop view changed after the approval request."))
+			return
+		}
+		active.mu.Lock()
+		current := relayedViewCurrent(*view, active.state)
+		active.mu.Unlock()
+		if !current {
+			done(errors.New("The desktop view or a target Node changed after the approval request."))
+			return
+		}
+	}
 	shown, shownInNode := ctx.Node, ctx.InNode
 	ctx.Confirmed = true // The human approved it in desktopd, or the policy allowed it.
 	if run.Node != "" && spec.Scope != homeScope && spec.Scope != contextCommand {
@@ -135,6 +154,22 @@ func runRelayedCommand(run domainipc.ShellRun, done func(error)) {
 		}
 	}
 	executeCommand(run.Name, run.Args, ctx, dispatchPanelCommand, done)
+}
+
+func relayedViewCurrent(view domainipc.ShellView, state domainipc.Snapshot) bool {
+	selection := state.Selection
+	if !state.WMReady || selection.State != "acknowledged" || state.Session != view.Session ||
+		selection.Domain != view.Node || (selection.Domain != "" || selection.View == "home_node") != view.InNode {
+		return false
+	}
+	for name, created := range view.Targets {
+		if !slices.ContainsFunc(state.NodeProfiles, func(node domainipc.NodeProfile) bool {
+			return node.Domain == name && node.CreatedAt == created
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 // serveShellCommands keeps the Panel's executor connection to desktopd and

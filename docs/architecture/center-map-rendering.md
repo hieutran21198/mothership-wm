@@ -12,6 +12,17 @@ testing, route animation and pinned-preview placement read the same ship
 positions. Output resize, frame spacing and catalog changes recalculate
 the slots. The frame has no camera, grid renderer or off-screen world.
 
+Panel saves the preferred dock gap with the Home settings. Private Wayland
+version 41 sends that preference to the WM on the authenticated Panel
+connection. The WM returns the effective gap when window or group
+maximization changes it. Panel and WM use the same logical dock geometry
+for the Home frame, its clips and hit tests, the Node work area and the tray.
+
+Comms reserves or releases fleet space once when it opens or closes. The
+split pane keeps its full allocation during the slide and clips the translated
+child at the pane edge. Compact layouts and disabled GTK animations settle
+immediately.
+
 With motion, `map-drift.c` owns the roaming positions, headings and the
 launch/dock animations; `map_hud.c` seeds it from the slots on the first
 settled Home frame and feeds it each ship's painted box. One frame-clock

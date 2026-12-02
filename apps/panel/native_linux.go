@@ -34,7 +34,6 @@ import (
 
 	"mothership-wm/internal/appbus"
 	"mothership-wm/internal/domainipc"
-	"mothership-wm/internal/shellpaint"
 	"mothership-wm/internal/userconfig"
 	"mothership-wm/themes"
 )
@@ -79,29 +78,14 @@ func main() {
 		_ = os.Setenv("GSK_RENDERER", "gl")
 	}
 	pack := themes.Runtime()
-	shellpaint.Apply(pack)
-	mapBase = pack.Shell
-	if pack.Dir != "" {
-		image, err := readWallpaper("", filepath.Join(pack.Dir, "assets", "wallpaper.png"))
-		if err == nil {
-			defaultMapWallpaper = image
-		} else if !os.IsNotExist(err) {
-			configWarning("theme wallpaper: %v", err)
-		}
-	}
+	setShellPalette(pack)
 	cleanupTypography := installShellTypography(filepath.Dir(path), pack.Shell.UI)
 	defer cleanupTypography()
-	baseCSS := C.CString(pack.PanelCSS(int(C.panel_settings_motion_ms())))
-	defer C.free(unsafe.Pointer(baseCSS))
-	if C.panel_init(baseCSS) == 0 {
+	if C.panel_init() == 0 {
 		cleanupTypography()
 		fail(fmt.Errorf("could not open native Command Center in the nested WM"))
 	}
-	if pack.Dir != "" {
-		path := C.CString(filepath.Join(pack.Dir, "shell.css"))
-		C.panel_theme_css(path)
-		C.free(unsafe.Pointer(path))
-	}
+	startShellTheme(pack)
 	home, _ := os.UserHomeDir()
 	preferencePaths = panelConfigPaths{user: userconfig.Path(home), theme: os.Getenv("MOTHERSHIP_MAP_THEME"), wallpaper: os.Getenv("MOTHERSHIP_WALLPAPER_CONFIG")}
 	if dir, err := os.UserConfigDir(); err == nil {
@@ -112,6 +96,7 @@ func main() {
 	icons, _ := prepareMapIcons(preferences, configWarning, false)
 	configureMap(preferences, icons)
 	C.panel_set_saved_cursor_size(C.int(preferences.cursorSize))
+	C.panel_set_saved_dock_gap(C.int(preferences.dockGap))
 	C.panel_set_home_guide(cBool(preferences.homeGuide))
 	C.panel_set_node_preferences(cBool(preferences.nodeGuide), cBool(preferences.nodeTelemetry), C.int(preferences.nodePreviewZoom), C.int(preferences.nodeHoverZoom))
 	C.panel_set_toast_mode(C.int(preferences.toastMode))
@@ -365,8 +350,15 @@ func configureWallpaper(path string, cfg wallpaperConfig) {
 }
 
 func configureMap(p panelPreferences, icons unsafe.Pointer) {
+	configureMapAppearance(p.theme)
+	settings := nativeMapSettings(p.settings)
+	defaults := nativeMapSettings(defaultMapSettings())
+	C.panel_set_map_settings(&settings, &defaults, maxMapMargin, maxMapPadding, minFleetSize, maxFleetSize)
+	C.map_hud_icons_replace(icons)
+}
+
+func configureMapAppearance(theme mapTheme) {
 	warn := func(f string, a ...any) { fmt.Fprintf(os.Stderr, "mothership-center-map: "+f+"\n", a...) }
-	theme := p.theme
 	colors := []string{theme.Text, theme.BorderColor}
 	cs := make([]*C.char, len(colors))
 	for i, color := range colors {
@@ -374,15 +366,11 @@ func configureMap(p panelPreferences, icons unsafe.Pointer) {
 		defer C.free(unsafe.Pointer(cs[i]))
 	}
 	C.map_hud_configure(cs[0], cs[1])
-	settings := nativeMapSettings(p.settings)
-	defaults := nativeMapSettings(defaultMapSettings())
-	C.panel_set_map_settings(&settings, &defaults, maxMapMargin, maxMapPadding, minFleetSize, maxFleetSize)
 	family := C.CString(theme.FontFamily)
 	if C.map_hud_set_font(family, C.double(theme.FontSize)) == 0 {
 		warn("font family %q is not available; using Mothership shell font", theme.FontFamily)
 	}
 	C.free(unsafe.Pointer(family))
-	C.map_hud_icons_replace(icons)
 }
 
 func configWarning(f string, a ...any) {
@@ -443,6 +431,7 @@ func panelReloadConfig() C.int {
 	configureMap(next, icons)
 	preferences = next
 	C.panel_set_saved_cursor_size(C.int(next.cursorSize))
+	C.panel_set_saved_dock_gap(C.int(next.dockGap))
 	C.panel_set_home_guide(cBool(next.homeGuide))
 	C.panel_set_node_preferences(cBool(next.nodeGuide), cBool(next.nodeTelemetry), C.int(next.nodePreviewZoom), C.int(next.nodeHoverZoom))
 	C.panel_set_toast_mode(C.int(next.toastMode))
@@ -669,7 +658,7 @@ func sampleHome(ctx context.Context) {
 }
 
 //export panelSaveHomeSettings
-func panelSaveHomeSettings(video, guide, toast, cursor C.int) *C.char {
+func panelSaveHomeSettings(video, guide, toast, cursor, gap C.int) *C.char {
 	enabled, showGuide := video != 0, guide != 0
 	next := preferences.wallpaper
 	next.VideoEnabled = &enabled
@@ -684,7 +673,12 @@ func panelSaveHomeSettings(video, guide, toast, cursor C.int) *C.char {
 		}
 	}
 	mode, size := int(toast), int(cursor)
-	if err := preferences.saveHomePreferences(preferencePaths.user, &enabled, &showGuide, &mode, &size); err != nil {
+	var dockGap *int
+	if gap >= 0 {
+		value := int(gap)
+		dockGap = &value
+	}
+	if err := preferences.saveHomePreferences(preferencePaths.user, &enabled, &showGuide, &mode, &size, dockGap); err != nil {
 		if prepared != nil {
 			C.wallpaper_discard_prepared(prepared, cBool(mp4))
 		}
@@ -697,6 +691,9 @@ func panelSaveHomeSettings(video, guide, toast, cursor C.int) *C.char {
 	C.panel_set_home_guide(guide)
 	C.panel_set_toast_mode(toast)
 	C.panel_set_saved_cursor_size(cursor)
+	if dockGap != nil {
+		C.panel_set_saved_dock_gap(gap)
+	}
 	return nil
 }
 

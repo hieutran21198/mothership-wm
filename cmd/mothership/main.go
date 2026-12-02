@@ -80,7 +80,7 @@ func main() {
 	}
 	native := len(os.Args) == 2 && os.Args[1] == "--native"
 	if len(os.Args) != 1 && !native {
-		fmt.Fprintln(os.Stderr, "usage: mothership [--native] | replace-panel CANDIDATE_DIR | mcp | agent COMMAND")
+		fmt.Fprintln(os.Stderr, "usage: mothership [--native] | replace-panel (CANDIDATE_DIR | --check) | mcp | agent COMMAND")
 		os.Exit(2)
 	}
 	binary, err := os.Executable()

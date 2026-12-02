@@ -23,7 +23,7 @@ insets equally. Keep every control reachable.
 | Rail | The Node Panel silhouette: one opaque graphite outline with paired, parallel thin strokes that climbs from each wing into the raised center display with one 45° shoulder. Each cut has equal horizontal and vertical runs. Keep the positive end and seam gaps from the [shell design system](shell-design.md). |
 | Actions | Reload sits on the left. Systems, Lock and Notification Log sit on the right. Each button face is 44 × 36 logical px at full size. Leave 13 px at both ends of each wing and 8 px between its buttons. |
 | Readout | 51 px high, painted directly in the recessed display with no box of its own, at the same vertical offset as the Node telemetry. Quiet ink. Separate Health, CPU, RAM, NET, and time/date. On Home, CPU / RAM, NET and the time are [readout openers](#actions-and-readouts); the Health lamp and Node telemetry stay paint-only and never take focus. |
-| Frame gap | The Home Panel anchor does not move. The Home fleet frame ends 16 logical px above the painted top of the panel, at every supported width. |
+| Frame gap | The Home fleet frame ends 16 logical px above the painted top of the panel at every supported width. The frame follows the saved Panel gap. |
 
 ### Shared dock motion
 
@@ -77,8 +77,14 @@ logical px gap. Match the readout width. When the readout is narrower
 than the readable popup minimum, keep the
 form at that minimum, capped by the logical viewport. The contents may
 scroll on a short output while the footer remains available.
-The English form groups Keyboard guide and Cursor size
-under Layout, and video playback under Wallpaper. Cursor size ranges
+The English form groups Keyboard guide, Cursor size and **Panel gap**
+under Layout, and video playback under Wallpaper. Panel gap sets the space
+between the dock and the bottom of the output in Home and in Nodes. It
+accepts 0–64 logical px and defaults to 22. Save applies
+`home_panel.dock_gap` immediately. When the active window or a group member
+is maximized, the dock sits against the bottom of the output and the window
+or outer group frame meets the top of the dock. Restoring or focusing a
+regular window brings back the saved gap. Cursor size ranges
 from 16 to 64 logical px (default 24). Save updates the Mothership
 pointer immediately and keeps the value for the next session; Cancel
 leaves it unchanged. The cursor theme may use its closest image size.
@@ -123,18 +129,30 @@ membership and the playback process; it never changes the default sink.
 The controls require a local PulseAudio-compatible playback server
 (for example PipeWire Pulse) and `pactl`.
 
+## Theme switcher
+
+Open with **T** on focused Home. Center the analog glass board at least 16
+logical px above the dock with 8 px clearance inside the fleet frame. Use the
+active pack's glass, ink, edge and focus roles, one
+thin 45° contour, and Open Corners on the actions and cards. Keep **Current**
+and **Previewing** distinct. Classic and Atlas appear first, followed by
+installed packs. Keep both actions reachable at narrow widths. The
+[design preview](theme-switcher-preview.html) shows the board in context.
+The [theme flow](../flows/use-gtk-application-theme.md#switch-the-shell-theme-from-home)
+owns preview, persistence and recovery.
+
 ## Home keyboard guide
 
 Show a small, noninteractive key strip inside the fleet frame above the
 left side of the dock. Render the **W**, **/**, **,**, **R**, **N**, **L**
-and **D** keycaps (W only while Default Node is enabled), each followed by a
+**D** and **T** keycaps (W only while Default Node is enabled), each followed by a
 short caption: **Default**, **Slash**, **Settings**, **Reload**,
-**Notices**, **Missions**, **Systems** (owner-approved 2026-11-30 in the
+**Notices**, **Missions**, **Systems** and **Themes** (the original guide was approved 2026-11-30 in the
 [Home map system preview](home-map-system-preview.html); captions replace the
 earlier caption-free strip). Use one glass strip in the map tag shape, 26
 logical px tall, with 18 px keycaps and 12 px shell-font captions. Wrap at
 narrow widths, and hide it when arcade, Settings, Slash, the Mission
-Log or Command Center is open. The guide is on by default. Save **Keyboard guide** under
+Log, Command Center or the theme switcher is open. The guide is on by default. Save **Keyboard guide** under
 `home_panel.show_keyboard_guide`; Cancel leaves the old value. This setting
 never changes the actual shortcuts or the guides in other views.
 
@@ -149,6 +167,7 @@ never changes the actual shortcuts or the guides in other views.
 | `,` | Toggles Panel Settings on focused Home. Editable fields keep the literal comma. |
 | `N` | Toggle the Notification Log on focused Home. Retain normal typing in Slash. |
 | `L` | Toggle the [Mission Log](../flows/review-mission-log.md) on focused Home. It and the Notification Log replace each other. |
+| `T` | Open the [theme switcher](#theme-switcher) on focused Home. |
 | `/` | Open the Slash palette on focused Home. It is not a global shortcut or a terminal. |
 | Readouts | On Home, CPU / RAM opens the Load history, NET the Systems board on Network (as `systems network`) and the time a read-only calendar. Flat analog openers over the unchanged readings, with Open Corners on hover, focus, press and on; Tab reaches them before the dock buttons. See [Open boards from the Home readouts](../flows/open-readout-boards.md). |
 
@@ -309,8 +328,9 @@ just for automated evidence.
 
 ## Node Panel
 
-A named Node or the active Default Node uses the same bottom anchor and
-rail height as Home. The left wing fits three mechanical controls. The
+A named Node or the active Default Node uses the same rail height as Home
+and follows the [Panel gap](#home-panel-settings). The left wing fits three
+mechanical controls. The
 right wing fits Volume and Notification Log. The centered bay targets 716
 logical px where space permits. On wider outputs, use 70% of the output
 for the bay and wing allowance, plus 98 px for the wider readout. Window
@@ -330,17 +350,18 @@ The compositor owns preview pixels. It uses only the active Node's mapped
 windows and their existing top-level buffers, without requesting new sizes
 or repainting hidden apps for the strip. A missing buffer uses a neutral
 placeholder. Thumbnails start at the left inset of the preview area and use stable
-horizontal cells with tight vertical clearance. Unused space stays on the
-right; growing gaps extend to the right without recentering the row.
+horizontal cells with visible clearance above the rim and below the focus
+underline. Unused space stays on the right. Growing gaps extend to the
+right without recentering the row.
 When the fixed-size row exceeds its lane, clip it at the lane edges.
 Wheel or trackpad scroll over the preview lane moves only that row
 horizontally. App content, telemetry, and the rail do not move. A new
 Node starts at the left edge. Hover enlarges the
 target and, by a smaller amount, each immediate neighbor. **Hover zoom** in
 Node Panel Settings sets 100–300% (default 100%) for the fully hovered card,
-saved under `node_panel.hover_zoom_percent`. At 100% the card fills the
-lane height; above it the card rises over the rail from the same baseline,
-stays in front of its neighbors, and the gaps widen with it. Hover is
+saved under `node_panel.hover_zoom_percent`. At 100% a hovered card keeps
+clearance from the bay rim. At higher zoom the card rises from the same
+baseline, stays in front of its neighbors, and the gaps widen with it. Hover is
 still tracked only over the lane. The visible gaps
 expand in proportion to the lift on either side, with one easing curve for
 size and spacing. Feet stay on the same baseline. Hover uses stable cells; clicks follow
@@ -412,7 +433,9 @@ Save it under `node_panel.preview_zoom_percent`. At 100% leave only the
 selection marker. With system motion off, place the preview immediately.
 Ending the gesture clears all projection paint before focus changes.
 Escape or loss of parent focus restores the prior carousel offset.
-Mark the focused preview with four thin cyan corners and a short underline.
+Mark the focused preview with four thin corners and a short underline in the
+active pack’s focus color. Use its well and member edge for the preview
+backing and outline.
 Crossfade the markers between previews in 150 ms without changing their
 size or spacing. Clip markers to the same horizontal bounds as previews.
 If animations are disabled, the same state change is immediate.

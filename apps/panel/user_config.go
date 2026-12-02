@@ -8,6 +8,8 @@ import (
 )
 
 const (
+	defaultDockGap     = 22
+	maxDockGap         = 64
 	minPreviewZoom     = 100
 	defaultPreviewZoom = 150
 	maxPreviewZoom     = 300
@@ -29,6 +31,7 @@ type panelPreferences struct {
 	settingsBase    mapSettings
 	usedLegacy      bool
 	cursorSize      int
+	dockGap         int
 	homeGuide       bool
 	nodeGuide       bool
 	nodeTelemetry   bool
@@ -48,7 +51,7 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 	base := defaultMapSettings()
 	p := panelPreferences{
 		theme: theme, settings: base, wallpaper: wall, iconSource: paths.theme,
-		wallpaperSource: paths.wallpaper, settingsBase: base, cursorSize: userconfig.CursorSizeDefault, homeGuide: true, nodeGuide: true, nodePreviewZoom: defaultPreviewZoom, nodeHoverZoom: defaultHoverZoom, defaultNode: true,
+		wallpaperSource: paths.wallpaper, settingsBase: base, cursorSize: userconfig.CursorSizeDefault, dockGap: defaultDockGap, homeGuide: true, nodeGuide: true, nodePreviewZoom: defaultPreviewZoom, nodeHoverZoom: defaultHoverZoom, defaultNode: true,
 	}
 	doc, exists, err := userconfig.Read(paths.user)
 	if err != nil {
@@ -71,6 +74,16 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 
 	p.cursorSize = userconfig.CursorSize(doc)
 	p.homeGuide = loadHomeGuide(doc, warn)
+	if home, err := doc.Child("home_panel"); err == nil {
+		if raw, ok := home["dock_gap"]; ok {
+			var gap *int
+			if err := json.Unmarshal(raw, &gap); err != nil || gap == nil || *gap < 0 || *gap > maxDockGap {
+				warn("home_panel.dock_gap must be an integer between 0 and %d", maxDockGap)
+			} else {
+				p.dockGap = *gap
+			}
+		}
+	}
 	if node, err := doc.Child("node_panel"); err != nil {
 		warn("node_panel: %v", err)
 	} else {

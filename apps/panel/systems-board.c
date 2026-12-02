@@ -271,7 +271,7 @@ static const char *bt_glyph(const char *icon) {
 void systems_glyph_path(cairo_t *cr,const char *glyph) {glyph_path(cr,glyph);}
 const char *systems_bt_glyph(const char *icon) {return bt_glyph(icon);}
 // Top-down Mothership mark, 140 × 110 units.
-static void ship(cairo_t *cr,double cx,double cy,double k) {
+void systems_ship_mark_path(cairo_t *cr,double cx,double cy,double k) {
 	static const double hull[][2]={{70,0},{88,26},{92,54},{136,78},{136,96},{104,92},{98,104},{84,104},{80,94},
 		{60,94},{56,104},{42,104},{36,92},{4,96},{4,78},{48,54},{52,26}};
 	cairo_save(cr);
@@ -280,6 +280,9 @@ static void ship(cairo_t *cr,double cx,double cy,double k) {
 	for(size_t i=1;i<G_N_ELEMENTS(hull);i++) cairo_line_to(cr,hull[i][0],hull[i][1]);
 	cairo_close_path(cr);
 	cairo_restore(cr);
+}
+static void ship(cairo_t *cr,double cx,double cy,double k) {
+	systems_ship_mark_path(cr,cx,cy,k);
 	rgba(cr,shell.header,1);cairo_fill_preserve(cr);
 	rgba(cr,shell_mix(shell.focus,shell.edge,.2),1);cairo_set_line_width(cr,1.2);cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);cairo_stroke(cr);
 }

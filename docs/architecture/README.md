@@ -106,8 +106,8 @@ outcomes. Starting another turn is an explicit decision.
 | --- | --- |
 | Runtime | Codex App Server uses stdio JSON-RPC. The optional Claude runner uses the official Agent SDK and in-process MCP tools. Both retain native permission and session semantics. Provider processes are bounded to a turn in this candidate. |
 | Coordination | An operator turn creates a goal when Home delegates work. Terminal ship events and operator feedback queue a scoped Home turn for that goal. Home can try a distinct check, send a revision to another ship, request the missing information or deliver the result. desktopd checks the goal, cause, workspace and live work before committing each effect. Older journal entries without a goal keep their summary-only behavior. |
-| Switch | Home chooses a provider between turns. The visible conversation remains continuous, with a bounded handoff of up to six recent messages when needed. Each provider resumes its own history. Each ship attempt and retry stays bound to its original provider and workspace. A Codex Home thread with an older persistent tool schema keeps its operator conversation. Evaluations that need the updated tool set use a separate native thread scoped to that goal. |
-| Trust | Only Home has desktop delegation tools. Ship runtime processes cannot speak to the private desktop socket as the operator. Provider sandboxes and permission modes govern filesystem, shell and network behavior. |
+| Switch | Home chooses a provider between turns. The visible conversation remains continuous, with a bounded handoff of up to six recent messages when needed. Each provider resumes its own history. Each ship attempt and retry stays bound to its original provider and workspace. When a Codex Home thread predates the desktop tools, the next operator message starts a thread with the current tools and a bounded handoff. The original native transcript and visible conversation remain in their stores. Existing scoped goal evaluation threads retain their own session. |
+| Trust | Only Home has coordination tools. A direct operator turn can also use the desktop command registry through the existing Panel relay. The exact action waits for a Comms approval. Ship runtime processes cannot speak to the private desktop socket as the operator. Provider sandboxes and permission modes govern filesystem, shell and network behavior. |
 | Recovery | A local private bounded journal stores orchestration facts, provider session locators, visible messages and compact results. Provider history remains in the runtime's own store. No separate broker, database, or inference service is required. |
 
 See [Work with agents](../software-knowledges/flows/work-with-agents.md#home-comms)
@@ -125,6 +125,15 @@ and a named GTK4 client theme. The WM and Panel resolve one shell selection at
 startup. The compositor paints frames and groups from its process-local palette
 and cached material images. The Panel applies the same roles and pack CSS on its
 pinned GTK base. Shell selection and client GTK selection are independent.
+The [Home switcher](../software-knowledges/flows/use-gtk-application-theme.md#switch-the-shell-theme-from-home)
+prepares a draft palette, stylesheet and wallpaper in Panel. The switcher
+itself keeps the active palette while the rest of Home previews the draft.
+Apply sends only a pack locator and a serial over the authenticated Panel
+Wayland connection. The WM saves the locator atomically, changes its palette
+and acknowledges the result. Cached compositor paint keys include the palette
+generation. Panel promotes the prepared draft on success and restores its
+previous appearance on failure.
+
 The apply task selects both and publishes the client scheme through the existing
 `org.freedesktop.portal.Settings` backend.
 The Ghostty launcher also reads the saved theme for each launch when there

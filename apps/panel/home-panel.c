@@ -776,7 +776,7 @@ GtkWidget *home_dock_new(void (*action)(enum home_action)) {
 	gtk_widget_set_direction(dock,GTK_TEXT_DIR_LTR);
 	gtk_widget_set_halign(dock,GTK_ALIGN_START);
 	gtk_widget_set_valign(dock,GTK_ALIGN_END);
-	gtk_widget_set_margin_bottom(dock,HOME_BOTTOM);
+	gtk_widget_set_margin_bottom(dock,panel_gap());
 	rail=gtk_drawing_area_new();telemetry=gtk_drawing_area_new();
 	GtkWidget *areas[]={rail,telemetry};
 	GtkDrawingAreaDrawFunc draw[]={paint_rail,paint_telemetry};

@@ -26,11 +26,12 @@ import (
 )
 
 const (
-	controlSocket   = "mothership-session.sock"
-	controlVersion  = 1
-	replaceOp       = "replace-panel"
-	panelBinary     = "mothership-command-center"
-	candidateMarker = ".mothership-candidate"
+	controlSocket             = "mothership-session.sock"
+	controlVersion            = 1
+	replaceOp                 = "replace-panel"
+	panelBinary               = "mothership-command-center"
+	candidateMarker           = ".mothership-candidate"
+	absoluteCandidateRequired = "candidate path must be absolute"
 	// replacementEnv tells a Panel started by a swap to skip the Home intro.
 	replacementEnv = "MOTHERSHIP_PANEL_REPLACEMENT"
 )
@@ -46,8 +47,8 @@ type swapRequest struct {
 	Candidate string `json:"candidate"`
 }
 
-// swapReply.Result is replaced, rolled_back, panel_unavailable, busy,
-// refused or stopped. Build is the build whose Panel runs afterwards.
+// swapReply.Result is compatible, replaced, rolled_back, panel_unavailable,
+// busy, refused or stopped. Build is the build whose Panel runs afterwards.
 type swapReply struct {
 	Result string `json:"result"`
 	Reason string `json:"reason,omitempty"`
@@ -170,14 +171,19 @@ func requestReplacement(ctx context.Context, socket, candidate string) (swapRepl
 	return domainipc.Decode[swapReply]([]byte(packet))
 }
 
-// replacePanel is the `mothership replace-panel CANDIDATE` client.
+// replacePanel checks compatibility or requests the replacement of the Panel.
 func replacePanel(args []string, out io.Writer) error {
 	if len(args) != 1 {
-		return errors.New("usage: mothership replace-panel CANDIDATE_DIR")
+		return errors.New("usage: mothership replace-panel CANDIDATE_DIR | --check")
 	}
-	candidate, err := checkCandidate(args[0])
-	if err != nil {
-		return err
+	check := args[0] == "--check"
+	var candidate string
+	if !check {
+		var err error
+		candidate, err = checkCandidate(args[0])
+		if err != nil {
+			return err
+		}
 	}
 	socket, err := findSession(os.Getenv("XDG_RUNTIME_DIR"), os.Getenv("MOTHERSHIP_SESSION"))
 	if err != nil {
@@ -187,7 +193,26 @@ func replacePanel(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if check {
+		return panelCheckOutcome(reply)
+	}
 	return swapOutcome(reply, out)
+}
+
+func panelCheckOutcome(reply swapReply) error {
+	switch reply.Result {
+	case "compatible":
+		return nil
+	case "refused":
+		// Earlier launchers check the contract before rejecting the empty
+		// candidate path. That refusal confirms that the contract matched.
+		if reply.Reason == absoluteCandidateRequired {
+			return nil
+		}
+		return swapOutcome(reply, io.Discard)
+	default:
+		return fmt.Errorf("could not check Panel compatibility: unexpected result %q", reply.Result)
+	}
 }
 
 func swapOutcome(reply swapReply, out io.Writer) error {
@@ -269,8 +294,11 @@ func (s *session) admit(packet string) swapReply {
 	if request.Contract != s.contract {
 		return swapReply{Result: "refused", Reason: "the candidate's Wayland or desktopd contract differs from the running session; start a new session"}
 	}
+	if request.Candidate == "" {
+		return swapReply{Result: "compatible"}
+	}
 	if !filepath.IsAbs(request.Candidate) {
-		return swapReply{Result: "refused", Reason: "candidate path must be absolute"}
+		return swapReply{Result: "refused", Reason: absoluteCandidateRequired}
 	}
 	candidate, err := checkCandidate(request.Candidate)
 	if err != nil {

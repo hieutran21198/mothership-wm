@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+updates="$PWD/bin/panel-updates"
+mkdir -p -- "$updates"
+update="$(mktemp -d "$updates/build-XXXXXXXX")"
+source_dir=
+cleanup() {
+  if [[ -n "$source_dir" ]]; then rm -rf -- "$source_dir"; fi
+  # After publication the request may reach the launcher even if the client
+  # loses its connection. Keep the build available to the Panel and its apps.
+  if [[ ! -f "$update/.mothership-candidate" ]]; then rm -rf -- "$update"; fi
+}
+trap cleanup EXIT
+source_dir="$(mktemp -d)"
+
+# Include edits and new source files. Keep generated Wayland files out of the
+# checkout and compile the Panel and client against the same protocol sources.
+git ls-files -z --cached --others --exclude-standard --deduplicate -- \
+  Taskfile.yaml go.mod go.sum apps cmd internal services themes |
+  while IFS= read -r -d '' path; do
+    if [[ -f "$path" || -L "$path" ]]; then printf '%s\0' "$path"; fi
+  done |
+  tar --create --file=- --null --no-recursion --files-from=- |
+  tar --extract --file=- --directory="$source_dir"
+
+devenv shell --offline --profile panel-native -- bash -euc '
+  cd -- "$1"
+  export MOTHERSHIP_BUILD_DIR="$2"
+  # The source copy has no Git metadata of its own.
+  export GOFLAGS="${GOFLAGS:+$GOFLAGS }-buildvcs=false"
+  go build -o "$MOTHERSHIP_BUILD_DIR/mothership" ./cmd/mothership
+  "$MOTHERSHIP_BUILD_DIR/mothership" replace-panel --check
+  task panel:test panel:test-native panel:test-slash panel:test-map-drift panel:build
+' build-panel "$source_dir" "$update"
+
+touch -- "$update/.mothership-candidate"
+printf 'Panel update ready: %s\n' "$update"
+"$update/mothership" replace-panel "$update"

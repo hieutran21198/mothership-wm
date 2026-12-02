@@ -19,6 +19,7 @@ struct profile_data {
 	GskRenderNode *paint;
 	double paint_width, paint_height;
 	int paint_scale;
+	unsigned theme_generation;
 	GtkStateFlags button_state,stealth_state,turn_back_state;
 	gint64 age_min, activity_min;
 };

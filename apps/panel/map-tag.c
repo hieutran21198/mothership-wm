@@ -1,31 +1,33 @@
 //go:build linux && cgo && panel
 
 #include "map-tag.h"
-#include "../../internal/shellpaint/paint.h"
+#include "shell-paint.h"
 #include "shell-type.h"
 #include <math.h>
 
 GdkRGBA map_tag_steel,map_tag_bright,map_tag_read,map_tag_amber,map_tag_green,map_tag_purple;
 
-static GdkRGBA role(unsigned rgb,double alpha) {
-	return (GdkRGBA){((rgb>>16)&255)/255.f,((rgb>>8)&255)/255.f,(rgb&255)/255.f,alpha};
+// On the chart the unread compartment is a tinted metal label.
+static unsigned read_face(void) {
+	return shell.machined?shell_mix(shell.focus,shell.metal,.35):shell.focus;
 }
-// Once, after the pack palette is applied and before any tag is drawn.
+
+// Resolve the tag colors after each palette change.
 void map_tag_palette(void) {
-	map_tag_steel=role(shell.focus,.35);
-	map_tag_bright=role(shell_mix(shell.focus,shell.text,.55),.85);
-	map_tag_read=role(shell.focus,.95);
-	map_tag_amber=role(shell.accent,.9);
-	map_tag_green=role(shell.ok,.45);
-	map_tag_purple=role(shell.link,.5);
+	map_tag_steel=shell_rgba(shell.focus,.35);
+	map_tag_bright=shell_rgba(shell_mix(shell.focus,shell.text,.55),.85);
+	map_tag_read=shell_rgba(read_face(),.95);
+	map_tag_amber=shell_rgba(shell.accent,.9);
+	map_tag_green=shell_rgba(shell.ok,.45);
+	map_tag_purple=shell_rgba(shell.link,.5);
 }
 
 static double ease3(double t) { t=CLAMP(t,0,1); return 1-pow(1-t,3); }
 static void rgba(cairo_t *cr,GdkRGBA c,double alpha) { cairo_set_source_rgba(cr,c.red,c.green,c.blue,c.alpha*alpha); }
 
 void map_tag_style_init(struct map_tag_style *s,double height) {
-	*s=(struct map_tag_style){.height=height,.edge=map_tag_steel,.ink=role(shell.text,1),.reveal=1,.trace=-1,.sweep=-1};
- if(shell.machined) s->ink=(GdkRGBA){((shell.metal_ink>>16)&255)/255.,((shell.metal_ink>>8)&255)/255.,(shell.metal_ink&255)/255.,1};
+	*s=(struct map_tag_style){.height=height,.edge=map_tag_steel,
+		.ink=shell_rgba(shell.machined?shell.metal_ink:shell.text,1),.reveal=1,.trace=-1,.sweep=-1};
 }
 
 void map_tag_path(cairo_t *cr,double x,double y,double w,double h,double cut) {
@@ -67,8 +69,8 @@ graphene_rect_t map_tag_draw(cairo_t *cr,double x,double cy,PangoLayout *text,
 	if(!s->printed) {
 		map_tag_path(cr,x,y,w,h,cut);
 		double g=CLAMP(s->glow,0,1);
-		if(shell.machined) shell_ink(cr,shell.metal,.97);
-		else cairo_set_source_rgba(cr,(6+10*g)/255.,(14+16*g)/255.,(20+18*g)/255.,.8);
+		if(shell.machined) shell_ink(cr,shell_mix(shell.metal,SHELL_WHITE,.18*g),.97);
+		else shell_ink(cr,shell_mix(shell.well,shell.glass,.25+.75*g),.8);
 		cairo_fill(cr);
 	}
 	double sx=x+head;
@@ -116,14 +118,14 @@ graphene_rect_t map_tag_draw(cairo_t *cr,double x,double cy,PangoLayout *text,
 		double dash[]={per*.16,per};
 		cairo_set_dash(cr,dash,2,-s->trace*per);
 		map_tag_path(cr,x,y,w,h,cut);
-		shell_ink(cr,shell_mix(shell.focus,SHELL_WHITE,.45),1);
+		shell_ink(cr,s->printed?shell.focus_metal:shell_mix(shell.focus,SHELL_WHITE,.45),1);
 		cairo_set_line_width(cr,1.6);
 		cairo_stroke(cr);
 		cairo_set_dash(cr,NULL,0,0);
 	}
 	if(s->bar) {
 		cairo_rectangle(cr,x,y+cut,2.5,h-cut-.5);
-		cairo_set_source_rgba(cr,.92,1,1,1);
+		shell_ink(cr,s->printed?shell.focus_metal:shell_mix(shell.focus,SHELL_WHITE,.75),1);
 		cairo_fill(cr);
 	}
 	if(text) {
@@ -179,14 +181,12 @@ static void draw_count(cairo_t *cr,const struct map_tag_seg *seg,double x,double
 
 void map_tag_seg_count(struct map_tag_seg *seg,const char *text,const char *previous,double roll,double flash) {
 	flash=CLAMP(flash,0,1);
-	// The count sits on the display signal, or on the accent where labels are
-	// printed straight onto a light map. It flashes toward white.
-	const unsigned base=shell.machined?shell.accent:shell.focus;
+	const unsigned base=read_face();
 	*seg=(struct map_tag_seg){.width=MAP_TAG_COUNT_WIDTH,
-		.fill=role(shell_mix(base,SHELL_WHITE,.3*flash),shell.machined?1:.95),
-		.seam=role(shell.machined?shell_mix(base,SHELL_BLACK,.45):shell_mix(base,SHELL_WHITE,.5),.9),
+		.fill=shell_rgba(shell_mix(base,SHELL_WHITE,.3*flash),shell.machined?1:.95),
+		.seam=shell_rgba(shell.machined?shell.focus_metal:shell_mix(base,SHELL_WHITE,.5),.9),
 		.draw=draw_count,.text=text,.previous=previous,.roll=roll,
-		.ink=role(shell.machined?shell.metal_ink:shell_mix(shell.well,SHELL_BLACK,.3),1)};
+		.ink=shell_rgba(shell.machined?shell.metal_ink:shell_mix(shell.well,SHELL_BLACK,.3),1)};
 }
 
 static void draw_mark(cairo_t *cr,const struct map_tag_seg *seg,double x,double y,double w,double h) {
@@ -195,7 +195,7 @@ static void draw_mark(cairo_t *cr,const struct map_tag_seg *seg,double x,double 
 
 void map_tag_seg_attention(struct map_tag_seg *seg,double open) {
 	*seg=(struct map_tag_seg){.width=MAP_TAG_MARK_WIDTH*ease3(open),
-		.fill=role(shell_mix(shell.accent,SHELL_BLACK,.7),.92),.seam=role(shell.accent,.8),.draw=draw_mark,.ink=role(shell.accent,1)};
+		.fill=shell_rgba(shell_mix(shell.accent,SHELL_BLACK,.7),.92),.seam=shell_rgba(shell.accent,.8),.draw=draw_mark,.ink=shell_rgba(shell.accent,1)};
 }
 
 static void draw_bars(cairo_t *cr,const struct map_tag_seg *seg,double x,double y,double w,double h) {
@@ -215,7 +215,7 @@ static void draw_bars(cairo_t *cr,const struct map_tag_seg *seg,double x,double 
 }
 
 void map_tag_seg_bars(struct map_tag_seg *seg,int bars,int bars_from,double step) {
-	*seg=(struct map_tag_seg){.width=MAP_TAG_BARS_WIDTH,.fill=role(shell_mix(shell.ok,shell.well,.8),.88),.seam=role(shell.ok,.6),
+	*seg=(struct map_tag_seg){.width=MAP_TAG_BARS_WIDTH,.fill=shell_rgba(shell_mix(shell.ok,shell.well,.8),.88),.seam=shell_rgba(shell.ok,.6),
 		.draw=draw_bars,.bars=CLAMP(bars,0,4),.bars_from=CLAMP(bars_from,0,4),.step=step};
 }
 

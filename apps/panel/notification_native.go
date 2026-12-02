@@ -71,7 +71,7 @@ func renderNotificationLog() {
 		groups[n.Source] = append(groups[n.Source], n)
 	}
 	counts := map[string]int{}
-	total := 0
+	total, pending := 0, 0
 	visible := C.notice_log_visible() != 0
 	if visible {
 		C.notice_log_begin()
@@ -80,6 +80,12 @@ func renderNotificationLog() {
 		entries := groups[source]
 		unread := 0
 		for _, n := range entries {
+			if n.approval.pending() {
+				pending++
+				if n.Read {
+					total++
+				}
+			}
 			if !n.Read {
 				unread++
 			}
@@ -89,19 +95,31 @@ func renderNotificationLog() {
 		if !visible {
 			continue
 		}
-		cNoticeStrings([]string{source, sourceLabel(source)}, func(s []*C.char) {
-			C.notice_log_group(s[0], s[1], C.int(unread))
+		label := sourceLabel(source)
+		heading := label
+		if source == noticeHome {
+			heading = "Mothership"
+		}
+		cNoticeStrings([]string{source, label, heading}, func(s []*C.char) {
+			C.notice_log_group(s[0], s[1], s[2], C.int(unread), C.gboolean(cBool(source != noticeVoid)))
 		})
-		for _, n := range entries {
-			cNoticeStrings([]string{n.App, n.Title, n.Body, n.Received.Local().Format("02 Jan 15:04")}, func(s []*C.char) {
-				C.notice_log_row(C.guint(n.id), s[0], s[1], s[2], s[3], cBool(!n.Read))
+		for _, app := range groupNotificationApps(entries) {
+			cNoticeStrings([]string{app.name}, func(s []*C.char) {
+				C.notice_log_app(s[0])
 			})
+			for _, n := range app.entries {
+				cNoticeStrings([]string{n.Title, n.Body, n.Received.Local().Format("02 Jan 15:04")}, func(s []*C.char) {
+					C.notice_log_row(C.guint(n.id), s[0], s[1], s[2], cBool(!n.Read))
+				})
+			}
 		}
 	}
 	if visible {
 		C.notice_log_end()
 	}
 	C.notice_unread_count(C.int(total))
+	C.notice_pending_approvals(C.int(pending))
+	C.notice_refresh_toast_approval()
 	for source, count := range counts {
 		if count != previousNoticeCounts[source] {
 			setSourceNoticeCount(source, count)
@@ -157,7 +175,9 @@ func deliverNotification(n notification, state domainipc.Snapshot, everywhere bo
 	if n.Title == "" {
 		n.Title = "Notification"
 	}
-	n.Received = time.Now()
+	if n.Received.IsZero() {
+		n.Received = time.Now()
+	}
 	panelNotices.prepend(n)
 	n = panelNotices.entries[0]
 	renderNotificationLog()

@@ -19,6 +19,15 @@ static GtkWidget *composer,*work_button,*first,*opener,*provider,*provider_optio
 static GtkWidget *delegation,*delegation_body,*detail,*detail_title,*detail_status,*detail_body;
 static GtkWidget *current_body;
 static GtkWidget *decision_bar,*send_button,*send_label,*completion;
+static GtkWidget *completion_button,*completion_label,*completion_list;
+static guint completion_selected;
+static const struct {
+	const char *label,*value;
+} completion_policies[]={
+	{"Home chooses completion",""},
+	{"Review before completion","review"},
+	{"Complete automatically","automatic"},
+};
 static char *prior_focus;
 static double prior_scroll;
 static gboolean was_at_tail,follow_thread;
@@ -29,8 +38,52 @@ static char *draft_scope;
 static GHashTable *drafts;
 static void (*close_pane)(void),(*open_pane)(void),(*region_changed)(void);
 static gboolean split_mode;
+static gboolean comms_open;
+static guint slide_tick;
+static double slide_progress,slide_from;
+static gint64 slide_started;
 static int reserved,detail_left,detail_top,detail_right,detail_bottom,detail_w,detail_h;
 static gboolean detail_compact;
+
+typedef struct { GtkWidget parent; } CommsSlide;
+typedef struct { GtkWidgetClass parent; } CommsSlideClass;
+G_DEFINE_TYPE(CommsSlide,comms_slide,GTK_TYPE_WIDGET)
+
+static void slide_dispose(GObject *object) {
+	GtkWidget *child=gtk_widget_get_first_child(GTK_WIDGET(object));
+	if(child) gtk_widget_unparent(child);
+	G_OBJECT_CLASS(comms_slide_parent_class)->dispose(object);
+}
+
+static void slide_measure(GtkWidget *widget,GtkOrientation orientation,int for_size,
+		int *minimum,int *natural,int *min_baseline,int *nat_baseline) {
+	gtk_widget_measure(gtk_widget_get_first_child(widget),orientation,for_size,minimum,natural,min_baseline,nat_baseline);
+}
+
+static void slide_allocate(GtkWidget *widget,int width,int height,int baseline) {
+	// Translate the fully allocated pane. A shrinking allocation makes GTK
+	// remeasure the form at every intermediate width.
+	GskTransform *position=NULL;
+	if(slide_progress<1.)
+		position=gsk_transform_translate(NULL,&GRAPHENE_POINT_INIT(round(width*(slide_progress-1.)),0));
+	gtk_widget_allocate(gtk_widget_get_first_child(widget),width,height,baseline,position);
+}
+
+static void slide_snapshot(GtkWidget *widget,GtkSnapshot *snapshot) {
+	gtk_widget_snapshot_child(widget,gtk_widget_get_first_child(widget),snapshot);
+}
+
+static void comms_slide_class_init(CommsSlideClass *class) {
+	G_OBJECT_CLASS(class)->dispose=slide_dispose;
+	GtkWidgetClass *widget=GTK_WIDGET_CLASS(class);
+	widget->measure=slide_measure;
+	widget->size_allocate=slide_allocate;
+	widget->snapshot=slide_snapshot;
+}
+
+static void comms_slide_init(CommsSlide *self) {
+	gtk_widget_set_overflow(GTK_WIDGET(self),GTK_OVERFLOW_HIDDEN);
+}
 
 // The machined finish presents Comms as a case: the title on the plate and the
 // rest in a display set into it. Layout and behaviour are the shared ones.
@@ -194,9 +247,11 @@ typedef struct {
 } CatalogModel;
 
 static GtkWidget *settings_form,*settings_status,*settings_entries[SETTING_COUNT],*settings_choices[2];
+static GtkWidget *settings_labels[G_N_ELEMENTS(settings_choices)],*settings_advanced,*settings_advanced_button;
 static GPtrArray *settings_values[2],*settings_catalog;
 static GtkWidget *settings_list[2],*settings_scroll[2];
 static guint settings_selected[2];
+static int settings_list_height[2];
 
 static void catalog_model_free(gpointer data) {
 	CatalogModel *model=data;
@@ -226,11 +281,42 @@ static void append_setting(unsigned i,GPtrArray *values,const char *label,const 
 }
 
 static void setting_expanded(unsigned i,gboolean shown) {
+	if(gtk_widget_get_visible(settings_scroll[i])==shown) return;
 	gtk_widget_set_visible(settings_scroll[i],shown);
 	gtk_accessible_update_state(GTK_ACCESSIBLE(settings_choices[i]),GTK_ACCESSIBLE_STATE_EXPANDED,shown,-1);
 }
 
+static gboolean position_settings_list(GtkOverlay *overlay,GtkWidget *child,GdkRectangle *rect,gpointer unused) {
+	(void)unused;
+	for(unsigned i=0;i<G_N_ELEMENTS(settings_scroll);i++) {
+		if(child!=settings_scroll[i]) continue;
+		GtkWidget *surface=GTK_WIDGET(overlay);
+		graphene_rect_t anchor;
+		if(!gtk_widget_compute_bounds(settings_choices[i],surface,&anchor)) return FALSE;
+		int extent=settings_list_height[i];
+		int top=(int)anchor.origin.y;
+		int below=top+(int)anchor.size.height+2;
+		int available=gtk_widget_get_height(surface)-below-8;
+		gboolean above=available<extent && top-10>available;
+		int height=MAX(1,MIN(extent,above?top-10:available));
+		*rect=(GdkRectangle){(int)anchor.origin.x,above?top-height-2:below,(int)anchor.size.width,height};
+		return TRUE;
+	}
+	return FALSE;
+}
+
+static void completion_expanded(gboolean shown) {
+	if(gtk_widget_get_visible(completion_list)==shown) return;
+	gtk_widget_set_visible(completion_list,shown);
+	gtk_accessible_update_state(GTK_ACCESSIBLE(completion_button),GTK_ACCESSIBLE_STATE_EXPANDED,shown,-1);
+}
+
 gboolean coordinator_preview_close_choice(void) {
+	if(completion_list && gtk_widget_get_mapped(completion_list)) {
+		completion_expanded(FALSE);
+		gtk_widget_grab_focus(completion_button);
+		return TRUE;
+	}
 	for(unsigned i=0;i<G_N_ELEMENTS(settings_scroll);i++) {
 		if(settings_scroll[i] && gtk_widget_get_visible(settings_scroll[i]) && gtk_widget_get_visible(settings_form)) {
 			setting_expanded(i,FALSE);
@@ -245,11 +331,8 @@ static void select_setting(unsigned i,guint choice) {
 	settings_selected[i]=choice;
 	GtkListBoxRow *row=gtk_list_box_get_row_at_index(GTK_LIST_BOX(settings_list[i]),choice);
 	const char *label=gtk_label_get_text(GTK_LABEL(gtk_list_box_row_get_child(row)));
-	g_autofree char *button_text=g_strdup_printf("%s  ⌄",label);
-	gtk_button_set_label(GTK_BUTTON(settings_choices[i]),button_text);
-	GtkWidget *button_label=gtk_button_get_child(GTK_BUTTON(settings_choices[i]));
-	gtk_label_set_ellipsize(GTK_LABEL(button_label),PANGO_ELLIPSIZE_END);
-	gtk_label_set_max_width_chars(GTK_LABEL(button_label),23);
+	gtk_label_set_text(GTK_LABEL(settings_labels[i]),label);
+	gtk_accessible_update_property(GTK_ACCESSIBLE(settings_choices[i]),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,label,-1);
 	gtk_list_box_select_row(GTK_LIST_BOX(settings_list[i]),row);
 	gtk_widget_set_visible(settings_entries[i],choice==settings_values[i]->len-1);
 }
@@ -292,7 +375,8 @@ static void set_setting_choices(unsigned i,const char *value,const char *model_i
 	}
 	g_clear_pointer(&settings_values[i],g_ptr_array_unref);
 	settings_values[i]=choices;
-	gtk_widget_set_size_request(settings_scroll[i],-1,MIN(choices->len,4)*26);
+	settings_list_height[i]=MIN(choices->len,5)*26+2;
+	if(gtk_widget_get_visible(settings_scroll[i])) gtk_widget_queue_allocate(pane);
 	gtk_editable_set_text(GTK_EDITABLE(settings_entries[i]),selected==choices->len-1?value:"");
 	select_setting(i,selected);
 }
@@ -318,14 +402,27 @@ static void settings_expand_clicked(GtkButton *button,gpointer data) {
 	}
 }
 
-static void settings_choice_new(GtkWidget *field,unsigned i,const char *name) {
-	GtkWidget *choice=gtk_button_new_with_label("");
+static void settings_focus_left(GtkEventControllerFocus *focus,gpointer data) {
+	(void)focus;
+	setting_expanded(GPOINTER_TO_UINT(data),FALSE);
+}
+
+static GtkWidget *settings_choice_new(unsigned i,const char *name) {
+	GtkWidget *choice=gtk_button_new();
 	settings_choices[i]=choice;
 	gtk_widget_add_css_class(choice,"coordinator-choice");
+	gtk_widget_add_css_class(choice,"coordinator-setting-choice");
 	gtk_accessible_update_property(GTK_ACCESSIBLE(choice),GTK_ACCESSIBLE_PROPERTY_LABEL,name,-1);
 	gtk_widget_set_name(choice,i==SETTING_MODEL?"coordinator-model-choice":"coordinator-effort-choice");
 	g_signal_connect(choice,"clicked",G_CALLBACK(settings_expand_clicked),GUINT_TO_POINTER(i));
-	gtk_box_append(GTK_BOX(field),choice);
+	GtkWidget *face=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
+	GtkWidget *value=settings_labels[i]=gtk_label_new("");
+	gtk_label_set_xalign(GTK_LABEL(value),0);
+	gtk_label_set_ellipsize(GTK_LABEL(value),PANGO_ELLIPSIZE_END);
+	gtk_widget_set_hexpand(value,TRUE);
+	gtk_box_append(GTK_BOX(face),value);
+	gtk_box_append(GTK_BOX(face),gtk_image_new_from_icon_name("pan-down-symbolic"));
+	gtk_button_set_child(GTK_BUTTON(choice),face);
 
 	GtkWidget *list=gtk_list_box_new();
 	settings_list[i]=list;
@@ -334,10 +431,16 @@ static void settings_choice_new(GtkWidget *field,unsigned i,const char *name) {
 	g_signal_connect(list,"row-activated",G_CALLBACK(settings_option_activated),GUINT_TO_POINTER(i));
 	GtkWidget *scroll=gtk_scrolled_window_new();
 	settings_scroll[i]=scroll;
+	gtk_widget_add_css_class(scroll,"coordinator-settings-list");
 	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll),list);
-	gtk_box_append(GTK_BOX(field),scroll);
+	gtk_overlay_add_overlay(GTK_OVERLAY(pane),scroll);
+	gtk_overlay_set_clip_overlay(GTK_OVERLAY(pane),scroll,TRUE);
+	GtkEventController *focus=gtk_event_controller_focus_new();
+	g_signal_connect(focus,"leave",G_CALLBACK(settings_focus_left),GUINT_TO_POINTER(i));
+	gtk_widget_add_controller(scroll,focus);
 	setting_expanded(i,FALSE);
+	return choice;
 }
 
 static void apply_settings(GtkButton *button,gpointer unused) {
@@ -346,49 +449,226 @@ static void apply_settings(GtkButton *button,gpointer unused) {
 		(char *)settings_value(SETTING_MODE),(char *)settings_value(SETTING_SPEED));
 }
 
+static void settings_advanced_toggled(GtkToggleButton *button,gpointer unused) {
+	(void)unused;
+	gboolean shown=gtk_toggle_button_get_active(button);
+	gtk_widget_set_visible(settings_advanced,shown);
+	analog_button_label(GTK_WIDGET(button),shown?"⌄  Advanced":"›  Advanced");
+	gtk_accessible_update_state(GTK_ACCESSIBLE(button),GTK_ACCESSIBLE_STATE_EXPANDED,shown,-1);
+}
+
+static void draw_settings_card(GtkDrawingArea *area,cairo_t *cr,int width,int height,gpointer unused) {
+	(void)area;(void)unused;
+	const double l=.5,r=width-.5,t=.5,b=height-.5,c=7;
+	cairo_move_to(cr,l+c,t);
+	cairo_line_to(cr,r-c,t);
+	cairo_line_to(cr,r,t+c);
+	cairo_line_to(cr,r,b-c);
+	cairo_line_to(cr,r-c,b);
+	cairo_line_to(cr,l+c,b);
+	cairo_line_to(cr,l,b-c);
+	cairo_line_to(cr,l,t+c);
+	cairo_close_path(cr);
+	shell_ink(cr,shell_mix(shell.well,shell.glass,.55),1);
+	cairo_fill_preserve(cr);
+	shell_ink(cr,shell.edge,.65);
+	cairo_set_line_width(cr,1);
+	cairo_stroke(cr);
+}
+
+static void settings_row(GtkWidget *grid,GtkSizeGroup *labels,unsigned i,const char *name,const char *input_name) {
+	GtkWidget *caption=make_label(name,"coordinator-settings-label");
+	gtk_label_set_wrap(GTK_LABEL(caption),FALSE);
+	gtk_size_group_add_widget(labels,caption);
+	gtk_grid_attach(GTK_GRID(grid),caption,0,i%2,1,1);
+	GtkWidget *controls=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
+	gtk_widget_set_hexpand(controls,TRUE);
+	gtk_grid_attach(GTK_GRID(grid),controls,1,i%2,1,1);
+	gboolean choice=i<G_N_ELEMENTS(settings_choices);
+	if(choice) gtk_box_append(GTK_BOX(controls),settings_choice_new(i,name));
+	GtkWidget *input=settings_entries[i]=gtk_entry_new();
+	gtk_widget_set_name(input,i==SETTING_MODEL?"coordinator-custom-model":i==SETTING_EFFORT?"coordinator-custom-effort":
+		i==SETTING_MODE?"coordinator-setting-mode":"coordinator-setting-speed");
+	gtk_entry_set_max_length(GTK_ENTRY(input),120);
+	gtk_editable_set_width_chars(GTK_EDITABLE(input),8);
+	gtk_entry_set_placeholder_text(GTK_ENTRY(input),choice?input_name:"Provider default");
+	gtk_accessible_update_property(GTK_ACCESSIBLE(input),GTK_ACCESSIBLE_PROPERTY_LABEL,input_name,-1);
+	gtk_box_append(GTK_BOX(controls),input);
+	gtk_widget_set_visible(input,!choice);
+}
+
 static GtkWidget *settings_new(void) {
+	GtkWidget *card=gtk_overlay_new();
+	GtkWidget *back=gtk_drawing_area_new();
+	gtk_widget_set_can_target(back,FALSE);
+	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(back),draw_settings_card,NULL,NULL);
+	gtk_overlay_set_child(GTK_OVERLAY(card),back);
 	GtkWidget *group=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
-	gtk_widget_add_css_class(group,"coordinator-rule");
 	gtk_widget_add_css_class(group,"coordinator-settings");
+	gtk_overlay_add_overlay(GTK_OVERLAY(card),group);
+	gtk_overlay_set_measure_overlay(GTK_OVERLAY(card),group,TRUE);
 	GtkWidget *grid=gtk_grid_new();
 	gtk_grid_set_column_spacing(GTK_GRID(grid),10);
 	gtk_grid_set_row_spacing(GTK_GRID(grid),5);
-	gtk_grid_set_column_homogeneous(GTK_GRID(grid),TRUE);
 	gtk_box_append(GTK_BOX(group),grid);
-	const char *fields[]={"Model","Effort","Mode","Speed"};
-	const char *input_names[]={"Custom model ID","Custom effort","Mode","Speed"};
-	for(unsigned i=0;i<SETTING_COUNT;i++) {
-		GtkWidget *field=gtk_box_new(GTK_ORIENTATION_VERTICAL,3);
-		gtk_box_append(GTK_BOX(field),make_label(fields[i],"coordinator-meta"));
-		if(i<G_N_ELEMENTS(settings_choices)) settings_choice_new(field,i,fields[i]);
-		GtkWidget *input=gtk_entry_new();
-		settings_entries[i]=input;
-		gtk_entry_set_max_length(GTK_ENTRY(input),120);
-		gtk_editable_set_width_chars(GTK_EDITABLE(input),12);
-		gtk_entry_set_placeholder_text(GTK_ENTRY(input),i<G_N_ELEMENTS(settings_choices)?input_names[i]:"Provider default");
-		gtk_accessible_update_property(GTK_ACCESSIBLE(input),GTK_ACCESSIBLE_PROPERTY_LABEL,input_names[i],-1);
-		gtk_box_append(GTK_BOX(field),input);
-		gtk_widget_set_visible(input,i>=G_N_ELEMENTS(settings_choices));
-		gtk_grid_attach(GTK_GRID(grid),field,i%2,i/2,1,1);
-	}
+	settings_advanced=gtk_grid_new();
+	gtk_grid_set_column_spacing(GTK_GRID(settings_advanced),10);
+	gtk_grid_set_row_spacing(GTK_GRID(settings_advanced),5);
+	gtk_box_append(GTK_BOX(group),settings_advanced);
+	gtk_widget_set_visible(settings_advanced,FALSE);
+	g_autoptr(GtkSizeGroup) labels=gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
+	settings_row(grid,labels,SETTING_MODEL,"Model","Custom model ID");
+	settings_row(grid,labels,SETTING_EFFORT,"Effort","Custom effort");
+	settings_row(settings_advanced,labels,SETTING_MODE,"Mode","Mode");
+	settings_row(settings_advanced,labels,SETTING_SPEED,"Speed","Speed");
 	settings_status=make_label("","coordinator-sender");
 	gtk_label_set_max_width_chars(GTK_LABEL(settings_status),32);
 	gtk_widget_set_visible(settings_status,FALSE);
 	gtk_box_append(GTK_BOX(group),settings_status);
-	GtkWidget *actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+	GtkWidget *actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
+	gtk_widget_add_css_class(actions,"coordinator-settings-actions");
+	settings_advanced_button=gtk_toggle_button_new_with_label("›  Advanced");
+	gtk_widget_set_name(settings_advanced_button,"coordinator-advanced");
+	analog_button_style(settings_advanced_button,6,4);
+	gtk_accessible_update_property(GTK_ACCESSIBLE(settings_advanced_button),GTK_ACCESSIBLE_PROPERTY_LABEL,"Advanced",-1);
+	gtk_accessible_update_state(GTK_ACCESSIBLE(settings_advanced_button),GTK_ACCESSIBLE_STATE_EXPANDED,FALSE,-1);
+	g_signal_connect(settings_advanced_button,"toggled",G_CALLBACK(settings_advanced_toggled),NULL);
+	gtk_box_append(GTK_BOX(actions),settings_advanced_button);
+	GtkWidget *spacer=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
+	gtk_widget_set_hexpand(spacer,TRUE);
+	gtk_box_append(GTK_BOX(actions),spacer);
+	gtk_box_append(GTK_BOX(actions),button_new("Cancel","settings",""));
 	GtkWidget *apply=gtk_button_new_with_label("Apply");
-	analog_button_style(apply,8,4);
+	if(shell.machined) home_mechanical_button(apply,TRUE);
+	else analog_button_style(apply,8,4);
 	g_signal_connect(apply,"clicked",G_CALLBACK(apply_settings),NULL);
 	gtk_box_append(GTK_BOX(actions),apply);
-	gtk_box_append(GTK_BOX(actions),button_new("Cancel","settings",""));
 	gtk_box_append(GTK_BOX(group),actions);
+	return card;
+}
+
+static void completion_activated(GtkListBox *list,GtkListBoxRow *row,gpointer unused) {
+	(void)list;(void)unused;
+	completion_selected=gtk_list_box_row_get_index(row);
+	gtk_label_set_text(GTK_LABEL(completion_label),completion_policies[completion_selected].label);
+	completion_expanded(FALSE);
+	gtk_widget_grab_focus(completion_button);
+}
+
+static void completion_clicked(GtkButton *button,gpointer unused) {
+	(void)button;(void)unused;
+	gboolean shown=!gtk_widget_get_visible(completion_list);
+	completion_expanded(shown);
+	if(!shown) return;
+	GtkListBox *list=GTK_LIST_BOX(completion_list);
+	GtkListBoxRow *row=gtk_list_box_get_row_at_index(list,completion_selected);
+	gtk_list_box_select_row(list,row);
+	gtk_widget_grab_focus(GTK_WIDGET(row));
+}
+
+static void completion_focus_left(GtkEventControllerFocus *focus,gpointer unused) {
+	(void)focus;(void)unused;
+	completion_expanded(FALSE);
+}
+
+static void comms_outside_press(GtkGestureClick *click,int count,double x,double y,gpointer unused) {
+	(void)click;(void)count;(void)unused;
+	GtkWidget *target=gtk_widget_pick(pane,x,y,GTK_PICK_DEFAULT);
+	if(gtk_widget_get_visible(completion_list) &&
+			(!target || (target!=completion && !gtk_widget_is_ancestor(target,completion))))
+		coordinator_preview_close_choice();
+	for(unsigned i=0;i<G_N_ELEMENTS(settings_scroll);i++) {
+		if(!gtk_widget_get_visible(settings_scroll[i])) continue;
+		if(!target || ((target!=settings_scroll[i] && !gtk_widget_is_ancestor(target,settings_scroll[i])) &&
+				(target!=settings_choices[i] && !gtk_widget_is_ancestor(target,settings_choices[i]))))
+			setting_expanded(i,FALSE);
+	}
+}
+
+static GtkWidget *completion_new(void) {
+	GtkWidget *group=gtk_box_new(GTK_ORIENTATION_VERTICAL,COMMS_ROW_GAP);
+	gtk_widget_set_halign(group,GTK_ALIGN_START);
+	// Keep the choices on the layer surface so opening them retains Comms focus.
+	completion_list=gtk_list_box_new();
+	gtk_widget_add_css_class(completion_list,"coordinator-choice-list");
+	gtk_widget_add_css_class(completion_list,"coordinator-completion-list");
+	for(guint i=0;i<G_N_ELEMENTS(completion_policies);i++) {
+		GtkWidget *label=gtk_label_new(completion_policies[i].label);
+		gtk_label_set_xalign(GTK_LABEL(label),0);
+		gtk_list_box_append(GTK_LIST_BOX(completion_list),label);
+		GtkListBoxRow *row=gtk_list_box_get_row_at_index(GTK_LIST_BOX(completion_list),i);
+		g_autofree char *name=g_strdup_printf("coordinator-completion-%u",i);
+		gtk_widget_set_name(GTK_WIDGET(row),name);
+	}
+	g_signal_connect(completion_list,"row-activated",G_CALLBACK(completion_activated),NULL);
+	gtk_box_append(GTK_BOX(group),completion_list);
+
+	completion_button=gtk_button_new();
+	gtk_widget_set_name(completion_button,"coordinator-completion");
+	gtk_widget_add_css_class(completion_button,"coordinator-completion");
+	gtk_widget_add_css_class(completion_button,"coordinator-choice");
+	gtk_widget_set_halign(completion_button,GTK_ALIGN_START);
+	gtk_accessible_update_property(GTK_ACCESSIBLE(completion_button),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+		"Completion policy for the next goal",-1);
+	GtkWidget *face=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
+	completion_label=gtk_label_new(completion_policies[0].label);
+	gtk_box_append(GTK_BOX(face),completion_label);
+	gtk_accessible_update_relation(GTK_ACCESSIBLE(completion_button),GTK_ACCESSIBLE_RELATION_LABELLED_BY,
+		completion_label,NULL,-1);
+	GtkWidget *arrow=gtk_image_new_from_icon_name("pan-down-symbolic");
+	gtk_box_append(GTK_BOX(face),arrow);
+	gtk_button_set_child(GTK_BUTTON(completion_button),face);
+	g_signal_connect(completion_button,"clicked",G_CALLBACK(completion_clicked),NULL);
+	gtk_box_append(GTK_BOX(group),completion_button);
+	completion_expanded(FALSE);
+
+	GtkEventController *focus=gtk_event_controller_focus_new();
+	g_signal_connect(focus,"leave",G_CALLBACK(completion_focus_left),NULL);
+	gtk_widget_add_controller(group,focus);
+	GtkGesture *outside=gtk_gesture_click_new();
+	gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(outside),GTK_PHASE_CAPTURE);
+	g_signal_connect(outside,"pressed",G_CALLBACK(comms_outside_press),NULL);
+	gtk_widget_add_controller(pane,GTK_EVENT_CONTROLLER(outside));
 	return group;
 }
 
-static void slide_finished(GObject *widget,GParamSpec *property,gpointer unused) {
-	(void)property;(void)unused;
-	if(!gtk_revealer_get_reveal_child(GTK_REVEALER(widget))) gtk_widget_set_visible(GTK_WIDGET(widget),FALSE);
+static void slide_finished(void) {
+	slide_progress=comms_open?1.:0.;
+	if(comms_open) gtk_widget_queue_allocate(slide);
+	else gtk_widget_set_visible(slide,FALSE);
 	region_changed();
+}
+
+static gboolean slide_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unused) {
+	(void)unused;
+	const double target=comms_open?1.:0.;
+	const double duration=200000.*fabs(target-slide_from);
+	const double t=duration>0.?CLAMP((gdk_frame_clock_get_frame_time(clock)-slide_started)/duration,0.,1.):1.;
+	if(t>=1.) {
+		slide_tick=0;
+		slide_finished();
+		return G_SOURCE_REMOVE;
+	}
+	const double remaining=1.-t;
+	slide_progress=target+(slide_from-target)*remaining*remaining*remaining;
+	gtk_widget_queue_allocate(widget);
+	return G_SOURCE_CONTINUE;
+}
+
+static void slide_to(gboolean open) {
+	comms_open=open;
+	gboolean animate=FALSE;
+	g_object_get(gtk_widget_get_settings(slide),"gtk-enable-animations",&animate,NULL);
+	if(open) gtk_widget_set_visible(slide,TRUE);
+	if(!split_mode || !animate) {
+		if(slide_tick) gtk_widget_remove_tick_callback(slide,slide_tick);
+		slide_tick=0;
+		slide_finished();
+		return;
+	}
+	slide_from=slide_progress;
+	slide_started=g_get_monotonic_time();
+	if(!slide_tick) slide_tick=gtk_widget_add_tick_callback(slide,slide_frame,NULL,NULL);
 }
 
 void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(void),void (*region)(void)) {
@@ -396,10 +676,9 @@ void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(
 	close_pane=close;
 	open_pane=open;
 	region_changed=region;
-	slide=gtk_revealer_new();
-	gtk_revealer_set_transition_duration(GTK_REVEALER(slide),200);
-	g_signal_connect(slide,"notify::child-revealed",G_CALLBACK(slide_finished),NULL);
+	slide=g_object_new(comms_slide_get_type(),NULL);
 	pane=gtk_overlay_new();
+	g_signal_connect(pane,"get-child-position",G_CALLBACK(position_settings_list),NULL);
 	gtk_widget_set_focusable(pane,TRUE);
 	gtk_overlay_set_child(GTK_OVERLAY(pane),surface_new(16));
 
@@ -455,6 +734,7 @@ void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(
 	provider=button_new("Simulated provider","provider-options","");
 	gtk_box_append(GTK_BOX(provider_bar),provider);
 	provider_settings=button_new("Options","settings","");
+	gtk_accessible_update_property(GTK_ACCESSIBLE(provider_settings),GTK_ACCESSIBLE_PROPERTY_LABEL,"Options",-1);
 	gtk_widget_set_visible(provider_settings,FALSE);
 	gtk_box_append(GTK_BOX(provider_bar),provider_settings);
 	gtk_box_append(GTK_BOX(content),provider_bar);
@@ -487,12 +767,7 @@ void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(
 	gtk_box_append(GTK_BOX(content),decision_bar);
 	composer=gtk_box_new(GTK_ORIENTATION_VERTICAL,COMMS_ROW_GAP);
 	gtk_box_append(GTK_BOX(content),composer);
-	const char *policies[]={"Home chooses completion","Review before completion","Complete automatically",NULL};
-	completion=gtk_drop_down_new_from_strings(policies);
-	gtk_widget_add_css_class(completion,"coordinator-completion");
-	gtk_widget_set_halign(completion,GTK_ALIGN_START);
-	gtk_widget_set_name(completion,"coordinator-completion");
-	gtk_accessible_update_property(GTK_ACCESSIBLE(completion),GTK_ACCESSIBLE_PROPERTY_LABEL,"Completion policy for the next goal",-1);
+	completion=completion_new();
 	gtk_box_append(GTK_BOX(composer),completion);
 	GtkWidget *input_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
 	gtk_widget_add_css_class(input_row,"home-slash");
@@ -513,7 +788,7 @@ void coordinator_preview_init(GtkOverlay *root,void (*close)(void),void (*open)(
 	gtk_widget_set_name(send_button,"coordinator-send");
 	g_signal_connect(send_button,"clicked",G_CALLBACK(send_clicked),NULL);
 	gtk_box_append(GTK_BOX(input_row),send_button);
-	gtk_revealer_set_child(GTK_REVEALER(slide),pane);
+	gtk_widget_set_parent(pane,slide);
 	gtk_widget_set_visible(slide,FALSE);
 	gtk_overlay_add_overlay(root,slide);
 
@@ -565,8 +840,7 @@ void coordinator_preview_layout(int width,int height,int x,int y,int right,int b
 	gtk_widget_set_margin_top(slide,split?y:0);
 	gtk_widget_set_margin_bottom(slide,split?0:height-bottom);
 	gtk_widget_set_size_request(pane,pane_w,pane_h);
-	gtk_revealer_set_transition_type(GTK_REVEALER(slide),
-		split?GTK_REVEALER_TRANSITION_TYPE_SLIDE_RIGHT:GTK_REVEALER_TRANSITION_TYPE_NONE);
+	if(!split && slide_tick) slide_to(comms_open);
 	reserved=split?x+pane_w+14:0;
 	detail_left=reserved+4;
 	detail_top=y;
@@ -580,7 +854,7 @@ void coordinator_preview_layout(int width,int height,int x,int y,int right,int b
 	if(reflow) panelCoordinatorLayoutChanged();
 }
 
-GtkWidget *coordinator_preview_widget(void) {return pane;}
+GtkWidget *coordinator_preview_widget(void) {return slide;}
 GtkWidget *coordinator_preview_detail_widget(void) {return detail;}
 GtkWidget *coordinator_preview_opener_widget(void) {return opener;}
 int coordinator_preview_reserved(void) {return split_mode && coordinator_preview_visible()?reserved:0;}
@@ -602,7 +876,7 @@ void coordinator_preview_position_detail(const char *node) {
 	region_changed();
 }
 
-gboolean coordinator_preview_visible(void) {return slide && gtk_revealer_get_reveal_child(GTK_REVEALER(slide));}
+gboolean coordinator_preview_visible(void) {return comms_open;}
 gboolean coordinator_preview_composing(void) {return composing;}
 
 gboolean panel_coordinator_present(void) {
@@ -612,8 +886,7 @@ gboolean panel_coordinator_present(void) {
 
 gboolean coordinator_preview_show(const char *prefill) {
 	if(!pane) return FALSE;
-	gtk_widget_set_visible(slide,TRUE);
-	gtk_revealer_set_reveal_child(GTK_REVEALER(slide),TRUE);
+	slide_to(TRUE);
 	panelCoordinatorOpen((char *)prefill);
 	return TRUE;
 }
@@ -621,9 +894,10 @@ gboolean coordinator_preview_show(const char *prefill) {
 gboolean coordinator_preview_hide(void) {
 	if(!coordinator_preview_visible()) return FALSE;
 	composing=FALSE;
+	completion_expanded(FALSE);
+	for(unsigned i=0;i<G_N_ELEMENTS(settings_scroll);i++) setting_expanded(i,FALSE);
 	gtk_widget_set_visible(detail,FALSE);
-	gtk_revealer_set_reveal_child(GTK_REVEALER(slide),FALSE);
-	if(!gtk_revealer_get_child_revealed(GTK_REVEALER(slide))) gtk_widget_set_visible(slide,FALSE);
+	slide_to(FALSE);
 	panelCoordinatorClosed();
 	return TRUE;
 }
@@ -762,10 +1036,14 @@ void coordinator_preview_catalog_finish(void) {
 
 void coordinator_preview_settings(gboolean show,gboolean reset,const char *model,const char *effort,
 		const char *mode,const char *speed) {
+	gboolean opened=show && !gtk_widget_get_visible(settings_form);
 	gtk_widget_set_visible(settings_form,show);
+	analog_button_on(provider_settings,show);
+	analog_button_label(provider_settings,show?"⌄  Options":"›  Options");
 	if(!show || reset) {
 		for(unsigned i=0;i<G_N_ELEMENTS(settings_choices);i++) setting_expanded(i,FALSE);
 	}
+	if(opened || reset) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(settings_advanced_button),FALSE);
 	if(!show || !reset) return;
 	configure_settings(model,effort);
 	gtk_editable_set_text(GTK_EDITABLE(settings_entries[SETTING_MODE]),mode);
@@ -860,18 +1138,16 @@ void coordinator_preview_decision(gboolean show) {
 }
 
 const char *coordinator_preview_completion(void) {
-	switch(gtk_drop_down_get_selected(GTK_DROP_DOWN(completion))) {
-	case 1: return "review";
-	case 2: return "automatic";
-	default: return "";
-	}
+	return completion_policies[completion_selected].value;
 }
 
 void coordinator_preview_composer(const char *mode,const char *hint,const char *send,gboolean enabled) {
 	gboolean shown=mode && *mode;
+	gboolean show_completion=g_strcmp0(mode,"say")==0;
+	if(!show_completion) completion_expanded(FALSE);
+	gtk_widget_set_visible(completion,show_completion);
 	gtk_widget_set_visible(composer,shown);
 	if(!shown) return;
-	gtk_widget_set_visible(completion,g_str_equal(mode,"say"));
 	gtk_widget_set_sensitive(send_button,enabled);
 	gtk_widget_set_sensitive(entry,TRUE);
 	gtk_label_set_text(GTK_LABEL(send_label),send);
@@ -958,6 +1234,9 @@ void coordinator_preview_finish(gboolean transfer_focus) {
 	if(!next && !transfer_focus && gtk_widget_get_visible(detail)) next=find_named(detail,prior_focus);
 	if(!next && focused && gtk_widget_get_visible(settings_form) && gtk_widget_is_ancestor(focused,settings_form))
 		next=focused;
+	for(unsigned i=0;!next && focused && i<G_N_ELEMENTS(settings_scroll);i++)
+		if(gtk_widget_get_visible(settings_scroll[i]) && gtk_widget_is_ancestor(focused,settings_scroll[i]))
+			next=focused;
 	if(!next || !gtk_widget_get_mapped(next))
 		next=follow_thread?entry:first?first:work_button;
 	if((transfer_focus || !focus_outside) && focused!=next && (!focused || !gtk_widget_is_ancestor(focused,next))) {

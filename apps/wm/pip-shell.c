@@ -3,6 +3,7 @@
 #include "pip-shell.h"
 #include "generated-pip.h"
 #include "window-chrome.h"
+#include "../../internal/shellpaint/paint.h"
 #include "../../internal/wayland/map-frame.h"
 #include <math.h>
 #include <stdio.h>
@@ -25,7 +26,7 @@ struct pip_shell {
 	void (*focus_origin)(void *,struct wlr_surface *);
 	bool (*request_drag)(void *,struct wlr_surface *,struct wl_resource *,uint32_t,bool);
 	struct pip_view *view;
-	int w,h,margin;
+	int w,h,margin,dock_gap;
 	bool home,covered,motion;
 	double scale;
 };
@@ -55,6 +56,7 @@ struct pip_view {
 	double grab_x,grab_y;
 	bool dragging,resizing;
 	int bezel_w,bezel_h;
+	unsigned bezel_generation;
 	double bezel_scale;
 	float opacity;
 	bool bezel_home,bezel_left,bezel_origin;
@@ -67,11 +69,11 @@ static int clamp(int v,int lo,int hi) {
 
 static struct wlr_box placement(struct pip_view *v,bool home) {
 	struct pip_shell *s=v->shell;
-	int w=s->w,h=s->h, right=w,bottom=shell_node_dock_top(h),left=0,top=0;
+	int w=s->w,h=s->h, right=w,bottom=shell_dock_top(h,s->dock_gap),left=0,top=0;
 	int gap=clamp(w*.024,10,26);
 	if(home) {
-		if(!map_frame_available(w,h)) return (struct wlr_box){0};
-		struct map_frame_box frame=map_frame_layout(w,h,s->margin);
+		if(!map_frame_available(w,h,s->dock_gap)) return (struct wlr_box){0};
+		struct map_frame_box frame=map_frame_layout(w,h,s->margin,s->dock_gap);
 		left=ceil(frame.x);top=ceil(frame.y);
 		right=floor(frame.x+frame.width);bottom=floor(frame.y+frame.height);
 		gap=clamp(w*.026,14,27);
@@ -428,19 +430,20 @@ static void update_chrome(struct pip_view *v,struct wlr_box box) {
 	const char *title=origin && origin->title && strlen(origin->title)<sizeof(v->title)?origin->title:
 		strstr(v->app,"firefox")?"Firefox":"Picture-in-picture";
 	bool left=v->left && !s->home;
-	if(v->bezel_w==box.width && v->bezel_h==box.height && v->bezel_scale==s->scale &&
+	if(v->bezel_generation==shell_generation && v->bezel_w==box.width && v->bezel_h==box.height && v->bezel_scale==s->scale &&
 			v->bezel_left==left && v->bezel_home==s->home && v->bezel_origin==(origin!=NULL) &&
 			strcmp(v->title,title)==0) return;
 	if(!window_chrome_pip(v->bezel,box.width,box.height,s->scale,title,!s->home,left,origin!=NULL)) return;
 	v->bezel_w=box.width;v->bezel_h=box.height;v->bezel_scale=s->scale;
+	v->bezel_generation=shell_generation;
 	v->bezel_left=left;v->bezel_home=s->home;v->bezel_origin=origin!=NULL;
 	snprintf(v->title,sizeof(v->title),"%s",title);
 }
 
-struct wlr_box pip_shell_render(struct pip_shell *s,int w,int h,int margin,
+struct wlr_box pip_shell_render(struct pip_shell *s,int w,int h,int margin,int dock_gap,
 		bool home,bool covered,bool motion,double scale,int64_t now) {
 	if(!s) return (struct wlr_box){0};
-	s->w=w;s->h=h;s->margin=margin;s->home=home;
+	s->w=w;s->h=h;s->margin=margin;s->dock_gap=dock_gap;s->home=home;
 	s->covered=covered;s->motion=motion;s->scale=scale;
 	struct pip_view *v=s->view;
 	if(!v || v->closed || !v->xdg->surface->mapped) return (struct wlr_box){0};
@@ -578,7 +581,7 @@ void pip_shell_drag(struct pip_shell *s,bool done,bool cancel,double x,double y)
 	if(!cancel) {
 		int dx=round(x-v->grab_x),dy=round(y-v->grab_y);
 		struct wlr_box r=v->drag_from;
-		int h=shell_node_dock_top(s->h);
+		int h=shell_dock_top(s->h,s->dock_gap);
 		if(v->resizing) {
 			int chrome=PIP_HEADER+PIP_PAD+PIP_FOOTER;
 			int max=fmin(s->w*.48,fmin(h-20-chrome,r.y+r.height-chrome)*v->aspect)+2*PIP_PAD;

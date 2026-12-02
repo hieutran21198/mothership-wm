@@ -43,7 +43,11 @@ func (s *Service) approveProvider(ctx context.Context, run *providerRun, approva
 		return false, nil
 	}
 	s.mu.Lock()
-	if s.coordinatorPreview.native.runs[run.objective] != run || run.stopping || run.pending != nil {
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return false, err
+	}
+	if s.coordinatorPreview.native.runs[run.objective] != run || run.stopping || run.terminal != "" || run.pending != nil {
 		s.mu.Unlock()
 		return false, nil
 	}
@@ -255,6 +259,10 @@ var coordinatorTools = []agentprovider.Tool{
 }
 
 func (s *Service) providerTool(ctx context.Context, run *providerRun, name string, args json.RawMessage) (string, error) {
+	switch name {
+	case "desktop_state", "desktop_commands", "desktop_run":
+		return s.homeDesktopTool(ctx, run, name, args)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.coordinatorPreview

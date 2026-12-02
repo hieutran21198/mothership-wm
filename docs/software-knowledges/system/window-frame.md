@@ -25,8 +25,8 @@ material.
   until Restore. Close sends the native app close request. The WM owns
   chrome hit targets; app areas keep their ordinary pointer events.
   Tiled members show **Maximize/Restore** and **Close**. The maximized member
-  takes the existing interior below the Group header, with the same frame
-  padding as a tile.
+  takes the interior below the Group header, with the same frame padding
+  as a tile. The outer group frame meets the rail while that member is focused.
 - In a named Node or Default Node, **Win + Q** requests the same close
   for the keyboard-focused window. Do not force-kill the app, close its
   other windows, or handle the shortcut while an overlay owns focus.

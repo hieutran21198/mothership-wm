@@ -78,6 +78,11 @@ read the provider catalogue and allow custom entries for models or efforts
 the catalogue does not list. Use the default choice to let the runtime decide.
 Mode and speed use the provider's own settings and supported values.
 
+Home can read the live desktop and request desktop commands directly from
+Comms. Try “What windows are open?” or “Open Brave on Home.” Comms shows
+the exact requested change with **Allow** and **Deny**. Desktop commands
+need no ship workspace. See [Use the desktop from Comms](../../docs/software-knowledges/flows/work-with-agents.md#use-the-desktop-from-comms).
+
 - **Codex:** Install Codex CLI 0.172.0 or compatible, and sign in with
   `codex login`. The launcher uses the current account and passes any
   configured `CODEX_HOME` to Codex App Server. `MOTHERSHIP_CODEX_APP_SERVER` can select a different

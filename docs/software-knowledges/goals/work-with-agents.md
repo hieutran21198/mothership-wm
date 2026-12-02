@@ -21,6 +21,7 @@ session and its model.
 | G-AGENT-6 | A stalled, flooding or vanished agent, a restarted Panel and a restarted WM leave the desktop usable and the agent's record truthful. | [F-AGENT-6](../flows/work-with-agents.md#f-agent-6) |
 | G-AGENT-7 | One real runtime completes the whole path. | [F-AGENT-7](../flows/work-with-agents.md#f-agent-7) |
 | G-AGENT-8 | A person gives Home one goal, follows the participating Nodes and their handoffs on the Map, and accepts or revises the exact result when the goal requires review. | [Home Comms](../flows/work-with-agents.md#home-comms) |
+| G-AGENT-9 | A person can ask Home what is open, launch installed apps, organize Nodes and windows, and control available media through Comms. Every change shows the exact action for approval. | [Use the desktop from Comms](../flows/work-with-agents.md#use-the-desktop-from-comms) |
 
 Rules and permissions: [Agent](../artifacts/agent.md). In Home Comms, the
 operator can talk to a provider-backed personal agent, inspect delegated

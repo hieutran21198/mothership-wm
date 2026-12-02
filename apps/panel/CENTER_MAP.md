@@ -71,7 +71,8 @@ can remain in existing configurations.
 
 The [Home Panel](../../docs/software-knowledges/system/home-panel.md) uses the
 same file for its preferences. The dock sizes automatically. Existing
-`home_panel.width` values are ignored.
+`home_panel.width` values are ignored. **Panel gap** in Home Panel Settings
+saves the bottom clearance as `home_panel.dock_gap` in logical pixels.
 
 Keep preferences in **`~/config/.mothership/config.json`**. Modules and
 keys use lowercase snake case; `center_map` and `wallpaper` are separate

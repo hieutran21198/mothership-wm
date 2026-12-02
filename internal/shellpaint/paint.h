@@ -10,6 +10,7 @@ struct shell_palette {
   bool machined, fasteners, grain;
 };
 extern struct shell_palette shell;
+extern unsigned shell_generation;
 static inline void shell_ink(cairo_t *cr, unsigned rgb, double alpha) {
   cairo_set_source_rgba(cr, ((rgb >> 16) & 255) / 255.,
                         ((rgb >> 8) & 255) / 255., (rgb & 255) / 255., alpha);

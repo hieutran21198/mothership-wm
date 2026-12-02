@@ -8,6 +8,7 @@
 #include "app-grid.h"
 #include "map_hud.h"
 #include "native.h"
+#include "home-panel.h"
 #include "map-profile.h"
 #include "map-fleet.h"
 #include "map-tag.h"
@@ -569,6 +570,12 @@ static void fit_fleet(void) {
 	redraw_fleet();
 }
 
+void map_hud_theme_changed(void) {
+	wallpaper_tray_corner(shell.machined?MAP_TRAY_HIDDEN:tray_corner);
+	fit_fleet();
+	if(canvas) gtk_widget_queue_draw(canvas);
+}
+
 void map_hud_pip_home_area(int x,int y,int width,int height) {
 	struct profile_rect next={x,y,width,height};
 	if(pip_home_area.x==x && pip_home_area.y==y && pip_home_area.w==width && pip_home_area.h==height) return;
@@ -599,9 +606,14 @@ void map_hud_tray_corner(enum map_tray_corner corner) {
 }
 
 void map_hud_viewport(int width,int height,int guide,int guide_left,int guide_w,int comms,int board_bottom) {
-	if (view_w==width && view_h==height && guide_height==guide &&
+	static int last_gap=SHELL_DOCK_GAP_DEFAULT;
+	int gap=panel_home_gap();
+	gboolean gap_changed=gap!=last_gap;
+	last_gap=gap;
+	if(gap_changed) wallpaper_update_frost(showing_map && map_background==MAP_BACKGROUND_BLUR,outer_margin);
+	if (!gap_changed && view_w==width && view_h==height && guide_height==guide &&
 			guide_x==guide_left && guide_width==guide_w && comms_right==comms && goal_bottom==board_bottom) return;
-	gboolean fleet_changed=view_w!=width || view_h!=height || guide_height!=guide || comms_right!=comms || goal_bottom!=board_bottom;
+	gboolean fleet_changed=gap_changed || view_w!=width || view_h!=height || guide_height!=guide || comms_right!=comms || goal_bottom!=board_bottom;
 	view_w=width;
 	view_h=height;
 	guide_height=guide;
@@ -908,11 +920,12 @@ enum { HULL_PLATING_SUPERSAMPLE=2, HULL_PLATING_MAX_PX=2048 };
 static struct hull_plating {
 	GdkTexture *texture;
 	double ppu,half; // texture px per hull unit; half side in hull units
+	unsigned theme_generation;
 } hull_plating[2];
 
 static GdkTexture *hull_plating_texture(gboolean mothership,double ppu,double *half) {
 	struct hull_plating *h=&hull_plating[mothership?1:0];
-	if(!h->texture || h->ppu!=ppu) {
+	if(!h->texture || h->ppu!=ppu || h->theme_generation!=shell_generation) {
 		const struct fleet_point *p;
 		unsigned n;
 		const struct fleet_art *art;
@@ -921,6 +934,7 @@ static GdkTexture *hull_plating_texture(gboolean mothership,double ppu,double *h
 		int px=(int)ceil(2*(art->reach+1)*ppu);
 		g_clear_object(&h->texture);
 		h->ppu=ppu;
+		h->theme_generation=shell_generation;
 		if(px<1 || px>HULL_PLATING_MAX_PX) return NULL;
 		cairo_surface_t *surface=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,px,px);
 		if(cairo_surface_status(surface)!=CAIRO_STATUS_SUCCESS) {
@@ -1410,7 +1424,7 @@ static void snapshot_intro_label(GtkSnapshot *snap,const graphene_rect_t *bounds
 
 // The map's own boundary: the frame box, or the machined frame's opening.
 static struct map_frame_box map_box(int w,int h) {
-	return map_frame_opening(map_frame_layout(w,h,outer_margin),map_frame_bands(shell.machined,tray_corner));
+	return map_frame_opening(map_frame_layout(w,h,outer_margin,panel_home_gap()),map_frame_bands(shell.machined,tray_corner));
 }
 
 static struct plane border_plane(int w,int h,double *inset) {
@@ -1472,7 +1486,7 @@ gboolean map_hud_arcade_active(void) {return arcade_playing;}
 
 gboolean map_hud_arcade_start(void) {
 	if(!arcade_layer || !showing_map || !on_home || intro_suppressed ||
-	   !map_frame_available(view_w,view_h) || arcade_playing) return FALSE;
+	   !map_frame_available(view_w,view_h,panel_home_gap()) || arcade_playing) return FALSE;
 	arcade_playing=TRUE;
 	sync_arcade_layout();
 	map_hud_finish_effect();
@@ -1516,7 +1530,7 @@ G_DEFINE_TYPE(MapOpening,map_opening,GTK_TYPE_WIDGET)
 static void opening_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	if (native_radar && intro_elapsed>=MAP_INTRO_FRAME_US) return;
 	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
-	if (!map_frame_available(w,h)) return;
+	if (!map_frame_available(w,h,panel_home_gap())) return;
 	double inset;
 	struct plane frame=border_plane(w,h,&inset);
 	graphene_rect_t bounds=GRAPHENE_RECT_INIT(frame.x,frame.y,frame.width,frame.height);
@@ -1558,7 +1572,7 @@ static gboolean intro_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer data
 			double inset;
 			struct plane frame=border_plane(w,h,&inset);
 			graphene_rect_t bounds=GRAPHENE_RECT_INIT(frame.x,frame.y,frame.width,frame.height);
-			if (!map_frame_available(w,h) || !map_radar_step(hud,bounds,intro_elapsed-MAP_INTRO_FRAME_US,
+			if (!map_frame_available(w,h,panel_home_gap()) || !map_radar_step(hud,bounds,intro_elapsed-MAP_INTRO_FRAME_US,
 					intro_scan_us,&border_color,NULL)) {
 				map_radar_end();
 				native_radar=FALSE;
@@ -1589,7 +1603,7 @@ void map_hud_open_effect(int animation) {
 	stop_intro();
 	start_notice_transit(animation);
 	intro_suppressed=FALSE;
-	struct map_frame_box box=map_frame_layout(view_w,view_h,outer_margin);
+	struct map_frame_box box=map_frame_layout(view_w,view_h,outer_margin,panel_home_gap());
 	intro_scan_us=map_intro_scan_us(box.width);
 	if (!shown_before && animation!=MAP_ANIMATION_OFF)
 		intro_tick=gtk_widget_add_tick_callback(wallpaper_clock(),intro_frame,NULL,NULL);
@@ -2061,7 +2075,7 @@ static void snapshot_blur_scrim(GtkSnapshot *snap,struct plane frame,double inse
 
 static void steady_frame_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
-	if (!map_frame_available(w,h)) return;
+	if (!map_frame_available(w,h,panel_home_gap())) return;
 	double inset;
 	struct plane frame=border_plane(w,h,&inset);
 	graphene_rect_t bounds=GRAPHENE_RECT_INIT(frame.x,frame.y,frame.width,frame.height);
@@ -2082,7 +2096,7 @@ static void steady_frame_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 		cairo_destroy(cr);
 	}
 	// The plate is drawn around the opening, on the full frame box.
-	const struct map_frame_box outer=map_frame_layout(w,h,outer_margin);
+	const struct map_frame_box outer=map_frame_layout(w,h,outer_margin,panel_home_gap());
 	bounds=GRAPHENE_RECT_INIT(outer.x,outer.y,outer.width,outer.height);
 	map_frame_snapshot(snap,bounds,&border_color,tray_corner);
 }
@@ -2290,7 +2304,7 @@ static void draw_pin_counts(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointe
 static gboolean pins_visible(void) {
 	return on_home && showing_map && !intro_tick && !intro_suppressed &&
 		!arcade_playing && !relay_node && !retract_tick && !pins_covered && !planet_confirming && !wifi_confirming &&
-		hud && gtk_widget_get_mapped(GTK_WIDGET(hud)) && map_frame_available(view_w,view_h);
+		hud && gtk_widget_get_mapped(GTK_WIDGET(hud)) && map_frame_available(view_w,view_h,panel_home_gap());
 }
 
 struct home_marker {
@@ -3731,7 +3745,7 @@ static void reset_planet_target(void) {
 
 static gboolean planet_detail_allowed(void) {
 	return on_home && showing_map && !intro_tick && !intro_suppressed && !arcade_playing &&
-		!relay_node && !retract_tick && map_frame_available(view_w,view_h);
+		!relay_node && !retract_tick && map_frame_available(view_w,view_h,panel_home_gap());
 }
 
 // The device and network cards share one layer.
@@ -3989,7 +4003,7 @@ static void sonar_ring(GtkSnapshot *snap,double x,double y,double r,double alpha
 static void devices_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	if(intro_tick || arcade_playing || relay_node || !map_devices_visible()) return;
 	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
-	if(!map_frame_available(w,h)) return;
+	if(!map_frame_available(w,h,panel_home_gap())) return;
 	double inset;
 	struct plane border=border_plane(w,h,&inset);
 	struct map_devices_scene scene;
@@ -4467,7 +4481,7 @@ G_DEFINE_TYPE(MapWifiLayer,map_wifi_layer,GTK_TYPE_WIDGET)
 static void wifi_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	if(intro_tick || arcade_playing || relay_node || !map_wifi_visible()) return;
 	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
-	if(!map_frame_available(w,h)) return;
+	if(!map_frame_available(w,h,panel_home_gap())) return;
 	double inset;
 	struct plane border=border_plane(w,h,&inset);
 	struct map_wifi_scene scene;
@@ -4567,7 +4581,7 @@ G_DEFINE_TYPE(MapRelay,map_relay,GTK_TYPE_WIDGET)
 
 static void relay_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
-	if(!map_frame_available(w,h) || !relay_node) return;
+	if(!map_frame_available(w,h,panel_home_gap()) || !relay_node) return;
 	double inset,x,y,hx,hy;
 	struct plane frame=border_plane(w,h,&inset),map=node_plane(w,h);
 	map_origin_point(&hx,&hy);
@@ -4681,7 +4695,7 @@ static gboolean advance_relay(GtkWidget *widget,GdkFrameClock *clock,gpointer da
 
 gboolean map_hud_relay_begin(const char *name,void (*finish)(void)) {
 	int w=gtk_widget_get_width(annotations),h=gtk_widget_get_height(annotations);
-	if(!map_frame_available(w,h)) return FALSE;
+	if(!map_frame_available(w,h,panel_home_gap())) return FALSE;
 	double inset,x,y,hx,hy;
 	struct plane frame=border_plane(w,h,&inset);
 	map_origin_point(&hx,&hy);
@@ -5165,7 +5179,7 @@ G_DEFINE_TYPE(MapRoute,map_route_layer,GTK_TYPE_WIDGET)
 
 static void route_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
-	if((!selected_node && !unselected_ship && !handoff_start) || !map_frame_available(w,h)) return;
+	if((!selected_node && !unselected_ship && !handoff_start) || !map_frame_available(w,h,panel_home_gap())) return;
 	double inset;
 	struct plane frame=border_plane(w,h,&inset);
 	map_route(snap,node_plane(w,h),frame,inset);
@@ -5436,7 +5450,7 @@ G_DEFINE_TYPE(MapZone,map_zone,GTK_TYPE_WIDGET)
 static void zone_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	if(!music_nodes || !g_hash_table_size(music_nodes) || intro_tick || arcade_playing || relay_node) return;
 	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
-	if(!map_frame_available(w,h)) return;
+	if(!map_frame_available(w,h,panel_home_gap())) return;
 	double inset;
 	struct plane plane=node_plane(w,h),border=border_plane(w,h,&inset);
 	graphene_rect_t screen=GRAPHENE_RECT_INIT(0,0,w,h);
@@ -5520,7 +5534,7 @@ G_DEFINE_TYPE(MapOrigin,map_origin,GTK_TYPE_WIDGET)
 
 static void origin_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
-	if(!map_frame_available(w,h)) return;
+	if(!map_frame_available(w,h,panel_home_gap())) return;
 	double hx,hy,inset;
 	struct plane frame=border_plane(w,h,&inset);
 	map_origin_point(&hx,&hy);
@@ -5739,7 +5753,7 @@ static gboolean paint_ship_pass(GtkSnapshot *snap,int pass,const char *name,doub
 
 static void annotations_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
-	if(!map_frame_available(w,h)) return;
+	if(!map_frame_available(w,h,panel_home_gap())) return;
 	static int last_width,last_height;
 	if (w!=last_width || h!=last_height) clear_intro_labels();
 	last_width=w;last_height=h;

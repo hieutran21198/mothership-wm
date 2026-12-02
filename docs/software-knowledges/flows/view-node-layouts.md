@@ -18,6 +18,10 @@ Resize the output in Home and in a Node. Verify that the
 wing fits its controls. Enter and leave the Node with motion enabled and
 disabled. Toggle Node Telemetry and open or close several windows. Check
 that the resting rail and its buttons stay in place through those changes.
+In Home Settings, change **Panel gap**, save, then enter a Node. Check the
+bottom clearance on both views, cancel a second edit, and restart to verify
+the saved value. On Home, check that the fleet stays 16 logical px above
+the rail and that clicks match the new frame.
 
 ### F-VIEW-2
 
@@ -78,7 +82,11 @@ slot. When the visible part is too small for the preview, or the maximized
 window came from Float, use the preview tray or Alt+Tab.
 
 Repeat Maximize and Restore in a named Node and Default Node at 100% and
-150%. Try a strip window and a moved, resized Float. With a client that
+150%. Try a strip window and a moved, resized Float. With a nonzero
+Panel gap saved, check that Maximize takes the dock to the bottom of the
+output and puts the frame against the rail. Restore or focus a regular
+window and check that the saved gap returns. Repeat with a maximized group
+member in Flow and Stage and check the outer group frame. With a client that
 draws its own title bar, repeat using its Maximize and Restore controls.
 Check reduced motion,
 a second click during the transition, and a client that delays its resize.

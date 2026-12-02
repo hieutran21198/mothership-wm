@@ -1,4 +1,4 @@
-# Read notifications by Node
+# Read notifications by Node and application
 
 ## Ingress
 
@@ -47,14 +47,20 @@ window ID in memory for toast activation. A replacement keeps that target.
   log record. The Silent running digest has only the dismiss action.
   Its footprint is 336 × 104 logical px, reduced in width only to fit
   the viewport. The source and title each use one line; the body uses
-  at most two. End-ellipsize long text. The log wraps descriptions and
-  collapses them to three lines until expanded.
+  at most two. End-ellipsize long text. Open the log to read the full
+  stored description.
+- Approval notices keep that width and add a command strip and an action
+  row. The toast offers **Approve** and **Reject** without taking keyboard
+  focus. Use the Notification Log for keyboard decisions or to read a
+  request that exceeds the toast's space. Dismissing the toast leaves the
+  request open. The dock bell goes to the newest pending approval across
+  Nodes, and clearing history keeps open approvals available.
 - Click the toast body to dismiss it and use [Connect to a window](search-windows.md#connect-to-a-window).
   The Panel sends the original window reference. The WM focuses it in
   its current Node and restores it if minimized. When there is no exact
   target or the request fails, the Panel opens the Notification Log in the
-  current view, scoped to the notification's recorded source, and focuses
-  that row. If the record was cleared, the toast simply dismisses. Use
+  current view, scoped to the notification's recorded source, and opens
+  that record for reading. If the record was cleared, the toast simply dismisses. Use
   **×** to dismiss the toast alone. Neither click marks the entry read.
 - Toggle the analog Notification Log from the rightmost physical dock bell
   or **N** on focused Home. **Q**, **N**, or **Esc** closes it;
@@ -63,13 +69,20 @@ window ID in memory for toast activation. A replacement keeps that target.
   behind it. The separate toast dismiss button keeps its own action.
   Align the panel's horizontal center to the bell where the viewport allows,
   clamping to keep it readable. Leave a 16 logical px gap above the dock.
-  Fade the log in over 180 ms and out over 140 ms with
-  a gentle ease-in-out curve, without sliding or scaling it. Release
-  its input at the start of the exit; a fast reopen starts from the current
-  opacity. Skip the fade when animations are off or another shell view or
-  Node change takes over.
-  **All** shows separate groups, newest first in each group. Filter by Node,
-  Default Node, Home or From the Void on Home. Inside a Node, the bell or
+  Use the [Systems board's sideways clip](control-devices.md) to unfold
+  from the dock bell and fold back to it. Release input as soon as closing
+  starts. Reverse from the current clip when toggled mid-animation. Open and
+  close immediately when animations are off, and skip the fold when another
+  shell view or Node change takes over.
+  **All Nodes** groups records by their recorded Node and then by their app
+  name. Order the Node and app groups by their newest record, and list each
+  app's records newest first. **System** appears alongside apps in the same
+  Node. Use the ship name for each heading and label Home's group **Mothership**.
+  Use the [Systems board's ship mark and 45° bend](control-devices.md) to
+  connect each ship to its app groups. Light the branch to the selected
+  record's app and keep the other branches subdued. **From the Void** has
+  no ship mark or connecting line. Keep the unread count at Node level.
+  Filter by Node, Default Node, Home or From the Void on Home. Inside a Node, the bell or
   **Meta + N** opens the same log locked to that Node without a filter
   dropdown, including in Default Node. **Meta + N** takes precedence over
   a custom shortcut on the same chord inside a Node. **Mark all read**
@@ -77,36 +90,50 @@ window ID in memory for toast activation. A replacement keeps that target.
   rows. Closing the toast or log is not a read.
   When both are open, each close button dismisses only its own surface.
   **Clear** immediately removes notifications in the displayed scope, with
-  no confirmation. With **All** selected, it removes the entire history.
+  no confirmation. With **All Nodes** selected, it removes the entire history.
   Keep other groups and their read state intact. Disable Clear for an empty view.
   Show **No notifications yet.** for an empty log, or **No notifications
   for this Node.** when the selected group is empty.
+- Give the log up to 728 × 536 logical px and keep the dock and top tray
+  clear.
+  At 560 logical px or wider, put the record list on the left and the
+  reader on the right. Each scrolls independently. A list row shows the
+  unread mark, title, timestamp and up to one line of its description.
+  Selecting a row updates the reader. The reader shows the source, app,
+  timestamp and full stored description with its line breaks. At narrower
+  widths, selecting a row opens the reader in place of the list. **Back to
+  list** returns to the selected record. Reading leaves the unread state
+  intact. Use **Mark read** or **Delete** in the reader to act on that record.
 - Open with focus on the first visible record. **W** or **A** moves to the
   previous record and **S** or **D** to the next, in visible order, without
   wrapping at the ends. Scroll to keep the focused record in view. Use a
   narrow dark scrollbar track and a restrained cyan thumb with brighter
   hover and drag states. Show it only when the list overflows. Wheel and
   touchpad scrolling stay available.
-- **Space** toggles the focused description. **Enter** marks the focused
+- **Space** opens the focused record for reading. **Enter** marks the focused
   record read. **Backspace** deletes it and moves focus to the next visible
   record or, at the end, the previous one. **Shift + Enter** marks all
   records in the displayed scope read. **Shift + Backspace** directly deletes
-  all records in that scope. Home with **All** selected includes every group.
+  all records in that scope. Home with **All Nodes** selected includes every group.
   Handle these keys only while the log owns keyboard focus. Each action
-  runs once per press. Show the shortcuts in the log footer. On deletion
-  failure, report the error and keep the records.
-  Use 10 logical px of vertical padding per side, 6 px between entries,
-  and 16 px between Node groups. Place the unread marker and title on
-  the first line. Keep the timestamp and source icon on that same line,
-  with the icon farthest right. The body starts under the title and can
-  use the remaining width below the timestamp and icon. Hovering a
-  row adds four analog corners, smaller and thinner than the outer log
-  frame, and a darker local frosted layer behind
-  its text. This visual state does not open, select, or mark an entry read.
+  runs once per press. Keep the close keycaps visible and put the other
+  shortcuts under **Keyboard shortcuts** in the footer. On deletion failure,
+  report the error and keep the records. Hover and selection use the shared
+  [analog item highlight](../system/shell-design.md#analog-item-highlights).
 - Keep the latest 200 entries or the file-size bound, whichever is smaller,
   in the user's private local state file. No notification text is sent to
   desktopd. If the state file cannot be written, the current in-memory log
   remains usable and the shell logs the write error.
+
+### Grouping checks
+
+- With two apps in one Node and one of those apps in a second Node, open the
+  log from Home. Each app is listed under its recorded ship, with its records
+  together and newest first. Move selection between apps and verify the lit
+  branch follows it.
+- Filter to one Node, navigate between its app groups, then mark all read or
+  clear. Verify that the other Node's records and unread count are intact.
+  At narrow widths, open a record and return to its position in the list.
 
 ### Toast activation checks
 

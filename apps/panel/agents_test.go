@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 	"testing"
 
 	"mothership-wm/internal/domainipc"
@@ -46,8 +45,8 @@ func TestAgentNoticesTellOnlyWhatTheHumanNeeds(t *testing.T) {
 	request := domainipc.AgentRequest{ID: 4, Agent: "codex-1", Kind: domainipc.RequestApproval, Title: "Run nodes connect Dev",
 		Detail: "Connect to a named Node", Command: "nodes connect Dev", State: domainipc.RequestOpen}
 	got := tell(domainipc.RequestUpdatedEvent, request)
-	if len(got) != 1 || !got[0].request || got[0].title != request.Title ||
-		!strings.Contains(got[0].body, "/agents approve codex-1") || !strings.Contains(got[0].body, "/agents deny codex-1") {
+	if len(got) != 1 || !got[0].request || got[0].title != "Switch to Dev" ||
+		got[0].approval == nil || got[0].approval.ID != request.ID || got[0].approval.Command != request.Command {
 		t.Fatalf("request %+v", got)
 	}
 	if got := tell(domainipc.AgentUpdatedEvent, codex); got != nil {

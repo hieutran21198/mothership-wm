@@ -27,7 +27,7 @@
 .notification-meta {
   color: mix(@mht_accent, @mht_glass, .34);
 }
-.notification-group, .notification-unread { color: @mht_accent; }
+.notification-unread { color: @mht_accent; }
 .shell-settings-content button:not(.home-mechanical-button):not(.analog-button):focus-visible {
   outline: 2px solid @mht_focus;
   outline-offset: -2px;

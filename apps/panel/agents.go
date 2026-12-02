@@ -13,6 +13,7 @@ import (
 type agentNotice struct {
 	source, app, title, body string
 	request                  bool
+	approval                 *domainipc.AgentRequest
 }
 
 func agentStateLabel(a domainipc.Agent) string {
@@ -99,13 +100,22 @@ func agentNotices(before, after domainipc.Snapshot, e domainipc.Event) []agentNo
 			parts = append(parts, "Options: "+strings.Join(v.Options, ", ")+".")
 		}
 		if v.Kind == domainipc.RequestApproval {
-			parts = append(parts, "/agents approve "+a.ID+" · /agents deny "+a.ID)
-		} else {
-			parts = append(parts, "/agents answer "+a.ID+" …")
+			return []agentNotice{approvalNotice(a, v)}
 		}
+		parts = append(parts, "/agents answer "+a.ID+" …")
 		return []agentNotice{{source: agentSource(a), app: a.Name, title: v.Title, body: strings.Join(parts, " "), request: true}}
 	}
 	return nil
+}
+
+func approvalNotice(a domainipc.Agent, request domainipc.AgentRequest) agentNotice {
+	title := request.Title
+	if target, ok := strings.CutPrefix(request.Command, "nodes connect "); ok {
+		title = "Switch to " + target
+	} else if request.Command == "home" {
+		title = "Return to Home"
+	}
+	return agentNotice{source: agentSource(a), app: a.Name, title: title, body: request.Detail, request: true, approval: &request}
 }
 
 // agentAttentionNodes lists the named Nodes where an agent waits for the human.

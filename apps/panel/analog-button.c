@@ -21,19 +21,20 @@ static void edge_corner(cairo_t *cr,double x,double y,int sx,int sy,double cut,d
 	cairo_line_to(cr,x,y+sy*cut);cairo_line_to(cr,x,y+sy*arm);
 }
 
-void analog_button_paint(cairo_t *cr,double x,double y,double w,double h,GtkStateFlags state) {
+static void paint_palette(cairo_t *cr,double x,double y,double w,double h,GtkStateFlags state,
+		const struct shell_palette *colors) {
 	if(w<10 || h<10) return;
 	gboolean off=state&GTK_STATE_FLAG_INSENSITIVE;
 	gboolean lit=!off && (state&GTK_STATE_FLAG_FOCUS_VISIBLE);
 	gboolean hover=!off && (state&GTK_STATE_FLAG_PRELIGHT);
 	gboolean on=!off && state&GTK_STATE_FLAG_CHECKED;
 	// Selection is persistent; active and hover are transient.
-	struct tone palette=off?(struct tone){shell.well,shell.edge}:
-		state&GTK_STATE_FLAG_ACTIVE?(struct tone){shell.header,shell.focus}:
-		on?(struct tone){shell.header,shell.focus}:
-		lit?(struct tone){shell.header,shell.focus}:
-		state&GTK_STATE_FLAG_PRELIGHT?(struct tone){shell.header,shell.edge}:
-		(struct tone){shell.glass,shell.edge};
+	struct tone palette=off?(struct tone){colors->well,colors->edge}:
+		state&GTK_STATE_FLAG_ACTIVE?(struct tone){colors->header,colors->focus}:
+		on?(struct tone){colors->header,colors->focus}:
+		lit?(struct tone){colors->header,colors->focus}:
+		state&GTK_STATE_FLAG_PRELIGHT?(struct tone){colors->header,colors->edge}:
+		(struct tone){colors->glass,colors->edge};
 	double cut=CLAMP(MIN(w,h)*.13,2.,5.),inset=2.5;
 	double bw=w-2*inset,bh=h-2*inset;
 	double arm=MIN(.28*MIN(bw,bh),cut+7);
@@ -48,13 +49,17 @@ void analog_button_paint(cairo_t *cr,double x,double y,double w,double h,GtkStat
 		edge_corner(cr,x+bw,y+bh,-1,-1,cut,arm);
 		edge_corner(cr,x,y+bh,1,-1,cut,arm);
 		if(lit) {
-			source(cr,shell.focus,.12);cairo_set_line_width(cr,4.0);cairo_stroke_preserve(cr);
-			source(cr,shell.focus,.19);cairo_set_line_width(cr,2.5);cairo_stroke_preserve(cr);
+			source(cr,colors->focus,.12);cairo_set_line_width(cr,4.0);cairo_stroke_preserve(cr);
+			source(cr,colors->focus,.19);cairo_set_line_width(cr,2.5);cairo_stroke_preserve(cr);
 		}
-		source(cr,lit?shell.focus:palette.edge,1.);
+		source(cr,lit?colors->focus:palette.edge,1.);
 		cairo_set_line_width(cr,lit?1.4:1.15);cairo_stroke(cr);
 	}
 	cairo_restore(cr);
+}
+
+void analog_button_paint(cairo_t *cr,double x,double y,double w,double h,GtkStateFlags state) {
+	paint_palette(cr,x,y,w,h,state,&shell);
 }
 
 // Attention: a solid amber 45° corner filling the face's top-right, cut by
@@ -90,7 +95,8 @@ static void paint(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
 	GtkStateFlags state=gtk_widget_get_state_flags(data);
 	if(g_object_get_data(G_OBJECT(data),"analog-bare") && !(state&(GTK_STATE_FLAG_PRELIGHT|
 		GTK_STATE_FLAG_ACTIVE|GTK_STATE_FLAG_CHECKED|GTK_STATE_FLAG_FOCUS_VISIBLE)))return;
-	analog_button_paint(cr,0,0,w,h,state);
+	const struct shell_palette *palette=g_object_get_data(G_OBJECT(data),"analog-button-palette");
+	paint_palette(cr,0,0,w,h,state,palette?palette:&shell);
 }
 static void paint_changed(GtkWidget *button,GtkStateFlags old,gpointer area) {
 	(void)button;(void)old;
@@ -120,6 +126,10 @@ void analog_button_style(GtkWidget *button,int pad_x,int pad_y) {
 void analog_button_bare(GtkWidget *button) {
 	g_object_set_data(G_OBJECT(button),"analog-bare",GINT_TO_POINTER(1));
 	gtk_widget_queue_draw(button);
+}
+
+void analog_button_palette(GtkWidget *button,const struct shell_palette *palette) {
+	g_object_set_data(G_OBJECT(button),"analog-button-palette",(gpointer)palette);
 }
 
 void analog_button_on(GtkWidget *button,gboolean on) {

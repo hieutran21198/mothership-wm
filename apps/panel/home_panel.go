@@ -39,9 +39,12 @@ func loadHomeGuide(doc userconfig.Object, warn func(string, ...any)) bool {
 
 // A first save also migrates existing legacy Map preferences
 // so that creating the canonical file does not discard the current Map.
-func (p *panelPreferences) saveHomePreferences(path string, video, guide *bool, mode, cursor *int) error {
+func (p *panelPreferences) saveHomePreferences(path string, video, guide *bool, mode, cursor, gap *int) error {
 	if cursor != nil && !userconfig.ValidCursorSize(*cursor) {
 		return fmt.Errorf("invalid cursor size")
+	}
+	if gap != nil && (*gap < 0 || *gap > maxDockGap) {
+		return fmt.Errorf("invalid panel gap")
 	}
 	if mode != nil && (*mode < 0 || *mode >= len(toastNames)) {
 		return fmt.Errorf("invalid toast mode")
@@ -84,6 +87,12 @@ func (p *panelPreferences) saveHomePreferences(path string, video, guide *bool, 
 		}
 		homeChanged = true
 	}
+	if gap != nil && *gap != p.dockGap {
+		if err := obj.Set("dock_gap", *gap); err != nil {
+			return err
+		}
+		homeChanged = true
+	}
 	if homeChanged {
 		if err := doc.Set("home_panel", obj); err != nil {
 			return err
@@ -110,6 +119,9 @@ func (p *panelPreferences) saveHomePreferences(path string, video, guide *bool, 
 	p.usedLegacy = false
 	if cursor != nil {
 		p.cursorSize = *cursor
+	}
+	if gap != nil {
+		p.dockGap = *gap
 	}
 	if mode != nil {
 		p.toastMode = *mode

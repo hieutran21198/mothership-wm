@@ -150,7 +150,7 @@ GHashTable *profile_parse(const char *rows) {
 double profile_height(const struct profile_data *d) {
 	return (shell.machined?143:108)+(d && *d->description?24:0)+(d && (d->created_at>0 || d->last_active>0)?22:0)+
 		(d && d->loadout>0?22:0)+(d && (d->today_closed>0 || d->today_open>0)?22:0)+
-		(d && (d->empty || d->app_ids[0])?27:0);
+		(d && d->empty?39:d && d->app_ids[0]?27:0);
 }
 
 static char *elapsed(gint64 from,gint64 now) {
@@ -382,8 +382,7 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 	double row=b.y+(b.h-29)*.5;
 	double available=(layout.stealth.w>0?layout.stealth.x:b.x)-x-12;
 	if(d && d->empty) {
-		if(layout.turn_back.w>0) print_label(cr,"No windows open",x,b.y-29,w,12,FALSE,shell.machined?shell.metal_ink:shell.accent);
-		else print_label(cr,"No windows open",x,row+6,MAX(1,available),12,FALSE,shell.machined?shell.metal_ink:shell.accent);
+		print_label(cr,"No windows open",x,b.y-29,w,12,FALSE,shell.machined?shell.metal_ink:shell.accent);
 	}
 	int shown=0;
 	if(widget) icons_resolve(widget,d);
@@ -465,7 +464,7 @@ void profile_snapshot(GtkSnapshot *snap,GtkWidget *widget,struct profile_layout 
 	int scale=widget?gtk_widget_get_scale_factor(widget):1;
 	if(d->paint_scale!=scale) g_clear_pointer(&d->icons,g_ptr_array_unref);
 	struct profile_rect r=layout.card;
-	if(!d->paint || d->paint_width!=r.w || d->paint_height!=r.h ||
+	if(!d->paint || d->theme_generation!=shell_generation || d->paint_width!=r.w || d->paint_height!=r.h ||
 			d->paint_scale!=scale || d->button_state!=button_state || d->stealth_state!=stealth_state || d->turn_back_state!=turn_back_state ||
 			d->age_min!=age || d->activity_min!=active) {
 		g_clear_pointer(&d->paint,gsk_render_node_unref);
@@ -478,6 +477,7 @@ void profile_snapshot(GtkSnapshot *snap,GtkWidget *widget,struct profile_layout 
 		d->button_state=button_state;d->stealth_state=stealth_state;d->turn_back_state=turn_back_state;
 		d->paint=gtk_snapshot_free_to_node(cache);
 		d->paint_width=r.w;d->paint_height=r.h;d->paint_scale=scale;
+		d->theme_generation=shell_generation;
 		d->age_min=age;d->activity_min=active;
 	}
 	if(d->paint) {

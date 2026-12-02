@@ -24,38 +24,6 @@ func main() {
 	}
 }
 
-func dataHome() (string, error) {
-	if d := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(d) {
-		return d, nil
-	}
-	h, err := os.UserHomeDir()
-	return filepath.Join(h, ".local", "share"), err
-}
-
-func writeSelection(dir string) error {
-	name, err := themes.SelectionPath()
-	if err != nil {
-		return err
-	}
-	if err = os.MkdirAll(filepath.Dir(name), 0755); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(name), ".shell-theme-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = fmt.Fprintln(f, dir)
-	cerr := f.Close()
-	if err != nil {
-		return err
-	}
-	if cerr != nil {
-		return cerr
-	}
-	return os.Rename(f.Name(), name)
-}
-
 func run(op, from string) error {
 	if op != "validate" && op != "install" && op != "select" && op != "apply" {
 		return fmt.Errorf("unknown command %q", op)
@@ -64,7 +32,7 @@ func run(op, from string) error {
 	var home string
 	if op != "validate" {
 		var err error
-		home, err = dataHome()
+		home, err = themes.DataHome()
 		if err != nil {
 			return err
 		}
@@ -208,7 +176,8 @@ func run(op, from string) error {
 		}
 	}
 	if op == "select" || op == "apply" {
-		if err = writeSelection(dest); err != nil {
+		pack.Dir = dest
+		if err = themes.SaveSelection(pack); err != nil {
 			return err
 		}
 	}

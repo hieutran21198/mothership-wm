@@ -105,6 +105,13 @@ can keep working through the switch.
 - A stop becomes confirmed when the provider confirms it; disconnects and
   restarts can leave an unknown outcome. Retry is explicit and stays
   within the original provider and workspace.
+- A direct operator turn can read the desktop and request commands with an
+  agent access class. A follow-up from a ship report has no desktop access.
+  Comms asks for approval of every desktop change. The command, arguments,
+  target Nodes, view and WM session are fixed when the request opens. The
+  Panel refuses a stale context and applies the same command checks as Slash.
+  Home learns whether the command ran. A launch accepted by the Panel can
+  still be waiting for a new window to map.
 - Model and reasoning settings remain provider-native. The application
   stores choices by provider and passes supported values through.
 

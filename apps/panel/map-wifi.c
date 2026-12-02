@@ -902,8 +902,9 @@ static void draw_relay(cairo_t *cr,const struct net *n,double x,double y,double 
 
 // The lock lead: 9 px wide, its body on the text's middle.
 static void lock_glyph(cairo_t *cr,double x,double cy,gboolean lit) {
-	if(lit) rgba(cr,WB,1);
-	else rgba(cr,WP,.85);
+	unsigned ink=shell.machined?shell.metal_ink:lit?WB:WP;
+	if(shell.machined && lit) ink=shell_mix(shell.metal_ink,shell.focus_metal,.5);
+	shell_ink(cr,ink,lit?1:.85);
 	cairo_set_line_width(cr,1);
 	cairo_rectangle(cr,round(x)+.5,round(cy-.5)+.5,7,5);
 	cairo_new_sub_path(cr);cairo_arc(cr,round(x)+4,round(cy-.5)+.5,2.3,G_PI,0);

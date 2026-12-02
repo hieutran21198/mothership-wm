@@ -27,6 +27,7 @@ type controller struct {
 	nodeSwitch                                nodeSwitch
 	mu                                        sync.Mutex
 	state                                     domainipc.Snapshot
+	agentGeneration                           uint64
 	launches                                  pendingLaunches
 	online                                    bool
 	pending                                   bool
@@ -281,6 +282,7 @@ func (c *controller) subscribe() error {
 	_ = conn.SetReadDeadline(time.Time{})
 	c.mu.Lock()
 	c.state, c.online, c.message = s, true, "Connected"
+	c.agentGeneration++
 	c.render()
 	agents := c.agentView()
 	c.mu.Unlock()

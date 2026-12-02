@@ -90,7 +90,7 @@ Hover does not change selection. The owning view controls content and actions.
 
 ### Shell sizing and mounted modules
 
-- Start from the shell's default size and fixed bottom anchor. Content
+- Start from the shell's default size and the active bottom anchor. Content
   inside the shell, such as buttons and window previews, can raise the
   resting height of its own compartment to fit the content and padding.
   Do not raise adjacent compartments just to match it.
@@ -110,8 +110,10 @@ Hover does not change selection. The owning view controls content and actions.
   bounds and receives clicks outside the shell in both cases. Measure the
   panel's resting geometry,
   not the bounds of the floating module or a hover animation.
-- A maximized standalone Node window meets the top edge of the resting rail. It
-  neither overlaps the rail nor reserves space for hover animations.
+- A maximized standalone Node window or the outer frame of a group with a
+  maximized member meets the top edge of the resting rail. The dock uses
+  [zero bottom gap](home-panel.md#home-panel-settings) in this state.
+  Hover animations do not reserve workspace height.
   The Node keyboard guide is painted behind app windows. It is
   noninteractive and never covers an app, even if their bounds overlap.
 

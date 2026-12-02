@@ -201,6 +201,10 @@ func TestSwapKeepsAppsAndRollsBack(t *testing.T) {
 	if info, err := os.Stat(socket); err != nil || info.Mode().Perm() != 0600 {
 		t.Fatalf("control socket must be private: %v", err)
 	}
+	t.Setenv("MOTHERSHIP_SESSION", socket)
+	if err := replacePanel([]string{"--check"}, io.Discard); err != nil {
+		t.Fatalf("matching Panel preflight: %v", err)
+	}
 	data, err := os.ReadFile(filepath.Join(running, "app.pid"))
 	if err != nil {
 		t.Fatal(err)
@@ -454,5 +458,16 @@ func TestSwapOutcomeAndReasons(t *testing.T) {
 	}
 	if exitReason(errors.New("x")) != "exited: x" {
 		t.Fatal("plain error")
+	}
+}
+
+func TestPanelCheckAcceptsEarlierLauncherResponse(t *testing.T) {
+	legacy := swapReply{Result: "refused", Reason: "candidate path must be absolute"}
+	if err := panelCheckOutcome(legacy); err != nil {
+		t.Fatalf("matching legacy launcher response: %v", err)
+	}
+	mismatch := swapReply{Result: "refused", Reason: "the candidate's Wayland or desktopd contract differs from the running session; start a new session"}
+	if err := panelCheckOutcome(mismatch); err == nil || !strings.Contains(err.Error(), "contract differs") {
+		t.Fatalf("incompatible launcher response: %v", err)
 	}
 }

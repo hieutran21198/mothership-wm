@@ -794,7 +794,6 @@ GtkWidget *slash_ui_new(void (*close)(void),void (*layout_changed)(void)) {
 	root=g_object_new(SLASH_TYPE_BOX,"orientation",GTK_ORIENTATION_VERTICAL,NULL);
 	gtk_widget_set_halign(root,GTK_ALIGN_CENTER);
 	gtk_widget_set_valign(root,GTK_ALIGN_END);
-	gtk_widget_set_margin_bottom(root,HOME_BOTTOM+HOME_HEIGHT+9);
 	GtkWidget *body=gtk_box_new(GTK_ORIENTATION_VERTICAL,10);
 	gtk_widget_add_css_class(body,"slash-suggestions");
 	list=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
@@ -965,7 +964,8 @@ void slash_ui_window_end(guint32 serial) {
 gboolean slash_ui_composing(void) {return composing;}
 void slash_ui_fit(int width,int height) {
 	gtk_widget_set_size_request(root,MIN(WIDTH_CAP,MAX(1,width-24)),-1);
-	int next=CLAMP((height-HOME_BOTTOM-HOME_HEIGHT-140)/(ROW_HEIGHT+6),1,ROW_COUNT);
+	gtk_widget_set_margin_bottom(root,panel_gap()+HOME_HEIGHT+9);
+	int next=CLAMP((height-panel_gap()-HOME_HEIGHT-140)/(ROW_HEIGHT+6),1,ROW_COUNT);
 	if(next!=limit) {
 		limit=next;
 		if(unfold.target) {

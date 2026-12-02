@@ -23,7 +23,7 @@ struct group_chrome {
 	struct wlr_scene_buffer *grips[2];
 	int w,h;
 	double scale,grip_scale;
-	unsigned number;
+	unsigned number,theme_generation,grip_generation;
 	bool focused;
 };
 struct group_pixels { struct wlr_buffer buffer; cairo_surface_t *surface; };
@@ -255,7 +255,9 @@ void group_chrome_place(struct group_chrome *g,int x,int y,int w,int h,double sc
 	if(!g || w<260 || h<GROUP_FRAME_TOP+20)return;
 	wlr_scene_node_set_position(&g->tree->node,x,y);
 	wlr_scene_node_set_enabled(&g->tree->node,true);
-	if(g->w==w && g->h==h && g->scale==scale && g->number==number && g->focused==focus)return;
+	if(g->theme_generation==shell_generation && g->w==w && g->h==h &&
+			g->scale==scale && g->number==number && g->focused==focus)return;
+	g->theme_generation=shell_generation;
 	g->w=w;g->h=h;g->scale=scale;g->number=number;g->focused=focus;
 	if(g->well){wlr_scene_node_set_position(&g->well->node,GROUP_FRAME_PAD,GROUP_FRAME_RAIL);wlr_scene_buffer_set_dest_size(g->well,w-2*GROUP_FRAME_PAD,h-GROUP_FRAME_RAIL-GROUP_FRAME_PAD);}
  const int cap=GROUP_FRAME_PAD+1;
@@ -275,10 +277,12 @@ void group_chrome_place_dividers(struct group_chrome *g,const struct rect tiles[
 		int count,double scale) {
 	wlr_scene_node_set_enabled(&g->divider_tree->node,count>=2);
 	if(count<2)return;
-	if(g->grip_scale!=scale &&
+	if((g->grip_scale!=scale || g->grip_generation!=shell_generation) &&
 			paint_grip(g->grips[0],DIVIDER_GRIP_WIDTH,DIVIDER_GRIP_LENGTH,scale,true) &&
-			paint_grip(g->grips[1],DIVIDER_GRIP_LENGTH,DIVIDER_GRIP_WIDTH,scale,false))
+			paint_grip(g->grips[1],DIVIDER_GRIP_LENGTH,DIVIDER_GRIP_WIDTH,scale,false)) {
 		g->grip_scale=scale;
+		g->grip_generation=shell_generation;
+	}
 	struct rect columns=flow_group_divider(tiles,count,GROUP_DIVIDER_COLUMNS);
 	int column_span=count==4?tiles[0].height:columns.height;
 	wlr_scene_node_set_position(&g->grips[0]->node,

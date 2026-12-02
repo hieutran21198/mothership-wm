@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"mothership-wm/internal/domainipc"
 	"mothership-wm/services/desktopd/internal/domain"
 )
 
@@ -46,6 +47,7 @@ type Service struct {
 	requestSeq        uint64
 
 	coordinatorPreview *coordinatorPreview
+	coordinatorDesktop func(domainipc.ShellRun) error
 }
 
 // New loads durable Node records; no session reference crosses a restart.

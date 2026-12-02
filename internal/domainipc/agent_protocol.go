@@ -257,11 +257,20 @@ type AgentRef struct {
 // ShellRun asks the shell to execute one command it owns. ShellResult
 // answers it with the same Run; an empty Error is success.
 type ShellRun struct {
-	Run   uint64   `json:"run"`
-	Name  string   `json:"name"`
-	Args  []string `json:"args,omitempty"`
-	Node  string   `json:"node,omitempty"`
-	Agent string   `json:"agent,omitempty"`
+	Run   uint64     `json:"run"`
+	Name  string     `json:"name"`
+	Args  []string   `json:"args,omitempty"`
+	Node  string     `json:"node,omitempty"`
+	Agent string     `json:"agent,omitempty"`
+	View  *ShellView `json:"view,omitempty"`
+}
+
+// ShellView pins the desktop context of an approved Home command.
+type ShellView struct {
+	Session string           `json:"session"`
+	Node    string           `json:"node,omitempty"`
+	InNode  bool             `json:"in_node,omitempty"`
+	Targets map[string]int64 `json:"targets,omitempty"`
 }
 
 type ShellResult struct {

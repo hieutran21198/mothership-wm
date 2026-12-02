@@ -36,3 +36,18 @@ the appearance of menus, indicators, and other stock widget states.
 | F-GTK-7 | The user saved a GTK4 theme | The user launches Ghostty from Mothership | The launcher passes the explicit session override if present. Otherwise it reads and passes the saved theme for each launch. | G-GTK-5 |
 | F-GTK-8 | The Mothership session provides the Settings portal | The user applies Mothership Analog and an app reads the desktop appearance | The portal reports a dark preference. A libadwaita app set to follow system appearance uses dark mode. | G-GTK-6 |
 | F-GTK-9 | A user has a local pack | They validate it and select its shell | Validation checks both shell and GTK. Selection updates the next WM and Panel startup independently of client defaults. | G-GTK-7 |
+
+## Switch the shell theme from Home
+
+On focused Home, **T** opens the [theme switcher](../system/home-panel.md#theme-switcher)
+with the active pack selected. Browse with **A / D** or select a card to
+preview its look on Home. **Enter** or **Apply** keeps the choice. **T**,
+**Escape**, **Cancel**, or leaving Home before applying restores the active
+pack. The preview keeps current window placement, map preferences, icons and
+user wallpaper overrides.
+
+| Scenario | Exercise | Expected result |
+| --- | --- | --- |
+| F-GTK-10 | Open on Classic, browse Atlas, and cancel. Repeat from Atlas. | Home previews the draft. The board uses the active pack and marks it **Current**. Dismissal restores Home. The saved selection and app settings keep their values. |
+| F-GTK-11 | Apply Atlas with a Node and its apps open, enter the Node, then start another session with the same configuration. | The Panel and compositor paint Atlas, the same apps remain in the Node through the switch, and the next session starts with Atlas. Repeat back to Classic. |
+| F-GTK-12 | Try applying when the selection cannot be saved, or browse a damaged installed pack. | The board reports the failure. Failed application restores the active pack. An invalid preview leaves the previously shown appearance available. |

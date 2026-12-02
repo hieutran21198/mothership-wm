@@ -2,6 +2,7 @@
 
 #include "../../internal/shellpaint/paint.h"
 #include "map-guide.h"
+#include "map-pointer.h"
 #include "map-tag.h"
 #include "shell-type.h"
 #include <math.h>
@@ -118,7 +119,6 @@ void notification_log_guide_draw(cairo_t *cr,int width) {
 	pango_layout_set_font_description(layout,font);pango_font_description_free(font);
 	const char *directions[]={"W","A","S","D"};
 	for(int i=0;i<4;i++) key(cr,layout,i*22,1,19,directions[i],FALSE);
-	int close_y=21;
 	if(width>=445) {
 		legend(cr,layout,92,1,"Move focus");
 		key(cr,layout,158,1,62,"Backspace",FALSE);
@@ -143,17 +143,24 @@ void notification_log_guide_draw(cairo_t *cr,int width) {
 		key(cr,layout,0,21,62,"Backspace",FALSE);
 		key(cr,layout,68,21,104,"Shift + Backspace",FALSE);
 		key(cr,layout,0,41,81,"Shift + Enter",FALSE);
-		close_y=41;
 	}
-	key(cr,layout,width-80,close_y,20,"Q",FALSE);
-	key(cr,layout,width-56,close_y,20,"N",FALSE);
-	key(cr,layout,width-32,close_y,32,"Esc",FALSE);
+	g_object_unref(layout);
+}
+
+void notification_log_close_guide_draw(cairo_t *cr,int width) {
+	if(width<80) return;
+	PangoLayout *layout=pango_cairo_create_layout(cr);
+	PangoFontDescription *font=shell_font_description(NULL,10,PANGO_WEIGHT_SEMIBOLD);
+	pango_layout_set_font_description(layout,font);pango_font_description_free(font);
+	key(cr,layout,width-80,1,20,"Q",FALSE);
+	key(cr,layout,width-56,1,20,"N",FALSE);
+	key(cr,layout,width-32,1,32,"Esc",FALSE);
 	g_object_unref(layout);
 }
 
 static const char *const home_keys[][2]={
 	{"W","Default"},{"/","Slash"},{",","Settings"},{"R","Reload"},
-	{"N","Notices"},{"L","Missions"},{"D","Systems"},
+	{"N","Notices"},{"L","Missions"},{"D","Systems"},{"T","Themes"},
 };
 enum { GUIDE_CAP=18, GUIDE_CAP_CUT=3, GUIDE_CAPTION_GAP=6, GUIDE_ITEM_GAP=14, GUIDE_PAD=6, GUIDE_CUT=5 };
 
@@ -193,6 +200,7 @@ static int guide_items(gboolean default_node,int *widths,const char **key,const 
 	int n=0;
 	for(int i=0;i<(int)G_N_ELEMENTS(home_keys);i++) {
 		if(i==0 && !default_node) continue;
+		if(i==(int)G_N_ELEMENTS(home_keys)-1 && !map_pointer_theme_available()) continue;
 		pango_layout_set_text(layout,home_keys[i][1],-1);
 		int w,h;pango_layout_get_pixel_size(layout,&w,&h);
 		widths[n]=GUIDE_CAP+GUIDE_CAPTION_GAP+w;

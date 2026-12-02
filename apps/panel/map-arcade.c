@@ -21,7 +21,7 @@ typedef struct {
 	GskRenderNode *scene,*grid,*sprite[SPRITES],*damaged_ship;
 	double grid_density,aim_x,aim_y;
 	PangoLayout *wave,*score,*hull;
-	guint tick;
+	guint tick,theme_generation;
 	gint64 time;
 	gboolean playing,focused;
 } MapArcade;
@@ -430,14 +430,18 @@ static void snapshot(GtkWidget *w,GtkSnapshot *s) {
 	gtk_snapshot_restore(s);gtk_snapshot_pop(s);
 }
 
-static void drop_layouts(GObject *obj) {
-	MapArcade *a=(MapArcade *)obj;
-	a->playing=FALSE;sync_tick(a);
+static void clear_paint(MapArcade *a) {
 	g_clear_object(&a->wave);g_clear_object(&a->score);g_clear_object(&a->hull);
 	g_clear_pointer(&a->scene,gsk_render_node_unref);
 	g_clear_pointer(&a->damaged_ship,gsk_render_node_unref);
 	g_clear_pointer(&a->grid,gsk_render_node_unref);
 	for(unsigned i=0;i<SPRITES;++i)g_clear_pointer(&a->sprite[i],gsk_render_node_unref);
+}
+
+static void drop_layouts(GObject *obj) {
+	MapArcade *a=(MapArcade *)obj;
+	a->playing=FALSE;sync_tick(a);
+	clear_paint(a);
 	G_OBJECT_CLASS(map_arcade_parent_class)->dispose(obj);
 }
 static void map_arcade_class_init(MapArcadeClass *c) {
@@ -473,6 +477,10 @@ void map_arcade_layout(GtkWidget *w,double x,double y,double width,double height
 }
 void map_arcade_start(GtkWidget *w) {
 	MapArcade *a=(MapArcade *)w;
+	if(a->theme_generation!=shell_generation) {
+		clear_paint(a);
+		a->theme_generation=shell_generation;
+	}
 	if(!a->wave) {
 		a->wave=layout(w,"",24,PANGO_WEIGHT_BOLD);
 		a->score=layout(w,"",24,PANGO_WEIGHT_BOLD);

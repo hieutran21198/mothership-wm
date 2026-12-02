@@ -19,7 +19,7 @@ struct pip_shell *pip_shell_create(struct wl_display *, struct wlr_scene_tree *,
 	void (*focus_origin)(void *,struct wlr_surface *),
 	bool (*request_drag)(void *,struct wlr_surface *,struct wl_resource *,uint32_t,bool));
 void pip_shell_destroy(struct pip_shell *);
-struct wlr_box pip_shell_render(struct pip_shell *,int w,int h,int map_margin,
+struct wlr_box pip_shell_render(struct pip_shell *,int w,int h,int map_margin,int dock_gap,
 	bool home,bool covered,bool motion,double scale,int64_t now);
 bool pip_shell_hit(struct pip_shell *,double x,double y,struct wlr_surface **surface,
 	double *sx,double *sy,enum pip_action *);

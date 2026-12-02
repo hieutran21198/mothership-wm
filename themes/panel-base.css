@@ -121,15 +121,19 @@ button.home-mechanical-button, button.home-mechanical-button:hover, button.home-
 .coordinator-settings entry { color: @mht_text; caret-color: @mht_focus; background: @mht_well; border: 0; border-bottom: 1px solid @mht_edge; border-radius: 0; box-shadow: none; padding: 0 var(--mht-inset-control); min-height: var(--mht-control-height); }
 .coordinator-settings entry:focus-within { outline: none; box-shadow: none; border-bottom-color: @mht_focus; }
 .coordinator-settings entry placeholder { color: @mht_edge; }
-.coordinator-choice, .coordinator-completion > button { color: @mht_text; background: @mht_well; border: 0; border-bottom: 1px solid @mht_edge; border-radius: 0; box-shadow: none; padding: 0 var(--mht-inset-control); min-height: var(--mht-control-height); }
-.coordinator-choice:hover, .coordinator-choice:focus-visible, .coordinator-completion > button:hover, .coordinator-completion > button:focus-visible { border-bottom-color: @mht_focus; }
-.coordinator-completion > button:focus-visible { outline: 1px solid @mht_focus; outline-offset: -2px; }
-.coordinator-completion arrow { color: @mht_focus; }
-.coordinator-completion popover > contents { color: @mht_text; background: @mht_glass; border: 1px solid @mht_edge; border-radius: 0; box-shadow: none; padding: var(--mht-inset-tight); }
-.coordinator-choice-list, .coordinator-completion listview { color: @mht_text; background: @mht_glass; }
-.coordinator-choice-list row, .coordinator-completion listview > row { padding: 2px var(--mht-inset-control); min-height: 22px; }
-.coordinator-choice-list row:hover, .coordinator-choice-list row:selected, .coordinator-completion listview > row:hover, .coordinator-completion listview > row:selected { background: @mht_header; color: @mht_header_ink; }
-.coordinator-completion listview > row:focus-visible { outline: 1px solid @mht_focus; outline-offset: -2px; }
+.coordinator-settings { padding: 8px 10px; }
+.coordinator-settings-label { color: mix(@mht_text, @mht_edge, .38); font-weight: 600; }
+.coordinator-settings-actions { padding-top: 6px; border-top: 1px solid alpha(@mht_edge,.34); }
+.coordinator-settings-list { color: @mht_text; background: @mht_glass; border: 1px solid @mht_edge; }
+.coordinator-setting-choice image { color: @mht_focus; }
+.coordinator-choice { color: @mht_text; background: @mht_well; border: 0; border-bottom: 1px solid @mht_edge; border-radius: 0; box-shadow: none; padding: 0 var(--mht-inset-control); min-height: var(--mht-control-height); }
+.coordinator-choice:hover, .coordinator-choice:focus-visible { border-bottom-color: @mht_focus; }
+.coordinator-completion:focus-visible, .coordinator-completion-list row:focus-visible { outline: 1px solid @mht_focus; outline-offset: -2px; }
+.coordinator-completion image { color: @mht_focus; }
+.coordinator-completion-list { border: 1px solid @mht_edge; }
+.coordinator-choice-list { color: @mht_text; background: @mht_glass; }
+.coordinator-choice-list row { padding: 2px var(--mht-inset-control); min-height: 22px; }
+.coordinator-choice-list row:hover, .coordinator-choice-list row:selected { background: @mht_header; color: @mht_header_ink; }
 .coordinator-content { padding: var(--mht-inset-panel); }
 .coordinator-file-text, .coordinator-file-text text { color: @mht_text; background: @mht_well; }
 .coordinator-file-text text selection { color: @mht_text; background: @mht_header; }
@@ -152,13 +156,30 @@ button.home-mechanical-button, button.home-mechanical-button:hover, button.home-
 
 /* notification-ui */
 .notification-content { padding: var(--mht-inset-panel); color: @mht_text; }
-.notification-log-content { padding: 18px 21px; }
-.notification-log-entry { padding: var(--mht-inset-control) var(--mht-inset-item); }
+.notification-log-content { padding: 14px; }
+.notification-log-entry { padding: 5px 8px; min-height: 28px; border-bottom: 1px solid alpha(@mht_edge,.24); }
+.notification-group-heading { padding: 2px 8px 2px 34px; min-height: 20px; }
+.notification-app-heading { padding: 3px 8px 3px 51px; min-height: 20px; font-weight: bold; }
+.notification-group, .notification-app-heading { color: mix(@mht_text, @mht_edge, .36); }
+.notification-app-selected .notification-app-heading { color: @mht_text; }
+.notification-reader { padding: 6px 0 3px 12px; border-left: 1px solid alpha(@mht_edge,.40); }
+.notification-compact-reader { padding-left: 0; border-left: 0; }
+.notification-reader-title { font-size: 1.4em; font-weight: bold; }
+.notification-reader-meta { color: mix(@mht_text, @mht_edge, .36); font-size: 12px; }
 .notification-content separator { background: @mht_edge; border: 0; min-height: 1px; }
+.notification-log-content separator { background: alpha(@mht_edge,.40); }
+.notification-filter popover > contents { color: @mht_text; background: @mht_glass; border: 1px solid @mht_edge; border-radius: 0; box-shadow: none; padding: 3px; }
+.notification-filter listview { color: @mht_text; background: @mht_glass; }
+.notification-filter listview > row { border-radius: 0; }
+.notification-filter listview > row:hover, .notification-filter listview > row:selected { color: @mht_header_ink; background: @mht_header; }
 .notification-title { font-weight: bold; font-size: 16px; }
 .notification-meta { color: @mht_header_ink; font-size: 12px; }
+.notification-approval-command { color: @mht_text; background: @mht_well; font-family: monospace; font-size: 11px; padding: 4px 7px; }
+.notification-approval-state { font-size: 12px; }
+.notification-approval-pending { color: @mht_accent; }
+button.notification-approve.analog-button { color: @mht_focus; }
 .notification-empty { color: @mht_header_ink; padding: 14px 12px; }
-.notification-group { color: @mht_focus; font-weight: bold; }
+.notification-group { font-weight: bold; }
 .notification-unread { color: @mht_focus; }
 .notification-log-scroll scrollbar.vertical { min-width: 9px; margin-left: 5px; background: @mht_glass; border: 0; }
 .notification-log-scroll scrollbar.vertical trough { min-width: 9px; background: @mht_glass; border: 0; border-radius: 0; }

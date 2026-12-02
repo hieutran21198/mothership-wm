@@ -28,6 +28,7 @@ void systems_board_open_network(const char *key);
 gboolean systems_board_bounds(double *x,double *y,double *w,double *h);
 // The board's 20-unit device glyphs, shared with the Home map.
 void systems_glyph_path(cairo_t *cr,const char *glyph);
+void systems_ship_mark_path(cairo_t *cr,double cx,double cy,double scale);
 const char *systems_bt_glyph(const char *icon);
 gboolean systems_board_toggle_sound_mute(gboolean input);
 gboolean systems_board_set_volume(gboolean input,int percent);

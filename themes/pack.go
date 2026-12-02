@@ -209,24 +209,21 @@ func SelectionPath() (string, error) {
 
 func Selected() (Pack, error) {
 	dir := os.Getenv("MOTHERSHIP_THEME_PACK")
-	if dir == "" {
-		path, err := SelectionPath()
-		if err != nil {
-			return Pack{}, err
-		}
-		data, err := os.ReadFile(path)
-		if errors.Is(err, os.ErrNotExist) {
-			return parse(classicManifest)
-		}
-		if err != nil {
-			return Pack{}, err
-		}
-		dir = strings.TrimSpace(string(data))
-		if !filepath.IsAbs(dir) {
-			return Pack{}, fmt.Errorf("invalid pack path in %s", path)
-		}
+	if dir != "" {
+		return Load(dir)
 	}
-	return Load(dir)
+	path, err := SelectionPath()
+	if err != nil {
+		return Pack{}, err
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return Classic(), nil
+	}
+	if err != nil {
+		return Pack{}, err
+	}
+	return Resolve(strings.TrimSpace(string(data)))
 }
 
 // Runtime falls back as a unit so a damaged selection still permits login.

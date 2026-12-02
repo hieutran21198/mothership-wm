@@ -51,12 +51,67 @@ type notification struct {
 	BusID                    uint32 `json:"-"`
 	window                   domainipc.WindowRef
 	id                       uint32
+	approval                 *notificationApproval
+}
+
+// Approval controls are reconstructed from desktopd and never restored from disk.
+type notificationApproval struct {
+	request    domainipc.AgentRequest
+	generation uint64
+	status     string
+	applying   bool
+}
+
+func (a *notificationApproval) pending() bool {
+	return a != nil && (a.status == "Approval needed" || a.applying)
+}
+
+func sameApproval(a, b domainipc.AgentRequest) bool {
+	return a.ID == b.ID && a.Agent == b.Agent && a.Kind == b.Kind && a.Created == b.Created &&
+		a.Command == b.Command && a.Title == b.Title && a.Detail == b.Detail
+}
+
+func (a *notificationApproval) available(s domainipc.Snapshot, generation uint64) bool {
+	if a == nil || a.generation != generation {
+		return false
+	}
+	for _, request := range s.Requests {
+		if request.State == domainipc.RequestOpen && sameApproval(request, a.request) {
+			return true
+		}
+	}
+	return false
 }
 
 type notificationLog struct {
 	path    string
 	entries []notification
 	lastID  uint32
+}
+
+type notificationAppGroup struct {
+	name    string
+	entries []notification
+}
+
+// entries contains one source's notifications, newest first.
+func groupNotificationApps(entries []notification) []notificationAppGroup {
+	var groups []notificationAppGroup
+	indexes := make(map[string]int)
+	for _, entry := range entries {
+		name := entry.App
+		if name == "" {
+			name = "App"
+		}
+		index, exists := indexes[name]
+		if !exists {
+			index = len(groups)
+			indexes[name] = index
+			groups = append(groups, notificationAppGroup{name: name})
+		}
+		groups[index].entries = append(groups[index].entries, entry)
+	}
+	return groups
 }
 
 func openNotificationLog() notificationLog {
@@ -140,13 +195,13 @@ func (l *notificationLog) markEntryRead(id uint32) bool {
 }
 
 func (l *notificationLog) deleteEntry(id uint32) error {
-	return l.remove(func(n notification) bool { return n.id == id })
+	return l.remove(func(n notification) bool { return n.id == id && !n.approval.pending() })
 }
 
 // An empty source means all entries. Do not change the live log when the
 // reduced history cannot be saved.
 func (l *notificationLog) clear(source string) error {
-	return l.remove(func(n notification) bool { return source == "" || n.Source == source })
+	return l.remove(func(n notification) bool { return (source == "" || n.Source == source) && !n.approval.pending() })
 }
 
 func (l *notificationLog) remove(match func(notification) bool) error {

@@ -136,6 +136,7 @@ struct pin_tile {
 	uint64_t id, generation;
 	int width, height;
 	float scale;
+	unsigned theme_generation;
 };
 
 struct pin_item {
@@ -245,6 +246,8 @@ struct nested {
 	double map_aim_x,map_aim_y;
 	bool fleet_input_enabled, comms_map, video_frost_requested;
 	int video_frost_margin;
+	int dock_gap,sent_dock_gap;
+	bool dock_gap_control;
 	enum map_tray_corner video_frost_tray;
 	struct video_frost *video_frost;
 	struct {
@@ -797,6 +800,7 @@ static uint64_t pin_at(struct nested *,double,double);
 static void pin_grab(struct nested *,enum nested_move_phase,double,double);
 static void select_projection(struct nested *);
 static void apply_view_clip(struct xdg_view *);
+static bool node_view(struct nested *);
 static bool is_flow(struct nested *);
 static bool is_stage(struct nested *);
 static void update_return_hover(struct nested *);
@@ -860,10 +864,38 @@ static bool restore_group_for_focus(struct xdg_view *view) {
 	return false;
 }
 
+static bool active_group_maximized(struct nested *wm,struct xdg_view *view) {
+	if(!view || wm->focused!=view || view->slot<0 || !view->group_maximized ||
+			view->minimized || (!is_flow(wm) && !is_stage(wm))) return false;
+	struct xdg_view *members[FLOW_GROUP_MAX];
+	return group_members(wm,view,members,true)>=2;
+}
+
+static int effective_dock_gap(struct nested *wm) {
+	struct xdg_view *v=wm->focused;
+	if(wm->dock_gap_control && node_view(wm) && v && v->slot>=0 && !v->minimized &&
+			((is_flow(wm) && v->maximized) || active_group_maximized(wm,v))) return 0;
+	return wm->dock_gap;
+}
+
+static int node_dock_top(struct nested *wm) {
+	return shell_dock_top(wm->parent_window.height,effective_dock_gap(wm));
+}
+
 static struct rect stage_bounds(struct nested *wm) {
 	int height=wm->parent_window.height;
-	int work=shell_node_dock_top(height)-SHELL_NODE_GUIDE_HEIGHT-SHELL_NODE_GUIDE_GAP;
+	int work=shell_dock_top(height,wm->dock_gap)-SHELL_NODE_GUIDE_HEIGHT-SHELL_NODE_GUIDE_GAP;
 	return stage_rect(wm->parent_window.width,work>120?work:height);
+}
+
+static struct rect group_bounds(struct nested *wm,struct xdg_view *view) {
+	struct rect r=is_stage(wm)?stage_bounds(wm):view->flow_unit;
+	bool vertical=is_flow(wm) && flow_vertical(wm->layout,wm->parent_window.width,wm->parent_window.height);
+	if(wm->dock_gap_control && active_group_maximized(wm,view)) {
+		r.height=node_dock_top(wm)-r.y;
+	} else if(vertical) r.y+=wm->flow_offset;
+	if(is_flow(wm) && !vertical) r.x+=wm->flow_offset;
+	return r;
 }
 
 static struct rect group_interior(struct rect area) {
@@ -1218,7 +1250,7 @@ static bool flow_return_available(struct xdg_view *view) {
 static bool draw_flow_return_previews(struct nested *wm) {
 	enum { MARGIN=12, MIN_WIDTH=152, MAX_WIDTH=320, WIDTH_STEP=8, MIN_HEIGHT=104 };
 	const int width=wm->parent_window.width,height=wm->parent_window.height;
-	const struct wlr_box workspace={0,0,width,shell_node_dock_top(height)};
+	const struct wlr_box workspace={0,0,width,node_dock_top(wm)};
 	const bool vertical=flow_vertical(wm->layout,width,height);
 	bool shown=false;
 	for(int i=0;i<wm->visible_count;i++) {
@@ -1475,7 +1507,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 		// shorten or lower the rim of its preview.
 		const int rest_w=pitch-12,rest_h=wm->node_strip.height-SHELL_PREVIEW_REST_INSET;
 		int w=(int)fmax(1,round(rest_w+((rest_w+STRIP_HOVER_GROW)*zoom-rest_w)*p->lift));
-		int h=(int)fmax(1,round(rest_h+(wm->node_strip.height*zoom-rest_h)*p->lift));
+		int h=(int)fmax(1,round(rest_h+((rest_h+2)*zoom-rest_h)*p->lift));
 		double ratio=buffer && s->current.width>0 && s->current.height>0?
 			(double)s->current.width/s->current.height:1.60;
 		int part=0,members=1;
@@ -1492,7 +1524,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 				lift=fmax(lift,wm->preview[views[k]->slot].lift);
 			const int rest_gw=(int)round(GROUP_PITCH*pitch)-10,rest_gh=wm->node_strip.height-SHELL_PREVIEW_REST_INSET;
 			int grow=(int)round(((rest_gw+6)*zoom-rest_gw)*lift);
-			h=rest_gh+(int)round(((rest_gh+4)*zoom-rest_gh)*lift);
+			h=rest_gh+(int)round(((rest_gh+2)*zoom-rest_gh)*lift);
 			y=wm->node_strip.y+wm->node_strip.height-SHELL_PREVIEW_BOTTOM-h;
 			struct rect box={start+(int)round(position*pitch)+5-grow/2,y,
 				(int)round(GROUP_PITCH*pitch)-10+grow,h};
@@ -1693,7 +1725,7 @@ static void draw_pip(struct nested *wm,struct timespec now) {
 		wm->screenshot.active || wm->screenshot.opening || wm->screenshot.pending ||
 		(wm->panel && wm->panel->wants_keyboard);
 	struct wlr_box home=pip_shell_render(wm->pip,wm->parent_window.width,
-		wm->parent_window.height,wm->fleet_margin,home_fleet(wm),covered,
+		wm->parent_window.height,wm->fleet_margin,effective_dock_gap(wm),home_fleet(wm),covered,
 		wm->strip_motion,wm->output->scale,(int64_t)now.tv_sec*1000+now.tv_nsec/1000000);
 	if(!wlr_box_equal(&home,&wm->pip_home_area)) {
 		wm->pip_home_area=home;
@@ -1701,10 +1733,19 @@ static void draw_pip(struct nested *wm,struct timespec now) {
 	}
 }
 
+static void send_dock_gap(struct nested *wm) {
+	int gap=effective_dock_gap(wm);
+	if(!wm->dock_gap_control || !wm->map_pointer || wm->sent_dock_gap==gap ||
+			wl_resource_get_version(wm->map_pointer)<MOTHERSHIP_MAP_POINTER_V1_DOCK_GAP_SINCE_VERSION) return;
+	wm->sent_dock_gap=gap;
+	mothership_map_pointer_v1_send_dock_gap(wm->map_pointer,wm->dock_gap,gap);
+}
+
 static void on_frame(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct nested *wm = wl_container_of(listener, wm, frame);
 	if(wm->hw_session && !wm->hw_session->active) return;
+	send_dock_gap(wm);
 	if(wm->display_request.pending && wm->map_pointer && !wm->output->frame_pending) {
 		wm->display_request.pending=false;
 		display_commit(wm,wm->map_pointer,wm->display_request.w,wm->display_request.h,
@@ -1727,7 +1768,7 @@ static void on_frame(struct wl_listener *listener, void *data) {
 	if (wm->video_frost_requested && home_fleet(wm) && wm->map_hud &&
 			wm->map_hud->layer->surface->mapped && wm->wallpaper)
 		frost=video_frost_update(wm->video_frost,wm->wallpaper->layer->surface,
-			wm->parent_window.width,wm->parent_window.height,wm->video_frost_margin,wm->video_frost_tray);
+			wm->parent_window.width,wm->parent_window.height,wm->video_frost_margin,wm->dock_gap,wm->video_frost_tray);
 	else video_frost_hide(wm->video_frost);
 	unsigned scene_glass_trace=decorate_frames(wm);
 	if(place_dialogs(wm)) nested_seat_refresh_dialog(wm->seat);
@@ -1882,7 +1923,7 @@ static struct rect layout_flow(struct nested *wm,struct xdg_view *center,
 		struct rect unit;
 		if(n>=2) {
 			const int pad=12;
-			int bottom=shell_node_dock_top(h)-SHELL_NODE_GUIDE_HEIGHT-SHELL_NODE_GUIDE_GAP;
+			int bottom=shell_dock_top(h,wm->dock_gap)-SHELL_NODE_GUIDE_HEIGHT-SHELL_NODE_GUIDE_GAP;
 			int gh=clamp_int(bottom-pad*2,240,h-pad*2);
 			struct rect area={vertical?pad:cursor,vertical?cursor:(h-gh)/2,w-2*pad,gh};
 			if(!vertical) area.y=pad; // Keep the bottom flush with work-area limits.
@@ -2028,7 +2069,7 @@ static void place_view(struct xdg_view *view) {
 	struct rect r;
 	if (standalone_maximized || (node && wm->layout==STACK)) {
 		// App frame ends against the fixed rail, never on top of its controls.
-		int work=shell_node_dock_top(height);
+		int work=node_dock_top(wm);
 		r = (struct rect){0, 0, width, work>0?work:height};
 	} else if (!node) {
 		int middle = width / 2;
@@ -2037,7 +2078,7 @@ static void place_view(struct xdg_view *view) {
 	} else if (stage) {
 		r=stage_bounds(wm);
 		if(group_maximized) {
-			r=group_interior(r);
+			r=group_interior(group_bounds(wm,view));
 		} else if(grouped) {
 			struct rect tiles[FLOW_GROUP_MAX];
 			group_window_tiles(r,count,view->group_sx,view->group_sy,tiles);
@@ -2052,8 +2093,9 @@ static void place_view(struct xdg_view *view) {
 		}
 		r = view->floating = float_rect(view->floating, width, height);
 	} else if (flow) {
-		r=group_maximized?group_interior(view->flow_unit):view->flow_base;
-		if (flow_vertical(wm->layout,width,height)) r.y+=wm->flow_offset;
+		r=view->flow_base;
+		if(group_maximized) r=group_interior(group_bounds(wm,view));
+		else if(flow_vertical(wm->layout,width,height)) r.y+=wm->flow_offset;
 		else r.x+=wm->flow_offset;
 	} else {
 		r = tile_rect(view->slot, wm->visible_count, width, height);
@@ -2179,7 +2221,7 @@ static void attention_replay(struct nested *wm) {
 static bool place_dialogs(struct nested *wm) {
 	if (wm->cleaning || wl_list_empty(&wm->dialogs)) return false;
 	int width=wm->parent_window.width;
-	int height=node_view(wm) ? shell_node_dock_top(wm->parent_window.height) : wm->parent_window.height;
+	int height=node_view(wm) ? node_dock_top(wm) : wm->parent_window.height;
 	struct wlr_box output={0,0,width,height};
 	bool changed=false, any_visible=false;
 	struct xdg_view *view;
@@ -2490,7 +2532,7 @@ static void resize_update(struct nested *wm,enum nested_move_phase phase,double 
 	struct rect proposed=start;
 	if (!stage) {
 		// A centered Flow window must keep its lower resize corner above the rail.
-		int rail_safe_height=2*shell_node_dock_top(limit.height)-limit.height;
+		int rail_safe_height=2*shell_dock_top(limit.height,wm->dock_gap)-limit.height;
 		if (rail_safe_height>=100)
 			limit.height=rail_safe_height>start.height ? rail_safe_height : start.height;
 	}
@@ -2918,11 +2960,15 @@ static void screenshot_window_frame(struct nested *wm) {
 	close(pixels.fd);
 }
 
+static void update_dock_gap(struct nested *,int,bool);
+
 static void map_pointer_watch(struct wl_client *client, struct wl_resource *resource, struct wl_resource *surface) {
 	(void)client;
 	struct nested *wm=wl_resource_get_user_data(resource);
 	if (!wm->map_pointer && wm->panel && wm->panel->layer->surface->resource==surface) {
 		wm->map_pointer=resource;
+		if(wl_resource_get_version(resource)<MOTHERSHIP_MAP_POINTER_V1_DOCK_GAP_SINCE_VERSION)
+			update_dock_gap(wm,SHELL_DOCK_GAP_DEFAULT,false);
 		pin_replay(wm);
 		attention_replay(wm);
 		pip_home_event(wm);
@@ -2964,7 +3010,7 @@ static bool map_contact(void *data,struct wlr_surface *panel,double x,double y,u
 	if (phase!=MOTHERSHIP_MAP_POINTER_V1_CONTACT_PHASE_CANCEL) {
 		struct nested_hit hit=hit_view(wm,x,y);
 		if(!map_target(wm,panel,true) || !map_frame_contains(wm->parent_window.width,
-			wm->parent_window.height,wm->fleet_margin,x,y) || hit.pin || hit.pip) return false;
+			wm->parent_window.height,wm->fleet_margin,wm->dock_gap,x,y) || hit.pin || hit.pip) return false;
 	}
 	if (!wm->map_pointer) return false;
 	uint32_t version=wl_resource_get_version(wm->map_pointer);
@@ -2982,7 +3028,7 @@ static void map_aim(struct nested *wm,bool inside,double x,double y) {
 	if(!wm->map_pointer || !wm->map_aim_enabled) return;
 	struct wlr_surface *panel=inside?nested_seat_map_position(wm->seat,&x,&y):NULL;
 	bool valid=inside && map_target(wm,panel,false) &&
-		map_arcade_contains(wm->parent_window.width,wm->parent_window.height,wm->fleet_margin,x,y) &&
+		map_arcade_contains(wm->parent_window.width,wm->parent_window.height,wm->fleet_margin,wm->dock_gap,x,y) &&
 		!hit_view(wm,x,y).surface;
 	if(valid==wm->map_aim_valid && (!valid || (wm->map_aim_x==x && wm->map_aim_y==y))) return;
 	wm->map_aim_valid=valid;wm->map_aim_x=x;wm->map_aim_y=y;
@@ -3120,6 +3166,28 @@ static void map_pointer_highlight_redraw(struct wl_client *client,struct wl_reso
 	(void)client;(void)resource;(void)enabled;
 }
 
+static void update_dock_gap(struct nested *wm,int gap,bool control) {
+	bool changed=wm->dock_gap!=gap || wm->dock_gap_control!=control;
+	wm->dock_gap=gap;
+	wm->dock_gap_control=control;
+	wm->sent_dock_gap=-1;
+	if(changed && is_flow(wm)) {
+		arrange_flow(wm,NULL);
+		present_flow(wm);
+	} else if(changed && is_stage(wm)) present_stage(wm);
+	else if(changed && wm->layout==STACK)
+		for(int i=0;i<wm->visible_count;i++) place_view(wm->slots[i]);
+	send_dock_gap(wm);
+	if(wm->output) wlr_output_schedule_frame(wm->output);
+}
+
+static void map_pointer_set_dock_gap(struct wl_client *client,struct wl_resource *resource,uint32_t gap) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(authenticated_panel(wm,resource) && gap<=SHELL_DOCK_GAP_MAX)
+		update_dock_gap(wm,(int)gap,true);
+}
+
 static bool reload_cursor(struct nested *wm,int size);
 
 static void map_pointer_cursor_size(struct wl_client *client,struct wl_resource *resource,uint32_t size) {
@@ -3187,6 +3255,35 @@ static void map_pointer_set_comms_map(struct wl_client *client,struct wl_resourc
 	nested_seat_cancel_map_pointer(wm->seat);
 }
 
+extern char *wmSetShellTheme(char *);
+
+static void map_pointer_set_shell_theme(struct wl_client *client,struct wl_resource *resource,
+		uint32_t serial,const char *selection) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!serial) return;
+	if(!authenticated_panel(wm,resource) || !home_fleet(wm) || wm->revealing) {
+		mothership_map_pointer_v1_send_shell_theme_result(resource,serial,"Theme switching is available on Home.");
+		return;
+	}
+	char *error=wmSetShellTheme((char *)selection);
+	if(!error) {
+		const float well[4]=SHELL_RGBA_F(shell.well,1);
+		const float edge[4]=SHELL_RGBA_F(shell.member_edge,1);
+		const float focus[4]=SHELL_RGBA_F(shell.focus,1);
+		wlr_scene_rect_set_color(wm->background,well);
+		for(int i=0;i<NODE_WINDOWS;i++) {
+			wlr_scene_rect_set_color(wm->preview[i].background,well);
+			wlr_scene_rect_set_color(wm->preview[i].placeholder,edge);
+			wlr_scene_rect_set_color(wm->group_tray_ring[i],edge);
+			for(int j=0;j<4;j++) wlr_scene_rect_set_color(wm->preview[i].pin_mark[j],focus);
+		}
+		if(wm->output) wlr_output_schedule_frame(wm->output);
+	}
+	mothership_map_pointer_v1_send_shell_theme_result(resource,serial,error?error:"");
+	free(error);
+}
+
 static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.destroy=map_pointer_destroy,
 	.display_query=display_query,.display_apply=display_apply,
@@ -3202,7 +3299,7 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.window_preview=map_pointer_window_preview,
 	.set_picker_scale=map_pointer_set_picker_scale,
 	.highlight_redraw=map_pointer_highlight_redraw,
-	.set_cursor_size=map_pointer_cursor_size,
+	.set_cursor_size=map_pointer_cursor_size,.set_dock_gap=map_pointer_set_dock_gap,
 	.set_scene_glass=map_pointer_scene_glass,
 	.group_query=map_pointer_group_query,.group_action=map_pointer_group_action,
 	.screenshot_auth=screenshot_auth,.screenshot_begin=screenshot_begin,
@@ -3217,6 +3314,7 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.set_attention_quiet=map_pointer_set_attention_quiet,
 	.window_action=map_pointer_window_action,
 	.set_comms_map=map_pointer_set_comms_map,
+	.set_shell_theme=map_pointer_set_shell_theme,
 };
 
 // Reset the Panel-only state the map pointer carried. A replacement Panel
@@ -3275,7 +3373,7 @@ static void home_hover(struct nested *wm,bool inside,double x,double y) {
 	struct wlr_surface *panel=inside && !wm->map_aim_enabled && wm->fleet_input_enabled?
 		nested_seat_map_position(wm->seat,&x,&y):NULL;
 	bool valid=panel && map_target(wm,panel,true) &&
-		map_frame_contains(wm->parent_window.width,wm->parent_window.height,wm->fleet_margin,x,y);
+		map_frame_contains(wm->parent_window.width,wm->parent_window.height,wm->fleet_margin,wm->dock_gap,x,y);
 	if(valid) {
 		struct nested_hit hit=hit_view(wm,x,y);
 		valid=!hit.surface && !hit.pin;
@@ -3510,10 +3608,10 @@ static bool pin_box_valid(const struct nested *wm,const struct wlr_box *box) {
 	return box->x>=0 && box->y>=0 && box->width>=12 && box->height>=12 &&
 		box->width<=128 && box->height<=128 && (int64_t)box->x+box->width<=w &&
 		(int64_t)box->y+box->height<=h &&
-		map_frame_contains(w,h,margin,box->x,box->y) &&
-		map_frame_contains(w,h,margin,box->x+box->width,box->y) &&
-		map_frame_contains(w,h,margin,box->x,box->y+box->height) &&
-		map_frame_contains(w,h,margin,box->x+box->width,box->y+box->height);
+		map_frame_contains(w,h,margin,wm->dock_gap,box->x,box->y) &&
+		map_frame_contains(w,h,margin,wm->dock_gap,box->x+box->width,box->y) &&
+		map_frame_contains(w,h,margin,wm->dock_gap,box->x,box->y+box->height) &&
+		map_frame_contains(w,h,margin,wm->dock_gap,box->x+box->width,box->y+box->height);
 }
 
 static bool pin_view_available(const struct xdg_view *view) {
@@ -3612,7 +3710,8 @@ static void pin_draw_tile(struct nested *wm,struct pin_tile *tile,const struct p
 	}
 	if(!tile->tree && !pin_tile_init(tile,wm->pin.tree)) return;
 	float scale=wm->output->scale;
-	bool resized=tile->width!=box.width || tile->height!=box.height || tile->scale!=scale;
+	bool resized=tile->width!=box.width || tile->height!=box.height || tile->scale!=scale ||
+		tile->theme_generation!=shell_generation;
 	if(resized) {
 		if(!window_chrome_pin_tile(tile->face,box.width,box.height,scale,pinned)) {
 			pin_clear_tile(tile);
@@ -3621,6 +3720,7 @@ static void pin_draw_tile(struct nested *wm,struct pin_tile *tile,const struct p
 		tile->width=box.width;
 		tile->height=box.height;
 		tile->scale=scale;
+		tile->theme_generation=shell_generation;
 	}
 	if(tile->id!=view->id || tile->generation!=view->preview_generation || resized) {
 		struct wlr_surface *surface=view->toplevel->base->surface;
@@ -4165,13 +4265,11 @@ static unsigned decorate_frames(struct nested *wm) {
 			}
 		}
 		if(!bottom)continue;
-		struct rect r=is_stage(wm)?stage_bounds(wm):view->flow_unit;
-		if(is_flow(wm)) {
-			int offset=wm->flow_offset;
-			if(wm->reorder.active && !wm->reorder.strip_only)
-				offset+=(int)round((wm->reorder.flow_from-offset)*wm->reorder.remaining);
-			if(flow_vertical(wm->layout,output.width,output.height))r.y+=offset;
-			else r.x+=offset;
+		struct rect r=group_bounds(wm,view);
+		if(is_flow(wm) && wm->reorder.active && !wm->reorder.strip_only) {
+			int delta=(int)round((wm->reorder.flow_from-wm->flow_offset)*wm->reorder.remaining);
+			if(flow_vertical(wm->layout,output.width,output.height))r.y+=delta;
+			else r.x+=delta;
 		}
 		struct wlr_box box={r.x,r.y,r.width,r.height};
 		if(!wlr_box_intersection(&(struct wlr_box){0},&box,&output))continue;
@@ -5260,7 +5358,7 @@ static struct xdg_view *reorder_neighbor(struct nested *wm,struct xdg_view *view
 static void reveal_reordered_view(struct nested *wm,struct xdg_view *view,bool vertical) {
 	struct rect unit=view->flow_unit;
 	int length=vertical?unit.height:unit.width;
-	int extent=vertical?shell_node_dock_top(wm->parent_window.height):wm->parent_window.width;
+	int extent=vertical?node_dock_top(wm):wm->parent_window.width;
 	int start=(vertical?unit.y:unit.x)+wm->flow_offset;
 	if(length<=extent) {
 		if(start<0) wm->flow_offset-=start;
@@ -6612,7 +6710,7 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 	}
 	const char *headless=getenv("MOTHERSHIP_NATIVE_TEST_HEADLESS");
 	struct nested wm = { .domain_fd = domain_fd,.native_output=control->parent_fd<0,
-		.video_frost_tray=MAP_TRAY_HIDDEN,
+		.video_frost_tray=MAP_TRAY_HIDDEN,.dock_gap=SHELL_DOCK_GAP_DEFAULT,.sent_dock_gap=-1,
 		.screenshot.pid_fd = -1 };
 	wm.headless_test=wm.native_output && headless && !strcmp(headless,"1");
 	wl_list_init(&wm.views);

@@ -4,10 +4,16 @@
 #include <string.h>
 #include "generated-map-pointer.h"
 #include "map-pointer.h"
+#include "native.h"
+#include "home-panel.h"
 #include "map_hud.h"
 #include "display-settings.h"
 #include "screenshot.h"
 #include "slash-ui.h"
+#include "theme-switcher.h"
+
+extern void panel_refresh_theme_availability(void);
+extern void panel_refresh_dock_gap_availability(void);
 
 static GtkWindow *command;
 static struct wl_registry *registry;
@@ -23,6 +29,20 @@ static gboolean node_motion;
 static int picker_scale=150,strip_hover_scale=100,cursor_size=24;
 static struct glass_state {int x,y,w,h;unsigned alpha;} glass[SCENE_GLASS_COUNT];
 static unsigned glass_slots;
+
+gboolean map_pointer_theme_available(void) {
+	return pointer && panel_authenticated && mothership_map_pointer_v1_get_version(pointer)>=
+		MOTHERSHIP_MAP_POINTER_V1_SET_SHELL_THEME_SINCE_VERSION;
+}
+gboolean map_pointer_set_shell_theme(uint32_t serial,const char *selection) {
+	if(!map_pointer_theme_available()) return FALSE;
+	mothership_map_pointer_v1_set_shell_theme(pointer,serial,selection);
+	return TRUE;
+}
+static void shell_theme_result(void *data,struct mothership_map_pointer_v1 *p,uint32_t serial,const char *error) {
+	(void)data;(void)p;
+	theme_switcher_result(serial,error);
+}
 
 static void zoom(void *data,struct mothership_map_pointer_v1 *p,wl_fixed_t x,wl_fixed_t y,wl_fixed_t delta) {
 	(void)data;(void)p;
@@ -349,11 +369,25 @@ void map_pointer_screenshot_window(uint32_t hi,uint32_t lo) {
 	if(screenshot_supported()) mothership_map_pointer_v1_screenshot_window(pointer,hi,lo);
 }
 
+gboolean map_pointer_dock_gap_available(void) {
+	return pointer && panel_authenticated && mothership_map_pointer_v1_get_version(pointer)>=
+		MOTHERSHIP_MAP_POINTER_V1_SET_DOCK_GAP_SINCE_VERSION;
+}
+void map_pointer_apply_dock_gap(int gap) {
+	if(map_pointer_dock_gap_available()) mothership_map_pointer_v1_set_dock_gap(pointer,gap);
+}
+static void dock_gap(void *d,struct mothership_map_pointer_v1 *p,uint32_t preferred,uint32_t effective) {
+	(void)d;(void)p;
+	panel_dock_gap_changed(preferred,effective);
+}
+
 static void screenshot_available(void *d,struct mothership_map_pointer_v1 *p,uint32_t available) {
 	(void)d;(void)p;
 	// The existing response confirms the launcher's Panel PID and uid.
 	panel_authenticated=available!=0;
 	panel_screenshot_available(panel_authenticated);
+	panel_refresh_dock_gap_availability();
+	panel_refresh_theme_availability();
 }
 
 static void screenshot_open(void *d,struct mothership_map_pointer_v1 *p) {
@@ -410,6 +444,8 @@ static const struct mothership_map_pointer_v1_listener events={
 	.strip_card_menu=strip_card_menu,
 	.window_attention=window_attention,.window_overflow_attention=window_overflow_attention,
 	.window_action_result=window_action_result,
+	.shell_theme_result=shell_theme_result,
+	.dock_gap=dock_gap,
 };
 
 static void apply_aim(void) {
@@ -520,6 +556,10 @@ static void removed(void *data,struct wl_registry *r,uint32_t name) {
 		mothership_map_pointer_v1_destroy(pointer);
 		pointer=NULL;
 		panel_authenticated=FALSE;
+		panel_refresh_dock_gap_availability();
+		panel_dock_gap_changed(SHELL_DOCK_GAP_DEFAULT,SHELL_DOCK_GAP_DEFAULT);
+		theme_switcher_disconnected();
+		panel_refresh_theme_availability();
 		glass_slots=0;
 		panel_screenshot_available(FALSE);
 		display_settings_available(FALSE);

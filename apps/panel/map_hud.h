@@ -56,6 +56,7 @@ void map_hud_click(double x,double y,void (*connect)(const char *));
 void map_hud_set_turn_back_handler(void (*activate)(const char *));
 void map_hud_set_stealth_handler(void (*toggle)(const char *));
 void map_hud_configure(const char *, const char *);
+void map_hud_theme_changed(void);
 void map_hud_set_preferences(int outer,int inner,int background,const char *color,int size,int mode,int max_fps);
 gboolean map_hud_animation_frame(GdkFrameClock *);
 int map_hud_set_font(const char *, double);

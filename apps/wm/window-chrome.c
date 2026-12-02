@@ -34,6 +34,7 @@ struct window_chrome {
 	struct chrome_strip strips[STRIPS];
 	int w,h;
 	double scale;
+	unsigned theme_generation;
 	bool focused,float_action,floating,maximized,clipped,small_actions,minimize,resizable;
 	bool pinned;
 	char *title,*hints;
@@ -737,12 +738,14 @@ void window_chrome_update(struct window_chrome *c,int w,int h,double scale,
 	if (!name) name="";
 	if (!hints) hints="";
 	const bool same_hints=c->hints&&strncmp(c->hints,hints,1024)==0;
-	if (c->w==w&&c->h==h&&c->scale==scale&&c->focused==focused&&c->pinned==pinned&&
+	const bool same_theme=c->theme_generation==shell_generation;
+	if (same_theme&&c->w==w&&c->h==h&&c->scale==scale&&c->focused==focused&&c->pinned==pinned&&
 			c->float_action==float_action&&c->floating==floating&&c->maximized==maximized&&
 			c->small_actions==small_actions&&c->minimize==minimize&&c->resizable==resizable&&
 			c->title&&strncmp(c->title,name,4096)==0&&
 			same_hints) return;
 	struct window_chrome next=*c;
+	next.theme_generation=shell_generation;
 	next.w=w;next.h=h;next.scale=scale;next.title=strndup(name,4096);next.hints=strndup(hints,1024);
 	next.focused=focused;next.float_action=float_action;next.floating=floating;next.maximized=maximized;
 	next.pinned=pinned;
@@ -757,7 +760,7 @@ void window_chrome_update(struct window_chrome *c,int w,int h,double scale,
 		{0,top,edge,h-top-bottom},{w-edge,top,edge,h-top-bottom}};
 	// Focus changes the outline on every strip. Title and controls affect
 	// the header; hints and the resize corner affect the footer.
-	int dirty=c->w==w&&c->h==h&&c->scale==scale&&c->focused==focused&&
+	int dirty=same_theme&&c->w==w&&c->h==h&&c->scale==scale&&c->focused==focused&&
 		group_member(c)==group_member(&next)?
 		(same_hints&&c->resizable==resizable?1:2):STRIPS;
 	struct chrome_pixels *pixels[STRIPS]={0};

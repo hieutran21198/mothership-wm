@@ -175,6 +175,24 @@ func connectDesktop(ctx context.Context, path string) (*os.File, error) {
 	return f, nil
 }
 
+//export wmSetShellTheme
+func wmSetShellTheme(selection *C.char) *C.char {
+	pack, err := themes.Resolve(C.GoString(selection))
+	if err == nil {
+		err = pack.Legibility()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "mothership-wm: load shell theme:", err)
+		return C.CString("The selected shell theme could not be loaded.")
+	}
+	if err := themes.SaveSelection(pack); err != nil {
+		fmt.Fprintln(os.Stderr, "mothership-wm: save shell theme:", err)
+		return C.CString("The shell theme could not be saved.")
+	}
+	shellpaint.Apply(pack)
+	return nil
+}
+
 //export wmLoadCursorSize
 func wmLoadCursorSize() C.int {
 	home, _ := os.UserHomeDir()
