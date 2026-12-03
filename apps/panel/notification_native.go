@@ -185,8 +185,9 @@ func deliverNotification(n notification, state domainipc.Snapshot, everywhere bo
 		cNoticeStrings([]string{n.Source}, func(s []*C.char) { C.map_hud_notice_received(s[0]) })
 	}
 	// Silent running keeps every entry and Map pulse but holds the toast.
+	// Transmit holds toasts the same way while the user asked it to.
 	if !silent.hold() && (showToast(preferences.toastMode, n.Source, notificationSelectionSource(state)) ||
-		everywhere && preferences.toastMode != toastOff) {
+		everywhere && preferences.toastMode != toastOff) && !transmitHolding() {
 		displayedBusNotice = n.BusID
 		cNoticeStrings([]string{n.Source, sourceLabel(n.Source), n.App, n.Title, n.Body}, func(s []*C.char) {
 			C.notice_show(C.guint(n.id), s[0], s[1], s[2], s[3], s[4])

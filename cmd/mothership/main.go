@@ -21,6 +21,8 @@ import (
 
 	"mothership-wm/internal/appbus"
 	"mothership-wm/internal/domainipc"
+	"mothership-wm/internal/reactor"
+	"mothership-wm/internal/transmit"
 )
 
 const screenshotPanelFD = "MOTHERSHIP_SCREENSHOT_PANEL_FD"
@@ -75,6 +77,9 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) >= 2 && os.Args[1] == "transmit-pick" {
+		os.Exit(transmitPick(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if len(os.Args) >= 2 && (os.Args[1] == "mcp" || os.Args[1] == "agent") {
 		os.Exit(agentCommand(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
@@ -82,6 +87,11 @@ func main() {
 	if len(os.Args) != 1 && !native {
 		fmt.Fprintln(os.Stderr, "usage: mothership [--native] | replace-panel (CANDIDATE_DIR | --check) | mcp | agent COMMAND")
 		os.Exit(2)
+	}
+	if leaveReactorScope() {
+		prepareReactor(os.Stderr)
+	} else {
+		enterReactorScope(os.Stderr)
 	}
 	binary, err := os.Executable()
 	if err == nil {
@@ -211,11 +221,31 @@ func runMode(ctx context.Context, bin string, original []string, out, stderr io.
 		return errors.New("WM startup: invalid child socket")
 	}
 	if address != "" {
-		stopPortal, err := appbus.StartGTKPortal(ctx, owned, filepath.Join(owned, socket), address, initial, stderr)
+		// Transmit: the ScreenCast backend asks the Panel's picker through
+		// this command; the WM offers capture globals to that backend only.
+		chooser := appbus.ShellQuote(filepath.Join(bin, "mothership")) + " transmit-pick " +
+			appbus.ShellQuote(filepath.Join(owned, transmit.Socket))
+		announce := func(pid int) error {
+			_, err := fmt.Fprintf(tellWM, "c%d\n", pid)
+			return err
+		}
+		// A build carries its ScreenCast backend when the login environment lacks one.
+		if initial[appbus.XDPWEnv] == "" {
+			if bundled := filepath.Join(bin, "xdg-desktop-portal-wlr"); fileExists(bundled) {
+				initial[appbus.XDPWEnv] = bundled
+			}
+		}
+		stopPortal, castPID, err := appbus.StartPortals(ctx, owned, filepath.Join(owned, socket), address, initial, chooser, announce, stderr)
 		if err != nil {
 			fmt.Fprintln(stderr, "mothership: GTK portal:", err)
 		} else {
 			defer stopPortal()
+		}
+		if castPID > 0 {
+			s.env = append(s.env, fmt.Sprintf("%s=%d", transmit.BackendEnv, castPID))
+		} else {
+			// Withdraw an announcement whose backend did not come up.
+			_, _ = fmt.Fprintln(tellWM, "c0")
 		}
 	}
 	if appbus.FcitxRequested(initial) {
@@ -443,6 +473,8 @@ func exitError(n notice, phase string) error {
 }
 
 func (s *session) stop() {
+	// A frozen app handles no signal but SIGKILL; thaw the session first.
+	_ = reactor.ThawAll(os.Getenv(reactor.RootEnv))
 	if s.panel != nil {
 		terminate(s.panel)
 	}

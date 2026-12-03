@@ -33,6 +33,7 @@ has either a `body` or an `error` with `code` and `message`.
 | `launch.track` | `{"session":"…","token":"…"}`, both 32 hex digits | `{}` after the current WM registers the one-use activation token |
 | `unassign` | `{"session":"0123456789abcdef0123456789abcdef","window_id":7}` | `{}` after the WM applies the return to Inbox; already in Inbox is a no-op. The view does not change. |
 | `loadout.set` | `{"domain":"Dev","entries":["com.mitchellh.ghostty.desktop"]}` | `{}` after the loadout file is committed; an empty list clears it. Up to eight desktop entry IDs; repeats allowed. Publishes `node.loadout` with the same body. See [Node loadout](../software-knowledges/flows/launch-node-loadout.md). |
+| `node.layout` | `{"domain":"Dev","mode":"flow-vertical"}` | `{}` after the layout a named Node opens in next time is set; refused for the shown Node (use `layout`). Shell only. [Muster](../software-knowledges/flows/muster-fleet-at-login.md) uses it before relaunching. |
 | `missions.get` | `{"day":"2026-11-27"}` | `{"day":…,"lanes":[{"node":"Ops"},{"default_node":true}],"segments":[[0,start,end],…],"open":[0,start,0]}`; `merged` is set when short gaps were joined to fit one packet. See [Mission Log](../software-knowledges/flows/review-mission-log.md). |
 | `missions.clear` | `{}` | `{}` after every stored day is deleted; an open segment restarts now. |
 | `focus` | `{"domain":"Dev"}` | `{}` after WM acknowledgement |
@@ -45,6 +46,8 @@ has either a `body` or an `error` with `code` and `message`.
 | `map.show` / `map.hide` | `{}` | `unsupported` error for the retired visibility control |
 | `layout` | `{"domain":"Dev","mode":"float"}` | `{}` after applying the mode in the currently selected Node. Use `"mode":"stage"` for Stage. With `"mode":"flow"`, optional `"restore_flow":true` restores the Node’s last acknowledged Flow orientation when leaving Stage. |
 | `stack.next` | `{"domain":"Dev"}` | `{}` after advancing only the current Node's Flow or Stack |
+| `node.sleep` | `{"domain":"Dev"}` | `{}` after the WM holds the Node's windows and its reactor reports `frozen 1`. Human-only. Rejected for the shown Node, a Node with an attached agent or a window whose app is in `shared/`, and in a session without reactors. See [Cryosleep](../software-knowledges/flows/run-node-reactor-and-cryosleep.md#cryosleep). |
+| `node.wake` | `{"domain":"Dev"}` | `{}` after the reactor reports `frozen 0` and the WM releases the hold; an awake Node is a no-op. Human-only. `focus`, `focus.window`, `focus.reveal`, `rename` and `delete` wake a sleeping Node first. |
 
 For example, request `{"id":12,"method":"create","body":{"domain":"Dev"}}`
 gets `{"id":12,"body":{}}` on success. Domain names are 1–32 ASCII
@@ -81,7 +84,8 @@ The snapshot has `revision`, `wm_ready`, `domains`, `windows`,
 false. This compatibility field is true only on acknowledged Home. Each window has `id`,
 `mapped`, `domain` when assigned, and bounded `app_id` if WM has one.
 `node_profiles` carries durable `domain`, optional `description`,
-`created_at`, optional `last_active` and optional stable `shortcut` (1–9).
+`created_at`, optional `last_active`, optional stable `shortcut` (1–9) and
+`cryo`, the time the Node went into Cryosleep (session-only, omitted when awake).
 Times are Unix seconds. The
 selection has `state`
 (`not_selected`, `acknowledged`, or `unknown`) and includes `domain`
@@ -106,6 +110,7 @@ The subscription emits one snapshot response and then objects of the form
 | `window.closed` | `window_id`; remove that entry. |
 | `selection.changed` | Complete selection; replace it. If it includes `last_active`, update that Node profile after the acknowledged entry. |
 | `wm.changed` | `wm_ready`, optional `session`, and complete `selection`; clear prior window entries. |
+| `node.cryo` | `domain` and `since` (omitted on wake); set that profile's `cryo`. A WM disconnect wakes every Node and publishes one event per Node. |
 
 Use a different connection for commands. Each update follows the previous
 revision by one. On EOF or a gap, mark the local view stale and subscribe
@@ -119,6 +124,12 @@ ID/epoch pairs for a named Node; full-width decimal IDs fit within its
 512-byte packet bound for both select and assignment reprojection. The WM
 reports optional app metadata with `app WINDOW_ID APP_ID`, or
 `app WINDOW_ID` to clear it. Metadata never changes membership.
+
+A WM advertising `ready_cryo` supports everything below and accepts
+`cryo SERIAL hold ID…` and `cryo SERIAL release ID…`. A held window gets
+no configure, frame callback, keyboard or pointer focus, and a hold clears
+the clipboard if that client set it. While a Node sleeps, `assign` and
+`unassign` reject its windows.
 
 A WM advertising `ready_launch_tracking` supports the Home marker
 actions and accepts `track_launch SERIAL TOKEN`. When a newly created

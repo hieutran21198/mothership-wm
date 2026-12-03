@@ -26,8 +26,12 @@ static gboolean home_shown,node_shown,node_ready,ever_shown;
 static int drawn_x,drawn_w,drawn_wing,drawn_tray,drawn_bell_center,node_divider;
 static GtkWidget *node_left[3],*node_right[3];
 static void (*on_settled)(void),(*on_resize_cb)(void);
-static int cpu=-1, cores[256], ncpu;
-static double ram_used,ram_total,down,up;
+static int home_cpu=-1, cores[256], ncpu;
+static double home_ram_used,ram_total,down,up;
+// Inside a Node the telemetry shows that Node's reactor instead of the host
+// CPU and RAM (node-reactors.md#readings); network, power and clock stay host.
+static gboolean node_reactor;
+static double node_cpu=-1,node_ram;
 static double rx_history[20],tx_history[20];
 static int nnet;
 static gboolean network_known;
@@ -41,7 +45,14 @@ static char clock_label[8]="--:--",date_label[8]="--/--",day_label[48];
 // Flat analog openers below the telemetry ink: the readings paint over them.
 static GtkWidget *readout_openers[HOME_READOUTS];
 static void (*on_readout)(enum home_readout);
-static int readout_center[HOME_READOUTS]={-1,-1,-1};
+static int readout_center[HOME_READOUTS]={-1,-1,-1,-1};
+// PWR: battery cells after NET while a system battery is present.
+enum { POWER_COLUMN=72, POWER_CELLS=5, POWER_RING_US=650000, POWER_FLASH_MS=1200 };
+static gboolean power_present;
+static int power_percent=-1,power_charge,power_flash=-1;
+static guint power_flash_timer,power_ring_tick;
+static gint64 power_ring_start;
+static double power_ring=-1;
 // Status slot: up to two painted items and, on Home only, a Systems opener
 // under the paint. Accessible names come with the post.
 enum { STATUS_ITEMS=2, STATUS_SLOT_WIDTH=84, STATUS_RING_US=650000 };
@@ -279,7 +290,7 @@ static void update_health_tick(GtkWidget *w,gpointer unused) {
 
 // Full-width columns in telemetry px. Every column keeps the same gutter on
 // both sides of its divider; the paint and the readout openers share them.
-struct telemetry_columns { double health,cpu,cw,ram,rw,net,nw,ime,clock,right,gutter; };
+struct telemetry_columns { double health,cpu,cw,ram,rw,net,nw,pwr,ime,clock,right,gutter; };
 static struct telemetry_columns telemetry_columns(int w) {
 	const double edge=14,clock=58;
 	// With the input method column present, tighten gaps before crowding the readings.
@@ -287,16 +298,18 @@ static struct telemetry_columns telemetry_columns(int w) {
 	const double column=2*gutter+1;
 	const int health_span=w>=HEALTH_MIN_WIDTH?HEALTH_SPAN:0;
 	const double ime=*ime_label?IME_KEY_WIDTH+column:0;
+	const double pwr=power_present?POWER_COLUMN+column:0;
 	struct telemetry_columns c={.gutter=gutter};
 	c.health=health_span?edge+health_span-9:0;
 	c.cpu=health_span?c.health+1+gutter:edge;
 	c.right=w-edge;
-	double space=MAX(30.,c.right-c.cpu-clock-3*column-ime);
+	double space=MAX(30.,c.right-c.cpu-clock-3*column-ime-pwr);
 	c.cw=floor(space*.29);c.rw=floor(space*.30);c.nw=space-c.cw-c.rw;
 	c.ram=c.cpu+c.cw+column;
 	c.net=c.ram+c.rw+column;
-	c.ime=ime?c.net+c.nw+column:0;
-	c.clock=c.net+c.nw+column+ime;
+	c.pwr=pwr?c.net+c.nw+column:0;
+	c.ime=ime?c.net+c.nw+column+pwr:0;
+	c.clock=c.net+c.nw+column+pwr+ime;
 	return c;
 }
 // The keycap: 4 px cuts, one inset stroke and the method's short label.
@@ -318,6 +331,7 @@ static void ime_keycap(cairo_t *cr,PangoLayout *l,double x,double y) {
 // An opener covers its painted readout: the columns at full width, the
 // rows when compact (NET from 165 px) and only the clock under 106 px.
 static gboolean readout_target(int w,enum home_readout r,int *x,int *y,int *tw,int *th) {
+	if(r==HOME_READOUT_POWER && (w<304 || !power_present)) return FALSE;
 	if(w<106) {
 		if(r!=HOME_READOUT_CLOCK || w<53) return FALSE;
 		*x=(w-44)/2;*y=5;*tw=44;*th=38;
@@ -333,8 +347,8 @@ static gboolean readout_target(int w,enum home_readout r,int *x,int *y,int *tw,i
 	}
 	const struct telemetry_columns c=telemetry_columns(w);
 	const double pad=6;
-	double a=r==HOME_READOUT_LOAD?c.cpu:r==HOME_READOUT_NET?c.net:c.clock;
-	double b=r==HOME_READOUT_LOAD?c.ram+c.rw:r==HOME_READOUT_NET?c.net+c.nw:c.right;
+	double a=r==HOME_READOUT_LOAD?c.cpu:r==HOME_READOUT_NET?c.net:r==HOME_READOUT_POWER?c.pwr:c.clock;
+	double b=r==HOME_READOUT_LOAD?c.ram+c.rw:r==HOME_READOUT_NET?c.net+c.nw:r==HOME_READOUT_POWER?c.pwr+POWER_COLUMN:c.right;
 	*x=(int)floor(a-pad);*y=2;*tw=(int)ceil(b+pad)-*x;*th=46;
 	return TRUE;
 }
@@ -348,8 +362,61 @@ static unsigned mix_ink(unsigned a,unsigned b,double x) {
 	return result;
 }
 
+// The reserve colour stands apart from the readings: Classic's readings are
+// light ink and take the pack warning; Atlas reads in amber, so it deepens.
+static unsigned power_reserve_ink(void) {return shell.machined?shell_mix(shell.danger,shell.warn,.45):shell.warn;}
+// PWR: five cells lit by level, the percentage, and a bolt or plug.
+static void paint_power(cairo_t *cr,PangoLayout *l,double x,double y,unsigned label,unsigned value,unsigned signal) {
+	char buf[16];
+	gboolean reserve=power_charge==0 && power_percent>=0 && power_percent<=20;
+	unsigned lit=reserve?power_reserve_ink():signal;
+	if(power_flash>=0) {
+		text_at(cr,l,x,y,"LIGHT",9,PANGO_WEIGHT_SEMIBOLD,label);
+		g_snprintf(buf,sizeof buf,"%d%%",power_flash);
+		text_right(cr,l,x+POWER_COLUMN,y,buf,9,PANGO_WEIGHT_MEDIUM,value);
+		const int n=10;
+		for(int i=0;i<n;i++) fill(cr,x+i*(POWER_COLUMN/(double)n),24,POWER_COLUMN/(double)n-1.5,12,
+			(i+1)*10<=power_flash+4?signal:mix_ink(shell.well,signal,.2));
+		return;
+	}
+	text_at(cr,l,x,y,"PWR",9,PANGO_WEIGHT_SEMIBOLD,label);
+	if(power_percent>=0) g_snprintf(buf,sizeof buf,"%d%%",power_percent);else g_strlcpy(buf,"—",sizeof buf);
+	text_right(cr,l,x+POWER_COLUMN,y,buf,9,PANGO_WEIGHT_MEDIUM,reserve?lit:value);
+	const double cw=10,gap=2,top=24,h=12;
+	for(int i=0;i<POWER_CELLS;i++) {
+		gboolean on=power_charge==2 || power_percent>=(i+1)*20-10;
+		struct point p[]={{x+i*(cw+gap)+1.5,top},{x+i*(cw+gap)+cw,top},{x+i*(cw+gap)+cw,top+h-1.5},
+			{x+i*(cw+gap)+cw-1.5,top+h},{x+i*(cw+gap),top+h},{x+i*(cw+gap),top+1.5}};
+		contour(cr,p,G_N_ELEMENTS(p),0);
+		ink(cr,on?lit:mix_ink(shell.well,lit,.22));cairo_fill(cr);
+	}
+	double tip=x+POWER_CELLS*(cw+gap);
+	fill(cr,tip,top+3.5,2,h-7,mix_ink(shell.well,lit,.5));
+	double gx=tip+10,gy=top+h/2.;
+	if(power_charge==1) {
+		cairo_move_to(cr,gx+1.5,gy-6);cairo_line_to(cr,gx-3,gy+1);cairo_line_to(cr,gx,gy+1);
+		cairo_line_to(cr,gx-1.5,gy+6);cairo_line_to(cr,gx+3,gy-1);cairo_line_to(cr,gx,gy-1);cairo_close_path(cr);
+		ink(cr,lit);cairo_fill(cr);
+	} else if(power_charge==2) {
+		cairo_move_to(cr,gx-2.5,gy-6);cairo_line_to(cr,gx-2.5,gy-3);cairo_move_to(cr,gx+2.5,gy-6);cairo_line_to(cr,gx+2.5,gy-3);
+		cairo_move_to(cr,gx-4,gy-3);cairo_line_to(cr,gx+4,gy-3);cairo_line_to(cr,gx+4,gy);cairo_arc(cr,gx,gy,4,0,G_PI);cairo_close_path(cr);
+		cairo_move_to(cr,gx,gy+4);cairo_line_to(cr,gx,gy+6.5);
+		ink(cr,lit);cairo_set_line_width(cr,1.2);cairo_stroke(cr);
+	}
+	if(power_ring>=0 && power_ring<1) {
+		double cx=x+POWER_CELLS*(cw+gap)/2.,cy=top+h/2.;
+		cairo_arc(cr,cx,cy,6+20*power_ring,0,2*G_PI);
+		shell_ink(cr,power_reserve_ink(),.85*(1-power_ring));
+		cairo_set_line_width(cr,1.4);cairo_stroke(cr);
+	}
+}
+
 static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user) {
-	(void)a;(void)h;(void)user;
+	(void)a;(void)h;
+	// The Node layer passes a non-NULL user; the dock shows it while morphing into a Node.
+	const gboolean node=node_reactor && (user!=NULL || mode_target>0);
+	const int cpu=node?(node_cpu>=0?(int)lround(node_cpu):-1):home_cpu;
+	const double ram_used=node?node_ram:home_ram_used;
 	PangoLayout *l=pango_cairo_create_layout(cr);
 	char buf[80];
 	unsigned label=shell.machined?shell.accent:shell.text,value=label,signal=shell.accent;
@@ -377,14 +444,14 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 	text_at(cr,l,x,y,"CPU",9,PANGO_WEIGHT_SEMIBOLD,label);
 	if(cpu>=0) g_snprintf(buf,sizeof buf,"%d%%",cpu);else g_strlcpy(buf,"—",sizeof buf);
 	text_right(cr,l,x+cw,y,buf,9,PANGO_WEIGHT_MEDIUM,value);
-	if(shell.machined && cpu>=0) {
+	if((shell.machined || node) && cpu>=0) {
 		int segments=MAX(1,(int)(cw/5.));
 		for(int i=0;i<segments;i++)
 			fill(cr,x+i*cw/segments,24,MAX(1.,cw/segments-1),12,
 				i*100<cpu*segments?signal:mix_ink(shell.well,shell.accent,.22));
 	}
 	double pitch=ncpu?(cw+2)/ncpu:0;
-	if(!shell.machined && pitch>=3.) for(int i=0;i<ncpu;i++) {
+	if(!shell.machined && !node && pitch>=3.) for(int i=0;i<ncpu;i++) {
 		double bx=x+i*pitch,bw=pitch-2,by=23;
 		fill(cr,bx,by,bw,16,shell.header);
 		if(cores[i]>=0) {
@@ -409,6 +476,10 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 	} else g_strlcpy(buf,"—",sizeof buf);
 	text_at(cr,l,x,29,buf,9,PANGO_WEIGHT_MEDIUM,value);
 	x+=nw+gutter;fill(cr,x,9,1,32,shell.edge);x+=1+gutter;
+	if(c.pwr) {
+		paint_power(cr,l,x,y,label,value,signal);
+		x+=POWER_COLUMN+gutter;fill(cr,x,9,1,32,shell.edge);x+=1+gutter;
+	}
 	if(c.ime) {
 		ime_keycap(cr,l,x,IME_KEY_TOP);
 		x+=IME_KEY_WIDTH+gutter;fill(cr,x,9,1,32,shell.edge);x+=1+gutter;
@@ -787,7 +858,7 @@ GtkWidget *home_dock_new(void (*action)(enum home_action)) {
 	}
 	// Openers rest bare between the bay and the readings; Tab reaches them
 	// left to right before the dock buttons.
-	const char *readout_names[]={"CPU and memory history","Network: open Wi-Fi","Calendar"};
+	const char *readout_names[]={"CPU and memory history","Network: open Wi-Fi","Battery: open Power","Calendar"};
 	for(int r=0;r<HOME_READOUTS;r++) {
 		GtkWidget *b=gtk_button_new();
 		gtk_button_set_child(GTK_BUTTON(b),gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0));
@@ -809,7 +880,7 @@ GtkWidget *home_dock_new(void (*action)(enum home_action)) {
 	gtk_widget_set_focus_on_click(ime_opener,FALSE);
 	g_signal_connect(ime_opener,"clicked",G_CALLBACK(ime_clicked),NULL);
 	gtk_fixed_put(GTK_FIXED(dock),ime_opener,0,0);
-	gtk_widget_insert_after(ime_opener,dock,readout_openers[HOME_READOUT_NET]);
+	gtk_widget_insert_after(ime_opener,dock,readout_openers[HOME_READOUT_POWER]);
 	gtk_widget_set_visible(ime_opener,FALSE);
 	// The Status opener rests under its paint, left of the readouts in Tab order.
 	status_opener=gtk_button_new();
@@ -1146,11 +1217,14 @@ static void readout_describe(void) {
 	static char last[HOME_READOUTS][96];
 	char text[HOME_READOUTS][96];
 	char cpu_text[16]="—",ram_text[32]="—";
-	if(cpu>=0) g_snprintf(cpu_text,sizeof cpu_text,"%d%%",cpu);
-	if(ram_total>0) g_snprintf(ram_text,sizeof ram_text,"%.1f of %.0f GiB",ram_used,ram_total);
+	if(home_cpu>=0) g_snprintf(cpu_text,sizeof cpu_text,"%d%%",home_cpu);
+	if(ram_total>0) g_snprintf(ram_text,sizeof ram_text,"%.1f of %.0f GiB",home_ram_used,ram_total);
 	g_snprintf(text[HOME_READOUT_LOAD],sizeof text[0],"CPU %s · RAM %s",cpu_text,ram_text);
 	if(network_known) g_snprintf(text[HOME_READOUT_NET],sizeof text[0],"Down %.1f · Up %.1f Mb/s",down,up);
 	else g_strlcpy(text[HOME_READOUT_NET],"No network data",sizeof text[0]);
+	if(power_percent>=0) g_snprintf(text[HOME_READOUT_POWER],sizeof text[0],"%d%%, %s",power_percent,
+		power_charge==1?"charging":power_charge==2?"on AC power":power_percent<=20?"reserve power":"on battery");
+	else g_strlcpy(text[HOME_READOUT_POWER],"No battery reading",sizeof text[0]);
 	if(*day_label) g_snprintf(text[HOME_READOUT_CLOCK],sizeof text[0],"%s, %s",clock_label,day_label);
 	else g_strlcpy(text[HOME_READOUT_CLOCK],clock_label,sizeof text[0]);
 	for(int r=0;r<HOME_READOUTS;r++) {
@@ -1162,6 +1236,50 @@ static void readout_describe(void) {
 void home_dock_readout_day(const char *day) {
 	g_strlcpy(day_label,day?day:"",sizeof day_label);
 	readout_describe();
+}
+
+static void power_redraw(void) {
+	if(telemetry && dock && gtk_widget_get_visible(dock)) gtk_widget_queue_draw(telemetry);
+}
+void home_dock_set_power(gboolean present,int percent,int charge) {
+	gboolean layout=present!=power_present;
+	if(!layout && percent==power_percent && charge==power_charge) return;
+	power_present=present;power_percent=present?CLAMP(percent,0,100):-1;power_charge=charge;
+	readout_describe();
+	// The column appears or goes: openers and the clock move with it.
+	if(layout && output>0) {set_home_shape(TRUE);apply_shape();}
+	power_redraw();
+}
+static gboolean power_ring_step(GtkWidget *w,GdkFrameClock *clock,gpointer data) {
+	(void)data;
+	gint64 now=gdk_frame_clock_get_frame_time(clock);
+	if(!power_ring_start) power_ring_start=now;
+	power_ring=(now-power_ring_start)/(double)POWER_RING_US;
+	gtk_widget_queue_draw(w);
+	if(power_ring<1 && gtk_widget_get_mapped(w)) return G_SOURCE_CONTINUE;
+	power_ring=-1;power_ring_tick=0;
+	return G_SOURCE_REMOVE;
+}
+void home_dock_power_ring(void) {
+	gboolean allowed=TRUE;
+	if(!telemetry) return;
+	g_object_get(gtk_widget_get_settings(telemetry),"gtk-enable-animations",&allowed,NULL);
+	if(!allowed || !gtk_widget_get_mapped(telemetry) || !power_present) return;
+	power_ring_start=0;power_ring=0;
+	if(!power_ring_tick) power_ring_tick=gtk_widget_add_tick_callback(telemetry,power_ring_step,NULL,NULL);
+}
+static gboolean power_flash_end(gpointer unused) {
+	(void)unused;
+	power_flash_timer=0;power_flash=-1;
+	power_redraw();
+	return G_SOURCE_REMOVE;
+}
+void home_dock_power_brightness(int percent) {
+	if(!power_present) return;
+	power_flash=CLAMP(percent,0,100);
+	g_clear_handle_id(&power_flash_timer,g_source_remove);
+	power_flash_timer=g_timeout_add(POWER_FLASH_MS,power_flash_end,NULL);
+	power_redraw();
 }
 
 int home_dock_status_span(int inner,int rest) {
@@ -1287,6 +1405,8 @@ static void paint_node_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpoin
 	} else {
 		PangoLayout *layout=pango_cairo_create_layout(cr);
 		char buf[32];
+		const int cpu=node_reactor?(node_cpu>=0?(int)lround(node_cpu):-1):home_cpu;
+		const double ram_used=node_reactor?node_ram:home_ram_used;
 		double y=(h-51)*.5;
 		if(cpu>=0) g_snprintf(buf,sizeof buf,"CPU %d%%",cpu); else g_strlcpy(buf,"CPU —",sizeof buf);
 		text_at(cr,layout,left,y+7,buf,9,PANGO_WEIGHT_SEMIBOLD,shell.text);
@@ -1314,11 +1434,21 @@ GtkWidget *home_node_telemetry_new(void) {
 	return node_readout;
 }
 
+void home_dock_node_reactor(gboolean known,double cpu_percent,double ram_gib) {
+	if(node_reactor==known && node_cpu==cpu_percent && node_ram==ram_gib) return;
+	if(node_readout && node_reactor!=known)
+		gtk_accessible_update_property(GTK_ACCESSIBLE(node_readout),GTK_ACCESSIBLE_PROPERTY_LABEL,
+			known?"Node telemetry":"System telemetry",-1);
+	node_reactor=known;node_cpu=cpu_percent;node_ram=ram_gib;
+	if(node_readout && gtk_widget_get_mapped(node_readout)) gtk_widget_queue_draw(node_readout);
+	if(telemetry && dock && gtk_widget_get_visible(dock) && mode_target>0) gtk_widget_queue_draw(telemetry);
+}
+
 void home_dock_sample(int busy,const int *values,int n,double used,double total,double rx,double tx_,
 		gboolean known,int level,int health_cpu,const char *clock,const char *date) {
-	cpu=busy;ncpu=CLAMP(n,0,(int)G_N_ELEMENTS(cores));
+	home_cpu=busy;ncpu=CLAMP(n,0,(int)G_N_ELEMENTS(cores));
 	if(ncpu) memcpy(cores,values,ncpu*sizeof(int));
-	ram_used=used;ram_total=total;down=rx;up=tx_;network_known=known;
+	home_ram_used=used;ram_total=total;down=rx;up=tx_;network_known=known;
 	if(!health_lamp) return;
 	level=CLAMP(level,HEALTH_UNKNOWN,HEALTH_CRITICAL);
 	if((int)health!=level) {

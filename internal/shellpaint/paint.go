@@ -29,6 +29,6 @@ func Apply(p themes.Pack) {
 		return C.uint(v)
 	}
 	on := func(option *bool) C.bool { return C.bool(option == nil || *option) }
-	C.shell = C.struct_shell_palette{metal: rgb("metal"), metal_ink: rgb("metal_ink"), well: rgb("well"), glass: rgb("glass"), text: rgb("text"), edge: rgb("edge"), member_edge: rgb("member_edge"), header: rgb("header"), header_ink: rgb("header_ink"), active_header: rgb("active_header"), active_ink: rgb("active_ink"), focus: rgb("focus"), accent: rgb("accent"), primary: rgb("primary"), focus_metal: rgb("focus_metal"), ok: rgb("ok"), warn: rgb("warn"), danger: rgb("danger"), link: rgb("link"), machined: C.bool(p.Shell.Finish == "machined"), fasteners: on(p.Shell.Fasteners), grain: on(p.Shell.Grain)}
+	C.shell = C.struct_shell_palette{metal: rgb("metal"), metal_ink: rgb("metal_ink"), well: rgb("well"), glass: rgb("glass"), text: rgb("text"), edge: rgb("edge"), member_edge: rgb("member_edge"), header: rgb("header"), header_ink: rgb("header_ink"), active_header: rgb("active_header"), active_ink: rgb("active_ink"), focus: rgb("focus"), accent: rgb("accent"), primary: rgb("primary"), focus_metal: rgb("focus_metal"), ok: rgb("ok"), warn: rgb("warn"), danger: rgb("danger"), link: rgb("link"), ice: rgb("ice"), machined: C.bool(p.Shell.Finish == "machined"), fasteners: on(p.Shell.Fasteners), grain: on(p.Shell.Grain)}
 	C.shell_generation++
 }

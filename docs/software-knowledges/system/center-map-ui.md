@@ -29,14 +29,15 @@ previews disagree on labels, badges, colors or idle motion, these rules win.
   purple for Bluetooth, green for Wi-Fi, amber while it needs attention.
   Secondary facts sit in joined compartments at the right end, each behind a
   1 px seam: unread count, attention mark, battery level, signal bars,
-  offline mark. The whole tag is the name's hit target. The active Node (the
+  offline mark, reactor load, Cryosleep time. The whole tag is the name's hit target. The active Node (the
   most recently connected) shows a 2.5 px focus bar inside the tag's left edge.
 - **Color roles.** The shell pack supplies tag faces, ink and signals. Use
   its focus colors for the fleet, routes, selection, the active Node bar and
   commands. The unread compartment uses the focus color on glass and a
   focus-tinted metal face on the machined chart. A Wi-Fi lock on a metal tag
   uses its ink color. Reserve amber for attention and warnings, green for
-  Wi-Fi signal, purple for Bluetooth and crimson for the Void.
+  Wi-Fi signal, purple for Bluetooth, crimson for the Void and the pack's
+  `ice` role for Cryosleep.
 - **Motion tiers:** ambient motion is roaming and thrust only. States are drawn
   still: selection ring, route dashes, comms arcs, cloak, planets and beacons.
   Events play once and settle: packets, notice pulses, burst rings, music
@@ -375,7 +376,21 @@ See the [approved interaction](pip-preview.html) and
   running dashes the hull outline and draws the planes at about 50%
   opacity. Neither adds an idle ring or glow, hit target or size change.
   Tags, the unread compartment and the selection ring keep full contrast.
-  A custom Node SVG is painted at half opacity when cloaked. A change
+  A custom Node SVG is painted at half opacity when cloaked.
+- **Reactor** and **Cryo** (owner-approved 2026-12-02; options A and B of the
+  [Node ship systems preview](node-ship-systems-preview.html); see
+  [Cryosleep](../flows/run-node-reactor-and-cryosleep.md)). A Node at 15% or
+  more of host CPU or RAM for 10 s unfolds a 72 px reactor compartment: a
+  level bar and `CPU 41%` or `RAM 28%`, focus on steel, amber with one flash
+  at 50%, changing at most every 5 s. A sleeping Node stops roaming and
+  loses its thrust; its hull dims under a dark and ice tint inside four
+  still ice corner brackets at the hull reach plus 5 px, in screen
+  orientation and without a hit target. Its tag gains a 52 px `❄ 42m`
+  compartment in place of the reactor and an ice contour; the name keeps
+  full contrast. Sleep closes the brackets from 16 px outside (400 ms) and
+  one ice ring (320 ms); wake opens them outward (300 ms) and sends one ring
+  out (500 ms). Motion Off shows the end state. Reactor mark seen natively by
+  the owner; Cryo reviewed by the owner in a nested session 2026-12-02. A change
   made away from Home arrives as a cyan command packet from
   Mothership on return to Home; see
   [Show ship status](../flows/show-ship-status.md). Both states are

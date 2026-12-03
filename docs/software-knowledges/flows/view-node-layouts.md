@@ -296,8 +296,9 @@ keeps its current size. Release to apply a changed size and send one final
 size to the app. Press **Esc** to discard the preview and keep the current size.
 
 Flow keeps the window in its slot and reflows the strip in the same order
-when the drag commits. Stage keeps the window in its work area. Each window
-keeps its Flow and Stage sizes separately for the session.
+when the drag commits, then centers the viewport on the focused window.
+Stage keeps the window in its work area. Each window keeps its Flow and
+Stage sizes separately for the session.
 
 At 100% and 150% scale, capture a real Wayland app before, during and after
 the drag in each layout. Grow, shrink, and change the two axes in opposite
@@ -305,7 +306,9 @@ directions. Check that the stripes follow only the added and removed areas.
 In the Wayland trace, verify that the requested size stays fixed through motion
 and changes once after release. Check that the app redraws at the final size.
 Repeat with a canceled drag and a release at the
-original size. In Flow, check the order of neighboring windows. In Stage,
+original size. In horizontal and vertical Flow, pan the strip off center,
+resize the focused window, and verify that it returns to center on release
+with its neighbors in the same order. In Stage,
 check the work-area limit and that only the active window presents. Switch
 between layouts and verify that each size is restored.
 

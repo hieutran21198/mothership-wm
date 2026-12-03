@@ -21,7 +21,10 @@ Creation time is set once. Last active advances only when WM acknowledges an
 explicit entry into that named workspace, including an empty Node; layout,
 assignment, hover and profile changes do not affect it. Node age and activity
 can be absent for a client that has no reliable source. Window IDs,
-membership, layouts and focus remain session-only. App IDs are display
+membership, layouts and focus remain session-only. The one exception is the
+[muster roll](../flows/muster-fleet-at-login.md) (owner decision 2026-12-02):
+the Panel keeps the last fleet's entry IDs, layouts and Flow sizes for the
+next login, never Window IDs or membership. App IDs are display
 metadata, not an assignment rule. See the [FocusDomain Flow](../flows/focus-domain.md).
 
 ## Active projection on assignment

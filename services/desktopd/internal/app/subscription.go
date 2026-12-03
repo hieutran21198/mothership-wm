@@ -48,6 +48,8 @@ type Snapshot struct {
 	Selection Selection
 	Agents    []domainipc.Agent
 	Requests  []domainipc.AgentRequest
+	// Cryo maps a Node in Cryosleep to the Unix time it went to sleep.
+	Cryo map[string]int64
 
 	CoordinatorRevision *uint64
 }
@@ -63,6 +65,7 @@ type Update struct {
 	Selection Selection
 	Agent     domainipc.Agent
 	Request   domainipc.AgentRequest
+	Since     int64 // NodeCryoChanged: sleep start, or 0 when awake
 
 	CoordinatorRevision uint64
 }
@@ -83,6 +86,12 @@ func (s *Service) snapshot() Snapshot {
 		v.Session, v.Windows = s.active.ID, s.active.Windows()
 	}
 	v.Agents, v.Requests = s.agentSnapshot()
+	if len(s.cryo) != 0 {
+		v.Cryo = make(map[string]int64, len(s.cryo))
+		for name, since := range s.cryo {
+			v.Cryo[name] = since
+		}
+	}
 	if p := s.coordinatorPreview; p != nil {
 		revision := p.viewRevision()
 		v.CoordinatorRevision = &revision

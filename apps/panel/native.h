@@ -13,6 +13,13 @@ int panel_settings_motion_ms(void);
 int panel_init(void);
 char *panel_saved_gtk_theme(void);
 void panel_run(void);
+// Transmit: open the picker for one backend request; a session started or ended.
+void panel_transmit_open(unsigned serial,const char *rows);
+// Muster roll board on Home; open returns a message when it cannot open.
+const char *panel_muster_open(const char *text);
+void panel_muster_status(const char *node,const char *status,int amber);
+void panel_muster_done(const char *summary);
+void panel_transmit_changed(void);
 void panel_quit(void);
 const char *panel_native_command(const char *name,const char *arg);
 void panel_set_saved_cursor_size(int);
@@ -30,6 +37,8 @@ void panel_open_notice_entry(const char *,const char *,unsigned int);
 void panel_set_toast_mode(int);
 #include "notification-ui.h"
 void panel_home_sample(int,const int *,int,double,double,double,double,int,int,int,const char *,const char *);
+int panel_reactor_view(void);
+void panel_reactor_sample(const char *rows);
 struct panel_map_settings {
 	int outer,inner,background,animation,show_fps,tray_corner,fleet_size,ship_mode,max_fps;
 	char background_color[8]; // #RRGGBB

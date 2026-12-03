@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="41">
+  <interface name="mothership_map_pointer_v1" version="44">
     <description summary="nested Home fleet and shell input">
       Route primary-button sequences inside the focused Home frame to the
       shell. Coordinates are logical and local to the viewport. Arcade can
@@ -552,5 +552,93 @@
       <arg name="preferred" type="uint"/>
       <arg name="effective" type="uint"/>
     </event>
+    <request name="set_night_watch" since="42">
+      <description summary="warm every managed output for Night watch">
+        The authenticated Panel sends a colour temperature between 3400 and
+        6500 K, or 0 to turn Night watch off. The compositor ramps from the
+        current temperature over ramp_ms (0 applies at once) and sets it as
+        each native output's gamma table, so screenshots and screen casts
+        read unwarmed pixels. Ignored when night_watch_available is 0.
+      </description>
+      <arg name="kelvin" type="uint"/>
+      <arg name="ramp_ms" type="uint"/>
+    </request>
+    <event name="night_watch_available" since="42">
+      <description summary="whether outputs accept a Night watch gamma table">
+        Sent on watch. Zero in a nested session, where the host desktop
+        owns gamma, or when no managed output has a gamma table.
+      </description>
+      <arg name="available" type="uint"/>
+    </event>
+    <event name="brightness_key" since="42">
+      <description summary="a display brightness key was pressed">
+        Sent to the watched Panel for XF86MonBrightnessUp (+1) and
+        XF86MonBrightnessDown (-1). The compositor does not deliver the key
+        to clients while a Panel watches.
+      </description>
+      <arg name="step" type="int"/>
+    </event>
+    <event name="transmit_window" since="43">
+      <description summary="a window that the ScreenCast backend can offer">
+        Pairs the window's ext-foreign-toplevel identifier, which the
+        Transmit picker receives from the portal backend, with its live
+        Window ID. Replayed on watch.
+      </description>
+      <arg name="identifier" type="string"/>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+    </event>
+    <event name="transmit_window_gone" since="43">
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+    </event>
+    <event name="transmit_session" since="43">
+      <description summary="a capture session started">
+        A zero window ID is a display; connector names its output. Replayed
+        on watch while the session runs.
+      </description>
+      <arg name="session" type="uint"/>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="connector" type="string"/>
+    </event>
+    <event name="transmit_end" since="43">
+      <arg name="session" type="uint"/>
+    </event>
+    <request name="stop_transmit" since="43">
+      <description summary="stop one capture session, or all with 0">
+        Only the authenticated Panel can stop a session. The backend ends
+        its stream when the compositor reports the session stopped.
+      </description>
+      <arg name="session" type="uint"/>
+    </request>
+    <request name="layout_query" since="44">
+      <description summary="list the Node order and Flow size of each window">
+        The compositor answers with one layout_row per catalogued toplevel
+        and one layout_end carrying the same serial. Muster records the rows
+        with the Node membership desktopd publishes; no titles or pixels.
+      </description>
+      <arg name="serial" type="uint"/>
+    </request>
+    <event name="layout_row" since="44">
+      <description summary="one window's place in its Node">
+        order is the window's place in its Node's layout (0 when the Node
+        has not laid it out yet); width and height are its Flow size in
+        logical pixels including the frame, or 0 when automatic.
+      </description>
+      <arg name="serial" type="uint"/>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="order" type="uint"/>
+      <arg name="width" type="uint"/><arg name="height" type="uint"/>
+    </event>
+    <event name="layout_end" since="44">
+      <arg name="serial" type="uint"/>
+    </event>
+    <request name="set_window_size" since="44">
+      <description summary="give a window its recorded Flow size">
+        Applies at once when the window is laid out in the shown Node,
+        otherwise the next time its Node lays it out, even after a new
+        membership. Zero restores the automatic size.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="width" type="uint"/><arg name="height" type="uint"/>
+    </request>
   </interface>
 </protocol>

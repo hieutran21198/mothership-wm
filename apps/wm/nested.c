@@ -69,6 +69,9 @@ enum { WINDOW_CHROME_GROUP_MINIMIZE=100,
 #include "window-attention.h"
 #include "panel-identity.h"
 #include "input-method.h"
+#include "night-watch.h"
+#include "screencast.h"
+#include <wlr/render/color.h>
 
 enum control_phase {
 	STARTING,
@@ -248,6 +251,16 @@ struct nested {
 	int video_frost_margin;
 	int dock_gap,sent_dock_gap;
 	bool dock_gap_control;
+	// Night watch: temperatures in kelvin; 6500 is off. The current one is
+	// set as the output's gamma table on the next frame while dirty.
+	struct {
+		double from,to,shown;
+		int64_t start_us;
+		unsigned ramp_ms;
+		bool dirty;
+	} night;
+	// Transmit: capture globals for the ScreenCast backend only.
+	struct screencast *screencast;
 	enum map_tray_corner video_frost_tray;
 	struct video_frost *video_frost;
 	struct {
@@ -394,6 +407,8 @@ struct xdg_view {
 	struct owned_preview preview_copy;
 	uint64_t preview_generation;
 	int content_top, content_bottom, content_edge, flow_width, flow_height;
+	// A recorded Flow size from Muster, applied when the Node next lays it out.
+	int muster_width, muster_height;
 	bool flowed_out, maximized, configured_maximized, configured_stage;
 	int configure_w, configure_h;
 	uint64_t id;
@@ -402,6 +417,9 @@ struct xdg_view {
 	int reorder_x, reorder_y;
 	bool mapped, assigned, home_marker, minimized, focus_on_show;
 	bool catalogued, dialog;
+	// Held for Cryosleep: its process is frozen, so it gets no configure,
+	// frame callback, input or focus until desktopd releases it.
+	bool frozen;
 	char launch_token[33];
 	// Nonzero while the window asks for attention: its start order. The
 	// arrival sweep of its card started at attention_pulse (ms), or 0.
@@ -416,6 +434,7 @@ struct xdg_view {
 	struct wl_listener map, unmap, capture_unmap, commit, configure, destroy, tree_destroy, app_id, title;
 	struct wl_listener request_maximize, request_minimize;
 	struct wl_listener set_parent;
+	struct screencast_window *cast;
 };
 
 struct shell_panel {
@@ -1741,6 +1760,159 @@ static void send_dock_gap(struct nested *wm) {
 	mothership_map_pointer_v1_send_dock_gap(wm->map_pointer,wm->dock_gap,gap);
 }
 
+static bool authenticated_panel(struct nested *wm, struct wl_resource *resource);
+
+static bool transmit_events(struct nested *wm) {
+	return wm->map_pointer && wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_TRANSMIT_WINDOW_SINCE_VERSION;
+}
+static void transmit_window_named(void *data,uint64_t id,const char *identifier) {
+	struct nested *wm=data;
+	if(transmit_events(wm)) mothership_map_pointer_v1_send_transmit_window(wm->map_pointer,identifier,id>>32,(uint32_t)id);
+}
+static void transmit_window_gone(void *data,uint64_t id) {
+	struct nested *wm=data;
+	if(transmit_events(wm)) mothership_map_pointer_v1_send_transmit_window_gone(wm->map_pointer,id>>32,(uint32_t)id);
+}
+static void place_view(struct xdg_view *view);
+static void transmit_mark(struct nested *wm,uint64_t window) {
+	struct xdg_view *view=window?find_view(wm,window):NULL;
+	if(!view || !view->chrome) return;
+	window_chrome_transmit(view->chrome,screencast_window_live(wm->screencast,window));
+	if(view->slot>=0) place_view(view);
+}
+static void transmit_session_begin(void *data,uint32_t session,uint64_t window,const char *connector) {
+	struct nested *wm=data;
+	transmit_mark(wm,window);
+	if(transmit_events(wm))
+		mothership_map_pointer_v1_send_transmit_session(wm->map_pointer,session,window>>32,(uint32_t)window,connector?connector:"");
+	if(wm->output) wlr_output_schedule_frame(wm->output);
+}
+static void transmit_session_end(void *data,uint32_t session,uint64_t window) {
+	struct nested *wm=data;
+	transmit_mark(wm,window);
+	if(transmit_events(wm)) mothership_map_pointer_v1_send_transmit_end(wm->map_pointer,session);
+	if(wm->output) wlr_output_schedule_frame(wm->output);
+}
+static const struct screencast_hooks transmit_hooks={
+	.window_named=transmit_window_named,.window_gone=transmit_window_gone,
+	.session_begin=transmit_session_begin,.session_end=transmit_session_end,
+};
+// One display filter: capture globals only for the ScreenCast backend,
+// input-method globals only for Fcitx.
+static bool wm_global_filter(const struct wl_client *client,const struct wl_global *global,void *data) {
+	struct nested *wm=data;
+	return screencast_global_allowed(wm->screencast,client,global) &&
+		input_method_relay_global_allowed(client,global,wm->input_method);
+}
+static void map_pointer_stop_transmit(struct wl_client *client,struct wl_resource *resource,uint32_t session) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(authenticated_panel(wm,resource)) screencast_stop(wm->screencast,session);
+}
+
+static bool night_watch_available(struct nested *wm) {
+	return wm->native_output && wm->output && !wm->headless_test && wlr_output_get_gamma_size(wm->output)>0;
+}
+
+static void night_watch_send_available(struct nested *wm) {
+	if(wm->map_pointer && wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_NIGHT_WATCH_AVAILABLE_SINCE_VERSION)
+		mothership_map_pointer_v1_send_night_watch_available(wm->map_pointer,night_watch_available(wm));
+}
+
+// Commit the current Night watch gamma table for this frame. Returns true
+// when it committed (alone or with a rendered frame): any enabled-output
+// commit waits for a page flip, so the caller must not commit again until
+// the next frame. Returns false when nothing changed, and the caller commits
+// the scene as usual. Commits are paced to visible steps of the ramp.
+static bool night_watch_commit(struct nested *wm,struct timespec now,const struct wlr_scene_output_state_options *options) {
+	if(!wm->night.dirty) return false;
+	if(!night_watch_available(wm)) {wm->night.dirty=false;return false;}
+	double elapsed=(monotonic_us(now)-wm->night.start_us)/1000.;
+	double k=night_watch_ramp(wm->night.from,wm->night.to,elapsed,wm->night.ramp_ms);
+	bool done=k==wm->night.to;
+	if(!done) wlr_output_schedule_frame(wm->output);
+	if(!done && fabs(k-wm->night.shown)<30) return false;
+	struct wlr_color_transform *tr=NULL;
+	if(k<NIGHT_WATCH_MAX_K-.5) {
+		size_t n=wlr_output_get_gamma_size(wm->output);
+		if(n<2 || n>4096) n=256;
+		uint16_t *ramp=calloc(3*n,sizeof *ramp);
+		if(ramp) {
+			night_watch_fill(k,n,ramp,ramp+n,ramp+2*n);
+			tr=wlr_color_transform_init_lut_3x1d(n,ramp,ramp+n,ramp+2*n);
+			free(ramp);
+		}
+		if(!tr) {wm->night.dirty=false;return false;}
+	}
+	// First a gamma-only commit: no buffer, so neither direct scanout nor
+	// explicit-sync timelines take part. It still waits for a page flip, so
+	// this frame commits nothing else.
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	wlr_output_state_set_color_transform(&state,tr);
+	bool ok=wlr_output_test_state(wm->output,&state) && wlr_output_commit_state(wm->output,&state);
+	wlr_output_state_finish(&state);
+	// The scene renders on the next frame, after this flip completes.
+	if(ok) wlr_output_schedule_frame(wm->output);
+	if(!ok) {
+		// Some drivers want the table with a frame: render one with it.
+		wlr_output_state_init(&state);
+		ok=wlr_scene_output_build_state(wm->scene_output,&state,options);
+		if(ok) {
+			wlr_output_state_set_color_transform(&state,tr);
+			ok=wlr_output_test_state(wm->output,&state) && wlr_output_commit_state(wm->output,&state);
+		}
+		wlr_output_state_finish(&state);
+	}
+	if(tr) wlr_color_transform_unref(tr);
+	if(!ok) {
+		// The output refused a gamma table: restore true colour, stop asking
+		// and tell the Panel.
+		fprintf(stderr,"mothership-wm: the output rejected the Night watch gamma table at %.0f K\n",k);
+		struct wlr_output_state reset;
+		wlr_output_state_init(&reset);
+		wlr_output_state_set_color_transform(&reset,NULL);
+		bool restored=wlr_output_commit_state(wm->output,&reset);
+		if(!restored) fputs("mothership-wm: could not restore the output gamma table\n",stderr);
+		else wlr_output_schedule_frame(wm->output);
+		wlr_output_state_finish(&reset);
+		wm->night.dirty=false;
+		wm->night.from=wm->night.to=wm->night.shown=NIGHT_WATCH_MAX_K;
+		if(wm->map_pointer && wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_NIGHT_WATCH_AVAILABLE_SINCE_VERSION)
+			mothership_map_pointer_v1_send_night_watch_available(wm->map_pointer,0);
+		return restored;
+	}
+	wm->night.shown=k;
+	wm->night.dirty=!done;
+	return true;
+}
+
+static void map_pointer_set_night_watch(struct wl_client *client,struct wl_resource *resource,uint32_t kelvin,uint32_t ramp_ms) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!authenticated_panel(wm,resource) || !night_watch_available(wm)) return;
+	double target=kelvin==0?NIGHT_WATCH_MAX_K:kelvin<NIGHT_WATCH_MIN_K?NIGHT_WATCH_MIN_K:
+		kelvin>NIGHT_WATCH_MAX_K?NIGHT_WATCH_MAX_K:kelvin;
+	if(target==wm->night.to && !wm->night.dirty) return;
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC,&now);
+	wm->night.from=wm->night.shown;
+	wm->night.to=target;
+	wm->night.ramp_ms=ramp_ms>10000?10000:ramp_ms;
+	wm->night.start_us=monotonic_us(now);
+	wm->night.dirty=true;
+	wlr_output_schedule_frame(wm->output);
+}
+
+// XF86MonBrightness keys belong to the watched Panel, which sets the backlight.
+static bool brightness_key(void *data,int step) {
+	struct nested *wm=data;
+	if(!authenticated_panel(wm,wm->map_pointer) ||
+			wl_resource_get_version(wm->map_pointer)<MOTHERSHIP_MAP_POINTER_V1_BRIGHTNESS_KEY_SINCE_VERSION) return false;
+	mothership_map_pointer_v1_send_brightness_key(wm->map_pointer,step);
+	return true;
+}
+
 static void on_frame(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct nested *wm = wl_container_of(listener, wm, frame);
@@ -1794,7 +1966,8 @@ static void on_frame(struct wl_listener *listener, void *data) {
 		clock_gettime(CLOCK_MONOTONIC,&submit);
 	}
 	bool submitted = wm->screenshot.pending && screenshot_frame(wm, options);
-	if (!submitted && !wlr_scene_output_commit(wm->scene_output, options)) {
+	if (!submitted && !(timed && night_watch_commit(wm, now, options)) &&
+			!wlr_scene_output_commit(wm->scene_output, options)) {
 		stop(wm, "could not render the nested output");
 		return;
 	}
@@ -2149,7 +2322,7 @@ static void place_view(struct xdg_view *view) {
 			WLR_EDGE_TOP|WLR_EDGE_BOTTOM|WLR_EDGE_LEFT|WLR_EDGE_RIGHT:0);
 	}
 	int request_w=node?r.width-2*edge:0, request_h=node?r.height-bar-bottom:0;
-	if (request_w != view->configure_w || request_h != view->configure_h) {
+	if (!view->frozen && (request_w != view->configure_w || request_h != view->configure_h)) {
 		view->configure_w = request_w;
 		view->configure_h = request_h;
 		wlr_xdg_toplevel_set_size(view->toplevel, request_w, request_h);
@@ -2272,6 +2445,17 @@ static struct wlr_surface *dialog_keyboard_target(void *data,struct wlr_surface 
 			return view->toplevel->base->surface;
 	}
 	return parent;
+}
+
+// A surface whose client owns a window held for Cryosleep.
+static bool client_frozen(void *data,struct wlr_surface *surface) {
+	struct nested *wm=data;
+	if(!surface || !surface->resource) return false;
+	struct wl_client *client=wl_resource_get_client(surface->resource);
+	struct xdg_view *view;
+	wl_list_for_each(view,&wm->views,link)
+		if(view->frozen && wl_resource_get_client(view->toplevel->base->resource)==client) return true;
+	return false;
 }
 
 static struct nested_hit hit_view(void *data, double x, double y) {
@@ -2567,7 +2751,7 @@ static void resize_update(struct nested *wm,enum nested_move_phase phase,double 
 	} else {
 		if (width_changed) view->flow_width=proposed.width;
 		if (height_changed) view->flow_height=proposed.height;
-		arrange_flow(wm,NULL);
+		arrange_flow(wm,wm->focused);
 		present_flow(wm);
 	}
 }
@@ -2756,6 +2940,10 @@ static int screenshot_read_pid(int fd, uint32_t mask, void *data) {
 		if (wm->screenshot.identity.input_method_changed) {
 			wm->screenshot.identity.input_method_changed = false;
 			input_method_relay_authorize(wm->input_method, wm->screenshot.identity.input_method);
+		}
+		if (wm->screenshot.identity.capture_changed) {
+			wm->screenshot.identity.capture_changed = false;
+			screencast_authorize(wm->screencast, wm->screenshot.identity.capture);
 		}
 		return 0;
 	}
@@ -2977,6 +3165,8 @@ static void map_pointer_watch(struct wl_client *client, struct wl_resource *reso
 		notify_window_count(wm);
 		if(wl_resource_get_version(resource)>=MOTHERSHIP_MAP_POINTER_V1_DISPLAY_AVAILABLE_SINCE_VERSION)
 			mothership_map_pointer_v1_send_display_available(resource,wm->native_output && wm->output);
+		night_watch_send_available(wm);
+		screencast_replay(wm->screencast);
 		if(wl_resource_get_version(resource)>=MOTHERSHIP_MAP_POINTER_V1_SCENE_GLASS_AVAILABLE_SINCE_VERSION) {
 			unsigned slots=0;
 			for(unsigned i=0;i<SCENE_GLASS_COUNT;i++)
@@ -3215,6 +3405,8 @@ static void map_pointer_scene_glass(struct wl_client *client,struct wl_resource 
 
 static void map_pointer_group_query(struct wl_client *,struct wl_resource *,wl_fixed_t,wl_fixed_t);
 static void map_pointer_window_list(struct wl_client *,struct wl_resource *,uint32_t);
+static void map_pointer_layout_query(struct wl_client *,struct wl_resource *,uint32_t);
+static void map_pointer_set_window_size(struct wl_client *,struct wl_resource *,uint32_t,uint32_t,uint32_t,uint32_t);
 static void map_pointer_set_pin_layout(struct wl_client *,struct wl_resource *,struct wl_array *);
 static void map_pointer_set_home_preview(struct wl_client *,struct wl_resource *,uint32_t,uint32_t,int32_t,int32_t,int32_t,int32_t);
 static void map_pointer_close_home_window(struct wl_client *client,struct wl_resource *resource,
@@ -3315,6 +3507,9 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.window_action=map_pointer_window_action,
 	.set_comms_map=map_pointer_set_comms_map,
 	.set_shell_theme=map_pointer_set_shell_theme,
+	.set_night_watch=map_pointer_set_night_watch,
+	.stop_transmit=map_pointer_stop_transmit,
+	.layout_query=map_pointer_layout_query,.set_window_size=map_pointer_set_window_size,
 };
 
 // Reset the Panel-only state the map pointer carried. A replacement Panel
@@ -3547,6 +3742,7 @@ static void publish_app_id(struct xdg_view *view) {
 static void on_view_app_id(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct xdg_view *view = wl_container_of(listener, view, app_id);
+	screencast_window_update(view->cast,view->toplevel->title,view->toplevel->app_id);
 	if (!view->wm->cleaning) {
 		if (view->catalogued) publish_app_id(view);
 		if(flow_return_available(view) && view->wm->output) wlr_output_schedule_frame(view->wm->output);
@@ -3572,7 +3768,7 @@ static void stage_prime(struct xdg_view *view) {
 	// A hidden client may still be waiting on a frame callback from before
 	// the switch. Let the incoming client paint while the old one docks.
 	struct timespec now;
-	if(clock_gettime(CLOCK_MONOTONIC,&now)==0)
+	if(!view->frozen && clock_gettime(CLOCK_MONOTONIC,&now)==0)
 		wlr_surface_for_each_surface(view->toplevel->base->surface,stage_send_frame,&now);
 }
 
@@ -4756,6 +4952,10 @@ static void project_named(struct nested *wm, const struct domain_member members[
 			reset_node_geometry(view);
 		}
 		if(!view->node_order) view->node_order=++wm->next_layout_order;
+		if(view->muster_width) {
+			view->flow_width=view->muster_width;view->flow_height=view->muster_height;
+			view->muster_width=view->muster_height=0;
+		}
 		if (view->mapped && view->tree != NULL) {
 			project_ordered_view(wm->slots,&wm->visible_count,view);
 		}
@@ -5474,6 +5674,42 @@ static void map_pointer_window_list(struct wl_client *client,struct wl_resource 
 	mothership_map_pointer_v1_send_window_list_end(resource,serial);
 }
 
+// Muster: each window's place and Flow size, for the Panel to record.
+static void map_pointer_layout_query(struct wl_client *client,struct wl_resource *resource,uint32_t serial) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!authenticated_panel(wm,resource)) return;
+	struct xdg_view *v;
+	wl_list_for_each(v,&wm->views,link) {
+		if(!v->catalogued || v->dialog) continue;
+		uint32_t order=v->node_order>UINT32_MAX?UINT32_MAX:(uint32_t)v->node_order;
+		// A recorded size waiting for its Node's next layout still counts.
+		int w=v->flow_width>0?v->flow_width:v->muster_width,h=v->flow_width>0?v->flow_height:v->muster_height;
+		mothership_map_pointer_v1_send_layout_row(resource,serial,v->id>>32,(uint32_t)v->id,order,
+			w>0?(uint32_t)w:0,h>0?(uint32_t)h:0);
+	}
+	mothership_map_pointer_v1_send_layout_end(resource,serial);
+}
+
+static void map_pointer_set_window_size(struct wl_client *client,struct wl_resource *resource,
+		uint32_t hi,uint32_t lo,uint32_t width,uint32_t height) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!authenticated_panel(wm,resource)) return;
+	struct xdg_view *view=find_view(wm,((uint64_t)hi<<32)|lo);
+	if(!view || view->dialog || width>16384 || height>16384) return;
+	if(!width || !height) width=height=0;
+	if(view->slot>=0 && !wm->home_active && !wm->default_node_active && is_flow(wm) && !view->group_id) {
+		view->flow_width=(int)width;view->flow_height=(int)height;
+		view->muster_width=view->muster_height=0;
+		arrange_flow(wm,wm->focused);
+		present_flow(wm);
+		return;
+	}
+	view->muster_width=(int)width;view->muster_height=(int)height;
+	if(!width) view->flow_width=view->flow_height=0;
+}
+
 static bool request_view_minimize(struct xdg_view *,bool);
 static bool set_view_maximized(struct xdg_view *v,bool maximized) {
 	struct nested *wm=v->wm;
@@ -5810,6 +6046,27 @@ static int on_domain_fd(int fd, uint32_t mask, void *data) {
 		}
 		// The focused frame names the close key in its footer.
 		if(wm->focused && wm->focused->slot>=0) place_view(wm->focused);
+		domain_send(wm,"applied",serial);
+		return 0;
+	}
+	if (strcmp(op,"cryo")==0) {
+		// desktopd holds a Node's windows before it freezes their processes
+		// and releases them after it thaws them.
+		char *mode=strtok_r(NULL," ",&tail);
+		bool hold=mode && strcmp(mode,"hold")==0;
+		if (!mode || (!hold && strcmp(mode,"release")!=0)) {
+			domain_disconnect(wm);
+			return 0;
+		}
+		for(char *token;(token=strtok_r(NULL," ",&tail))!=NULL;) {
+			uint64_t id=domain_number(token);
+			if(!id) { domain_disconnect(wm); return 0; }
+			struct xdg_view *view=find_view(wm,id);
+			if(!view || view->frozen==hold) continue;
+			view->frozen=hold;
+			if(hold) nested_seat_clear_selection_from(wm->seat,wl_resource_get_client(view->toplevel->base->resource));
+		}
+		nested_seat_refocus(wm->seat);
 		domain_send(wm,"applied",serial);
 		return 0;
 	}
@@ -6193,6 +6450,8 @@ static void on_view_map(struct wl_listener *listener, void *data) {
 	struct xdg_view *view = wl_container_of(listener, view, map);
 	struct nested *wm=view->wm;
 	view->mapped=true;
+	if(!view->cast) view->cast=screencast_window_add(wm->screencast,view->toplevel,view->id,
+		view->toplevel->title,view->toplevel->app_id);
 	view->opening=(struct window_unfold){0};
 	for(int i=0;i<FLOW_GROUP_MAX;i++) {
 		if(wm->window_close[i].id!=view->id) continue;
@@ -6242,6 +6501,8 @@ static void remove_view(struct xdg_view *view) {
 static void on_view_unmap(struct wl_listener *listener, void *data) {
 	struct xdg_view *view = wl_container_of(listener, view, unmap);
 	struct nested *wm=view->wm;
+	screencast_window_remove(view->cast);
+	view->cast=NULL;
 	screenshot_remove_target(view->wm, view->id);
 	owned_preview_clear(&view->preview_copy);
 	attention_clear(wm,view);
@@ -6283,6 +6544,7 @@ static void on_view_tree_destroy(struct wl_listener *listener, void *data) {
 static void on_view_title(struct wl_listener *listener,void *data) {
 	(void)data;
 	struct xdg_view *view=wl_container_of(listener,view,title);
+	screencast_window_update(view->cast,view->toplevel->title,view->toplevel->app_id);
 	if (!view->wm->cleaning) {
 		if(view->slot>=0) place_view(view);
 		if(flow_return_available(view) && view->wm->output) wlr_output_schedule_frame(view->wm->output);
@@ -6331,6 +6593,8 @@ static void on_view_configure(struct wl_listener *listener,void *data) {
 static void on_view_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct xdg_view *view = wl_container_of(listener, view, destroy);
+	screencast_window_remove(view->cast);
+	view->cast=NULL;
 	view->toplevel->base->data = NULL;
 	pin_forget(view->wm,view);
 	owned_preview_clear(&view->preview_copy);
@@ -6542,11 +6806,13 @@ static bool create_input_seat(struct nested *wm,struct wl_display *parent) {
 		map_weapon,activate_chrome,scroll_flow,scroll_node_strip,cycle_window,home_key_tap,node_panel_key,node_number,
 		node_switch,close_focused_window,reorder_focused_window,render_capture_key,wm);
 	if (!wm->seat) return false;
+	nested_seat_set_frozen(wm->seat,client_frozen);
 	nested_seat_dialog_bind(wm->seat,dialog_keyboard_target);
 	nested_seat_screenshot_bind(wm->seat, screenshot_key, screenshot_abort, wm);
 	nested_seat_move_bind(wm->seat, move_focused_window);
 	nested_seat_activity_bind(wm->seat, seat_activity);
 	nested_seat_pin_bind(wm->seat,pin_toggle);
+	nested_seat_brightness_bind(wm->seat,brightness_key);
 	nested_seat_card_bind(wm->seat,card_button);
 	nested_seat_focus_bind(wm->seat,attention_focus);
 	wm->last_input_ms=monotonic_ms();
@@ -6711,6 +6977,7 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 	const char *headless=getenv("MOTHERSHIP_NATIVE_TEST_HEADLESS");
 	struct nested wm = { .domain_fd = domain_fd,.native_output=control->parent_fd<0,
 		.video_frost_tray=MAP_TRAY_HIDDEN,.dock_gap=SHELL_DOCK_GAP_DEFAULT,.sent_dock_gap=-1,
+		.night={.from=NIGHT_WATCH_MAX_K,.to=NIGHT_WATCH_MAX_K,.shown=NIGHT_WATCH_MAX_K},
 		.screenshot.pid_fd = -1 };
 	wm.headless_test=wm.native_output && headless && !strcmp(headless,"1");
 	wl_list_init(&wm.views);
@@ -7006,6 +7273,10 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 		nested_seat_input_method_bind(wm.seat,wm.input_method);
 		input_method_relay_authorize(wm.input_method,wm.screenshot.identity.input_method);
 	} else fprintf(stderr,"Mothership: Wayland input methods are unavailable\n");
+	wm.screencast=screencast_create(wm.server,renderer,allocator,&transmit_hooks,&wm);
+	if(wm.screencast) screencast_authorize(wm.screencast,wm.screenshot.identity.capture);
+	else fprintf(stderr,"Mothership: Transmit capture is unavailable\n");
+	wl_display_set_global_filter(wm.server,wm_global_filter,&wm);
 
 	*reason = "could not bind a distinct child Wayland socket in XDG_RUNTIME_DIR";
 	const char *socket = wl_display_add_socket_auto(wm.server);
@@ -7018,7 +7289,7 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 			WL_EVENT_READABLE, on_domain_fd, &wm);
 		wm.domain_active = wm.home_active = true;
 		nested_seat_switch(wm.seat, NULL);
-		const char *ready = wm.activation ? "ready_launch_tracking" : "ready_home_markers";
+		const char *ready = wm.activation ? "ready_cryo" : "ready_home_markers";
 		if (wm.domain_source == NULL || !domain_send(&wm, ready, 0)) {
 			goto done;
 		}

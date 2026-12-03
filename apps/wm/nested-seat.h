@@ -64,6 +64,8 @@ void nested_seat_move_bind(struct nested_seat *,bool (*move)(void *,struct wlr_s
 void nested_seat_activity_bind(struct nested_seat *,void (*activity)(void *));
 // Meta+P toggles the focused window's pin.
 void nested_seat_pin_bind(struct nested_seat *,bool (*pin)(void *,struct wlr_surface *));
+// Brightness keys (step +1 or -1) for the Panel; false leaves the key to clients.
+void nested_seat_brightness_bind(struct nested_seat *,bool (*brightness)(void *,int));
 // Middle and secondary presses on a Node lane card (hit.tray). The press
 // returns whether it was taken; the release always ends that sequence.
 typedef bool (*nested_card_button)(void *data,uint32_t button,bool pressed,struct nested_hit hit,double x,double y);
@@ -97,6 +99,13 @@ bool nested_seat_pip_grab(struct nested_seat *,struct wlr_surface *,struct wl_re
 	uint32_t serial,bool resize);
 void nested_seat_dialog_bind(struct nested_seat *,struct wlr_surface *(*target)(void *,struct wlr_surface *));
 void nested_seat_refresh_dialog(struct nested_seat *);
+// Cryosleep: frozen(data, surface) reports a held client. It gets no
+// keyboard or pointer focus; refocus applies a changed hold at once.
+void nested_seat_set_frozen(struct nested_seat *,bool (*frozen)(void *,struct wlr_surface *));
+void nested_seat_refocus(struct nested_seat *);
+// Clears the clipboard when client set it, so no paste waits on a frozen app.
+struct wl_client;
+void nested_seat_clear_selection_from(struct nested_seat *,struct wl_client *);
 void nested_seat_destroy(struct nested_seat *seat);
 
 #endif

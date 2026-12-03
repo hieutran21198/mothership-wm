@@ -37,5 +37,13 @@ int main(void) {
 	assert(id.input_method == 2147483647 && !id.input_method_changed);
 	assert(feed(&id, "i0\n") == 0);
 	assert(id.input_method == 0 && id.input_method_changed);
+	// The ScreenCast backend's line names it without touching the Panel or Fcitx.
+	id.input_method_changed = false;
+	assert(feed(&id, "c4321\n") == 0);
+	assert(id.capture == 4321 && id.capture_changed && !id.input_method_changed);
+	id.capture_changed = false;
+	assert(feed(&id, "cx\nc\n") == 0 && !id.capture_changed);
+	assert(feed(&id, "c0\n9\n") == 9);
+	assert(id.capture == 0 && id.capture_changed);
 	return 0;
 }

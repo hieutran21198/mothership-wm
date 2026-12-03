@@ -67,6 +67,16 @@ tasks:
         cc -std=c11 -Wall -Wextra -Werror apps/wm/tests/window-attention.c -o "$out"
         "$out"
 
+  wm:test-night-watch:
+    desc: Test Night watch gamma ramps and temperature easing
+    cmds:
+      - |
+        set -eu
+        out="$(mktemp)"
+        trap 'rm -f "$out"' EXIT
+        cc -std=c11 -Wall -Wextra -Werror apps/wm/tests/night-watch.c -lm -o "$out"
+        "$out"
+
   wm:test-panel-identity:
     desc: Test that the WM authenticates the latest Panel PID line
     cmds:
@@ -166,6 +176,9 @@ tasks:
     cmds:
       - ./internal/wayland/generate-map-pointer.sh panel
       - CGO_ENABLED=1 go build -tags panel -o "${MOTHERSHIP_BUILD_DIR:-bin}/mothership-command-center" ./apps/panel
+      # Transmit: keep the profile's ScreenCast backend beside the build, so a
+      # login session without the devenv environment still finds it.
+      - if [ -n "${MOTHERSHIP_XDPW:-}" ]; then ln -sfn "$MOTHERSHIP_XDPW" "${MOTHERSHIP_BUILD_DIR:-bin}/xdg-desktop-portal-wlr"; fi
 
   theme:build:
     desc: Bundle the standalone theme tool and supplied packs with a native build
@@ -239,7 +252,7 @@ tasks:
         candidate="$(mktemp -d "$PWD/bin/candidates/build-XXXXXXXX")"
         trap 'rm -rf -- "$candidate"' EXIT
         export MOTHERSHIP_BUILD_DIR="$candidate"
-        devenv shell --offline --profile wm-native -- task wm:test wm:test-frost wm:test-theme wm:test-flow-group wm:test-flow-order wm:test-attention wm:test-panel-identity wm:test-input-popup desktopd:test wm:build desktopd:build
+        devenv shell --offline --profile wm-native -- task wm:test wm:test-frost wm:test-theme wm:test-flow-group wm:test-flow-order wm:test-attention wm:test-panel-identity wm:test-night-watch wm:test-input-popup desktopd:test wm:build desktopd:build
         devenv shell --offline --profile panel-native -- task panel:test panel:test-native panel:test-slash panel:test-map-drift panel:build theme:build
         go test ./cmd/mothership ./internal/appbus
         go build -o "$candidate/mothership" ./cmd/mothership

@@ -169,7 +169,7 @@ never changes the actual shortcuts or the guides in other views.
 | `L` | Toggle the [Mission Log](../flows/review-mission-log.md) on focused Home. It and the Notification Log replace each other. |
 | `T` | Open the [theme switcher](#theme-switcher) on focused Home. |
 | `/` | Open the Slash palette on focused Home. It is not a global shortcut or a terminal. |
-| Readouts | On Home, CPU / RAM opens the Load history, NET the Systems board on Network (as `systems network`) and the time a read-only calendar. Flat analog openers over the unchanged readings, with Open Corners on hover, focus, press and on; Tab reaches them before the dock buttons. See [Open boards from the Home readouts](../flows/open-readout-boards.md). |
+| Readouts | On Home, CPU / RAM opens the Load history, NET the Systems board on Network (as `systems network`), PWR (only with a system battery, at full telemetry width) the Systems board on [Power](../flows/control-power.md) (as `systems power`) and the time a read-only calendar. Flat analog openers over the unchanged readings, with Open Corners on hover, focus, press and on; Tab reaches them before the dock buttons. See [Open boards from the Home readouts](../flows/open-readout-boards.md). |
 
 ## Slash palette
 

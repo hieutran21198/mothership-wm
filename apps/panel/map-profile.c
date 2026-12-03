@@ -7,6 +7,7 @@
 #include "shell-type.h"
 #include <gio/gdesktopappinfo.h>
 #include <math.h>
+#include <string.h>
 
 static void cutout(cairo_t *cr,struct profile_rect r,double c) {
 	double x=r.x,y=r.y,w=r.w,h=r.h;
@@ -110,6 +111,25 @@ static void caps_label(cairo_t *cr,const char *value,double x,double mid,double 
 	g_object_unref(layout);
 }
 
+// A six-armed snowflake: the Cryosleep mark.
+void profile_snowflake(cairo_t *cr,double cx,double cy,double r,unsigned ink,double alpha) {
+	cairo_save(cr);
+	cairo_translate(cr,cx,cy);
+	shell_ink(cr,ink,alpha);
+	cairo_set_line_width(cr,MAX(1,r*.16));
+	cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
+	for(int i=0;i<3;i++) {
+		cairo_move_to(cr,0,-r);cairo_line_to(cr,0,r);
+		// Branch tips only where they stay apart.
+		for(int end=-1;r>=6 && end<=1;end+=2) {
+			cairo_move_to(cr,-r*.3,end*r*.72);cairo_line_to(cr,0,end*r*.45);cairo_line_to(cr,r*.3,end*r*.72);
+		}
+		cairo_rotate(cr,G_PI/3);
+	}
+	cairo_stroke(cr);
+	cairo_restore(cr);
+}
+
 static unsigned key_state(GtkStateFlags s) {
 	return (s&GTK_STATE_FLAG_INSENSITIVE?SHELL_KEY_OFF:0)|(s&GTK_STATE_FLAG_PRELIGHT?SHELL_KEY_HOVER:0)|
 		(s&GTK_STATE_FLAG_ACTIVE?SHELL_KEY_DOWN:0)|(s&GTK_STATE_FLAG_CHECKED?SHELL_KEY_ON:0)|
@@ -129,9 +149,9 @@ GHashTable *profile_parse(const char *rows) {
 	GHashTable *out=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,profile_data_free);
 	g_auto(GStrv) lines=g_strsplit(rows,"\n",-1);
 	for(char **line=lines; *line; ++line) {
-		g_auto(GStrv) fields=g_strsplit(*line,"\t",10);
+		g_auto(GStrv) fields=g_strsplit(*line,"\t",11);
 		int count=g_strv_length(fields);
-		if(count<6 || count>10) continue;
+		if(count<6 || count>11) continue;
 		struct profile_data *d=g_new0(struct profile_data,1);
 		d->created_at=g_ascii_strtoll(fields[1],NULL,10);
 		d->last_active=g_ascii_strtoll(fields[2],NULL,10);
@@ -140,8 +160,9 @@ GHashTable *profile_parse(const char *rows) {
 		d->app_ids=g_strsplit(fields[5],",",-1);
 		d->shortcut=count>=7?CLAMP((int)g_ascii_strtoll(fields[6],NULL,10),0,9):0;
 		d->loadout=count>=8?CLAMP((int)g_ascii_strtoll(fields[7],NULL,10),0,8):0;
-		d->today_closed=count==10?MAX(0,g_ascii_strtoll(fields[8],NULL,10)):0;
-		d->today_open=count==10?MAX(0,g_ascii_strtoll(fields[9],NULL,10)):0;
+		d->today_closed=count>=10?MAX(0,g_ascii_strtoll(fields[8],NULL,10)):0;
+		d->today_open=count>=10?MAX(0,g_ascii_strtoll(fields[9],NULL,10)):0;
+		d->cryo=count==11?MAX(0,g_ascii_strtoll(fields[10],NULL,10)):0;
 		g_hash_table_replace(out,g_strdup(fields[0]),d);
 	}
 	return out;
@@ -149,6 +170,7 @@ GHashTable *profile_parse(const char *rows) {
 
 double profile_height(const struct profile_data *d) {
 	return (shell.machined?143:108)+(d && *d->description?24:0)+(d && (d->created_at>0 || d->last_active>0)?22:0)+
+		(d && (d->reactor || d->cryo)?22:0)+
 		(d && d->loadout>0?22:0)+(d && (d->today_closed>0 || d->today_open>0)?22:0)+
 		(d && d->empty?39:d && d->app_ids[0]?27:0);
 }
@@ -161,7 +183,7 @@ static char *elapsed(gint64 from,gint64 now) {
 	return g_strdup_printf("%" G_GINT64_FORMAT "d %" G_GINT64_FORMAT "h",min/1440,(min%1440)/60);
 }
 
-static PangoLayout *stat_layout(cairo_t *cr,const char *caption,const char *value) {
+static PangoLayout *stat_layout_ink(cairo_t *cr,const char *caption,const char *value,unsigned ink) {
 	PangoLayout *layout=pango_cairo_create_layout(cr);
 	PangoFontDescription *font=shell_font_description(NULL,12,PANGO_WEIGHT_MEDIUM);
 	pango_layout_set_font_description(layout,font);
@@ -169,9 +191,49 @@ static PangoLayout *stat_layout(cairo_t *cr,const char *caption,const char *valu
 	pango_layout_set_single_paragraph_mode(layout,TRUE);
 	g_autofree char *line=g_markup_printf_escaped(
 		"<span foreground=\"#%06x\">%s</span>  <span foreground=\"#%06x\" weight=\"semibold\">%s</span>",
-		shell_mix(shell.header_ink,shell.edge,.5),caption,shell.text,value);
+		shell_mix(shell.header_ink,shell.edge,.5),caption,ink,value);
 	pango_layout_set_markup(layout,line,-1);
 	return layout;
+}
+
+static PangoLayout *stat_layout(cairo_t *cr,const char *caption,const char *value) {
+	return stat_layout_ink(cr,caption,value,shell.text);
+}
+
+// Cryosleep · 42m asleep · 1.2 GiB held, in ice; it replaces the Reactor row.
+static void cryo_row(cairo_t *cr,const struct profile_data *d,double x,double y,double w,gint64 now) {
+	gint64 min=MAX((gint64)0,now-d->cryo)/60;
+	g_autofree char *asleep=min<60?g_strdup_printf("%" G_GINT64_FORMAT "m asleep",min):
+		g_strdup_printf("%" G_GINT64_FORMAT "h %" G_GINT64_FORMAT "m asleep",min/60,min%60);
+	g_autofree char *value=d->reactor?g_strdup_printf("%s · %.1f GiB held",asleep,d->reactor_ram/10.):
+		g_strdup_printf("%s · RAM held",asleep);
+	// Both finishes draw the rows on a dark register, where ice reads.
+	PangoLayout *row=stat_layout_ink(cr,"Cryosleep",value,shell.ice);
+	int lh;pango_layout_get_pixel_size(row,NULL,&lh);
+	profile_snowflake(cr,x+5,y+lh*.5,5,shell.ice,1);
+	pango_layout_set_width(row,MAX(1,w-16)*PANGO_SCALE);
+	pango_layout_set_ellipsize(row,PANGO_ELLIPSIZE_END);
+	cairo_move_to(cr,x+16,y);
+	pango_cairo_show_layout(cr,row);
+	g_object_unref(row);
+}
+
+// Reactor · CPU n% · RAM x GiB: a level bar for the higher host share, amber
+// while the fleet mark is hot (node-reactors.md#readings).
+static void reactor_row(cairo_t *cr,const struct profile_data *d,double x,double y,double w) {
+	g_autofree char *cpu=d->reactor_cpu>=0?g_strdup_printf("%d%%",d->reactor_cpu):g_strdup("—");
+	g_autofree char *value=g_strdup_printf("CPU %s · RAM %.1f GiB",cpu,d->reactor_ram/10.);
+	const unsigned hue=d->reactor_hot?shell.accent:shell.focus;
+	PangoLayout *row=stat_layout_ink(cr,"Reactor",value,d->reactor_hot?shell.accent:shell.text);
+	int lh;pango_layout_get_pixel_size(row,NULL,&lh);
+	const double bx=x+3,by=y+lh*.5-5,level=10*CLAMP(d->reactor_level/100.,.1,1);
+	shell_ink(cr,hue,.25);cairo_rectangle(cr,bx,by,3,10);cairo_fill(cr);
+	shell_ink(cr,hue,.95);cairo_rectangle(cr,bx,by+10-level,3,level);cairo_fill(cr);
+	pango_layout_set_width(row,MAX(1,w-16)*PANGO_SCALE);
+	pango_layout_set_ellipsize(row,PANGO_ELLIPSIZE_END);
+	cairo_move_to(cr,x+16,y);
+	pango_cairo_show_layout(cr,row);
+	g_object_unref(row);
 }
 
 static void stat_icon(cairo_t *cr,double x,double y,gboolean activity) {
@@ -292,7 +354,7 @@ static void stealth_glyph(cairo_t *cr,struct profile_rect b,gboolean on,unsigned
 	cairo_stroke(cr);
 }
 
-static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layout layout,const char *name,struct profile_data *d,GtkStateFlags button_state,GtkStateFlags stealth_state,GtkStateFlags turn_back_state) {
+static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layout layout,const char *name,struct profile_data *d,GtkStateFlags button_state,GtkStateFlags stealth_state,GtkStateFlags turn_back_state,GtkStateFlags cryo_state) {
 	struct profile_rect r=layout.card,b=layout.fly;
 	double extent=PROFILE_RIM_GAP+2;
 	graphene_rect_t bounds=GRAPHENE_RECT_INIT(r.x-extent,r.y-extent,r.w+2*extent,r.h+2*extent);
@@ -331,8 +393,8 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 		if(d && *d->description)
 			print_label(cr,d->description,x+8,y+36,w-art_w-18,13,FALSE,shell.metal_ink);
 		y+=chart_h+7;
-		if(d && (d->created_at || d->last_active || d->loadout || d->today_closed || d->today_open)) {
-			double rh=22*((d->created_at || d->last_active)+(d->loadout>0)+(d->today_closed || d->today_open));
+		if(d && (d->reactor || d->cryo || d->created_at || d->last_active || d->loadout || d->today_closed || d->today_open)) {
+			double rh=22*((d->reactor || d->cryo)+(d->created_at || d->last_active)+(d->loadout>0)+(d->today_closed || d->today_open));
 			shell_octagon(reg,x,y,w,rh+5,3);
 			shell_well(cr,reg,8,shell.glass,FALSE,TRUE);
 			y+=3;
@@ -344,6 +406,8 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 		if(d && *d->description) { label(cr,d->description,x,y,w,15,FALSE);y+=24; }
 	}
 	gint64 now=g_get_real_time()/G_USEC_PER_SEC;
+	if(d && d->cryo) {cryo_row(cr,d,rx,y,rw,now);y+=22;}
+	else if(d && d->reactor) {reactor_row(cr,d,rx,y,rw);y+=22;}
 	if(d && (d->created_at>0 || d->last_active>0)) {profile_stats(cr,d,rx,y,rw,now);y+=22;}
 	if(d && d->loadout>0) {
 		// Only a real saved loadout gets a row; there is no placeholder.
@@ -380,7 +444,7 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 		g_object_unref(row);
 	}
 	double row=b.y+(b.h-29)*.5;
-	double available=(layout.stealth.w>0?layout.stealth.x:b.x)-x-12;
+	double available=(layout.cryo.w>0?layout.cryo.x:layout.stealth.w>0?layout.stealth.x:b.x)-x-12;
 	if(d && d->empty) {
 		print_label(cr,"No windows open",x,b.y-29,w,12,FALSE,shell.machined?shell.metal_ink:shell.accent);
 	}
@@ -412,6 +476,16 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 		if(shell.machined) ink=shell_key(cr,st.x,st.y,st.w,st.h,4,key_state(stealth_state));
 		else analog_button_paint(cr,st.x,st.y,st.w,st.h,stealth_state);
 		stealth_glyph(cr,st,(stealth_state&GTK_STATE_FLAG_CHECKED)!=0,ink);
+	}
+	struct profile_rect cryo=layout.cryo;
+	if(cryo.w>0) {
+		// Checked while asleep: the key then thaws the Node.
+		gboolean asleep=(cryo_state&GTK_STATE_FLAG_CHECKED)!=0;
+		unsigned ink=asleep?shell.ice:shell.text;
+		if(shell.machined) ink=shell_key(cr,cryo.x,cryo.y,cryo.w,cryo.h,4,key_state(cryo_state));
+		else analog_button_paint(cr,cryo.x,cryo.y,cryo.w,cryo.h,cryo_state);
+		if(asleep && shell.machined) ink=shell.focus_metal;
+		profile_snowflake(cr,cryo.x+cryo.w*.5,cryo.y+cryo.h*.5,8,ink,1);
 	}
 	struct profile_rect back=layout.turn_back;
 	if(back.w>0) {
@@ -456,29 +530,35 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 }
 
 
-void profile_snapshot(GtkSnapshot *snap,GtkWidget *widget,struct profile_layout layout,const char *name,struct profile_data *d,GtkStateFlags button_state,GtkStateFlags stealth_state,GtkStateFlags turn_back_state) {
-	if(!d) { draw_profile(snap,widget,layout,name,NULL,button_state,stealth_state,turn_back_state); return; }
+void profile_snapshot(GtkSnapshot *snap,GtkWidget *widget,struct profile_layout layout,const char *name,struct profile_data *d,GtkStateFlags button_state,GtkStateFlags stealth_state,GtkStateFlags turn_back_state,GtkStateFlags cryo_state) {
+	if(!d) { draw_profile(snap,widget,layout,name,NULL,button_state,stealth_state,turn_back_state,cryo_state); return; }
 	gint64 now=g_get_real_time()/G_USEC_PER_SEC;
 	gint64 age=d->created_at>0?MAX((gint64)0,now-d->created_at)/60:-1;
 	gint64 active=d->last_active>0?MAX((gint64)0,now-d->last_active)/60:-1;
 	int scale=widget?gtk_widget_get_scale_factor(widget):1;
 	if(d->paint_scale!=scale) g_clear_pointer(&d->icons,g_ptr_array_unref);
 	struct profile_rect r=layout.card;
+	const int reactor[5]={d->reactor,d->reactor_hot,d->reactor_cpu,d->reactor_ram,d->reactor_level};
+	gint64 cryo_min=d->cryo>0?MAX((gint64)0,now-d->cryo)/60:-1;
 	if(!d->paint || d->theme_generation!=shell_generation || d->paint_width!=r.w || d->paint_height!=r.h ||
+			memcmp(reactor,d->painted_reactor,sizeof reactor)!=0 ||
 			d->paint_scale!=scale || d->button_state!=button_state || d->stealth_state!=stealth_state || d->turn_back_state!=turn_back_state ||
-			d->age_min!=age || d->activity_min!=active) {
+			d->age_min!=age || d->activity_min!=active || d->cryo_state!=cryo_state || d->cryo_min!=cryo_min) {
 		g_clear_pointer(&d->paint,gsk_render_node_unref);
 		layout.card.x=layout.card.y=0;
 		layout.fly.x-=r.x;layout.fly.y-=r.y;
 		layout.stealth.x-=r.x;layout.stealth.y-=r.y;
 		layout.turn_back.x-=r.x;layout.turn_back.y-=r.y;
+		layout.cryo.x-=r.x;layout.cryo.y-=r.y;
 		GtkSnapshot *cache=gtk_snapshot_new();
-		draw_profile(cache,widget,layout,name,d,button_state,stealth_state,turn_back_state);
+		draw_profile(cache,widget,layout,name,d,button_state,stealth_state,turn_back_state,cryo_state);
 		d->button_state=button_state;d->stealth_state=stealth_state;d->turn_back_state=turn_back_state;
+		d->cryo_state=cryo_state;d->cryo_min=cryo_min;
 		d->paint=gtk_snapshot_free_to_node(cache);
 		d->paint_width=r.w;d->paint_height=r.h;d->paint_scale=scale;
 		d->theme_generation=shell_generation;
 		d->age_min=age;d->activity_min=active;
+		memcpy(d->painted_reactor,reactor,sizeof reactor);
 	}
 	if(d->paint) {
 		graphene_point_t at=GRAPHENE_POINT_INIT(r.x,r.y);

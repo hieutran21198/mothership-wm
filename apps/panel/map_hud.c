@@ -339,6 +339,33 @@ struct ship_fx {
 	gint64 dock;           // window docked: closing ring and hull edge flash
 };
 static GHashTable *ship_fx,*attention_nodes;
+/* Reactor readings from the Panel sampler (node-reactors.md#readings): the
+ * live share for Detail and the calm fleet mark for the tag compartment. */
+struct reactor_state {
+	double cpu,ram,ram_share; // percent of host CPU (<0 unknown), GiB held, percent of host RAM
+	gboolean shown,hot,ram_kind;
+	int value;
+	gint64 unfold,flash;      // compartment unfold or fold, and the one amber flash
+};
+static GHashTable *reactors;
+/* Cryosleep (owner-approved option B, Stasis brackets): the ship stops and
+ * dims inside four still ice brackets; one ice ring closes. Waking opens
+ * them outward and sends one ring out. change is the transition start. */
+struct cryo_mark { gboolean asleep; gint64 change; };
+static GHashTable *cryo_marks;
+static guint cryo_clock;
+static void (*cryo_toggle)(const char *,gboolean wake);
+static const struct cryo_mark *cryo_mark_for(const char *name) {
+	return cryo_marks && name?g_hash_table_lookup(cryo_marks,name):NULL;
+}
+static void cryo_sync(void);
+static gboolean node_asleep(const char *name) {
+	const struct cryo_mark *m=cryo_mark_for(name);
+	return m && m->asleep;
+}
+static struct reactor_state *reactor_for(const char *name) {
+	return reactors && name?g_hash_table_lookup(reactors,name):NULL;
+}
 static char *hover_ship;
 static gint64 hover_start;
 // Selecting draws the ring, route and RCS puffs; clearing erases the ring and
@@ -399,6 +426,16 @@ static gboolean node_attention(const char *name) {
 	return attention_nodes && name && g_hash_table_contains(attention_nodes,name);
 }
 
+enum { FX_CRYO_IN_US=400000, FX_CRYO_RING_DELAY_US=100000, FX_CRYO_RING_US=320000,
+	FX_CRYO_OUT_US=300000, FX_CRYO_WAKE_RING_US=500000 };
+
+// 0 awake .. 1 asleep, through the bracket close or open.
+static double cryo_cover(const char *name,gint64 now) {
+	const struct cryo_mark *m=cryo_mark_for(name);
+	if(!m) return 0;
+	return m->asleep?ease3(fx_progress(m->change,now,FX_CRYO_IN_US)):1-ease3(fx_progress(m->change,now,FX_CRYO_OUT_US));
+}
+
 static gboolean fx_running(gint64 start,gint64 now,gint64 us) {
 	return start && now-start<us;
 }
@@ -417,6 +454,22 @@ static gboolean fx_active(gint64 now) {
 			const struct ship_fx *fx=value;
 			if(fx_running(fx->roll,now,FX_FLASH_US) || fx_running(fx->unfold,now,FX_UNFOLD_US) ||
 					fx_running(fx->attn,now,FX_SWEEP_US) || fx_running(fx->dock,now,FX_DOCK_FLASH_US)) return TRUE;
+		}
+	}
+	if(reactors) {
+		GHashTableIter it;gpointer value;
+		g_hash_table_iter_init(&it,reactors);
+		while(g_hash_table_iter_next(&it,NULL,&value)) {
+			const struct reactor_state *r=value;
+			if(fx_running(r->unfold,now,FX_UNFOLD_US) || fx_running(r->flash,now,FX_FLASH_US)) return TRUE;
+		}
+	}
+	if(cryo_marks) {
+		GHashTableIter it;gpointer value;
+		g_hash_table_iter_init(&it,cryo_marks);
+		while(g_hash_table_iter_next(&it,NULL,&value)) {
+			const struct cryo_mark *m=value;
+			if(fx_running(m->change,now,m->asleep?FX_CRYO_RING_DELAY_US+FX_CRYO_RING_US:FX_CRYO_WAKE_RING_US)) return TRUE;
 		}
 	}
 	return FALSE;
@@ -450,6 +503,19 @@ static void fx_settle(gint64 now,gboolean all) {
 				struct ship_fx *fx=value;
 				fx->roll=fx->unfold=fx->attn=fx->dock=0;
 			}
+		}
+		if(reactors) {
+			GHashTableIter it;gpointer value;
+			g_hash_table_iter_init(&it,reactors);
+			while(g_hash_table_iter_next(&it,NULL,&value)) {
+				struct reactor_state *r=value;
+				r->unfold=r->flash=0;
+			}
+		}
+		if(cryo_marks) {
+			GHashTableIter it;gpointer value;
+			g_hash_table_iter_init(&it,cryo_marks);
+			while(g_hash_table_iter_next(&it,NULL,&value)) ((struct cryo_mark *)value)->change=0;
 		}
 	}
 }
@@ -724,7 +790,17 @@ static gboolean is_active(const char *name) {
 }
 
 static struct profile_data *profile_for(const char *name) {
-	return profile_data && name ? g_hash_table_lookup(profile_data,name) : NULL;
+	struct profile_data *d=profile_data && name ? g_hash_table_lookup(profile_data,name) : NULL;
+	const struct reactor_state *r=d?reactor_for(name):NULL;
+	if(d) {
+		// Detail's Reactor row follows the latest reading.
+		d->reactor=r!=NULL;
+		d->reactor_cpu=r && r->cpu>=0?(int)lround(r->cpu):-1;
+		d->reactor_ram=r?(int)lround(r->ram*10):0;
+		d->reactor_level=r?(int)lround(MAX(MAX(r->cpu,0),r->ram_share)):0;
+		d->reactor_hot=r && r->hot;
+	}
+	return d;
 }
 
 const char *map_hud_shortcut(int slot) {
@@ -989,8 +1065,9 @@ static double ship_thrust(const char *name) {
 	struct map_drift_pose pose;
 	if(!ship_pose(name,&pose) || is_selected(name)) return 0;
 	if(*name && music_nodes && g_hash_table_contains(music_nodes,name)) return 0;
-	if(pose.phase!=DRIFT_CRUISE) return pose.thrust;
-	return CLAMP(pose.speed/(28*MAX(.6,fleet.scale)),0,1);
+	double awake=1-cryo_cover(name,fx_now());
+	if(pose.phase!=DRIFT_CRUISE) return pose.thrust*awake;
+	return CLAMP(pose.speed/(28*MAX(.6,fleet.scale)),0,1)*awake;
 }
 
 static double symbol_half(void) {
@@ -1013,6 +1090,30 @@ struct map_label {
 	double segs;   // settled compartment width the text was fitted beside
 	double work_width;
 };
+
+/* Muster: a Node of the last fleet waiting to be mustered is a ghost (a
+ * faint hull and a dashed contour); its tag carries the app count, then
+ * Queued / 1/2 while it launches, and an amber ! when it came back short. */
+struct muster_mark {
+	gboolean ghost,amber;
+	char *label;
+	double width;
+};
+static GHashTable *muster_marks;
+static void clear_marker_labels(void);
+static void redraw_fleet(void);
+static void muster_mark_free(gpointer data) {
+	struct muster_mark *m=data;
+	g_free(m->label);
+	g_free(m);
+}
+static const struct muster_mark *muster_for(const char *name) {
+	return muster_marks && name && *name?g_hash_table_lookup(muster_marks,name):NULL;
+}
+static double muster_ghost(const char *name) {
+	const struct muster_mark *m=muster_for(name);
+	return m && m->ghost?1:0;
+}
 
 struct work_mark {
 	gint64 created;
@@ -1051,6 +1152,30 @@ void map_hud_work_ship(const char *name,gint64 created,const char *state) {
 		g_array_append_val(entries,mark);
 		return;
 	}
+}
+
+// rows: "name\tghost\tlabel\tamber" per line; NULL or "" clears every mark.
+void map_hud_muster(const char *rows) {
+	if(!muster_marks) muster_marks=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,muster_mark_free);
+	g_hash_table_remove_all(muster_marks);
+	g_auto(GStrv) lines=g_strsplit(rows?rows:"","\n",-1);
+	for(int i=0;lines[i];i++) {
+		g_auto(GStrv) f=g_strsplit(lines[i],"\t",4);
+		if(g_strv_length(f)<4 || !*f[0]) continue;
+		struct muster_mark *m=g_new0(struct muster_mark,1);
+		m->ghost=f[1][0]=='1';
+		m->amber=f[3][0]=='1';
+		if(*f[2]) {
+			m->label=g_strdup(f[2]);
+			g_autoptr(PangoLayout) layout=map_tag_name_layout(NULL,m->label,0);
+			int width;
+			pango_layout_get_pixel_size(layout,&width,NULL);
+			m->width=width+2*MAP_TAG_PAD;
+		}
+		g_hash_table_replace(muster_marks,g_strdup(f[0]),m);
+	}
+	clear_marker_labels();
+	redraw_fleet();
 }
 
 void map_hud_work_finish(void) {
@@ -1098,7 +1223,11 @@ static double tag_segments(const char *name) {
 	if(!name || !*name) return 0;
 	const struct ship_fx *fx=ship_fx_get(name);
 	unsigned count=MAX(notice_count(name),fx?fx->count:0);
-	return (count?count_width(count):0)+(node_attention(name)?MAP_TAG_MARK_WIDTH:0);
+	const struct reactor_state *r=reactor_for(name);
+	gboolean asleep=node_asleep(name);
+	const struct muster_mark *muster=muster_for(name);
+	return (count?count_width(count):0)+(node_attention(name)?MAP_TAG_MARK_WIDTH:0)+
+		(asleep?MAP_TAG_CRYO_WIDTH:r && r->shown?MAP_TAG_REACTOR_WIDTH:0)+(muster?muster->width:0);
 }
 
 static struct map_label *new_marker_label(const char *text,double reach,double segs) {
@@ -1200,9 +1329,37 @@ static double draw_label(cairo_t *cr,const char *name,double x,double y,double r
 		gboolean receiving,double reveal,gint64 now) {
 	const struct map_label *label=map_label_for(name);
 	const struct ship_fx *fx=ship_fx_get(name);
-	struct map_tag_seg segs[3];
-	char count_text[8],previous_text[8];
+	struct map_tag_seg segs[6];
+	char count_text[8],previous_text[8],reactor_text[16],cryo_text[24];
 	int n=0;
+	const struct muster_mark *muster=muster_for(name);
+	if(muster && muster->label) {
+		GdkRGBA color=muster->amber?map_tag_amber:map_tag_read,fill=color,ink=color;
+		fill.alpha=shell.machined?.86:.16;
+		if(shell.machined) ink=(GdkRGBA){((shell.metal_ink>>16)&255)/255.,((shell.metal_ink>>8)&255)/255.,(shell.metal_ink&255)/255.,1};
+		ink.alpha=1;
+		map_tag_seg_text(&segs[n++],muster->label,muster->width,fill,color,ink);
+	}
+	const struct cryo_mark *cryo=cryo_mark_for(name);
+	double cryo_open=!cryo?0:cryo->asleep?fx_progress(cryo->change,now,FX_UNFOLD_US):
+		1-fx_progress(cryo->change,now,FX_UNFOLD_US);
+	if(cryo_open>0) {
+		const struct profile_data *record=profile_for(name);
+		gint64 since=record && record->cryo>0?record->cryo:g_get_real_time()/G_USEC_PER_SEC;
+		gint64 min=MAX((gint64)0,g_get_real_time()/G_USEC_PER_SEC-since)/60;
+		if(min<60) g_snprintf(cryo_text,sizeof cryo_text,"❄ %" G_GINT64_FORMAT "m",min);
+		else g_snprintf(cryo_text,sizeof cryo_text,"❄ %" G_GINT64_FORMAT "h",min/60);
+		map_tag_seg_text(&segs[n++],cryo_text,MAP_TAG_CRYO_WIDTH*ease3(cryo_open),
+			shell_rgba(shell_mix(shell.well,shell.ice,.18),.92),shell_rgba(shell.ice,.85),shell_rgba(shell.ice,1));
+	}
+	const struct reactor_state *reactor=cryo && cryo->asleep?NULL:reactor_for(name);
+	double reactor_open=!reactor?0:reactor->shown?fx_progress(reactor->unfold,now,FX_UNFOLD_US):
+		1-fx_progress(reactor->unfold,now,FX_UNFOLD_US);
+	if(reactor_open>0) {
+		g_snprintf(reactor_text,sizeof reactor_text,"%s %d%%",reactor->ram_kind?"RAM":"CPU",reactor->value);
+		double flash=reactor->hot && reactor->flash?1-fx_progress(reactor->flash,now,FX_FLASH_US):0;
+		map_tag_seg_reactor(&segs[n++],reactor_text,reactor->value/100.,reactor->hot,reactor_open,flash);
+	}
 	const struct work_mark *work=work_for(name);
 	if(work && label->work_width>0) {
 		GdkRGBA color=work->attention?map_tag_amber:work->returned?map_tag_green:map_tag_read;
@@ -1229,7 +1386,8 @@ static double draw_label(cairo_t *cr,const char *name,double x,double y,double r
 	map_tag_style_init(&style,MAP_TAG_HEIGHT);
 	if(text_color.alpha>0) style.ink=text_color;
 	style.edge=node_attention(name)?map_tag_amber:
-		receiving||hovered||is_selected(name)?map_tag_bright:map_tag_steel;
+		receiving||hovered||is_selected(name)?map_tag_bright:
+		cryo_cover(name,now)>.5?shell_rgba(shell.ice,.6):map_tag_steel;
 	style.glow=hovered?.5:0;
 	style.bar=is_active(name);
 	style.reveal=reveal;
@@ -1322,12 +1480,92 @@ static GdkRGBA ship_edge_color(const char *name,gboolean receiving,gint64 now) {
 	edge.red+=(1-edge.red)*flash;
 	edge.green+=(1-edge.green)*flash;
 	edge.blue+=(1-edge.blue)*flash;
+	double cover=cryo_cover(name,now);
+	if(cover>0) {
+		GdkRGBA ice=shell_rgba(shell.ice,edge.alpha);
+		edge.red+=(ice.red-edge.red)*cover;
+		edge.green+=(ice.green-edge.green)*cover;
+		edge.blue+=(ice.blue-edge.blue)*cover;
+	}
 	return edge;
+}
+
+// Stasis: a dimmed hull, four still ice brackets in screen orientation and
+// one ice ring. Nothing here takes a hit target.
+static void draw_stasis(cairo_t *cr,const char *name,double x,double y,double heading,gint64 now) {
+	const struct cryo_mark *m=cryo_mark_for(name);
+	if(!m) return;
+	double cover=cryo_cover(name,now),reach=annotation_reach(name);
+	if(cover>0) {
+		const struct fleet_point *p;
+		unsigned n;
+		const struct fleet_art *art;
+		cairo_save(cr);
+		fleet_hull_space(cr,x,y,node_hull_scale(),heading);
+		fleet_hull(FALSE,&p,&n,&art);
+		fleet_outline(cr,p,n);
+		shell_ink(cr,shell.well,.48*cover);
+		cairo_fill_preserve(cr);
+		shell_ink(cr,shell.ice,.16*cover);
+		cairo_fill(cr);
+		cairo_restore(cr);
+		const double r=reach+5+(1-cover)*16,arm=9;
+		cairo_save(cr);
+		shell_ink(cr,shell.ice,.95*cover);
+		cairo_set_line_width(cr,1.3);
+		cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);
+		for(int i=0;i<4;i++) {
+			const double sx=i==0||i==3?-1:1,sy=i<2?-1:1,cx=x+sx*r,cy=y+sy*r;
+			cairo_move_to(cr,cx-sx*arm,cy);
+			cairo_line_to(cr,cx-sx*2.5,cy);
+			cairo_line_to(cr,cx,cy-sy*2.5);
+			cairo_line_to(cr,cx,cy-sy*arm);
+		}
+		cairo_stroke(cr);
+		cairo_restore(cr);
+	}
+	if(!m->change) return;
+	double t,radius,alpha;
+	if(m->asleep) {
+		t=(now-m->change-FX_CRYO_RING_DELAY_US)/(double)FX_CRYO_RING_US;
+		radius=reach+4+(1-ease3(t))*24;alpha=.85*(1-.6*t);
+	} else {
+		t=(now-m->change)/(double)FX_CRYO_WAKE_RING_US;
+		radius=reach+4+ease3(t)*24;alpha=.8*(1-t);
+	}
+	if(t<0 || t>=1) return;
+	cairo_new_sub_path(cr);
+	cairo_arc(cr,x,y,radius,0,2*G_PI);
+	shell_ink(cr,shell.ice,alpha);
+	cairo_set_line_width(cr,1.3);
+	cairo_stroke(cr);
 }
 
 // Over a Node hull: a braking ship's RCS puffs and the comms arcs, which
 // stay ahead of the bow as the hull turns.
+// A ghost's dashed contour: ink on Atlas paper, the focus colour on Classic.
+static void draw_ghost(cairo_t *cr,const char *name,double x,double y,double heading) {
+	if(!muster_ghost(name)) return;
+	const struct fleet_point *p;
+	unsigned n;
+	const struct fleet_art *art;
+	cairo_save(cr);
+	fleet_hull_space(cr,x,y,node_hull_scale(),heading);
+	fleet_hull(FALSE,&p,&n,&art);
+	fleet_outline(cr,p,n);
+	cairo_restore(cr);
+	static const double dash[]={4,3};
+	cairo_save(cr);
+	cairo_set_dash(cr,dash,2,0);
+	cairo_set_line_width(cr,1.3);
+	shell_ink(cr,shell.machined?shell.metal_ink:shell.focus,.9);
+	cairo_stroke(cr);
+	cairo_restore(cr);
+}
+
 static void draw_symbol_above(cairo_t *cr,const char *name,double x,double y,double heading,gint64 now) {
+	draw_ghost(cr,name,x,y,heading);
+	draw_stasis(cr,name,x,y,heading,now);
 	if(is_selected(name)) draw_rcs(cr,x,y,heading,fx_progress(select_start,now,FX_RCS_US));
 	cairo_save(cr);
 	cairo_translate(cr,x,y);cairo_rotate(cr,heading);cairo_translate(cr,-x,-y);
@@ -1353,7 +1591,7 @@ static void draw_symbol(cairo_t *cr,const char *name,double x,double y,gboolean 
 	double heading=ship_heading(name);
 	GdkRGBA edge=ship_edge_color(name,receiving,now);
 	draw_fleet_ship_as(cr,x,y,node_hull_scale(),heading,FALSE,FALSE,is_selected(name),FALSE,
-		cloak_level(name),ship_thrust(name),&edge);
+		MAX(cloak_level(name),muster_ghost(name)),ship_thrust(name),&edge);
 	draw_symbol_above(cr,name,x,y,heading,now);
 }
 
@@ -1373,12 +1611,15 @@ static cairo_t *snapshot_symbol_hull(GtkSnapshot *snap,const graphene_rect_t *bo
 		draw_fleet_ship_under(cr,FALSE,FALSE,thrust);
 		cairo_destroy(cr);
 	}
-	snapshot_fleet_plating(snap,density,FALSE,x,y,scale,heading,1-.5*cloak);
+	double ghost=muster_ghost(name);
+	snapshot_fleet_plating(snap,density,FALSE,x,y,scale,heading,(1-.5*cloak)*(1-.82*ghost));
 	cairo_t *cr=gtk_snapshot_append_cairo(snap,bounds);
-	cairo_save(cr);
-	fleet_hull_space(cr,x,y,scale,heading);
-	draw_fleet_edge(cr,FALSE,scale,cloak,ship_edge_color(name,receiving,now));
-	cairo_restore(cr);
+	if(!ghost) {
+		cairo_save(cr);
+		fleet_hull_space(cr,x,y,scale,heading);
+		draw_fleet_edge(cr,FALSE,scale,cloak,ship_edge_color(name,receiving,now));
+		cairo_restore(cr);
+	}
 	draw_symbol_above(cr,name,x,y,heading,now);
 	return cr;
 }
@@ -1663,6 +1904,10 @@ static void profile_detail_actions(struct profile_layout *layout,gboolean is_def
 	else if(record && record->empty) {
 		layout->turn_back=layout->stealth;
 		layout->turn_back.x-=PROFILE_ACTION+8;
+	} else if(record && cryo_toggle) {
+		// A Node with apps offers Cryosleep, or Thaw while asleep.
+		layout->cryo=layout->stealth;
+		layout->cryo.x-=PROFILE_ACTION+8;
 	}
 }
 
@@ -1763,7 +2008,8 @@ void map_hud_press(gboolean down,double x,double y) {
 		detail_at(gtk_widget_get_width(annotations),gtk_widget_get_height(annotations),x,y,&card))
 		pressed=profile_contains(card.fly,PROFILE_FLY_CORNER,x,y)?1:
 			profile_contains(card.stealth,PROFILE_FLY_CORNER,x,y)?2:
-			profile_contains(card.turn_back,PROFILE_FLY_CORNER,x,y)?3:0;
+			profile_contains(card.turn_back,PROFILE_FLY_CORNER,x,y)?3:
+			profile_contains(card.cryo,PROFILE_FLY_CORNER,x,y)?4:0;
 	if(pressed==detail_pressed) return;
 	detail_pressed=pressed;
 	gtk_widget_queue_draw(detail_layer);
@@ -1772,6 +2018,8 @@ void map_hud_press(gboolean down,double x,double y) {
 void map_hud_set_stealth_handler(void (*toggle)(const char *)) { stealth_toggle=toggle; }
 
 void map_hud_set_turn_back_handler(void (*activate)(const char *)) { turn_back_node=activate; }
+
+void map_hud_set_cryo_handler(void (*toggle)(const char *,gboolean wake)) { cryo_toggle=toggle; }
 
 // Route dashes and the selection ring hold still; only their draw-in and
 // erase play once (fx), so there is no route tick to pause.
@@ -2011,6 +2259,9 @@ void map_hud_click(double px,double py,void (*connect)(const char *)) {
 		} else if(turn_back_node && profile_contains(card.turn_back,PROFILE_FLY_CORNER,px,py)) {
 			g_autofree char *node=g_strdup(selected_node);
 			turn_back_node(node);
+		} else if(cryo_toggle && profile_contains(card.cryo,PROFILE_FLY_CORNER,px,py)) {
+			g_autofree char *node=g_strdup(selected_node);
+			cryo_toggle(node,node_asleep(node));
 		}
 		return;
 	}
@@ -3583,6 +3834,7 @@ static gboolean drift_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer unus
 			windows++;
 		}
 	}
+	for(char **n=names;n && *n;++n) map_drift_set_stasis(*n,node_asleep(*n));
 	map_drift_step(area,elapsed/1e6,MAX(.6,fleet.scale),relay_node?relay_node:selected_node,home_dragging,
 		avoid,avoid_count);
 	gtk_widget_queue_draw(annotations);
@@ -5833,7 +6085,7 @@ static void detail_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 			gboolean clip=push_detail_unfold(snap,profile.card,ax,ay,open);
 			profile_snapshot(snap,widget,profile,*detail_fold?detail_fold:"Mothership",record,
 				GTK_STATE_FLAG_NORMAL,(*detail_fold && silent_target(detail_fold))?GTK_STATE_FLAG_CHECKED:0,
-				GTK_STATE_FLAG_NORMAL);
+				GTK_STATE_FLAG_NORMAL,node_asleep(detail_fold)?GTK_STATE_FLAG_CHECKED:0);
 			if(clip) gtk_snapshot_pop(snap);
 		}
 	}
@@ -5845,7 +6097,8 @@ static void detail_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 			detail_pressed==1?GTK_STATE_FLAG_ACTIVE:GTK_STATE_FLAG_NORMAL,
 			// The button shows the saved mode at once; the ship waits for the packet.
 			(detail_pressed==2?GTK_STATE_FLAG_ACTIVE:0)|((*selected_node && silent_target(selected_node))?GTK_STATE_FLAG_CHECKED:0),
-			detail_pressed==3?GTK_STATE_FLAG_ACTIVE:GTK_STATE_FLAG_NORMAL);
+			detail_pressed==3?GTK_STATE_FLAG_ACTIVE:GTK_STATE_FLAG_NORMAL,
+			(detail_pressed==4?GTK_STATE_FLAG_ACTIVE:0)|(node_asleep(selected_node)?GTK_STATE_FLAG_CHECKED:0));
 		if(clip) gtk_snapshot_pop(snap);
 	}
 }
@@ -6069,6 +6322,7 @@ void map_hud_update(const char *node_names,const char *node,const char *rows,
 		profile_rows=g_strdup(rows);
 		g_clear_pointer(&profile_data,g_hash_table_unref);
 		profile_data=profile_parse(rows);
+		cryo_sync();
 		changed=TRUE;
 	}
 	if (((node != NULL && *node) || !home) && g_strcmp0(active_name, node) != 0) {
@@ -6102,6 +6356,90 @@ void map_hud_update(const char *node_names,const char *node,const char *rows,
 // A Node newly needing attention sweeps its tag amber once (700 ms) and unfolds
 // a `!` compartment (200 ms); the amber contour holds until it clears, which
 // folds the compartment (180 ms).
+static gboolean cryo_minute(gpointer unused) {
+	(void)unused;
+	// The tag and Detail count minutes asleep.
+	if(showing_map) redraw_fleet();
+	if(detail_layer && gtk_widget_get_visible(detail_layer)) gtk_widget_queue_draw(detail_layer);
+	return G_SOURCE_CONTINUE;
+}
+
+// Follow the Node profiles' Cryosleep times. A Node first seen asleep (a
+// Panel restart) shows the end state at once.
+static void cryo_sync(void) {
+	if(!cryo_marks) cryo_marks=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
+	gint64 start=fx_start();
+	gboolean changed=FALSE,any=FALSE;
+	for(char **n=names;n && *n;++n) {
+		const struct profile_data *d=profile_data?g_hash_table_lookup(profile_data,*n):NULL;
+		gboolean asleep=d && d->cryo>0;
+		struct cryo_mark *m=g_hash_table_lookup(cryo_marks,*n);
+		any|=asleep;
+		if(!m) {
+			if(!asleep) continue;
+			m=g_new0(struct cryo_mark,1);
+			m->asleep=TRUE;
+			g_hash_table_insert(cryo_marks,g_strdup(*n),m);
+			changed=TRUE;
+			continue;
+		}
+		if(m->asleep!=asleep) {
+			m->asleep=asleep;
+			m->change=start;
+			changed=TRUE;
+		}
+	}
+	GHashTableIter it;gpointer key;
+	g_hash_table_iter_init(&it,cryo_marks);
+	while(g_hash_table_iter_next(&it,&key,NULL))
+		if(!names || !g_strv_contains((const char *const *)names,key)) g_hash_table_iter_remove(&it);
+	if(any && !cryo_clock) cryo_clock=g_timeout_add_seconds(30,cryo_minute,NULL);
+	else if(!any && cryo_clock) {g_source_remove(cryo_clock);cryo_clock=0;}
+	if(changed) fx_kick();
+}
+
+// rows: name, CPU %, RAM GiB, RAM % of host, mark shown, hot, RAM kind, value.
+// A Node missing from rows has no reading.
+void map_hud_set_reactors(const char *rows) {
+	GHashTable *next=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
+	gint64 start=fx_start();
+	gboolean marks=FALSE,live=FALSE;
+	g_auto(GStrv) lines=g_strsplit(rows?rows:"","\n",-1);
+	for(char **line=lines;*line;line++) {
+		g_auto(GStrv) f=g_strsplit(*line,"\t",-1);
+		if(g_strv_length(f)!=8 || !*f[0]) continue;
+		struct reactor_state *r=g_new0(struct reactor_state,1);
+		const struct reactor_state *was=reactor_for(f[0]);
+		if(was) *r=*was;
+		r->cpu=g_ascii_strtod(f[1],NULL);r->ram=g_ascii_strtod(f[2],NULL);r->ram_share=g_ascii_strtod(f[3],NULL);
+		gboolean shown=f[4][0]=='1',hot=shown && f[5][0]=='1',ram_kind=f[6][0]=='1';
+		int value=(int)g_ascii_strtoll(f[7],NULL,10);
+		if(shown!=r->shown) r->unfold=start;
+		if(hot && !r->hot) r->flash=start;
+		marks|=shown!=r->shown || hot!=r->hot || ram_kind!=r->ram_kind || value!=r->value;
+		r->shown=shown;r->hot=hot;r->ram_kind=ram_kind;r->value=value;
+		live=TRUE;
+		g_hash_table_replace(next,g_strdup(f[0]),r);
+	}
+	if(reactors) {
+		GHashTableIter it;gpointer key,value;
+		g_hash_table_iter_init(&it,reactors);
+		while(g_hash_table_iter_next(&it,&key,&value))
+			if(!g_hash_table_contains(next,key)) {marks|=((struct reactor_state *)value)->shown;live=TRUE;}
+		g_hash_table_unref(reactors);
+	}
+	reactors=next;
+	if(marks) fx_kick();
+	if(live && detail_layer && gtk_widget_get_visible(detail_layer)) gtk_widget_queue_draw(detail_layer);
+}
+
+gboolean map_hud_reactor(const char *name,double *cpu,double *ram) {
+	const struct reactor_state *r=reactor_for(name);
+	if(!r) return FALSE;
+	*cpu=r->cpu;*ram=r->ram;
+	return TRUE;
+}
+
 void map_hud_node_attention(const char *const *list) {
 	GHashTable *next=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
 	for(;list && *list;list++) if(**list) g_hash_table_add(next,g_strdup(*list));

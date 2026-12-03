@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"mothership-wm/internal/domainipc"
+	"mothership-wm/internal/reactor"
 	"mothership-wm/services/desktopd/internal/app"
 	"mothership-wm/services/desktopd/internal/domain"
 )
@@ -39,6 +40,7 @@ type wmPeer struct {
 	windowFocus   bool
 	homeMarkers   bool
 	trackLaunch   bool
+	cryo          bool // holds and releases a sleeping Node's windows
 	done          chan struct{}
 	applied       chan struct{}
 	pending       uint64
@@ -63,6 +65,9 @@ type desktop struct {
 	configPath string
 	shortcuts  domainipc.Shortcuts
 	shell      *shellPeer
+	// reactorRoot is the session's delegated cgroup, or empty without
+	// Node reactors (docs/architecture/node-reactors.md).
+	reactorRoot string
 }
 
 func Serve(ctx context.Context, l *net.UnixListener, useCases *app.Service) error {
@@ -78,7 +83,8 @@ func ServeWithConfig(ctx context.Context, l *net.UnixListener, useCases *app.Ser
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "desktopd: shortcuts config ignored:", err)
 	}
-	d := desktop{service: useCases, removeNode: remove, configPath: configPath, shortcuts: shortcuts}
+	d := desktop{service: useCases, removeNode: remove, configPath: configPath, shortcuts: shortcuts,
+		reactorRoot: os.Getenv(reactor.RootEnv)}
 	useCases.UseCoordinatorDesktop(d.relay)
 	cancel := context.AfterFunc(ctx, func() {
 		l.Close()
@@ -139,6 +145,10 @@ func (d *desktop) track(ctx context.Context, c *net.UnixConn, session string) {
 	d.wm = w
 	d.mu.Unlock()
 	defer func() {
+		// Cryosleep ends with the WM session; nothing stays frozen.
+		if len(d.service.CryoNodes()) != 0 {
+			_ = cryo().thawAll(d.reactorRoot)
+		}
 		d.mu.Lock()
 		if w.pending != 0 && w.selection != nil {
 			d.service.MarkFocusUnknown(w.session)
@@ -165,11 +175,12 @@ func (d *desktop) event(w *wmPeer, a []string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if !w.ready {
-		if len(a) != 1 || (a[0] != "ready" && a[0] != "ready_home" && a[0] != "ready_views" && a[0] != "ready_handoff" && a[0] != "ready_default_node" && a[0] != "ready_return_inbox" && a[0] != "ready_shortcuts" && a[0] != "ready_node_parity" && a[0] != "ready_window_focus" && a[0] != "ready_home_markers" && a[0] != "ready_launch_tracking") {
+		if len(a) != 1 || (a[0] != "ready" && a[0] != "ready_home" && a[0] != "ready_views" && a[0] != "ready_handoff" && a[0] != "ready_default_node" && a[0] != "ready_return_inbox" && a[0] != "ready_shortcuts" && a[0] != "ready_node_parity" && a[0] != "ready_window_focus" && a[0] != "ready_home_markers" && a[0] != "ready_launch_tracking" && a[0] != "ready_cryo") {
 			return false
 		}
 		// WM registers before serving any Wayland clients: its initial snapshot is empty.
-		w.trackLaunch = a[0] == "ready_launch_tracking"
+		w.cryo = a[0] == "ready_cryo"
+		w.trackLaunch = w.cryo || a[0] == "ready_launch_tracking"
 		w.homeMarkers = w.trackLaunch || a[0] == "ready_home_markers"
 		w.windowFocus = w.homeMarkers || a[0] == "ready_window_focus"
 		w.defaultLayout = w.windowFocus || a[0] == "ready_node_parity"
@@ -308,6 +319,9 @@ func validSession(id string) bool {
 func (d *desktop) renameNode(from, to string) error {
 	d.controlMu.Lock()
 	defer d.controlMu.Unlock()
+	if err := d.wakeLocked(from); err != nil {
+		return err
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.service.RenameNode(from, to); err != nil {
@@ -322,6 +336,9 @@ func (d *desktop) renameNode(from, to string) error {
 func (d *desktop) deleteNode(name string, force bool) error {
 	d.controlMu.Lock()
 	defer d.controlMu.Unlock()
+	if err := d.wakeLocked(name); err != nil {
+		return err
+	}
 	d.mu.Lock()
 	plan, err := d.service.BeginDelete(name, force)
 	if err != nil {
@@ -493,6 +510,18 @@ func (d *desktop) focusWindow(session string, id uint64) error {
 // focusViewLocked runs under controlMu. A nonzero target asks the WM to
 // prefer that member as the keyboard target after it applies the view.
 func (d *desktop) focusViewLocked(name string, ticket, target uint64) error {
+	// Every entry thaws a sleeping Node before the view changes.
+	wake := name
+	if ticket != 0 {
+		d.mu.Lock()
+		if d.prepared != nil && d.prepared.ticket == ticket {
+			wake = d.prepared.name
+		}
+		d.mu.Unlock()
+	}
+	if err := d.wakeLocked(wake); err != nil {
+		return err
+	}
 	d.mu.Lock()
 	if ticket != 0 {
 		if d.prepared == nil || d.prepared.ticket != ticket || d.prepared.peer != d.wm || !d.service.HomeSelected() {

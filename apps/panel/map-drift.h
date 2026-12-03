@@ -59,6 +59,8 @@ void map_drift_set_box(const char *name,struct map_drift_box box);
 // Music speeds a cruising ship up: boost multiplies its cruise (1 for none).
 // A held ship ignores it and brakes as usual.
 void map_drift_set_boost(const char *name,double boost);
+// A ship in Cryosleep brakes like a held ship and stays still until released.
+void map_drift_set_stasis(const char *name,gboolean stasis);
 gboolean map_drift_pose(const char *name,struct map_drift_pose *pose);
 // Returning ships that left the catalog; borrowed names, free the array only.
 GPtrArray *map_drift_returning(void);

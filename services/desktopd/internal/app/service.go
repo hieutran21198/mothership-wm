@@ -37,6 +37,7 @@ type Service struct {
 	layouts           map[string]string
 	flowLayouts       map[string]string
 	revision          uint64
+	cryo              map[string]int64
 	subscribers       map[chan Update]struct{}
 	guests            map[chan Update]struct{}
 	agents            map[string]*agentEntry
@@ -118,6 +119,8 @@ func (s *Service) Disconnect(conn *domain.Session) {
 	if s.active == conn {
 		wasReady := s.ready
 		s.active, s.ready, s.idle = nil, false, false
+		// The adapter thaws the reactors; Cryosleep ends with the WM session.
+		s.clearCryo()
 		s.clearAgentWindows(0)
 		s.recordMission(Selection{Kind: SelectionUnknown})
 		if wasReady {
@@ -251,6 +254,9 @@ func (s *Service) RenameNode(from, to string) error {
 	if s.providerRunningIn(from) {
 		return errors.New("stop or finish this Node's delegated turn before renaming it")
 	}
+	if s.cryo[from] != 0 {
+		return ErrAsleep
+	}
 
 	n := s.names.Node(from)
 	n.Name = to
@@ -298,6 +304,10 @@ func (s *Service) assign(sessionID string, id uint64, name string, fromHome bool
 		return Assignment{}, ErrUnavailable
 	}
 	before := s.active.Get(id)
+	// A frozen Node's membership stays fixed until it wakes.
+	if s.cryo[name] != 0 || (before.Domain != "" && s.cryo[before.Domain] != 0) {
+		return Assignment{}, ErrAsleep
+	}
 	if fromHome {
 		if s.active.ID != sessionID {
 			return Assignment{}, domain.ErrStaleSession
@@ -350,6 +360,9 @@ func (s *Service) Unassign(sessionID string, id uint64) (Assignment, bool, error
 	before := s.active.Get(id)
 	if before.ID == 0 {
 		return Assignment{}, false, domain.ErrUnknownWindow
+	}
+	if before.Domain != "" && s.cryo[before.Domain] != 0 {
+		return Assignment{}, false, ErrAsleep
 	}
 	moved, ok := s.active.ReturnToInbox(id, before.Domain)
 	if !ok {
@@ -424,6 +437,28 @@ func (s *Service) NodeMode(name string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.layouts[name]
+}
+
+// PresetNodeMode sets the layout a named Node opens in next time, while it
+// is not shown. Muster uses it to return a Node to its recorded layout
+// before its apps launch; the shown Node changes layout with LayoutMethod.
+func (s *Service) PresetNodeMode(name, mode string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.names.Exists(name) || s.deleting == name {
+		return ErrUnknownDomain
+	}
+	if !domainipc.ValidLayout(mode) {
+		return fmt.Errorf("unknown layout %q", mode)
+	}
+	if s.selection.Kind == SelectionAcknowledged && s.selection.Domain == name {
+		return errors.New("this Node is shown; change its layout from the Node")
+	}
+	s.layouts[name] = mode
+	if domainipc.IsFlow(mode) {
+		s.flowLayouts[name] = mode
+	}
+	return nil
 }
 
 func (s *Service) LastFlowMode(name string) string {

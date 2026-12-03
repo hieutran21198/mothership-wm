@@ -1,7 +1,25 @@
-# Mothership WM
+# Mothership
 
-A Go window manager and desktop shell for Linux/Wayland. Home shows a fleet of
-Nodes. Each Node groups related application windows.
+**A desktop built for humans and AI agents to work together.**
+
+Mothership is a native, home-first, keyboard-driven and command-driven desktop
+environment.
+
+Applications remain native. Agents have their own seats. Home provides a
+unified space for navigation, awareness and coordination.
+
+Mothership does not replace existing tools or agent harnesses. It connects
+them into a coherent working environment.
+
+Desktop first. Agents as first-class citizens.
+
+**One desktop. Multiple participants. Shared goals.**
+
+It runs on Linux/Wayland as a compositor (WM), a GTK4 shell (Panel) and a
+local desktop service (desktopd). Home shows a fleet of Nodes; each Node
+groups related application windows and the agents working in it. The
+[system overview](docs/software-knowledges/system/mothership-wm.md) states
+what each principle commits the product to and which part owns it.
 
 **Status:** GTK Shell, a Wayland WM, and a local Domain service. The nested
 session remains the known-good path. A one-output native developer session

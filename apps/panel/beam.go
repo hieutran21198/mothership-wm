@@ -11,6 +11,7 @@ import (
 type beamTarget struct {
 	node, label, description string
 	windows                  int
+	cryo                     bool // a sleeping Node accepts no window
 }
 
 // beamTargets lists the Default Node (when enabled) and every named Node by
@@ -25,8 +26,10 @@ func beamTargets(s domainipc.Snapshot, window uint64, includeDefault bool) ([]be
 		}
 	}
 	descriptions := map[string]string{}
+	asleep := map[string]bool{}
 	for _, p := range s.NodeProfiles {
 		descriptions[p.Domain] = p.Description
+		asleep[p.Domain] = p.Cryo != 0
 	}
 	var out []beamTarget
 	if includeDefault {
@@ -35,7 +38,7 @@ func beamTargets(s domainipc.Snapshot, window uint64, includeDefault bool) ([]be
 	names := slices.Clone(s.Domains)
 	slices.Sort(names)
 	for _, n := range names {
-		out = append(out, beamTarget{node: n, label: n, description: descriptions[n], windows: counts[n]})
+		out = append(out, beamTarget{node: n, label: n, description: descriptions[n], windows: counts[n], cryo: asleep[n]})
 	}
 	current := -1
 	for i, t := range out {

@@ -4,7 +4,8 @@
 
 struct profile_rect { double x,y,w,h; };
 // stealth is the Silent running button, left of fly (Connect).
-struct profile_layout { struct profile_rect card,fly,stealth,turn_back; };
+// cryo is the Cryosleep key; it takes turn_back's place on a Node with apps.
+struct profile_layout { struct profile_rect card,fly,stealth,turn_back,cryo; };
 
 enum { PROFILE_CORNER=10, PROFILE_FLY_CORNER=8, PROFILE_RIM_GAP=6, PROFILE_PADDING=16, PROFILE_ACTION=40 };
 
@@ -20,15 +21,22 @@ struct profile_data {
 	double paint_width, paint_height;
 	int paint_scale;
 	unsigned theme_generation;
-	GtkStateFlags button_state,stealth_state,turn_back_state;
+	GtkStateFlags button_state,stealth_state,turn_back_state,cryo_state;
+	gint64 cryo,cryo_min; // Cryosleep start (Unix seconds, 0 awake); painted minutes asleep
 	gint64 age_min, activity_min;
+	// Reactor row, copied from the latest reading: CPU percent (-1 unknown),
+	// RAM in tenths of GiB, the level bar in percent and the hot mark.
+	gboolean reactor,reactor_hot;
+	int reactor_cpu,reactor_ram,reactor_level;
+	int painted_reactor[5];
 };
 
 void profile_data_free(gpointer);
 GHashTable *profile_parse(const char *);
 void profile_draw_chrome(cairo_t *, struct profile_rect, gboolean flat);
 double profile_height(const struct profile_data *);
-void profile_snapshot(GtkSnapshot *, GtkWidget *, struct profile_layout, const char *, struct profile_data *, GtkStateFlags, GtkStateFlags, GtkStateFlags);
+void profile_snowflake(cairo_t *,double cx,double cy,double r,unsigned ink,double alpha);
+void profile_snapshot(GtkSnapshot *, GtkWidget *, struct profile_layout, const char *, struct profile_data *, GtkStateFlags, GtkStateFlags, GtkStateFlags, GtkStateFlags);
 
 static inline gboolean profile_contains(struct profile_rect r,double cut,double x,double y) {
 	return r.w>0 && r.h>0 && x>=r.x && x<=r.x+r.w && y>=r.y && y<=r.y+r.h &&
@@ -46,7 +54,7 @@ static inline void profile_layout_box(struct profile_layout *out,double left,dou
 		top+height-PROFILE_PADDING-PROFILE_ACTION,PROFILE_ACTION,PROFILE_ACTION};
 	out->stealth=out->fly;
 	out->stealth.x-=PROFILE_ACTION+8;
-	out->turn_back=(struct profile_rect){0};
+	out->turn_back=out->cryo=(struct profile_rect){0};
 }
 
 static inline gboolean profile_place_on(struct profile_layout *out,struct profile_rect safe,

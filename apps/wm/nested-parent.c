@@ -117,7 +117,7 @@ bool nested_parent_open(struct nested_parent *p, struct wl_display *display,
 	p->toplevel = xdg_surface_get_toplevel(p->role);
 	if (!p->toplevel) return false;
 	xdg_toplevel_add_listener(p->toplevel, &toplevel_listener, p);
-	xdg_toplevel_set_title(p->toplevel, "Mothership WM (nested)");
+	xdg_toplevel_set_title(p->toplevel, "Mothership (nested)");
 	xdg_toplevel_set_app_id(p->toplevel, "mothership-wm");
 	if (p->decoration_manager) {
 		p->decoration = zxdg_decoration_manager_v1_get_toplevel_decoration(p->decoration_manager, p->toplevel);

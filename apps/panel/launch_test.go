@@ -43,7 +43,7 @@ func TestAppCommandsStayOnNestedWayland(t *testing.T) {
 		cmd, _, err := appCommand(context.Background(), tc.action, child, []string{
 			"WAYLAND_DISPLAY=/host", "WAYLAND_SOCKET=9", "DISPLAY=:0", "GDK_BACKEND=x11",
 			"DBUS_SESSION_BUS_ADDRESS=unix:path=/host-bus", "XDG_ACTIVATION_TOKEN=host-token",
-			"DESKTOP_STARTUP_ID=host-start", "HOME=/same-home",
+			"DESKTOP_STARTUP_ID=host-start", "HOME=/same-home", "MOTHERSHIP_REACTOR_ROOT=/sys/fs/cgroup/session",
 		}, "")
 		if err != nil {
 			t.Fatal(err)

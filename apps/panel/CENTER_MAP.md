@@ -95,6 +95,17 @@ defaults in code. For example:
 }
 ```
 
+[Night watch](../../docs/software-knowledges/flows/control-power.md) is stored as
+`night_watch.mode` (`off`, `on` or `watch`) and `night_watch.kelvin`
+(3400–6500, default 4200); the Power board writes only those two keys.
+`night_watch.start` and `night_watch.end` (default `"20:00"` and `"07:00"`)
+set the Watch period.
+
+`muster.at_login` (`ask`, `always` or `off`; default `ask`, not written)
+decides what the first Home of a session does with the
+[muster roll](../../docs/software-knowledges/flows/muster-fleet-at-login.md).
+The roll itself is `$XDG_STATE_HOME/mothership-wm/muster.json` (`0600`).
+
 Per-Node [Silent running](../../docs/software-knowledges/flows/run-silent.md)
 is stored sparsely as `nodes.<name>.silent_running` and, for the Default
 Node, `default_node.silent_running` (`notices` or `notices_audio`; Off

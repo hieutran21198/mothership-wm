@@ -10,7 +10,12 @@ import (
 type switchNodeRow struct {
 	name, description string
 	windows           int
+	cryo              bool // in Cryosleep
 }
+
+// switcherCryo is NODE_SWITCHER_CRYO in node-switcher.h: ORed into a
+// window count, it marks a sleeping Node.
+const switcherCryo = 1 << 16
 
 type nodeSwitchView struct {
 	rows              []switchNodeRow
@@ -115,8 +120,10 @@ func (n *nodeSwitch) step(s domainipc.Snapshot, direction int, allowed, includeD
 	}
 	n.selected = (n.selected + direction + len(n.order)) % len(n.order)
 	descriptions := make(map[string]string, len(s.NodeProfiles))
+	asleep := make(map[string]bool)
 	for _, profile := range s.NodeProfiles {
 		descriptions[profile.Domain] = profile.Description
+		asleep[profile.Domain] = profile.Cryo != 0
 	}
 	counts := make(map[string]int)
 	for _, window := range s.Windows {
@@ -126,7 +133,7 @@ func (n *nodeSwitch) step(s domainipc.Snapshot, direction int, allowed, includeD
 	}
 	rows := make([]switchNodeRow, len(n.order))
 	for i, name := range n.order {
-		row := switchNodeRow{name: switchNodeName(name), description: descriptions[name], windows: counts[name]}
+		row := switchNodeRow{name: switchNodeName(name), description: descriptions[name], windows: counts[name], cryo: asleep[name]}
 		if name == "" {
 			row.description = "Unassigned windows"
 		}

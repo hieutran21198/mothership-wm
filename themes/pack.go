@@ -40,7 +40,7 @@ var Roles = strings.Fields("metal metal_ink well glass text edge member_edge hea
 
 // OptionalRoles fall back to a value derived from the required roles, so a
 // schema 1 pack written before they existed still loads.
-var OptionalRoles = strings.Fields("primary focus_metal ok warn danger link")
+var OptionalRoles = strings.Fields("primary focus_metal ok warn danger link ice")
 
 // AllRoles lists every color a renderer or stylesheet may use.
 func AllRoles() []string { return append(append([]string{}, Roles...), OptionalRoles...) }
@@ -59,6 +59,7 @@ func (s *Shell) defaults() {
 		"warn":        "#F7BE69",
 		"danger":      "#FF343E",
 		"link":        "#A88CFF",
+		"ice":         "#CCEDFF",
 	} {
 		if s.Colors[role] == "" {
 			s.Colors[role] = value

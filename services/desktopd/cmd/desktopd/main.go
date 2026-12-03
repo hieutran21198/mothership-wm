@@ -11,9 +11,11 @@ import (
 
 	"mothership-wm/internal/appbus"
 	"mothership-wm/internal/domainipc"
+	"mothership-wm/internal/reactor"
 	"mothership-wm/internal/userconfig"
 	"mothership-wm/services/desktopd/internal/adapter/missionlog"
 	"mothership-wm/services/desktopd/internal/adapter/nodestate"
+	"mothership-wm/services/desktopd/internal/adapter/reactorplace"
 	"mothership-wm/services/desktopd/internal/adapter/tray"
 	"mothership-wm/services/desktopd/internal/adapter/unixapi"
 	"mothership-wm/services/desktopd/internal/app"
@@ -76,6 +78,16 @@ func run(ctx context.Context, args []string) error {
 			} else {
 				defer stopTray()
 			}
+		}
+		if root := os.Getenv(reactor.RootEnv); root != "" {
+			// Cryosleep never outlives the desktopd that froze it.
+			if err := reactor.ThawAll(root); err != nil {
+				fmt.Fprintln(os.Stderr, "mothership-desktopd: thaw Node reactors:", err)
+			}
+			defer reactor.ThawAll(root)
+			go reactorplace.Run(ctx, root, service, func(err error) {
+				fmt.Fprintln(os.Stderr, "mothership-desktopd: Node reactors:", err)
+			})
 		}
 		fmt.Println("DESKTOPD_READY")
 		return unixapi.ServeWithConfig(ctx, l, service, store.Delete, userconfig.Path(os.Getenv("HOME")))

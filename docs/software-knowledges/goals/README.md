@@ -65,6 +65,22 @@ Implemented 2026-11-30 for owner review; new visuals only proposed in the
 
 Parked 2026-11-30: [Drop dragged data into any window](drop-into-any-window.md).
 
+Design approved 2026-12-02, not implemented. See the
+[Node ship systems preview](../system/node-ship-systems-preview.html):
+
+- [Run each Node in its own reactor](run-nodes-in-reactors.md): per-Node CPU/RAM and Cryosleep; reactor placement, readings and Cryosleep implemented 2026-12-02, awaiting native acceptance.
+
+Proposed 2026-12-02, not approved:
+
+- [Carry a Node's working context](carry-node-work-context.md): cargo manifest.
+
+Design approved and implemented 2026-12-02, awaiting native acceptance: [Read and control power from the Systems board](control-power.md); [Share a display or a window from an app](transmit-screen.md); [Bring the fleet back at login](muster-fleet-at-login.md) (reverses the loadout's no-restore decision).
+
+Proposed 2026-12-02 for a primary desktop, not approved. See the
+[Main desktop gaps preview](../system/main-desktop-gaps-preview.html):
+
+- [Work across several displays as bridge stations](use-bridge-stations.md).
+
 ## Template
 
 ```markdown

@@ -41,6 +41,8 @@ type panelPreferences struct {
 	defaultNode     bool
 	silent          map[string]int // Silent running by Node name or noticeDefault.
 	launchOnEntry   map[string]bool
+	nightWatch      nightWatchConfig
+	musterMode      int
 }
 
 func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) panelPreferences {
@@ -52,6 +54,7 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 	p := panelPreferences{
 		theme: theme, settings: base, wallpaper: wall, iconSource: paths.theme,
 		wallpaperSource: paths.wallpaper, settingsBase: base, cursorSize: userconfig.CursorSizeDefault, dockGap: defaultDockGap, homeGuide: true, nodeGuide: true, nodePreviewZoom: defaultPreviewZoom, nodeHoverZoom: defaultHoverZoom, defaultNode: true,
+		nightWatch: defaultNightWatch(),
 	}
 	doc, exists, err := userconfig.Read(paths.user)
 	if err != nil {
@@ -119,6 +122,8 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 	p.toastMode = loadToastMode(doc, warn)
 	p.silent = loadSilentRunning(doc, warn)
 	p.launchOnEntry = loadLaunchOnEntry(doc, warn)
+	p.nightWatch = loadNightWatch(doc, warn)
+	p.musterMode = loadMusterMode(doc, warn)
 	if home, err := doc.Child("home"); err != nil {
 		warn("home: %v", err)
 	} else if raw, ok := home["default_node"]; ok {

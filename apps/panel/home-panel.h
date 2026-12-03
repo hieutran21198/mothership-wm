@@ -47,7 +47,14 @@ void home_dock_notice_open(gboolean);
 void home_dock_notice_count(int);
 int home_dock_telemetry_width(void);
 // Home readout openers over the painted telemetry. A Node has none.
-enum home_readout { HOME_READOUT_LOAD, HOME_READOUT_NET, HOME_READOUT_CLOCK, HOME_READOUTS };
+enum home_readout { HOME_READOUT_LOAD, HOME_READOUT_NET, HOME_READOUT_POWER, HOME_READOUT_CLOCK, HOME_READOUTS };
+// The PWR column: only while the machine has a system battery. charge is
+// 0 discharging, 1 charging, 2 full on AC.
+void home_dock_set_power(gboolean present,int percent,int charge);
+// One reserve-colour ring from the cells when the battery reaches 10%.
+void home_dock_power_ring(void);
+// Show the backlight level in place of the battery for 1.2 s after a key.
+void home_dock_power_brightness(int percent);
 void home_dock_readout_handler(void (*activate)(enum home_readout));
 GtkWidget *home_dock_readout_opener(enum home_readout);
 // The opener's center in output px, or -1 while it is not shown.
@@ -71,6 +78,8 @@ void home_dock_status_post(const char *);
 void home_dock_input_method_post(const char *label,const char *accessible,int switchable);
 void home_slash_face(GtkDrawingArea *,cairo_t *,int,int,gpointer);
 void home_dock_sample(int,const int *,int,double,double,double,double,gboolean,int,int,const char *,const char *);
+// The current Node's reactor for Node telemetry: CPU percent of host (<0 unknown) and GiB held.
+void home_dock_node_reactor(gboolean known,double cpu_percent,double ram_gib);
 void home_apps_glyph(cairo_t *);
 void home_mechanical_button(GtkWidget *,gboolean primary);
 void home_node_dock_face(cairo_t *,int w,int tray_x,int tray_width);

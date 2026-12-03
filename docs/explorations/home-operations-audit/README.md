@@ -1,4 +1,4 @@
-# Home điều phối nhiệm vụ và hoàn thiện theme Mothership WM
+# Home điều phối nhiệm vụ và hoàn thiện theme Mothership
 
 Khi quay về Home, người dùng cần biết Node nào đang làm gì, việc nào đang chờ mình, kết quả nào đủ bằng chứng để dùng tiếp. Mỗi Node là nơi thực hiện nhiệm vụ. Agent Home giúp giao việc, giải thích tình hình và hỗ trợ đánh giá. Mục tiêu của đợt rà soát là tìm trở ngại quan sát được, rồi mới chọn tính năng để giải quyết chúng.
 

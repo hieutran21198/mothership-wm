@@ -102,6 +102,17 @@ func (s *Snapshot) Apply(e Event) error {
 			return err
 		}
 		s.MapVisible = v.Visible
+	case NodeCryoEvent:
+		v, err := Decode[CryoBody](e.Body)
+		if err != nil {
+			return err
+		}
+		for i := range s.NodeProfiles {
+			if s.NodeProfiles[i].Domain == v.Domain {
+				s.NodeProfiles[i].Cryo = v.Since
+				break
+			}
+		}
 	case NodeLoadoutEvent:
 		v, err := Decode[LoadoutBody](e.Body)
 		if err != nil {

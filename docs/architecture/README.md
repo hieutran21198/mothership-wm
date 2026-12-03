@@ -86,6 +86,30 @@ isolation between programs of one user; that remains the job of the
 runtime's own sandbox and approvals, which Mothership neither replaces nor
 bypasses.
 
+### Node reactors
+
+Design approved 2026-12-02, not built: each Node's processes run in their own cgroup v2
+leaf for per-Node accounting and the Cryosleep freezer. See
+[Node reactors](node-reactors.md).
+
+### Primary desktop gaps
+
+Proposed 2026-12-02, not approved:
+[Screen cast](screen-cast.md) (implemented 2026-12-02) reuses
+`xdg-desktop-portal-wlr` with a Panel picker on a private socket and WM
+capture globals admitted only to that backend.
+[Bridge stations](bridge-stations.md) replace the single native output
+with an output list and per-station Node projections. The
+[muster roll](../software-knowledges/flows/muster-fleet-at-login.md)
+(implemented 2026-12-02) is a Panel-owned state file of entry IDs, layouts
+and Flow sizes, never window IDs or app state; the WM reports and applies
+sizes over map-pointer v44 and desktopd presets a hidden Node's layout
+with `node.layout`. [Night watch](../software-knowledges/flows/control-power.md) (implemented
+2026-12-02) is a 3×1D LUT colour transform the WM sets on the native output
+when the authenticated Panel sends `set_night_watch`; the Panel owns the
+schedule and the WM owns the ramp. Brightness keys reach the Panel as
+`brightness_key`; the Panel sets the backlight through logind.
+
 ### Home Comms
 
 The supply of work is the conversation inside the left side of Home. The

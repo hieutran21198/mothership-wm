@@ -5,7 +5,7 @@
 struct shell_palette {
   unsigned metal, metal_ink, well, glass, text, edge, member_edge, header,
       header_ink, active_header, active_ink, focus, accent, primary,
-      focus_metal, ok, warn, danger, link;
+      focus_metal, ok, warn, danger, link, ice;
   // Machined is the drawn metal finish; fasteners and grain are its details.
   bool machined, fasteners, grain;
 };

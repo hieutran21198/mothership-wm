@@ -5,6 +5,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// A count ORed with NODE_SWITCHER_CRYO marks a Node in Cryosleep: its tile
+// reads Cryo, and the beam cannot drop a window on it.
+#define NODE_SWITCHER_CRYO (1 << 16)
+
 // GTK main thread only. The strip copies its input. Pass SIZE_MAX for current
 // when the source view is outside a Node.
 void node_switcher_show(const char *const *names, const char *const *descriptions,

@@ -9,13 +9,16 @@
 // The session launcher writes one newline-terminated PID for each Panel it
 // starts, including a replacement. Only the latest Panel is authenticated.
 // A line "i<PID>" names the session's input method (Fcitx 5) instead; "i0"
-// withdraws it. It never changes the Panel.
+// withdraws it. A line "c<PID>" names the ScreenCast portal backend that may
+// bind the capture globals; "c0" withdraws it. Neither changes the Panel.
 struct panel_identity {
 	char line[16];
 	size_t len;
 	bool overflow;
 	pid_t input_method;
 	bool input_method_changed;
+	pid_t capture;
+	bool capture_changed;
 };
 
 // Consume bytes from the identity pipe. Returns the last valid PID that
@@ -31,7 +34,8 @@ static inline pid_t panel_identity_feed(struct panel_identity *id, const char *d
 			continue;
 		}
 		bool input_method = id->len > 0 && id->line[0] == 'i';
-		size_t first = input_method ? 1 : 0;
+		bool capture = id->len > 0 && id->line[0] == 'c';
+		size_t first = input_method || capture ? 1 : 0;
 		long pid = 0;
 		bool valid = id->len > first && !id->overflow;
 		for (size_t j = first; valid && j < id->len; j++) {
@@ -41,6 +45,9 @@ static inline pid_t panel_identity_feed(struct panel_identity *id, const char *d
 		if (valid && input_method) {
 			id->input_method = (pid_t)pid;
 			id->input_method_changed = true;
+		} else if (valid && capture) {
+			id->capture = (pid_t)pid;
+			id->capture_changed = true;
 		} else if (valid && pid > 0) latest = (pid_t)pid;
 		id->len = 0;
 		id->overflow = false;

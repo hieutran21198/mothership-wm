@@ -64,6 +64,7 @@ in an empty entry removes the last completed term.
 | `nodes new Review` | Create a Node and stay on Home. |
 | `nodes rename Dev Backend` | Rename a Node on Home. Tab completes the old name. |
 | `nodes delete Review` | Confirm deletion of an empty inactive Node. Use `nodes force-delete Review` to keep its windows open on Home. |
+| `nodes sleep Research` | Put a Node into [Cryosleep](../../docs/software-knowledges/flows/run-node-reactor-and-cryosleep.md#cryosleep): its apps freeze until you enter it. `nodes wake Research` wakes it without entering. |
 | `nodes 2` | Connect to the Node assigned shortcut 2. |
 | `windows browser` | Find a window by title or app, then focus the selected result. |
 | `windows move Review` | Choose a window to move to Review. The current view stays selected. |

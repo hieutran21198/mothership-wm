@@ -57,7 +57,7 @@ command's access class decides:
 
 | Access | Commands | For an agent |
 | --- | --- | --- |
-| human | Boards, settings, screenshots, lock, radio power, volume, history, loadout preferences, every `agents` command | Refused. These open or steer a surface for the person at the seat. |
+| human | Boards, settings, screenshots, lock, radio power, volume, history, loadout preferences, `nodes sleep` and `nodes wake`, every `agents` command | Refused. These open or steer a surface for the person at the seat. |
 | node | `apps`, `terminal`, `files`, `node launch`, `node silent` | Runs at once in the Node it works in or created. Another Node needs approval. |
 | fleet | `nodes new`; `nodes rename`, `nodes delete`; `windows move`, `windows home` | Creating up to four Nodes runs at once. Rename and delete run at once only for a Node it created. A window moves at once only between its own Nodes. Everything else, and `nodes force-delete` always, needs approval. |
 | view | `home`, `nodes connect`, `windows` (focus), `node layout`, `node next`, window close, minimize, restore, maximize, float, pin and reorder | Always needs approval: it changes what the human sees or where keys go. |

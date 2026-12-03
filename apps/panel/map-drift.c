@@ -21,6 +21,7 @@ struct ship {
 	double x,y,vx,vy,heading,dock_speed;
 	double tx,ty,speed,leg; // waypoint, leg cruise speed and seconds left
 	double boost;           // music multiplier on the cruise, 1 for none
+	gboolean stasis;        // Cryosleep: brakes to a stop and stays there
 	double t;               // summon/dismiss progress
 	double effect_age;      // seconds of local effects since the jump started
 	double ax,ay,cx,cy;     // summon/dismiss path start and bend; ends at tx,ty
@@ -141,6 +142,10 @@ void map_drift_set_box(const char *name,struct map_drift_box box) {
 void map_drift_set_boost(const char *name,double boost) {
 	struct ship *s=find(name);
 	if(s) s->boost=boost;
+}
+void map_drift_set_stasis(const char *name,gboolean stasis) {
+	struct ship *s=find(name);
+	if(s) s->stasis=stasis;
 }
 
 static double ease_out(double t) { t=1-CLAMP(t,0,1); return 1-t*t*t; }
@@ -450,7 +455,7 @@ void map_drift_step(struct map_drift_area area,double dt,double speed_scale,
 			turn_to(s,gx,gy,dt*3);
 			if(s->t>=1) {g_ptr_array_remove_index(ships,i);continue;}
 		} else {
-			gboolean hold=held && (g_strcmp0(s->name,held)==0 || !*s->name);
+			gboolean hold=s->stasis || (held && (g_strcmp0(s->name,held)==0 || !*s->name));
 			cruise(s,area,dt,speed_scale,hold,avoid,avoid_count);
 		}
 		i++;

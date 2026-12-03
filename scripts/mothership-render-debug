@@ -41,5 +41,5 @@ for ((i=0;i<75;i++)); do
   [[ -p "$fifo" ]] || break
   sleep .2
 done
-echo 'No capture received. Check that the Mothership WM is still running.' >&2
+echo 'No capture received. Check that the Mothership compositor is still running.' >&2
 exit 1

@@ -11,7 +11,7 @@
 enum {
 	MAP_TAG_HEIGHT=24, MAP_TAG_CUT=5, MAP_TAG_PAD=7, MAP_TAG_GAP=9,
 	MAP_TAG_SMALL_HEIGHT=22, MAP_TAG_COUNT_WIDTH=22, MAP_TAG_MARK_WIDTH=20,
-	MAP_TAG_BARS_WIDTH=28, MAP_TAG_BATTERY_WIDTH=40,
+	MAP_TAG_BARS_WIDTH=28, MAP_TAG_BATTERY_WIDTH=40, MAP_TAG_REACTOR_WIDTH=72, MAP_TAG_CRYO_WIDTH=52,
 };
 
 struct map_tag_seg;
@@ -28,6 +28,7 @@ struct map_tag_seg {
 	GdkRGBA ink;
 	int bars, bars_from;          // signal bars 0..4 and the level they step from
 	double step;                  // 0..1 bar step progress
+	double level;                 // 0..1 reactor level bar
 };
 
 struct map_tag_style {
@@ -56,6 +57,9 @@ void map_tag_seg_count(struct map_tag_seg *,const char *text,const char *previou
 void map_tag_seg_attention(struct map_tag_seg *,double open);
 void map_tag_seg_bars(struct map_tag_seg *,int bars,int bars_from,double step);
 void map_tag_seg_text(struct map_tag_seg *,const char *text,double width,GdkRGBA fill,GdkRGBA seam,GdkRGBA ink);
+// Reactor compartment (owner-approved option A): a level bar and "CPU 41%",
+// focus on steel, or amber when hot. open unfolds it; flash brightens it once.
+void map_tag_seg_reactor(struct map_tag_seg *,const char *text,double level,gboolean hot,double open,double flash);
 
 // A 12 px semibold shell-font name for device, network and bubble tags.
 // cr NULL gives a layout for measuring only; max_width>0 ellipsizes the end.

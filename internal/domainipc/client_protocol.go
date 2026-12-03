@@ -35,6 +35,13 @@ const (
 	MissionsGetMethod   = "missions.get"
 	MissionsClearMethod = "missions.clear"
 	NodeLoadoutEvent    = "node.loadout"
+	// Cryosleep freezes a Node's reactor; human-only and session-only.
+	NodeSleepMethod = "node.sleep"
+	NodeWakeMethod  = "node.wake"
+	NodeCryoEvent   = "node.cryo"
+	// NodeLayoutMethod presets the layout of a named Node that is not shown
+	// (LayoutBody without restore_flow); Muster uses it before relaunching.
+	NodeLayoutMethod = "node.layout"
 )
 
 const NodeWindowCapacity = 8
@@ -68,6 +75,8 @@ type NodeProfile struct {
 	LastActive  int64    `json:"last_active,omitempty"`
 	Shortcut    int      `json:"shortcut,omitempty"`
 	Loadout     []string `json:"loadout,omitempty"`
+	// Cryo is the Unix time the Node went into Cryosleep, or 0 when awake.
+	Cryo int64 `json:"cryo,omitempty"`
 }
 
 // MissionDayBody asks for one local day, as YYYY-MM-DD.
@@ -94,6 +103,12 @@ type MissionDay struct {
 
 // LoadoutBody sets a Node's loadout (an empty list clears it) and is the
 // node.loadout event body.
+// CryoBody reports a Node entering (Since > 0) or leaving Cryosleep.
+type CryoBody struct {
+	Domain string `json:"domain"`
+	Since  int64  `json:"since,omitempty"`
+}
+
 type LoadoutBody struct {
 	Domain  string   `json:"domain"`
 	Entries []string `json:"entries"`

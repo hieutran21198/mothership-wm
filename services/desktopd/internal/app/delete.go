@@ -54,6 +54,9 @@ func (s *Service) BeginDelete(name string, force bool) (NodeDeletion, error) {
 	if s.providerRunningIn(name) {
 		return NodeDeletion{}, errors.New("stop or finish this Node's delegated turn before deleting it")
 	}
+	if s.cryo[name] != 0 {
+		return NodeDeletion{}, ErrAsleep
+	}
 	agent := s.managers[name]
 	if agent == "" {
 		agent = s.managedBy(name)

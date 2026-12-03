@@ -31,7 +31,7 @@ func TestCommandRegistry(t *testing.T) {
 	}
 	for _, name := range []string{"apps", "nodes", "nodes connect", "nodes new", "nodes rename",
 		"nodes delete", "nodes force-delete", "nodes launch", "windows", "missions", "systems",
-		"systems sound", "systems bluetooth", "systems scan", "systems mute", "systems network",
+		"systems sound", "systems bluetooth", "systems scan", "systems mute", "systems network", "systems power", "muster",
 		"systems wifi scan", "notifications", "settings", "settings display", "settings shortcuts",
 		"screenshot", "calendar", "telemetry", "help"} {
 		if !seen[name] {

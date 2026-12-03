@@ -446,6 +446,10 @@ struct input_method_relay *input_method_relay_create(struct wl_display *display,
 	return relay;
 }
 
+bool input_method_relay_global_allowed(const struct wl_client *client, const struct wl_global *global, void *relay) {
+	return !relay || global_filter(client, global, relay);
+}
+
 void input_method_relay_authorize(struct input_method_relay *relay, pid_t pid) {
 	if (relay) relay->authorized = pid;
 }

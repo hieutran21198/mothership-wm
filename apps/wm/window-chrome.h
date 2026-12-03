@@ -34,6 +34,9 @@ enum window_chrome_hit {
 struct window_chrome *window_chrome_create(struct wlr_scene_tree *);
 void window_chrome_destroy(struct window_chrome *);
 void window_chrome_show(struct window_chrome *,bool);
+// Transmit: a TX lamp before the title and 45° marks at the top corners
+// while the window is captured. The next update repaints the header.
+void window_chrome_transmit(struct window_chrome *,bool);
 void window_chrome_update(struct window_chrome *,int width,int height,double scale,
 	const char *title,bool focused,bool pinned,bool float_action,bool floating,bool maximized,
 	bool small_actions,bool minimize,bool resizable,const char *hints);

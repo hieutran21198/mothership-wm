@@ -19,7 +19,11 @@ void map_hud_handoff(const char *from,const char *to);
 void map_hud_work_clear(void);
 void map_hud_work_ship(const char *name,gint64 created,const char *state);
 void map_hud_work_finish(void);
+// Muster marks: "name\tghost\tlabel\tamber" lines; NULL clears them.
+void map_hud_muster(const char *rows);
 gint64 map_hud_node_created(const char *name);
+void map_hud_set_reactors(const char *rows);
+gboolean map_hud_reactor(const char *name,double *cpu,double *ram);
 void map_hud_contact_art(cairo_t *cr,gboolean flagship,double x,double y,double width,double height);
 void map_hud_select_contact(const char *name);
 gboolean map_hud_place_contact_detail(const char *name,int width,int height,
@@ -55,6 +59,8 @@ void map_hud_click(double x,double y,void (*connect)(const char *));
 // The Node Detail Silent running button asks the shell to toggle that Node.
 void map_hud_set_turn_back_handler(void (*activate)(const char *));
 void map_hud_set_stealth_handler(void (*toggle)(const char *));
+// Cryosleep key in Detail: wake is TRUE while the Node sleeps.
+void map_hud_set_cryo_handler(void (*toggle)(const char *,gboolean wake));
 void map_hud_configure(const char *, const char *);
 void map_hud_theme_changed(void);
 void map_hud_set_preferences(int outer,int inner,int background,const char *color,int size,int mode,int max_fps);

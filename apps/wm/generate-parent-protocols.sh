@@ -18,6 +18,10 @@ do
     } > "parent-$name-protocol.c"
 done
 
+# wlroots serves ext-image-copy-capture; Transmit only sends `stopped`.
+wayland-scanner server-header "$protocols/staging/ext-image-copy-capture/ext-image-copy-capture-v1.xml" \
+    ext-image-copy-capture-v1-protocol.h
+
 # wlroots supplies xdg-shell. This role's events and requests are ours.
 xml=../../internal/wayland/xx-pip-v1.xml
 wayland-scanner server-header "$xml" generated-pip.h

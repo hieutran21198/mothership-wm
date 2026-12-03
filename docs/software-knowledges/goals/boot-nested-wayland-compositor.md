@@ -4,7 +4,7 @@
 checks passed. This is the first executable WM slice, not the whole
 [compositor milestone](../../architecture/README.md#first-milestones).
 
-A developer needs to see a real Wayland client render inside Mothership WM
+A developer needs to see a real Wayland client render inside Mothership
 without replacing or changing their current desktop session. The WM owns this
 slice; it does not require the Panel, desktopd, flow membership, or an agent.
 

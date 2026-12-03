@@ -16,6 +16,7 @@ enum {
 struct switcher_node {
 	char *name, *description;
 	int window_count;
+	gboolean cryo;
 };
 
 typedef struct {
@@ -67,12 +68,13 @@ static gboolean strip_geometry(int w, int h, struct strip_geometry *g) {
 	return TRUE;
 }
 static gboolean beam_eligible(size_t i) {
-	return i < node_count && i != current_node && nodes[i].window_count < FULL_NODE;
+	return i < node_count && i != current_node && nodes[i].window_count < FULL_NODE && !nodes[i].cryo;
 }
 
 // Inks come from the pack palette. draw_strip reads them before it paints.
-static GdkRGBA primary, quiet, selected_ink, divider;
+static GdkRGBA primary, quiet, selected_ink, divider, ice;
 static void load_inks(void) {
+	ice = shell_rgba(shell.ice,1);
 	primary = shell_rgba(shell.text,1);
 	quiet = shell_rgba(shell_mix(shell.header_ink,shell.edge,.3),1);
 	selected_ink = shell_rgba(shell_mix(shell.focus,shell.text,.43),1);
@@ -253,7 +255,9 @@ static void draw_strip(cairo_t *cr, struct strip_geometry g) {
 		cairo_save(cr);
 		cairo_translate(cr,padding + (i - first) * (tile + TILE_GAP),TILE_TOP);
 		gboolean full = beam && i != current_node && nodes[i].window_count >= FULL_NODE;
-		if (full) cairo_push_group(cr);
+		// A sleeping Node is not a beam target; it dims like a full one.
+		gboolean blocked = full || (beam && i != current_node && nodes[i].cryo);
+		if (blocked) cairo_push_group(cr);
 		gboolean selected = i == selected_node, current = i == current_node;
 		if (selected) selection(cr,tile);
 		ship(cr,tile / 2,selected,current);
@@ -269,13 +273,13 @@ static void draw_strip(cairo_t *cr, struct strip_geometry g) {
 		int name_height;
 		pango_layout_get_pixel_size(layout,NULL,&name_height);
 		pango_layout_set_spacing(layout,0);
-		if (current || !nodes[i].window_count || full) {
+		if (current || !nodes[i].window_count || full || nodes[i].cryo) {
 			pango_layout_set_font_description(layout,body);
 			pango_layout_set_height(layout,-1);
-			label(cr,layout,&quiet,2,MAX(67,name_y + name_height),tile - 4,
-				PANGO_ALIGN_CENTER,current ? "Current" : full ? "Full · 8/8" : "Empty");
+			label(cr,layout,nodes[i].cryo && !current ? &ice : &quiet,2,MAX(67,name_y + name_height),tile - 4,
+				PANGO_ALIGN_CENTER,current ? "Current" : nodes[i].cryo ? "❄ Cryo" : full ? "Full · 8/8" : "Empty");
 		}
-		if (full) {
+		if (blocked) {
 			cairo_pop_group_to_source(cr);
 			cairo_paint_with_alpha(cr,.45);
 		}
@@ -291,7 +295,8 @@ static void draw_strip(cairo_t *cr, struct strip_geometry g) {
 	}
 	const struct switcher_node *target = &nodes[selected_node];
 	g_autofree char *window_count = target->window_count == 0 ? g_strdup("No open windows") :
-		g_strdup_printf("%d %s",target->window_count,target->window_count == 1 ? "window" : "windows");
+		g_strdup_printf("%s%d %s",target->cryo ? "Cryosleep · " : "",target->window_count,
+			target->window_count == 1 ? "window" : "windows");
 	pango_layout_set_font_description(layout,body);
 	pango_layout_set_height(layout,-1);
 	if (target_truncated) {
@@ -450,7 +455,8 @@ void node_switcher_show(const char *const *names, const char *const *description
 	for (size_t i = 0; i < length; ++i) {
 		nodes[i].name = g_utf8_make_valid(names[i],-1);
 		nodes[i].description = g_utf8_make_valid(descriptions[i] ? descriptions[i] : "",-1);
-		nodes[i].window_count = counts[i];
+		nodes[i].window_count = counts[i] & ~NODE_SWITCHER_CRYO;
+		nodes[i].cryo = (counts[i] & NODE_SWITCHER_CRYO) != 0;
 	}
 	node_count = length;
 	current_node = current;

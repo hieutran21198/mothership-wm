@@ -227,6 +227,36 @@ void map_tag_seg_text(struct map_tag_seg *seg,const char *text,double width,GdkR
 	*seg=(struct map_tag_seg){.width=width,.fill=fill,.seam=seam,.draw=draw_text,.text=text,.ink=ink};
 }
 
+static void draw_reactor(cairo_t *cr,const struct map_tag_seg *seg,double x,double y,double w,double h) {
+	(void)w;
+	const double bx=x+7,by=y+h*.5-5,fill=10*CLAMP(seg->level,.1,1);
+	rgba(cr,seg->ink,.25);
+	cairo_rectangle(cr,bx,by,3,10);
+	cairo_fill(cr);
+	rgba(cr,seg->ink,.95);
+	cairo_rectangle(cr,bx,by+10-fill,3,fill);
+	cairo_fill(cr);
+	PangoLayout *layout=small_layout(cr,seg->text,11);
+	int tw,th;
+	pango_layout_get_pixel_size(layout,&tw,&th);
+	cairo_move_to(cr,bx+7,round(y+h*.5-th*.5));
+	rgba(cr,seg->ink,1);
+	pango_cairo_show_layout(cr,layout);
+	g_object_unref(layout);
+}
+
+void map_tag_seg_reactor(struct map_tag_seg *seg,const char *text,double level,gboolean hot,double open,double flash) {
+	flash=CLAMP(flash,0,1);
+	const unsigned hue=hot?shell.accent:shell.focus;
+	const unsigned face=hot?shell_mix(shell.accent,SHELL_BLACK,.7):
+		shell.machined?shell_mix(shell.metal,shell.focus,.18):shell_mix(shell.focus,shell.well,.82);
+	*seg=(struct map_tag_seg){.width=MAP_TAG_REACTOR_WIDTH*ease3(open),
+		.fill=shell_rgba(shell_mix(face,SHELL_WHITE,.3*flash),.92),
+		.seam=shell_rgba(hot || !shell.machined?hue:shell.focus_metal,hot?.8:.55),
+		.draw=draw_reactor,.text=text,.level=level,
+		.ink=shell_rgba(hot || !shell.machined?hue:shell.metal_ink,1)};
+}
+
 PangoLayout *map_tag_name_layout(cairo_t *cr,const char *text,double max_width) {
 	static PangoContext *measure;
 	PangoLayout *layout;

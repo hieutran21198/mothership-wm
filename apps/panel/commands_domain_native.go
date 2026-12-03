@@ -45,6 +45,10 @@ func runDomainCommand(name string, args []string, ctx commandContext, done func(
 		renamePanelNode(args[0], args[1], ctx.Session, done)
 	case "nodes delete", "nodes force-delete":
 		deletePanelNode(args[0], name == "nodes force-delete", done)
+	case "nodes sleep":
+		sleepPanelNode(args[0], done)
+	case "nodes wake":
+		wakePanelNode(args[0], done)
 	case "nodes launch", "node launch":
 		node := ctx.Node
 		if name == "nodes launch" {

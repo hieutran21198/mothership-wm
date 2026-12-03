@@ -35,6 +35,10 @@ struct nested_seat {
 	struct render_debug *render_debug;
 	struct wl_listener render_focus_change;
 	struct wl_listener selection_request;
+	// Cryosleep: a frozen client gets no input or focus, and the clipboard
+	// it set is cleared (docs/architecture/node-reactors.md#freezer).
+	bool (*frozen)(void *,struct wlr_surface *);
+	struct wl_client *selection_client;
 	struct wlr_keyboard keyboard;
 	struct wl_registry *registry;
 	struct wl_seat *parent;
@@ -69,6 +73,7 @@ struct nested_seat {
 	uint32_t card_pressed;
 	void (*focus_target)(void *,struct wlr_surface *);
 	bool (*render_capture)(void *);
+	bool (*brightness_key)(void *,int);
 	bool (*screenshot_open)(void *);
 	void (*screenshot_abort)(void *);
 	void *screenshot_data;
@@ -136,9 +141,14 @@ static void own_keyboard(struct nested_seat *seat) {
 		wlr_seat_set_keyboard(seat->child, &seat->keyboard);
 }
 
+static bool seat_frozen(struct nested_seat *seat,struct wlr_surface *surface) {
+	return surface && seat->frozen && seat->frozen(seat->data,surface);
+}
+
 static void keyboard_focus(struct nested_seat *seat) {
 	struct wlr_keyboard *kb = &seat->keyboard;
 	struct wlr_surface *target = keyboard_target(seat);
+	if (seat_frozen(seat,target)) target=NULL;
 	if (seat->focus_target && target) seat->focus_target(seat->data, target);
 	if (seat->keyboard_inside && seat->has_keymap && target != NULL) {
 		own_keyboard(seat);
@@ -156,6 +166,7 @@ static struct nested_hit pointer_focus(struct nested_seat *seat) {
 			hit = (struct nested_hit){.surface=seat->screenshot_panel,.x=seat->x,.y=seat->y};
 		} else {
 			hit = seat->hit_test(seat->data, seat->x, seat->y);
+			if (seat_frozen(seat,hit.surface) || seat_frozen(seat,hit.toplevel)) hit=(struct nested_hit){0};
 		}
 	}
 	if (hit.surface != NULL) {
@@ -709,6 +720,9 @@ void nested_seat_activity_bind(struct nested_seat *seat,void (*activity)(void *)
 void nested_seat_pin_bind(struct nested_seat *seat,bool (*pin)(void *,struct wlr_surface *)) {
 	if(seat) seat->pin_window=pin;
 }
+void nested_seat_brightness_bind(struct nested_seat *seat,bool (*brightness)(void *,int)) {
+	if(seat) seat->brightness_key=brightness;
+}
 void nested_seat_card_bind(struct nested_seat *seat,nested_card_button card) {
 	if(seat) seat->card_button=card;
 }
@@ -888,6 +902,13 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 		return;
 	}
 	if (seat->domain_mode && !was_held && !seat->keys_held[key]) {
+		return;
+	}
+	// Display brightness keys go to the Panel, which owns the backlight.
+	if ((key==KEY_BRIGHTNESSUP || key==KEY_BRIGHTNESSDOWN) && seat->brightness_key && seat->keys_held[key] &&
+			seat->brightness_key(seat->data,key==KEY_BRIGHTNESSUP?1:-1)) {
+		seat->keys_blocked[key]=true;
+		seat->blocked_count++;
 		return;
 	}
 	if (node_switch_key(seat, key, was_held)) return;
@@ -1376,7 +1397,26 @@ static void render_focus_change(struct wl_listener *listener,void *data) {
 static void set_selection(struct wl_listener *listener,void *data) {
 	struct nested_seat *seat=wl_container_of(listener,seat,selection_request);
 	struct wlr_seat_request_set_selection_event *event=data;
+	// The keyboard client sets the clipboard; remember it for Cryosleep.
+	struct wlr_seat_client *owner=seat->child->keyboard_state.focused_client;
+	seat->selection_client=event->source && owner?owner->client:NULL;
 	wlr_seat_set_selection(seat->child,event->source,event->serial);
+}
+
+void nested_seat_set_frozen(struct nested_seat *seat,bool (*frozen)(void *,struct wlr_surface *)) {
+	if (seat) seat->frozen=frozen;
+}
+
+void nested_seat_clear_selection_from(struct nested_seat *seat,struct wl_client *client) {
+	if (!seat || !client || !seat->child->selection_source || seat->selection_client!=client) return;
+	seat->selection_client=NULL;
+	wlr_seat_set_selection(seat->child,NULL,wl_display_next_serial(seat->child->display));
+}
+
+void nested_seat_refocus(struct nested_seat *seat) {
+	if (!seat) return;
+	keyboard_focus(seat);
+	pointer_focus(seat);
 }
 
 void nested_seat_set_render_debug(struct nested_seat *seat,struct render_debug *debug) {

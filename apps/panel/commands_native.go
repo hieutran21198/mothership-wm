@@ -176,7 +176,7 @@ func runWindowCommand(spec commandSpec, args []string, done func(error)) {
 	accepted := C.panel_request_window_action(C.uint32_t(serial), C.uint64_t(id), action)
 	C.free(unsafe.Pointer(action))
 	if accepted == 0 {
-		done(errors.New("Window actions need a newer Mothership WM."))
+		done(errors.New("Window actions need a newer Mothership compositor."))
 		return
 	}
 	timer := time.AfterFunc(3*time.Second, func() {

@@ -14,6 +14,9 @@ each Node by hand defeats the point of keeping Nodes.
 | G-LOAD-4 Lifecycle | Clearing the loadout or deleting the Node removes the record. Loadouts never store arguments, file paths, titles or window IDs. | [F-LOAD-4](../flows/launch-node-loadout.md#f-load-4) |
 
 No session restore of window contents, no app state, no saved layout
-and no automatic capture. Nodes are often created on demand, by a person
+and no automatic capture. The owner reversed the no-restore part on
+2026-12-02 for the whole fleet only: the [muster roll](muster-fleet-at-login.md)
+records each Node's apps, layout and sizes and offers them at the next login.
+A loadout stays the curated list for an empty Node. Nodes are often created on demand, by a person
 or later by an agent, so layout stays session-only as in
 [Domain](../artifacts/domain.md).

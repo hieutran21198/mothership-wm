@@ -7,7 +7,7 @@ Design: [Fleet Ops preview, scene 5](../system/fleet-ops-preview.html).
 | Step | Executor | Operation and outcome |
 | --- | --- | --- |
 | Open | Panel | Completing the `windows` module in [Slash](../system/home-panel.md#slash-palette) on Home or with **Win + /** in a Node requests one window list. Unlike Node-scoped commands, it covers the whole session. |
-| List | WM → Panel | `window_list` (private shell protocol v27) returns one `window_list_row` per live mapped toplevel: session window ID, title and app ID, then `window_list_end`. No pixels are sent. An older WM shows **Window search needs a newer Mothership WM.** |
+| List | WM → Panel | `window_list` (private shell protocol v27) returns one `window_list_row` per live mapped toplevel: session window ID, title and app ID, then `window_list_end`. No pixels are sent. An older WM shows **Window search needs a newer Mothership compositor.** |
 | Join | Panel | Join rows with the desktopd snapshot for membership; drop windows desktopd does not list as mapped. List windows in named Nodes. Unassigned windows are available through [Home markers](use-home-inbox.md). Order by Node recency (the [switcher order](view-node-layouts.md#f-view-7)), unvisited Nodes by name, then by title. |
 | Filter | Panel | Case-insensitive substring match on title, app name and app ID. Prefix matches rank first. Show app icon, one-line title and Node label with its number key. Show **No matching windows** when empty. |
 | Connect | Panel → desktopd → WM | Enter sends [Connect to a window](#connect-to-a-window) with the session and window ID. Close Slash after the acknowledged selection. |

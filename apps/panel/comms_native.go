@@ -49,6 +49,11 @@ func panelCommsWatch(on C.int) {
 // postComms sends "name\tcomms\tmusic" rows; each kind is 0 none,
 // 1 playing or 2 muted.
 func postComms(nodes map[string]shipAudio) {
+	audible := make(map[string]bool, len(nodes))
+	for n := range nodes {
+		audible[n] = true
+	}
+	audibleNodes.Store(audible)
 	names := make([]string, 0, len(nodes))
 	for n := range nodes {
 		names = append(names, n)

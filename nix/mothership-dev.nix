@@ -26,6 +26,7 @@ let
     export XDG_SESSION_DESKTOP=mothership-dev
     export XKB_CONFIG_ROOT="''${XKB_CONFIG_ROOT:-${pkgs.xkeyboard_config}/share/X11/xkb}"
     export MOTHERSHIP_GST_LIBRARY="${lib.getLib gst.gstreamer}/lib/libgstreamer-1.0.so.0"
+    export MOTHERSHIP_XDPW="${pkgs.xdg-desktop-portal-wlr}/libexec/xdg-desktop-portal-wlr"
     export GST_PLUGIN_PATH_1_0="${lib.makeSearchPath "lib/gstreamer-1.0" [
       gst.gstreamer gst.gst-plugins-base gst.gst-plugins-good gst.gst-plugins-bad
       gst.gst-libav gst.gst-plugins-rs

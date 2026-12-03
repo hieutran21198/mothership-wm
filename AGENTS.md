@@ -1,4 +1,4 @@
-# Mothership WM project instructions
+# Mothership project instructions
 
 Read the root README, the root architecture, and the affected part's README.
 Keep design in root docs and part-specific setup next to the code. Make the

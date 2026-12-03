@@ -3,6 +3,8 @@
 #include "systems-board.h"
 #include "systems-bluetooth.h"
 #include "systems-wifi.h"
+#include "systems-power.h"
+#include "transmit-picker.h"
 #include "analog-button.h"
 #include "analog-glass.h"
 #include "home-panel.h"
@@ -15,14 +17,17 @@
 
 extern void panelSystemsWatch(int);
 extern void panelSystemsSound(int,char *,int);
+extern void panelTransmitStopAll(void);
 
 enum { OP_SINK, OP_SINK_VOLUME, OP_SINK_MUTE, OP_SOURCE, OP_SOURCE_VOLUME, OP_SOURCE_MUTE };
 enum { BOARD_WIDTH=560, BOARD_MIN_HEIGHT=480, HEADER=50, FOOTER=50, GUT=30, ROW=38, BT_ROW=44,
 	MAX_SINKS=6, MAX_SOURCES=5, MAX_PAIRED=5, RADAR_HEIGHT=200, MAX_ITEMS=96,
-	MODULES=3, MAX_NETS=7, NET_ERR_H=14, NET_PW_H=34, NET_CONFIRM_H=50, PW_MAX_CHARS=128 };
+	MODULES=4, MAX_NETS=7, NET_ERR_H=14, NET_PW_H=34, NET_CONFIRM_H=50, PW_MAX_CHARS=128 };
 #define FADE_IN_MS 150.
 #define FADE_OUT_MS 180.
 #define HEAD_MS 200.
+#define RESIZE_MS 200.
+#define NEEDLE_MS 220.
 #define SWITCH_TIMEOUT_S 3
 
 /* ---------- unfold container ---------- */
@@ -69,9 +74,11 @@ static void systems_frame_init(SystemsFrame *f) {(void)f;}
 /* ---------- state ---------- */
 struct snd { char *name,*desc,*kind,*icon; int percent; gboolean muted,def; };
 enum item_kind { IT_CLOSE=1, IT_MODULE, IT_SINK, IT_SOURCE, IT_OUT_MUTE, IT_OUT_LEVEL, IT_IN_MUTE, IT_IN_LEVEL,
-	IT_POWER, IT_PAIRED, IT_PAIRED_ACT, IT_SCAN, IT_NEAR, IT_CONFIRM, IT_REJECT, IT_WPOWER, IT_WSCAN,
+	IT_TX_STOP, IT_POWER, IT_PAIRED, IT_PAIRED_ACT, IT_SCAN, IT_NEAR, IT_CONFIRM, IT_REJECT, IT_WPOWER, IT_WSCAN,
 	// Network rows and their parts; every kind from IT_NET on belongs to one row.
-	IT_NET, IT_NET_ACT, IT_NET_FORGET, IT_NET_PORTAL, IT_NET_PASS, IT_NET_SHOW, IT_NET_KEEP, IT_NET_FORGET_OK };
+	IT_NET, IT_NET_ACT, IT_NET_FORGET, IT_NET_PORTAL, IT_NET_PASS, IT_NET_SHOW, IT_NET_KEEP, IT_NET_FORGET_OK,
+	// Power: profile labels and Night watch keys, then the focusable rows.
+	IT_PROFILE, IT_NIGHT, IT_NIGHT_RETRY, IT_PROFILE_ROW, IT_BRIGHT_ROW, IT_NIGHT_ROW, IT_KELVIN_ROW };
 struct item { int kind,index; double x,y,w,h; gboolean focusable; };
 struct glow { int key; double a; };
 
@@ -96,6 +103,17 @@ static gint64 level_hold[2];
 static double head_t=1;
 static int head_level=-1;
 static double content_fade=1;
+// A module change that needs another board size eases the frame to it; the
+// new content fades in once the size settles.
+static double size_from_w,size_from_h,size_to_w,size_to_h,shown_w=-1,shown_h=-1;
+static gint64 size_start;
+static gboolean resizing;
+// The profile needle eases to a new detent; Power rows show their focus
+// highlight only once the keyboard moves in the module.
+static double needle_shown=-100,needle_from,needle_to;
+static gint64 needle_t0;
+static gboolean needle_run,power_keys;
+static void apply_size(double w,double h);
 static double card_alpha;
 static struct item items[MAX_ITEMS];
 static int n_items;
@@ -244,6 +262,18 @@ static void glyph_path(cairo_t *cr,const char *g) {
 		// Three arcs over a dot.
 		for(int i=0;i<3;i++) {cairo_new_sub_path(cr);cairo_arc(cr,10,15.5,3.8+i*3.6,-.75*G_PI,-.25*G_PI);}
 		cairo_new_sub_path(cr);cairo_arc(cr,10,15.5,.6,0,2*G_PI);
+	} else if(!strcmp(g,"battery")) {
+		cairo_rectangle(cr,2.5,6,13,8);cairo_move_to(cr,17.5,8.5);cairo_line_to(cr,17.5,11.5);
+		cairo_move_to(cr,5.5,9);cairo_line_to(cr,5.5,11);cairo_move_to(cr,8.5,9);cairo_line_to(cr,8.5,11);
+	} else if(!strcmp(g,"plug")) {
+		cairo_move_to(cr,7,2.5);cairo_line_to(cr,7,6.5);cairo_move_to(cr,13,2.5);cairo_line_to(cr,13,6.5);
+		cairo_move_to(cr,4.5,6.5);cairo_line_to(cr,15.5,6.5);cairo_line_to(cr,15.5,10);
+		cairo_arc(cr,10,10,5.5,0,G_PI);cairo_close_path(cr);cairo_move_to(cr,10,15.5);cairo_line_to(cr,10,18);
+	} else if(!strcmp(g,"sun")) {
+		cairo_new_sub_path(cr);cairo_arc(cr,10,10,3,0,2*G_PI);
+		for(int i=0;i<8;i++) {double a=i*G_PI/4;cairo_move_to(cr,10+cos(a)*5.5,10+sin(a)*5.5);cairo_line_to(cr,10+cos(a)*7.5,10+sin(a)*7.5);}
+	} else if(!strcmp(g,"moon")) {
+		cairo_new_sub_path(cr);cairo_arc(cr,10,10,6.5,.9,5.2);cairo_arc_negative(cr,13.4,8,5.2,4.55,1.55);cairo_close_path(cr);
 	} else if(!strcmp(g,"close")) {
 		cairo_move_to(cr,5.5,5.5);cairo_line_to(cr,14.5,14.5);cairo_move_to(cr,14.5,5.5);cairo_line_to(cr,5.5,14.5);
 	} else {
@@ -323,9 +353,11 @@ static void add_item(int kind,int index,double x,double y,double w,double h,gboo
 	items[n_items++]=(struct item){kind,index,x,y,w,h,focusable};
 }
 struct sound_rows { double out_label,out_rows,out_level,in_label,in_rows,in_level,bottom; int ns,nr; };
+// While anything is transmitted, a Transmitting row with Stop all sits on top.
+static double tx_row_height(void) {return transmit_session_count()?52:0;}
 static struct sound_rows sound_rows(void) {
 	struct sound_rows r={0};
-	double y0=HEADER+12;
+	double y0=HEADER+12+tx_row_height();
 	r.ns=MIN((int)sinks->len,MAX_SINKS);r.nr=MIN((int)sources->len,MAX_SOURCES);
 	r.out_label=y0+8;r.out_rows=y0+22;
 	r.out_level=r.out_rows+MAX(1,r.ns)*ROW+6;
@@ -473,13 +505,96 @@ static void layout_network(void) {
 		y+=net_height(n);
 	}
 }
+/* ---------- power layout ---------- */
+// Power has two arrangements. Wide (large outputs): the approved preview's
+// two columns, cells and the profile dial on the left, the history, brightness
+// and Night watch on the right. Narrow (the 560 px board): one column.
+enum { LADDER=20, POWER_BOARD_WIDTH=860, POWER_WIDE_MIN=760 };
+struct power_geo {
+	gboolean wide;
+	double x0,w,title,cells,chart_x,chart_y,chart_w,chart_h;
+	double prof,prof_w,dial_x,dial_y,R;
+	double right_x,right_w,bright,night,warmth,band,bottom;
+};
+static struct power_geo power_geo(void) {
+	struct power_geo g={0};
+	g.x0=CX();g.w=CW();g.wide=width>=POWER_WIDE_MIN;
+	double y0=HEADER+12;
+	g.title=y0+12;g.cells=y0+40;
+	if(g.wide) {
+		g.right_x=g.x0+MAX(240,floor(g.w*.38));g.right_w=g.x0+g.w-g.right_x;
+		g.chart_x=g.right_x;g.chart_y=g.cells+14;g.chart_w=g.right_w;g.chart_h=142;
+		g.prof=g.cells+196;g.prof_w=g.right_x-g.x0-28;
+		g.R=48;g.dial_x=g.x0+g.prof_w/2-12;g.dial_y=g.prof+100;
+		g.bright=g.prof;
+	} else {
+		g.right_x=g.x0;g.right_w=g.w;
+		g.chart_x=g.x0+170;g.chart_y=g.cells+14;g.chart_w=g.w-170;g.chart_h=112;
+		g.prof=g.cells+152;g.prof_w=g.w;
+		g.R=36;g.dial_x=g.x0+g.w/2;g.dial_y=g.prof+76;
+		g.bright=g.prof+132;
+	}
+	g.night=g.bright+58;g.warmth=g.night+18;g.band=g.night+52;
+	g.bottom=MAX(g.band+50,g.wide?g.dial_y+60:0);
+	return g;
+}
+static const char *const profile_names[3]={"power-saver","balanced","performance"};
+static const char *const profile_labels[3]={"SAVER","BALANCED","PERFORMANCE"};
+static const double profile_angle[3]={-2.4,-G_PI/2,-.74};
+static double ladder_x(void) {return power_geo().right_x+26;}
+static double ladder_w(void) {return power_geo().right_w-52;}
+static int ladder_cell(double x) {return CLAMP((int)floor((x-ladder_x())/(ladder_w()/LADDER)),0,LADDER-1);}
+static int kelvin_of(int i) {return (int)lround((6500-i*3100./(LADDER-1))/100.)*100;}
+static int kelvin_cell(int k) {return CLAMP((int)lround((6500-k)*(LADDER-1)/3100.),0,LADDER-1);}
+// Labels sit beyond the arc: Saver ends at its detent, Performance starts at its own.
+static void profile_box(int i,double *x,double *y,double *w,double *h) {
+	struct power_geo g=power_geo();
+	double off=g.R+16,lx=g.dial_x+cos(profile_angle[i])*off,ly=g.dial_y+sin(profile_angle[i])*off;
+	*w=label_width(profile_labels[i])-6;*h=20;
+	*x=i==0?lx-*w+8:i==2?lx-8:lx-*w/2;*y=ly-*h/2-2;
+}
+// The focus highlight covers the dial, all three labels and the status line.
+static void profile_bounds(double *x,double *y,double *w,double *h) {
+	struct power_geo g=power_geo();
+	double l=1e9,r=-1e9,t=1e9;
+	for(int i=0;i<3;i++) {
+		double bx,by,bw,bh;profile_box(i,&bx,&by,&bw,&bh);
+		l=MIN(l,bx);r=MAX(r,bx+bw);t=MIN(t,by);
+	}
+	l=MIN(l,g.dial_x-g.prof_w/2*.8);r=MAX(r,g.dial_x+g.prof_w/2*.8);
+	*x=MAX(g.x0-6,l-12);*y=t-8;*w=MIN(r+12,g.wide?g.right_x-12:g.x0+g.w+6)-*x;*h=g.dial_y+50-*y;
+}
+static double night_key_x(int i) {return power_geo().right_x+104+i*64;}
+static void layout_power(void) {
+	const struct power_info *pi=power_info();
+	struct power_geo g=power_geo();
+	if(pi->profiles) {
+		for(int i=0;i<3;i++) {
+			if(i==2 && !pi->has_performance) continue;
+			double x,y,w,h;profile_box(i,&x,&y,&w,&h);
+			add_item(IT_PROFILE,i,x,y,w,h,FALSE);
+		}
+		double bx,by,bw,bh;profile_bounds(&bx,&by,&bw,&bh);
+		add_item(IT_PROFILE_ROW,0,bx,by,bw,bh,TRUE);
+	}
+	if(pi->backlight) add_item(IT_BRIGHT_ROW,0,g.right_x-6,g.bright-10,g.right_w+12,46,TRUE);
+	if(!pi->night_available && pi->native && pi->night_refused)
+		add_item(IT_NIGHT_RETRY,0,g.right_x,g.night+50,92,24,TRUE);
+	if(pi->night_available) {
+		for(int i=0;i<3;i++) add_item(IT_NIGHT,i,night_key_x(i),g.night-10,58,20,FALSE);
+		add_item(IT_NIGHT_ROW,0,g.right_x-6,g.night-13,g.right_w+12,26,TRUE);
+		add_item(IT_KELVIN_ROW,0,g.right_x-6,g.warmth-6,g.right_w+12,26,TRUE);
+	}
+}
 static void layout_items(void) {
 	n_items=0;
 	add_item(IT_CLOSE,0,width-44,12,28,26,FALSE);
 	for(int i=0;i<MODULES;i++) add_item(IT_MODULE,i,12,HEADER+12+i*60,rail_width(),52,FALSE);
 	double cx=CX(),cw=CW();
 	if(module==SYSTEMS_NETWORK) {layout_network();return;}
+	if(module==SYSTEMS_POWER) {layout_power();return;}
 	if(module==SYSTEMS_SOUND) {
+		if(transmit_session_count()) add_item(IT_TX_STOP,0,cx+cw-104,HEADER+22,104,28,TRUE);
 		if(sound_error || !sound_known) return;
 		struct sound_rows r=sound_rows();
 		for(int i=0;i<r.ns;i++) add_item(IT_SINK,i,cx-6,r.out_rows+i*ROW-2,cw+12,36,TRUE);
@@ -527,12 +642,14 @@ static int needed_height(void) {
 	h=MAX(h,(int)sound_rows().bottom+FOOTER);
 	h=MAX(h,(int)bt_rows().bottom+FOOTER);
 	h=MAX(h,(int)net_rows().tail+24+FOOTER);
+	if(module==SYSTEMS_POWER) h=MAX(h,(int)power_geo().bottom+FOOTER);
 	return MIN(h,avail_height);
 }
 static void resize(void) {
-	if(!canvas) return;
+	if(!canvas || resizing) return;
 	int h=needed_height();
 	int cur=-1;gtk_widget_get_size_request(canvas,NULL,&cur);
+	shown_h=h;
 	if(cur!=h) {gtk_widget_set_size_request(canvas,width,h);if(on_region && open) on_region();}
 }
 static struct item *find_item(int kind,int index) {
@@ -611,13 +728,293 @@ static gboolean glows_step(double dt) {
 	return moving;
 }
 
+/* ---------- power drawing ---------- */
+// Readings on the display: Atlas reads in amber, Classic in the lit signal.
+static unsigned reading_ink(void) {return shell.machined?shell.accent:lit_ink();}
+static unsigned reserve_ink(void) {return shell.machined?shell_mix(shell.danger,shell.warn,.45):shell.warn;}
+static unsigned cool_ink(void) {return shell_mix(shell.text,SHELL_WHITE,.4);}
+static unsigned warm_ink(void) {return shell_mix(shell.warn,shell.danger,.35);}
+static char *span_text(gint64 s) {
+	return s>=3600?g_strdup_printf("%d h %02d m",(int)(s/3600),(int)(s%3600/60)):g_strdup_printf("%d m",(int)MAX(1,s/60));
+}
+static char *clock_after(gint64 s) {
+	g_autoptr(GDateTime) t=g_date_time_new_now_local(),at=g_date_time_add_seconds(t,(double)s);
+	return g_date_time_format(at,"%H:%M");
+}
+static char *power_status_line(void) {
+	const struct power_info *pi=power_info();
+	if(pi->battery==POWER_LOADING) return g_strdup("Loading…");
+	if(pi->battery==POWER_NO_SERVICE) return g_strdup("Unavailable");
+	if(pi->battery==POWER_NO_BATTERY) return g_strdup("On AC power");
+	int pct=(int)floor(pi->percent);
+	if(pi->charge==POWER_FULL) return g_strdup_printf("%d%% · on AC",pct);
+	if(pi->charge==POWER_CHARGING) return g_strdup_printf("Charging · %d%%",pct);
+	if(pi->to_empty>0) {g_autofree char *left=span_text(pi->to_empty);return g_strdup_printf("%d%% · %s left",pct,left);}
+	return g_strdup_printf("%d%% · on battery",pct);
+}
+static void section(cairo_t *cr,const char *label,double x,double y) {
+	text(cr,label,x,y,0,10,PANGO_WEIGHT_SEMIBOLD,dim_ink(),1,0,FALSE);
+}
+static void cell(cairo_t *cr,double x,double y,double w,double h,unsigned rgb,double a) {
+	chamfer(cr,x,y,w,h,MIN(1.5,MIN(w,h)/3));rgba(cr,rgb,a);cairo_fill(cr);
+}
+static void draw_title(cairo_t *cr,const struct power_info *pi,struct power_geo g) {
+	text(cr,"POWER",g.x0,g.title,0,18,PANGO_WEIGHT_NORMAL,shell.text,1,0,TRUE);
+	const char *state=pi->battery==POWER_BATTERY?(pi->charge==POWER_CHARGING?"On AC · charging":
+		pi->charge==POWER_FULL?"On AC power":"On battery"):pi->battery==POWER_NO_BATTERY?"No system battery · AC":"";
+	text(cr,state,g.x0+g.w,g.title,0,12,PANGO_WEIGHT_NORMAL,dim_ink(),1,1,FALSE);
+}
+static void draw_chart(cairo_t *cr,const struct power_info *pi,struct power_geo g,unsigned ink) {
+	double gx=g.chart_x,gw=g.chart_w,gy=g.chart_y,gh=g.chart_h;
+	if(gw<110) return;
+	section(cr,"LAST 2 H · PROJECTION",gx,g.cells);
+	chamfer(cr,gx,gy,gw,gh,5);rgba(cr,shell.well,.6);cairo_fill_preserve(cr);rgba(cr,steel(.6),1);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	for(int i=1;i<4;i++) {cairo_rectangle(cr,gx+2,floor(gy+gh*i/4.),gw-4,1);rgba(cr,steel(.85),1);cairo_fill(cr);}
+	g_autoptr(GDateTime) start=g_date_time_new_now_local(),from=g_date_time_add_hours(start,-2);
+	g_autofree char *t0s=g_date_time_format(from,"%H:%M");
+	text(cr,t0s,gx+10,gy+gh+12,0,10,PANGO_WEIGHT_NORMAL,faint_ink(),1,0,FALSE);
+	text(cr,"now",gx+10+(gw-20)*.72,gy+gh+12,0,10,PANGO_WEIGHT_NORMAL,faint_ink(),1,2,FALSE);
+	if(pi->battery!=POWER_BATTERY) {
+		// No battery, no history: the frame stays so the board keeps its shape.
+		const char *msg=pi->battery==POWER_NO_BATTERY?"No battery history · this machine runs on AC power":
+			pi->battery==POWER_NO_SERVICE?"No history · UPower is not running":"Reading the battery…";
+		text(cr,msg,gx+gw/2,gy+gh/2,gw-24,11,PANGO_WEIGHT_NORMAL,dim_ink(),1,2,FALSE);
+		return;
+	}
+	gint64 now=g_get_real_time()/G_USEC_PER_SEC,t0=now-7200;
+	double span=7200/.72;
+	#define PX(t) (gx+10+(gw-20)*(((t)-t0)/span))
+	#define PY(v) (gy+gh-10-(gh-20)*(v)/100.)
+	gboolean any=FALSE;
+	for(int i=0;i<pi->history_len;i++) {
+		const struct power_sample *s=&pi->history[i];
+		if(s->time<t0) continue;
+		if(!any) cairo_move_to(cr,PX(s->time),PY(s->percent)); else cairo_line_to(cr,PX(s->time),PY(s->percent));
+		any=TRUE;
+	}
+	if(any) {cairo_line_to(cr,PX(now),PY(pi->percent));rgba(cr,ink,1);cairo_set_line_width(cr,2);cairo_stroke(cr);}
+	cairo_arc(cr,PX(now),PY(pi->percent),3.5,0,2*G_PI);rgba(cr,ink,1);cairo_fill(cr);
+	gint64 to=pi->charge==POWER_CHARGING?pi->to_full:pi->charge==POWER_DISCHARGING?pi->to_empty:0;
+	if(to>0) {
+		double end=pi->charge==POWER_CHARGING?100:0,tx=MIN(now+to,t0+span),v=pi->percent+(end-pi->percent)*((tx-now)/(double)to);
+		double dash[]={4,4};
+		cairo_save(cr);chamfer(cr,gx,gy,gw,gh,5);cairo_clip(cr);
+		cairo_move_to(cr,PX(now),PY(pi->percent));cairo_line_to(cr,PX(tx),PY(v));
+		cairo_set_dash(cr,dash,2,0);rgba(cr,ink,.7);cairo_set_line_width(cr,1.5);cairo_stroke(cr);cairo_restore(cr);
+		g_autofree char *at=clock_after(to);
+		g_autofree char *lab=g_strdup_printf(pi->charge==POWER_CHARGING?"full %s":"empty ≈ %s",at);
+		text(cr,lab,gx+gw-12,pi->charge==POWER_CHARGING?gy+16:gy+gh-24,0,11,PANGO_WEIGHT_SEMIBOLD,ink,1,1,FALSE);
+	}
+	if(!any) text(cr,"Collecting history…",gx+gw/2,gy+gh/2,gw-24,11,PANGO_WEIGHT_NORMAL,faint_ink(),1,2,FALSE);
+	#undef PX
+	#undef PY
+}
+static void draw_battery(cairo_t *cr,const struct power_info *pi,struct power_geo g) {
+	double cx=g.x0;
+	section(cr,"CELLS",cx,g.cells);
+	double cw=g.wide?64:46,ch=g.wide?12:9,step=g.wide?15:12;
+	double tx=cx+cw+(g.wide?18:14),tw=(g.wide?g.right_x-24:g.chart_x-12)-tx;
+	if(pi->battery!=POWER_BATTERY) {
+		// On AC every cell reads full, as on the preview's desktop state.
+		gboolean ac=pi->battery==POWER_NO_BATTERY;
+		for(int i=0;i<10;i++) cell(cr,cx,g.cells+12+i*step,cw,ch,ac?reading_ink():shell_mix(shell.glass,dim_ink(),.18),1);
+		if(ac) {
+			glyph(cr,"plug",tx,g.cells+(g.wide?30:24),g.wide?1.3:1.1,reading_ink(),1);
+			text(cr,"AC",tx+(g.wide?32:28),g.cells+(g.wide?44:36),0,g.wide?30:24,PANGO_WEIGHT_SEMIBOLD,reading_ink(),1,0,FALSE);
+			text(cr,"No system battery",tx,g.cells+(g.wide?74:62),tw,12,PANGO_WEIGHT_SEMIBOLD,shell.text,1,0,FALSE);
+			text(cr,"Runs on AC power",tx,g.cells+(g.wide?94:80),tw,11,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
+		} else {
+			text(cr,pi->battery==POWER_NO_SERVICE?"Battery unavailable":"Reading the battery…",tx,g.cells+36,tw,13,
+				PANGO_WEIGHT_SEMIBOLD,shell.text,1,0,FALSE);
+			if(pi->battery==POWER_NO_SERVICE)
+				text(cr,"UPower is not running on the system bus.",tx,g.cells+56,tw,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
+		}
+		draw_chart(cr,pi,g,reading_ink());
+		return;
+	}
+	int pct=(int)floor(pi->percent);
+	gboolean reserve=pi->charge==POWER_DISCHARGING && pct<=POWER_RESERVE_PERCENT;
+	unsigned ink=reserve?reserve_ink():reading_ink();
+	// Ten cells, filled from the bottom; the next cell is dashed while charging.
+	for(int i=0;i<10;i++) {
+		double cy=g.cells+12+i*step;
+		gboolean on=pi->charge==POWER_FULL || pct>=(10-i)*10-5;
+		cell(cr,cx,cy,cw,ch,on?ink:shell_mix(shell.glass,ink,.14),1);
+		if(pi->charge==POWER_CHARGING && !on && (i==9 || pct>=(10-i-1)*10-5)) {
+			double dash[]={3,2};
+			chamfer(cr,cx+.5,cy+.5,cw-1,ch-1,1.5);cairo_set_dash(cr,dash,2,0);rgba(cr,ink,1);cairo_set_line_width(cr,1);cairo_stroke(cr);
+			cairo_set_dash(cr,NULL,0,0);
+		}
+	}
+	g_autofree char *pc=g_strdup_printf("%d%%",pct);
+	text(cr,pc,tx,g.cells+(g.wide?44:36),0,g.wide?30:24,PANGO_WEIGHT_SEMIBOLD,ink,1,0,FALSE);
+	g_autofree char *line=NULL;
+	if(pi->charge==POWER_FULL) line=g_strdup("Full · on AC power");
+	else if(pi->charge==POWER_CHARGING) {
+		g_autofree char *at=pi->to_full>0?clock_after(pi->to_full):NULL;
+		line=at?g_strdup_printf("Full at %s",at):g_strdup("Charging");
+	} else if(pi->to_empty>0) {g_autofree char *left=span_text(pi->to_empty);line=g_strdup_printf("%s left",left);}
+	else line=g_strdup("On battery");
+	double ly=g.cells+(g.wide?74:62);
+	text(cr,line,tx,ly,tw,12,PANGO_WEIGHT_SEMIBOLD,reserve?ink:shell.text,1,0,FALSE);
+	g_autofree char *health=pi->health>0 && pi->cycles>0?g_strdup_printf("Health %d%% · %d cycles",(int)lround(pi->health),pi->cycles):
+		pi->health>0?g_strdup_printf("Health %d%%",(int)lround(pi->health)):NULL;
+	if(health) {text(cr,health,tx,ly+20,tw,11,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);ly+=20;}
+	if(pi->critical) {
+		g_autofree char *c=g_strdup_printf("Critical action: %s",pi->critical);
+		text(cr,c,tx,ly+18,tw,10,PANGO_WEIGHT_NORMAL,faint_ink(),1,0,FALSE);
+	}
+	draw_chart(cr,pi,g,ink);
+}
+static double power_glow(int kind) {return power_keys?glow_of(kind,0):0;}
+static void draw_profile(cairo_t *cr,const struct power_info *pi,struct power_geo g) {
+	section(cr,"PROFILE",g.x0,g.prof);
+	if(pi->profiles) {double bx,by,bw,bh;profile_bounds(&bx,&by,&bw,&bh);item_highlight(cr,bx,by,bw,bh,power_glow(IT_PROFILE_ROW));}
+	if(!pi->profiles) {
+		text(cr,"Power profiles unavailable",g.x0,g.prof+30,g.prof_w,13,PANGO_WEIGHT_SEMIBOLD,shell.text,1,0,FALSE);
+		text(cr,"power-profiles-daemon is not running.",g.x0,g.prof+48,g.prof_w,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
+		return;
+	}
+	double dx=g.dial_x,dy=g.dial_y,R=g.R;
+	cairo_new_sub_path(cr);cairo_arc(cr,dx,dy,R,-2.6,-.54);rgba(cr,steel(.4),1);cairo_set_line_width(cr,1.2);cairo_stroke(cr);
+	cairo_new_sub_path(cr);cairo_arc(cr,dx,dy,R-8,-2.6,-.54);rgba(cr,steel(.75),1);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	for(double a=-2.6;a<=-.53;a+=.1035) {
+		cairo_move_to(cr,dx+cos(a)*(R-3),dy+sin(a)*(R-3));cairo_line_to(cr,dx+cos(a)*(R+3),dy+sin(a)*(R+3));
+	}
+	rgba(cr,steel(.6),1);cairo_set_line_width(cr,1);cairo_stroke(cr);
+	int active=-1,pending=-1;
+	for(int i=0;i<3;i++) {
+		if(!g_strcmp0(pi->profile,profile_names[i])) active=i;
+		if(!g_strcmp0(pi->pending_profile,profile_names[i])) pending=i;
+	}
+	for(int i=0;i<3;i++) {
+		gboolean off=i==2 && !pi->has_performance;
+		cairo_arc(cr,dx+cos(profile_angle[i])*R,dy+sin(profile_angle[i])*R,i==active?4.5:3,0,2*G_PI);
+		rgba(cr,i==active?reading_ink():steel(.3),off?.4:1);cairo_fill(cr);
+		double x,y,w,h;profile_box(i,&x,&y,&w,&h);
+		if(hover_key==key_of(IT_PROFILE,i) && !off) corners(cr,x,y,w,h,6,2.5,shell.edge,1,1);
+		text(cr,profile_labels[i],x+w/2,y+h/2,0,10,PANGO_WEIGHT_SEMIBOLD,
+			i==active?reading_ink():i==pending?lit_ink():off?faint_ink():dim_ink(),1,2,FALSE);
+	}
+	if(active>=0) {
+		double target=profile_angle[active];
+		if(needle_shown<-10 || !motion || !open) {needle_shown=needle_to=target;needle_run=FALSE;}
+		else if(target!=needle_to) {needle_from=needle_shown;needle_to=target;needle_t0=0;needle_run=TRUE;ensure_tick();}
+		double na=needle_shown;
+		cairo_move_to(cr,dx,dy);cairo_line_to(cr,dx+cos(na)*(R-12),dy+sin(na)*(R-12));
+		rgba(cr,reading_ink(),1);cairo_set_line_width(cr,2.4);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_stroke(cr);
+		cairo_set_line_cap(cr,CAIRO_LINE_CAP_BUTT);
+	}
+	if(pending>=0) {
+		double dash[]={3,3};
+		cairo_move_to(cr,dx,dy);cairo_line_to(cr,dx+cos(profile_angle[pending])*(R-12),dy+sin(profile_angle[pending])*(R-12));
+		cairo_set_dash(cr,dash,2,0);rgba(cr,lit_ink(),1);cairo_set_line_width(cr,1.5);cairo_stroke(cr);cairo_set_dash(cr,NULL,0,0);
+	}
+	cairo_arc(cr,dx,dy,7,0,2*G_PI);rgba(cr,shell.well,1);cairo_fill_preserve(cr);rgba(cr,steel(.3),1);cairo_set_line_width(cr,1.2);cairo_stroke(cr);
+	const char *names[]={"Power saver","Balanced","Performance"};
+	text(cr,pending>=0?"Switching…":active>=0?names[active]:pi->profile?pi->profile:"—",dx,dy+24,g.prof_w,13,PANGO_WEIGHT_SEMIBOLD,
+		pending>=0?lit_ink():shell.text,1,2,FALSE);
+	const char *note=pi->profile_error?pi->profile_error:pi->degraded;
+	if(note) text(cr,note,dx,dy+40,g.prof_w,10,PANGO_WEIGHT_NORMAL,shell.warn,1,2,FALSE);
+}
+// Brightness and warmth share one ladder: span, cells, height, end marks and value column.
+static void ladder_ends(cairo_t *cr,struct power_geo g,double yc,gboolean warm) {
+	double lx=g.right_x+7,rx=g.right_x+g.right_w-7;
+	if(warm) {
+		cairo_arc(cr,lx,yc,3.4,0,2*G_PI);rgba(cr,cool_ink(),1);cairo_fill(cr);
+		cairo_arc(cr,rx,yc,5,0,2*G_PI);rgba(cr,warm_ink(),1);cairo_fill(cr);
+		return;
+	}
+	glyph(cr,"sun",lx-6.2,yc-6.2,.62,dim_ink(),1);
+	glyph(cr,"sun",rx-9.2,yc-9.2,.92,shell.text,1);
+}
+static void draw_ladder(cairo_t *cr,double y,int lit,gboolean warm,double alpha) {
+	double lx=ladder_x(),sw=ladder_w()/LADDER;
+	for(int i=0;i<LADDER;i++) {
+		unsigned c=warm?shell_mix(cool_ink(),warm_ink(),i/(double)(LADDER-1)):shell_mix(reading_ink(),SHELL_WHITE,i/(double)LADDER*.25);
+		cell(cr,lx+i*sw,y,sw-3,14,i<lit?c:shell_mix(shell.glass,c,.16),i<lit?alpha:1);
+	}
+}
+static void draw_brightness(cairo_t *cr,const struct power_info *pi,struct power_geo g) {
+	g_autofree char *head=g_strdup_printf("BRIGHTNESS%s%s",pi->backlight_name?" · ":"",pi->backlight_name?pi->backlight_name:"");
+	section(cr,head,g.right_x,g.bright);
+	if(!pi->backlight) {
+		text(cr,"No built-in display backlight",g.right_x,g.bright+22,g.right_w,12,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
+		return;
+	}
+	item_highlight(cr,g.right_x-6,g.bright-10,g.right_w+12,46,power_glow(IT_BRIGHT_ROW));
+	g_autofree char *v=g_strdup_printf("%d%%",pi->brightness_percent);
+	text(cr,v,g.right_x+g.right_w,g.bright,0,11,PANGO_WEIGHT_SEMIBOLD,reading_ink(),1,1,FALSE);
+	draw_ladder(cr,g.bright+18,(int)lround(pi->brightness_percent/5.),FALSE,1);
+	ladder_ends(cr,g,g.bright+25,FALSE);
+	if(pi->backlight_error) text(cr,pi->backlight_error,g.right_x+g.right_w*.35,g.bright,g.right_w*.5,10,PANGO_WEIGHT_NORMAL,shell.warn,1,0,FALSE);
+}
+static void draw_night(cairo_t *cr,const struct power_info *pi,struct power_geo g) {
+	double x=g.right_x,w=g.right_w;
+	section(cr,"NIGHT WATCH",x,g.night);
+	if(!pi->night_available) {
+		const char *title=!pi->native?"Set night light in the host desktop":pi->night_refused?
+			"The display refused the Night watch table":"This display has no gamma table";
+		const char *body=!pi->native?"In a nested session the host desktop owns display gamma.":pi->night_refused?
+			"The driver rejected the gamma table for this output. Your colours are unchanged.":
+			"The output reports no gamma ramp, so Night watch cannot warm it.";
+		text(cr,title,x,g.night+22,w,12,PANGO_WEIGHT_SEMIBOLD,shell.text,1,0,FALSE);
+		text(cr,body,x,g.night+40,w,10,PANGO_WEIGHT_NORMAL,dim_ink(),1,0,FALSE);
+		struct item *r=find_item(IT_NIGHT_RETRY,0);
+		if(r) button(cr,r->x,r->y,r->w,r->h,"Try again",NULL,FALSE,focus_kind==IT_NIGHT_RETRY,hover_key==key_of(IT_NIGHT_RETRY,0),FALSE);
+		return;
+	}
+	item_highlight(cr,x-6,g.night-13,w+12,26,power_glow(IT_NIGHT_ROW));
+	item_highlight(cr,x-6,g.warmth-6,w+12,26,power_glow(IT_KELVIN_ROW));
+	const char *keys[]={"Off","On","Watch"};
+	for(int i=0;i<3;i++) {
+		struct item *k=find_item(IT_NIGHT,i);
+		if(k) button(cr,k->x,k->y,k->w,k->h,keys[i],NULL,pi->night==(enum power_night)i,FALSE,hover_key==key_of(IT_NIGHT,i),FALSE);
+	}
+	g_autofree char *v=g_strdup_printf("%d K",pi->kelvin);
+	text(cr,v,x+w,g.night,0,11,PANGO_WEIGHT_SEMIBOLD,reading_ink(),1,1,FALSE);
+	// While Off the warmth stays readable but quiet.
+	draw_ladder(cr,g.warmth,kelvin_cell(pi->kelvin)+1,TRUE,pi->night==NIGHT_OFF?.45:1);
+	ladder_ends(cr,g,g.warmth+7,TRUE);
+	// The 24-hour band shades the watch on the same span.
+	double lx=ladder_x(),lw=ladder_w()-3,by=g.band;
+	#define HX(m) (lx+lw*(m)/1440.)
+	cairo_rectangle(cr,lx,by,lw,10);rgba(cr,shell.well,.7);cairo_fill(cr);
+	double a=pi->night==NIGHT_WATCH?.75:.3;
+	if(pi->watch_start<pi->watch_end) cairo_rectangle(cr,HX(pi->watch_start),by,HX(pi->watch_end)-HX(pi->watch_start),10);
+	else {cairo_rectangle(cr,HX(pi->watch_start),by,HX(1440)-HX(pi->watch_start),10);cairo_rectangle(cr,lx,by,HX(pi->watch_end)-lx,10);}
+	rgba(cr,warm_ink(),a);cairo_fill(cr);
+	g_autoptr(GDateTime) t=g_date_time_new_now_local();
+	double nx=HX(g_date_time_get_hour(t)*60+g_date_time_get_minute(t));
+	cairo_rectangle(cr,floor(nx)-1,by-4,2,18);rgba(cr,shell.text,1);cairo_fill(cr);
+	text(cr,"now",nx+5,by-8,0,9,PANGO_WEIGHT_NORMAL,shell.text,1,0,FALSE);
+	for(int h=0;h<=24;h+=6) {
+		g_autofree char *l=g_strdup_printf("%02d",h);
+		text(cr,l,HX(h*60),by+20,0,9,PANGO_WEIGHT_NORMAL,faint_ink(),1,h==0?0:h==24?1:2,FALSE);
+	}
+	#undef HX
+	glyph(cr,"moon",x+7-5.5,by+5-5.5,.55,dim_ink(),1);
+	g_autofree char *cap=g_strdup_printf("Watch %02d:%02d → %02d:%02d · 3 s ramp · captures keep true colour",
+		pi->watch_start/60,pi->watch_start%60,pi->watch_end/60,pi->watch_end%60);
+	text(cr,pi->night_error?pi->night_error:cap,lx,by+38,lw,10,PANGO_WEIGHT_NORMAL,pi->night_error?shell.warn:faint_ink(),1,0,FALSE);
+}
+static void draw_power(cairo_t *cr) {
+	const struct power_info *pi=power_info();
+	struct power_geo g=power_geo();
+	draw_title(cr,pi,g);
+	draw_battery(cr,pi,g);
+	draw_profile(cr,pi,g);
+	draw_brightness(cr,pi,g);
+	draw_night(cr,pi,g);
+}
+
 /* ---------- drawing ---------- */
 static void draw_header(cairo_t *cr) {
 	text(cr,"SYSTEMS",20,28,0,15,PANGO_WEIGHT_NORMAL,shell.text,1,0,TRUE);
 	struct item *c=find_item(IT_CLOSE,0);
 	if(c) button(cr,c->x,c->y,c->w,c->h,NULL,"close",FALSE,FALSE,hover_key==key_of(IT_CLOSE,0),FALSE);
 	cairo_rectangle(cr,14,HEADER,width-28,1);rgba(cr,steel(.75),1);cairo_fill(cr);
-	const char *names[]={"Sound","Bluetooth","Network"};
+	const char *names[]={"Sound","Bluetooth","Network","Power"};
 	for(int i=0;i<MODULES;i++) {
 		double y=HEADER+12+i*60;
 		gboolean sel=module==i;
@@ -625,7 +1022,10 @@ static void draw_header(cairo_t *cr) {
 		else if(hover_key==key_of(IT_MODULE,i)) {cairo_rectangle(cr,12,y,rail_width(),52);rgba(cr,shell.well,.4);cairo_fill(cr);}
 		g_autofree char *status=NULL;
 		const char *g="bt";
-		if(i==0) {
+		if(i==SYSTEMS_POWER) {
+			g="battery";
+			status=power_status_line();
+		} else if(i==0) {
 			struct snd *d=snd_default(sinks);
 			g=d && d->muted?"speaker-muted":"speaker";
 			status=sound_error?g_strdup("Unavailable"):!d?g_strdup(sound_known?"No output":"Loading…"):
@@ -655,7 +1055,7 @@ static void draw_footer(cairo_t *cr) {
 	double fy=height-36;
 	cairo_rectangle(cr,14,fy-8,width-28,1);rgba(cr,steel(.75),1);cairo_fill(cr);
 	struct {const char *keys[2];const char *cap;} groups[]={{{"Tab",NULL},"module"},{{"W","S"},"move"},
-		{{"A","D"},module==SYSTEMS_SOUND?"level":"power"},{{"Enter",NULL},"choose"},
+		{{"A","D"},module==SYSTEMS_SOUND?"level":module==SYSTEMS_POWER?"adjust":"power"},{{"Enter",NULL},"choose"},
 		{{"Space",NULL},module==SYSTEMS_SOUND?"mute":"toggle"},{{"Esc",NULL},NULL}};
 	if(module==SYSTEMS_NETWORK && focus_kind==IT_NET_PASS) {
 		// Typing: W / A / S / D are text, so the guide names the keys that still act.
@@ -724,8 +1124,23 @@ static void draw_level(cairo_t *cr,int set,double y) {
 	g_autofree char *pct=!d?g_strdup("—"):muted?g_strdup("Muted"):g_strdup_printf("%d%%",(int)lround(v));
 	text(cr,pct,cx+cw-4,y+13,0,12,PANGO_WEIGHT_SEMIBOLD,muted||!d?dim_ink():shell.text,1,1,FALSE);
 }
+static void draw_transmit_row(cairo_t *cr) {
+	double cx=CX(),cw=CW(),y=HEADER+36;
+	unsigned tx=shell.machined?shell_mix(shell.danger,shell.warn,.45):shell.warn;
+	cairo_pattern_t *glow=cairo_pattern_create_radial(cx+6,y,0,cx+6,y,9);
+	cairo_pattern_add_color_stop_rgba(glow,0,(tx>>16)/255.,((tx>>8)&255)/255.,(tx&255)/255.,.6);
+	cairo_pattern_add_color_stop_rgba(glow,1,(tx>>16)/255.,((tx>>8)&255)/255.,(tx&255)/255.,0);
+	cairo_arc(cr,cx+6,y,9,0,2*G_PI);cairo_set_source(cr,glow);cairo_fill(cr);cairo_pattern_destroy(glow);
+	cairo_arc(cr,cx+6,y,3.5,0,2*G_PI);rgba(cr,tx,1);cairo_fill(cr);
+	text(cr,"TRANSMITTING",cx+22,y-7,0,10,PANGO_WEIGHT_SEMIBOLD,tx,1,0,FALSE);
+	text(cr,transmit_session_summary(),cx+22,y+9,cw-140,12,PANGO_WEIGHT_SEMIBOLD,shell.text,1,0,FALSE);
+	struct item *b=find_item(IT_TX_STOP,0);
+	if(b) button(cr,b->x,b->y,b->w,b->h,"Stop all",NULL,FALSE,focus_kind==IT_TX_STOP,hover_key==key_of(IT_TX_STOP,0),FALSE);
+	cairo_rectangle(cr,cx,HEADER+12+tx_row_height()-6,cw,1);rgba(cr,steel(.8),1);cairo_fill(cr);
+}
 static void draw_sound(cairo_t *cr) {
 	double cx=CX(),cw=CW();
+	if(transmit_session_count()) draw_transmit_row(cr);
 	if(sound_error || !sound_known) {
 		glyph(cr,"speaker",cx,HEADER+22,.9,dim_ink(),1);
 		text(cr,sound_error?"Sound unavailable":"Loading sound devices…",cx+28,HEADER+32,cw-28,13,PANGO_WEIGHT_SEMIBOLD,shell.text,1,0,FALSE);
@@ -1062,7 +1477,8 @@ static void draw_board(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer dat
 	focus_fix();
 	draw_header(cr);
 	if(content_fade<1) cairo_push_group(cr);
-	if(module==SYSTEMS_SOUND) draw_sound(cr); else if(module==SYSTEMS_NETWORK) draw_network(cr); else draw_bluetooth(cr);
+	if(module==SYSTEMS_SOUND) draw_sound(cr); else if(module==SYSTEMS_NETWORK) draw_network(cr);
+	else if(module==SYSTEMS_POWER) draw_power(cr); else draw_bluetooth(cr);
 	if(content_fade<1) {cairo_pop_group_to_source(cr);cairo_paint_with_alpha(cr,ease(content_fade));}
 	draw_footer(cr);
 }
@@ -1084,7 +1500,22 @@ static gboolean tick(GtkWidget *w,GdkFrameClock *clock,gpointer data) {
 	}
 	if(!open) {tick_id=0;last_frame=0;return G_SOURCE_REMOVE;}
 	gboolean draw=FALSE;
-	if(content_fade<1) {content_fade=motion?MIN(1,content_fade+dt/FADE_IN_MS):1;draw=TRUE;busy|=content_fade<1;}
+	if(resizing) {
+		if(!size_start) size_start=now;
+		double t=motion?MIN(1,(now-size_start)/1000./RESIZE_MS):1,e=1-pow(1-t,3);
+		apply_size(size_from_w+(size_to_w-size_from_w)*e,size_from_h+(size_to_h-size_from_h)*e);
+		if(on_region) on_region();
+		if(t>=1) resizing=FALSE;
+		content_fade=0;
+		draw=TRUE;busy=TRUE;
+	} else if(content_fade<1) {content_fade=motion?MIN(1,content_fade+dt/FADE_IN_MS):1;draw=TRUE;busy|=content_fade<1;}
+	if(needle_run) {
+		if(!needle_t0) needle_t0=now;
+		double t=motion?MIN(1,(now-needle_t0)/1000./NEEDLE_MS):1,e=1-pow(1-t,3);
+		needle_shown=needle_from+(needle_to-needle_from)*e;
+		if(t>=1) needle_run=FALSE; else busy=TRUE;
+		draw=TRUE;
+	}
 	if(head_t<1) {head_t=motion?MIN(1,head_t+dt/HEAD_MS):1;draw=TRUE;busy|=head_t<1;}
 	if(card_shown() && card_alpha<1) {card_alpha=motion?MIN(1,card_alpha+dt/160.):1;draw=TRUE;busy|=card_alpha<1;}
 	if(!card_shown()) card_alpha=0;
@@ -1426,26 +1857,32 @@ static gboolean pw_key_pressed(guint keyval,GdkModifierType mods) {
 }
 
 /* ---------- activation ---------- */
+static void relayout(void);
 static void set_module(int m) {
 	if(m==module) return;
 	module=m;
+	power_keys=FALSE;
 	focus_kind=0;
 	forget_reset();
 	net_reset();
 	content_fade=motion?0:1;
 	if(module==SYSTEMS_BLUETOOTH) bt_start(bt_changed);
 	if(module==SYSTEMS_NETWORK) wifi_start(wifi_changed);
+	if(module==SYSTEMS_POWER) power_refresh();
+	relayout();
 	layout_items();
 	focus_fix();
 	redraw();
 	gtk_accessible_update_property(GTK_ACCESSIBLE(canvas),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
-		module==SYSTEMS_SOUND?"Sound devices":module==SYSTEMS_NETWORK?"Wi-Fi networks":"Bluetooth devices",-1);
+		module==SYSTEMS_SOUND?"Sound devices":module==SYSTEMS_NETWORK?"Wi-Fi networks":module==SYSTEMS_POWER?
+		"Battery, power profile, brightness and Night watch":"Bluetooth devices",-1);
 	// The Home NET readout shows on while the board shows Network.
 	if(on_region) on_region();
 }
 static void activate(int kind,int index) {
 	switch(kind) {
 	case IT_CLOSE: systems_board_close();break;
+	case IT_TX_STOP: panelTransmitStopAll();break;
 	case IT_MODULE: set_module(index);break;
 	case IT_SINK: choose_device(0,index);break;
 	case IT_SOURCE: choose_device(1,index);break;
@@ -1479,6 +1916,10 @@ static void activate(int kind,int index) {
 	case IT_NET_PASS: pw_submit();break;
 	case IT_NET_SHOW: pw_show=!pw_show;break;
 	case IT_NET_KEEP: g_clear_pointer(&confirm_key,g_free);net_focus(IT_NET,index);break;
+	case IT_PROFILE: power_set_profile(profile_names[index]);break;
+	case IT_NIGHT: power_night_set(index,power_info()->kelvin);break;
+	case IT_NIGHT_ROW: power_night_set((power_info()->night+1)%3,power_info()->kelvin);break;
+	case IT_NIGHT_RETRY: power_night_retry();break;
 	case IT_NET_FORGET_OK: {
 		const struct wifi_network *n=net_at(index);
 		if(n) wifi_forget(n->key);
@@ -1520,6 +1961,15 @@ static void pressed(GtkGestureClick *g,int n,double x,double y,gpointer data) {
 		return;
 	}
 	if(it->focusable) {focus_kind=it->kind;focus_index=it->index;}
+	// A click on a ladder cell sets that level; the rest of the row only focuses.
+	if((it->kind==IT_BRIGHT_ROW || it->kind==IT_KELVIN_ROW) && x>=ladder_x() && x<=ladder_x()+ladder_w()) {
+		int c=ladder_cell(x);
+		if(it->kind==IT_BRIGHT_ROW) power_set_brightness((c+1)*5);
+		else power_night_set(power_info()->night==NIGHT_OFF?NIGHT_ON:power_info()->night,kelvin_of(c));
+		redraw();
+		return;
+	}
+	if(it->kind==IT_PROFILE_ROW || it->kind==IT_BRIGHT_ROW || it->kind==IT_NIGHT_ROW || it->kind==IT_KELVIN_ROW) {redraw();return;}
 	// Rows only take focus on a click; their buttons act.
 	g_clear_pointer(&net_want,g_free);
 	if(it->kind==IT_OUT_LEVEL || it->kind==IT_IN_LEVEL || it->kind==IT_PAIRED || (it->kind==IT_POWER && it->index==2) ||
@@ -1597,6 +2047,10 @@ static gboolean key(GtkEventControllerKey *k,guint keyval,guint code,GdkModifier
 	}
 	if(typing && keyval==GDK_KEY_BackSpace) {size_t n=strlen(entry);if(n) entry[n-1]=0;redraw();return TRUE;}
 	guint lower=gdk_keyval_to_lower(keyval);
+	if(module==SYSTEMS_POWER && lower!=GDK_KEY_Escape && lower!=GDK_KEY_Tab && lower!=GDK_KEY_ISO_Left_Tab && !power_keys) {
+		power_keys=TRUE;
+		redraw();
+	}
 	switch(lower) {
 	case GDK_KEY_Escape:
 		// Esc closes the innermost question first: Forget, then the password.
@@ -1618,6 +2072,17 @@ static gboolean key(GtkEventControllerKey *k,guint keyval,guint code,GdkModifier
 			struct snd *d=snd_default(set?sources:sinks);
 			int base=local_level[set]>=0?local_level[set]:d?d->percent:0;
 			systems_board_set_volume(set,(base/5+(dir>0?1:(base%5?0:-1)))*5);
+		} else if(focus_kind==IT_PROFILE_ROW) {
+			const struct power_info *pi=power_info();
+			int cur=1;
+			for(int i=0;i<3;i++) if(!g_strcmp0(pi->pending_profile?pi->pending_profile:pi->profile,profile_names[i])) cur=i;
+			int next=CLAMP(cur+dir,0,pi->has_performance?2:1);
+			if(next!=cur) power_set_profile(profile_names[next]);
+		} else if(focus_kind==IT_BRIGHT_ROW) power_brightness_step(dir);
+		else if(focus_kind==IT_NIGHT_ROW) power_night_set(CLAMP((int)power_info()->night+dir,NIGHT_OFF,NIGHT_WATCH),power_info()->kelvin);
+		else if(focus_kind==IT_KELVIN_ROW) {
+			const struct power_info *pi=power_info();
+			power_night_set(pi->night==NIGHT_OFF?NIGHT_ON:pi->night,kelvin_of(CLAMP(kelvin_cell(pi->kelvin)+dir,0,LADDER-1)));
 		} else if(focus_kind==IT_POWER) bt_set_power(dir>0);
 		else if(focus_kind==IT_WPOWER) wifi_set_enabled(dir>0);
 		return TRUE;
@@ -1627,6 +2092,8 @@ static gboolean key(GtkEventControllerKey *k,guint keyval,guint code,GdkModifier
 		return TRUE;
 	case GDK_KEY_space:
 		if(module==SYSTEMS_SOUND) systems_board_toggle_sound_mute(focus_kind==IT_SOURCE || focus_kind==IT_IN_LEVEL);
+		else if(module==SYSTEMS_POWER && (focus_kind==IT_NIGHT_ROW || focus_kind==IT_KELVIN_ROW))
+			power_night_set(power_info()->night==NIGHT_OFF?NIGHT_ON:NIGHT_OFF,power_info()->kelvin);
 		else if(focus_kind) activate(focus_kind,focus_index);
 		return TRUE;
 	case GDK_KEY_BackSpace:
@@ -1708,8 +2175,11 @@ enum systems_module systems_board_module(void) {return module;}
 void systems_board_open(enum systems_module m) {
 	if(!pane) return;
 	motion_refresh();
+	power_set_motion(motion);
 	if(m!=SYSTEMS_LAST && m!=module) net_reset();
 	if(m!=SYSTEMS_LAST) module=m;
+	power_keys=FALSE;
+	relayout();
 	gboolean was_open=open;
 	open=TRUE;
 	focus_kind=0;
@@ -1726,6 +2196,7 @@ void systems_board_open(enum systems_module m) {
 	if(module==SYSTEMS_BLUETOOTH) bt_start(bt_changed);
 	// Network state also feeds the rail status; the watch starts no scan.
 	wifi_start(wifi_changed);
+	if(module==SYSTEMS_POWER) power_refresh();
 	layout_items();
 	focus_fix();
 	glows_snap();
@@ -1759,21 +2230,50 @@ gboolean systems_board_close(void) {
 	if(on_region) on_region();
 	return TRUE;
 }
+// Power opens wide where the output has room for its two columns; every
+// other module, and Power on a small output, keeps the standard board.
+static int board_width_for(int m,int w) {
+	int full=MAX(1,w-24);
+	if(m==SYSTEMS_POWER && full>=POWER_WIDE_MIN) return MIN(POWER_BOARD_WIDTH,full);
+	return MIN(BOARD_WIDTH,full);
+}
+static int out_w,out_h,out_anchor,out_bottom;
+static void relayout(void) {if(out_w>0) systems_board_layout(out_w,out_h,out_anchor,out_bottom);}
+static void apply_size(double bw,double bh) {
+	int w=(int)lround(bw),h=(int)lround(bh);
+	int left=CLAMP(out_anchor-w/2,12,MAX(12,out_w-w-12));
+	board_left=left;unfold_anchor_x=out_anchor-left;width=w;
+	gtk_widget_set_size_request(canvas,w,h);
+	gtk_widget_set_margin_start(pane,left);
+	shown_w=bw;shown_h=bh;
+}
 void systems_board_layout(int w,int h,int anchor,int bottom) {
 	if(!pane) return;
-	int board=MIN(BOARD_WIDTH,MAX(1,w-24));
+	out_w=w;out_h=h;out_anchor=anchor;out_bottom=bottom;
+	int board=board_width_for(module,w);
 	avail_height=MAX(240,h-bottom-24);
-	int left=CLAMP(anchor-board/2,12,MAX(12,w-board-12));
-	output_height=h;board_left=left;board_bottom=bottom;
-	unfold_anchor_x=anchor-left;
-	width=board;
-	gtk_widget_set_size_request(canvas,board,needed_height());
-	gtk_widget_set_margin_start(pane,left);
+	output_height=h;board_bottom=bottom;
 	gtk_widget_set_margin_bottom(pane,bottom);
+	int saved=width;width=board;
+	int target=needed_height();
+	width=saved;
+	// Animate only a change seen on an open, settled board.
+	gboolean animate=open && motion && unfold.progress>=1. && shown_w>0 && gtk_widget_get_mapped(pane) &&
+		(fabs(shown_w-board)>.5 || fabs(shown_h-target)>.5);
+	if(animate) {
+		if(!resizing || size_to_w!=board || size_to_h!=target) {
+			size_from_w=shown_w;size_from_h=shown_h;size_to_w=board;size_to_h=target;size_start=0;
+		}
+		resizing=TRUE;content_fade=0;
+		ensure_tick();
+		return;
+	}
+	resizing=FALSE;
+	apply_size(board,target);
 }
 gboolean systems_board_bounds(double *x,double *y,double *w,double *h) {
 	if(!pane || !open) return FALSE;
-	int bh=needed_height();
+	int bh=resizing?(int)lround(shown_h):needed_height();
 	*x=board_left;*y=output_height-board_bottom-bh;*w=width;*h=bh;
 	return TRUE;
 }
@@ -1790,6 +2290,10 @@ void systems_board_wifi_scan(void) {
 	redraw();
 }
 void systems_board_set_opener(void (*f)(enum systems_module)) {opener=f;}
+void systems_board_power_changed(void) {
+	if(!pane || !open) return;
+	layout_items();focus_fix();redraw();
+}
 void systems_board_open_network(const char *key) {
 	if(!key) return;
 	if(opener) opener(SYSTEMS_NETWORK); else systems_board_open(SYSTEMS_NETWORK);

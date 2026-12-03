@@ -138,7 +138,7 @@ func (c *controller) openTerminalURL(pid int, address string) error {
 	if err != nil {
 		return fmt.Errorf("could not track the new Brave window: %w", err)
 	}
-	if _, err := apps.start(openBrave, node != "", token, address); err != nil {
+	if _, err := apps.start(openBrave, node, token, address); err != nil {
 		return err
 	}
 	go attachGridWindow(c, snapshot.Session, node, 12*time.Second, func(windows []domainipc.Window) uint64 {

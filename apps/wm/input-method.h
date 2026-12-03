@@ -27,6 +27,10 @@ struct input_method_relay *input_method_relay_create(struct wl_display *display,
 	struct wlr_seat *seat, struct wlr_keyboard *keyboard, struct wlr_scene_tree *popups,
 	input_method_place place, void (*refresh)(void *), void *data);
 void input_method_relay_authorize(struct input_method_relay *relay, pid_t pid);
+struct wl_client;
+struct wl_global;
+// The relay's global filter, for a display filter that also checks other globals.
+bool input_method_relay_global_allowed(const struct wl_client *client, const struct wl_global *global, void *relay);
 // Physical keys and modifiers after the WM's shortcuts. Returns true when
 // the active input method's grab took them instead of the focused client.
 bool input_method_relay_key(struct input_method_relay *relay, uint32_t time,

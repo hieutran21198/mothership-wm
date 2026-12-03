@@ -67,6 +67,22 @@ Implemented 2026-11-30 for owner review:
 
 Parked 2026-11-30: [Time a silent run](time-silent-running.md), [Drop onto a preview card](drop-onto-preview-card.md).
 
+Design approved 2026-12-02, not implemented. See the
+[Node ship systems preview](../system/node-ship-systems-preview.html):
+
+- [Run a Node reactor and Cryosleep](run-node-reactor-and-cryosleep.md): reactor placement, readings and Cryosleep implemented 2026-12-02, awaiting native acceptance.
+
+Proposed 2026-12-02, not approved:
+
+- [Use a Node's cargo manifest](use-node-cargo-manifest.md).
+
+Design approved and implemented 2026-12-02, awaiting native acceptance: [Control power from the Systems board](control-power.md); [Transmit a display or a window](transmit-screen.md); [Muster the fleet at login](muster-fleet-at-login.md).
+
+Proposed 2026-12-02 for a primary desktop, not approved. See the
+[Main desktop gaps preview](../system/main-desktop-gaps-preview.html):
+
+- [Use bridge stations](use-bridge-stations.md).
+
 ## Template
 
 ```markdown

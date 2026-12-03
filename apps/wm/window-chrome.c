@@ -36,7 +36,7 @@ struct window_chrome {
 	double scale;
 	unsigned theme_generation;
 	bool focused,float_action,floating,maximized,clipped,small_actions,minimize,resizable;
-	bool pinned;
+	bool pinned,transmit;
 	char *title,*hints;
 	struct wlr_box aperture;
 };
@@ -167,8 +167,45 @@ static int title_end(const struct window_chrome *c) {
 	return first.width?first.x-12:c->w-CUT-6;
 }
 
+// The reserve tone: Classic's warning amber; Atlas deepens it on light metal.
+static unsigned transmit_ink(void) {return shell.machined?shell_mix(shell.danger,shell.warn,.45):shell.warn;}
+static int transmit_badge(cairo_t *cr,const struct window_chrome *c,int x) {
+	if(!c->transmit) return x;
+	const double cx=x+6,cy=CONTROL_CENTER_Y;
+	const unsigned ink=transmit_ink();
+	if(shell.machined) {
+		// A jewel set in the rim: dark socket, lit amber, one highlight.
+		cairo_arc(cr,cx,cy,7.5,0,2*G_PI);shell_ink(cr,shell_mix(c->focused?shell.active_header:shell.header,SHELL_BLACK,.45),1);cairo_fill(cr);
+	}
+	cairo_pattern_t *glow=cairo_pattern_create_radial(cx,cy,0,cx,cy,9);
+	shell_stop(glow,0,ink,.75);shell_stop(glow,1,ink,0);
+	cairo_arc(cr,cx,cy,9,0,2*G_PI);cairo_set_source(cr,glow);cairo_fill(cr);cairo_pattern_destroy(glow);
+	cairo_arc(cr,cx,cy,4.2,0,2*G_PI);shell_ink(cr,ink,1);cairo_fill(cr);
+	if(shell.machined) {cairo_arc(cr,cx-1.4,cy-1.4,1.3,0,2*G_PI);cairo_set_source_rgba(cr,1,1,1,.75);cairo_fill(cr);}
+	PangoLayout *layout=pango_cairo_create_layout(cr);
+	PangoFontDescription *font=pango_font_description_new();
+	pango_font_description_set_family(font,shell_ui_font);
+	pango_font_description_set_weight(font,PANGO_WEIGHT_SEMIBOLD);
+	pango_font_description_set_absolute_size(font,10*PANGO_SCALE);
+	pango_layout_set_font_description(layout,font);
+	pango_layout_set_text(layout,"TX",-1);
+	int tw,th;pango_layout_get_pixel_size(layout,&tw,&th);
+	shell_ink(cr,shell.machined && c->focused?shell.primary:ink,1);
+	cairo_move_to(cr,x+16,cy-th*.5);
+	pango_cairo_show_layout(cr,layout);
+	pango_font_description_free(font);
+	g_object_unref(layout);
+	return x+16+tw+10;
+}
+static void transmit_marks(cairo_t *cr,const struct window_chrome *c) {
+	if(!c->transmit) return;
+	const double in=3.4,cut=CUT-1,arm=26,w=c->w;
+	cairo_move_to(cr,in,in+arm);cairo_line_to(cr,in,in+cut);cairo_line_to(cr,in+cut,in);cairo_line_to(cr,in+arm,in);
+	cairo_move_to(cr,w-in-arm,in);cairo_line_to(cr,w-in-cut,in);cairo_line_to(cr,w-in,in+cut);cairo_line_to(cr,w-in,in+arm);
+	shell_ink(cr,transmit_ink(),1);cairo_set_line_width(cr,2.6);cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);cairo_stroke(cr);
+}
 static void title(cairo_t *cr,const struct window_chrome *c) {
-	const int x=CUT+8;
+	const int x=transmit_badge(cr,c,CUT+8);
 	const int space=title_end(c)-x;
 	if (space<12 || !c->title || !*c->title) return;
 	gchar *valid=g_utf8_make_valid(c->title,-1),*line=g_strdup(valid);
@@ -463,6 +500,7 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 	for(int i=0;i<4;i++) button(cr,control(c,i),i,c->focused,
 		(i==0&&c->floating)||(i==1&&c->maximized));
 	title(cr,c);
+	transmit_marks(cr,c);
 }
 
 static struct chrome_pixels *finish_pixels(cairo_t *cr,cairo_surface_t *img,int w,int h) {
@@ -716,6 +754,13 @@ void window_chrome_destroy(struct window_chrome *c) {
 	free(c->title);
 	free(c->hints);
 	free(c);
+}
+
+void window_chrome_transmit(struct window_chrome *c,bool on) {
+	if(!c || c->transmit==on) return;
+	c->transmit=on;
+	// Forget the painted generation so the next update repaints every strip.
+	c->theme_generation=0;
 }
 
 void window_chrome_show(struct window_chrome *c,bool shown) {

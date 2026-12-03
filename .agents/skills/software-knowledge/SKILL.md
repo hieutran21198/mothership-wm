@@ -1,6 +1,6 @@
 ---
 name: software-knowledge
-description: Route new Mothership WM features and changes to product knowledge or contracts to the owning documents. Use when planning, drafting, or explaining System, Goals, Flows, or Artifacts.
+description: Route new Mothership features and changes to product knowledge or contracts to the owning documents. Use when planning, drafting, or explaining System, Goals, Flows, or Artifacts.
 ---
 
 # Software knowledge

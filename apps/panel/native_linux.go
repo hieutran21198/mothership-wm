@@ -34,6 +34,7 @@ import (
 
 	"mothership-wm/internal/appbus"
 	"mothership-wm/internal/domainipc"
+	"mothership-wm/internal/reactor"
 	"mothership-wm/internal/userconfig"
 	"mothership-wm/themes"
 )
@@ -111,6 +112,7 @@ func main() {
 
 	silentMarker = filepath.Join(filepath.Dir(path), "mothership-silent-audio")
 	pushSilentState()
+	pushNightWatch(preferences.nightWatch)
 	// SIGTERM stops the Panel and the apps it launched. SIGUSR1 is the
 	// launcher's handoff stop for a Panel replacement: release the Panel
 	// and leave the apps running; the launcher adopts them.
@@ -170,6 +172,14 @@ func main() {
 	} else {
 		configWarning("browser opener: %v", err)
 	}
+	// Transmit: answer the ScreenCast backend's chooser with the picker.
+	if stop, err := serveTransmit(ctx, filepath.Dir(path), active); err == nil {
+		defer stop()
+	} else {
+		configWarning("Transmit picker: %v", err)
+	}
+	// Muster: record the fleet and offer the earlier one at the first Home.
+	defer startMuster(ctx, appCtx)()
 	go active.run()
 	go serveShellCommands(ctx, active)
 	panelShortcutRequest(-1, 0, 0, 0, 0)
@@ -217,7 +227,7 @@ func showNative(v view) {
 			missionNode = "@default"
 		}
 		closed, open := missionTodayFor(missionNode)
-		fmt.Fprintf(&profiles, "%s\t%d\t%d\t%t\t%s\t%s\t%d\t%d\t%d\t%d\n", p.Domain, p.CreatedAt, p.LastActive, p.empty, p.Description, strings.Join(p.apps, ","), p.Shortcut, len(p.Loadout), closed, open)
+		fmt.Fprintf(&profiles, "%s\t%d\t%d\t%t\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n", p.Domain, p.CreatedAt, p.LastActive, p.empty, p.Description, strings.Join(p.apps, ","), p.Shortcut, len(p.Loadout), closed, open, p.Cryo)
 	}
 	var mappedWindows strings.Builder
 	fmt.Fprintln(&mappedWindows, v.session)
@@ -264,6 +274,9 @@ func showNativeNodeSwitch(v *nodeSwitchView) {
 		names[i] = C.CString(row.name)
 		descriptions[i] = C.CString(row.description)
 		counts[i] = C.int(row.windows)
+		if row.cryo {
+			counts[i] |= switcherCryo
+		}
 	}
 	C.panel_post_node_switcher(&names[0], &descriptions[0], &counts[0], C.size_t(len(counts)), C.size_t(v.current), C.size_t(v.selected))
 	for i := range names {
@@ -439,6 +452,7 @@ func panelReloadConfig() C.int {
 	C.panel_set_default_node_enabled(0)
 
 	refreshSilentRunning()
+	pushNightWatch(next.nightWatch)
 	configWarning("reloaded user configuration")
 	return 1
 }
@@ -628,9 +642,20 @@ func sampleHome(ctx context.Context) {
 	defer tick.Stop()
 	var sampler homeSampler
 	var history readoutHistory
+	var reactors reactorSampler
+	reactorRoot := os.Getenv(reactor.RootEnv)
 	for {
 		out := sampler.sample(time.Now())
 		history.push(out.cpuPct, out.used, out.total)
+		if view := C.panel_reactor_view(); view != 0 && reactorRoot != "" {
+			node, _ := launchDestination()
+			readings := reactors.sample(reactorRoot, view == 1, node, out.now, runtime.NumCPU(), uint64(out.total*(1<<30)))
+			if readings != nil {
+				rows := C.CString(reactorRows(readings))
+				C.panel_reactor_sample(rows)
+				C.free(unsafe.Pointer(rows))
+			}
+		}
 		buf := make([]C.int, len(out.cores))
 		for i, v := range out.cores {
 			buf[i] = C.int(v)
@@ -762,9 +787,9 @@ func launchGridEntry(info *C.GDesktopAppInfo, key, executable string, dbus bool,
 	pending := &active.launches
 	pending.Lock()
 	if ok {
-		pid, err = apps.startTracked(action, node != "", token)
+		pid, err = apps.startTracked(action, node, token)
 	} else {
-		pid, err = launchNativeDesktopApp(info, token)
+		pid, err = launchNativeDesktopApp(info, node, token)
 	}
 	if err != nil {
 		pending.Unlock()
@@ -798,16 +823,22 @@ func launchGridEntry(info *C.GDesktopAppInfo, key, executable string, dbus bool,
 	return ""
 }
 
-func launchNativeDesktopApp(info *C.GDesktopAppInfo, token string) (int, error) {
+func launchNativeDesktopApp(info *C.GDesktopAppInfo, node, token string) (int, error) {
 	display, bus, launch := C.CString(apps.display), C.CString(apps.bus), C.CString(token)
 	theme := C.CString(apps.gtkTheme)
+	procs := ""
+	if dir := reactor.LaunchDir(node); dir != "" {
+		procs = filepath.Join(dir, "cgroup.procs")
+	}
+	cgroup := C.CString(procs)
+	defer C.free(unsafe.Pointer(cgroup))
 	defer C.free(unsafe.Pointer(display))
 	defer C.free(unsafe.Pointer(bus))
 	defer C.free(unsafe.Pointer(launch))
 	defer C.free(unsafe.Pointer(theme))
 	var pid C.int
 	var launchErr *C.GError
-	if C.app_catalog_launch_native(info, display, bus, launch, theme, &pid, &launchErr) == 0 {
+	if C.app_catalog_launch_native(info, display, bus, launch, theme, cgroup, &pid, &launchErr) == 0 {
 		if launchErr != nil {
 			defer C.g_error_free(launchErr)
 			return 0, fmt.Errorf("%s", C.GoString(launchErr.message))

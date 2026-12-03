@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "native.h"
 #include "map_hud.h"
 #include "map-arcade.h"
@@ -25,6 +26,9 @@
 #include "analog-button.h"
 #include "mission-log.h"
 #include "systems-board.h"
+#include "systems-power.h"
+#include "transmit-picker.h"
+#include "muster-board.h"
 #include "systems-bluetooth.h"
 #include "systems-wifi.h"
 #include "readout-board.h"
@@ -53,6 +57,7 @@ extern void panelSilentView(char *);
 extern char *panelSaveSilentRunning(int);
 extern char *panelToggleSilentRunning(void);
 extern char *panelToggleSilentNode(char *);
+extern void panelCryoNode(char *,int);
 extern void panelCommsWatch(int);
 extern void panelPinNotice(uint64_t,char *,char *);
 extern void panelPinActivate(uint64_t);
@@ -124,7 +129,7 @@ enum { NODE_PREVIEW_ZOOM_MIN=100, NODE_PREVIEW_ZOOM_MAX=300, NODE_HOVER_ZOOM_MIN
 static int saved_node_preview_zoom=150,saved_node_hover_zoom=100;
 static GtkWidget *node_layout_row,*node_layout_flow,*node_layout_stage;
 static void node_stage_settings_sync(void);
-static gboolean systems_keys,readout_keys;
+static gboolean systems_keys,readout_keys,transmit_keys,muster_keys;
 static gboolean tray_keys,map_tray_ready;
 static gboolean saved_node_guide=TRUE;
 enum { NODE_PREVIEW_HEIGHT=55, NODE_GUIDE_WIDTH=413, PICKER_BUTTON_SIZE=36 };
@@ -209,6 +214,10 @@ static struct {
 static GtkWidget *node_layouts, *layout_buttons[3], *next_stack;
 static char *current_node, *current_mode, *last_connected;
 static gboolean home_visible;
+// What the reactor sampler reads (node-reactors.md#readings): every Node
+// while Home shows the fleet, the current Node while its telemetry shows.
+static gint reactor_home,reactor_node_telemetry;
+static void sync_node_reactor(void);
 static char *relay_target;
 static uint64_t relay_serial, relay_token;
 static guint relay_timeout;
@@ -314,7 +323,7 @@ static gboolean set_input_region(gpointer data) {
 		return G_SOURCE_REMOVE;
 	}
 	cairo_region_t *region=cairo_region_create();
-	if(theme_switcher_visible() || turn_back_target || screenshot_visible() || slash_open || (coordinator_preview_visible() && !home_split_comms()) || notice_log_visible() || mission_log_visible() || systems_board_visible() || readout_board_shown() || node_volume_keys || media_keys || tray_keys || (window_picker && gtk_widget_get_visible(window_picker)) || card_menu_visible() ||
+	if(transmit_picker_visible() || theme_switcher_visible() || turn_back_target || screenshot_visible() || slash_open || (coordinator_preview_visible() && !home_split_comms()) || notice_log_visible() || mission_log_visible() || systems_board_visible() || readout_board_shown() || node_volume_keys || media_keys || tray_keys || (window_picker && gtk_widget_get_visible(window_picker)) || card_menu_visible() ||
 		(node_settings && gtk_widget_get_visible(node_settings))) {
 		// Receive the surrounding press/release pair while a popup is
 		// open so its dismiss click never reaches the underlying app.
@@ -327,7 +336,9 @@ static gboolean set_input_region(gpointer data) {
 		mission_log_visible()?mission_log_widget():NULL,systems_board_visible()?systems_board_widget():NULL,
 		readout_board_shown()?readout_board_widget():NULL,
 		notice_toast_target(),notice_close_target(),node_volume_widget(),
-		media_player_visible()?media_player_widget():NULL,card_menu_visible()?card_menu_widget():NULL};
+		media_player_visible()?media_player_widget():NULL,card_menu_visible()?card_menu_widget():NULL,
+		transmit_picker_visible()?transmit_picker_widget():NULL,
+		muster_board_visible()?muster_board_widget():NULL};
 	for(size_t i=0;i<G_N_ELEMENTS(part);i++) {
 		GtkWidget *w=part[i];
 		if(!w || !gtk_widget_get_visible(w) || (w==form && !expanded)) continue;
@@ -668,6 +679,11 @@ static void connect_map_selection(const char *name) {
 static void stealth_node(const char *name) {
 	char *err=panelToggleSilentNode((char *)name);
 	if(err) {panel_home_notice(err);free(err);}
+}
+
+// Detail's Cryosleep key; desktopd reports the outcome through the profile.
+static void cryo_node(const char *name,gboolean wake) {
+	panelCryoNode((char *)name,wake);
 }
 
 void panel_pin_stack_added(uint64_t id,const char *title,const char *app) {
@@ -1202,6 +1218,7 @@ static gboolean apply_update(gpointer data) {
 	desktop_ready = u->ready;
 	gboolean was_home=home_visible;
 	home_visible=u->home;
+	g_atomic_int_set(&reactor_home,home_visible);
 	gboolean node_changed=default_node!=(u->default_node!=0) ||
 		g_strcmp0(current_node?current_node:"",u->node)!=0;
 	gboolean entered_node=node_changed && (*u->node || u->default_node);
@@ -1211,6 +1228,7 @@ static gboolean apply_update(gpointer data) {
 	g_free(current_node);
 	g_free(current_mode);
 	current_node = g_strdup(u->node);
+	if(node_changed) sync_node_reactor();
 	if(entered_node || (node_changed && notice_log_keys))notice_log_dismiss(TRUE);
 	notice_context(*current_node?current_node:default_node?"@default":"@home",saved_toast_mode);
 	panelSilentView(*current_node?current_node:default_node?"@default":"@home");
@@ -1785,6 +1803,9 @@ static void update_dock(void) {
 	if(active_corner==MAP_TRAY_TOP_LEFT && !shell.machined) comms_top+=MAP_TRAY_DEPTH;
 	coordinator_preview_layout(output_width,output_height,map.x+18,comms_top,
 		map.x+map.width-18,map.y+map.height-15,split);
+	muster_board_layout(map.x+18,comms_top,map.width-36,map.y+map.height-15-comms_top);
+	// The roll is Home scope: leaving Home answers Later.
+	if(muster_board_visible() && (!visible || in_node)) muster_board_close();
 	coordinator_preview_opener(home_visible && visible && !expanded && !slash_open && !relay_target &&
 		!coordinator_preview_visible() && !notice_log_visible() && !map_hud_arcade_active());
 	map_pointer_comms_map(split && coordinator_preview_visible());
@@ -1857,10 +1878,12 @@ static void update_dock(void) {
 		int board_bottom=goal_map_layout(home_visible && visible && !expanded && !slash_open &&
 			!relay_target && !map_hud_arcade_active() && !turn_back_target && !picker_serial &&
 			!mission_log_visible() && !notice_log_visible() && !systems_board_visible() && !readout_board_shown() &&
-			!screenshot_visible() && !media_keys && !tray_keys && (!coordinator_preview_visible() || split),
+			!screenshot_visible() && !media_keys && !tray_keys && (!coordinator_preview_visible() || split) &&
+			!muster_board_visible(),
 			board_x,board_y,map.x+map.width-18,map.y+map.height-15);
+		// Ships keep clear of the Muster roll as they do of Comms.
 		map_hud_viewport(output_width,output_height,comms?0:guide_space,left,
-			comms?0:guide_space?width:0,comms,board_bottom);
+			comms?0:guide_space?width:0,MAX(comms,muster_board_right()),board_bottom);
 		if(comms) coordinator_preview_position_detail(map_hud_selected());
 		gtk_widget_set_visible(home_guide,show && !map_hud_arcade_active());
 		gtk_widget_set_margin_bottom(home_guide,HOME_HEIGHT+panel_gap()+16+MAP_PANEL_GAP+lift);
@@ -1944,6 +1967,22 @@ struct dock_readout {
 	int busy,n,cores[256]; double used,total,rx,tx;
 	gboolean network; int health,health_cpu; char time[8],date[8];
 };
+int panel_reactor_view(void) {
+	return g_atomic_int_get(&reactor_home)?1:g_atomic_int_get(&reactor_node_telemetry)?2:0;
+}
+static void sync_node_reactor(void) {
+	double cpu=-1,ram=0;
+	gboolean known=current_node && *current_node && !default_node && map_hud_reactor(current_node,&cpu,&ram);
+	home_dock_node_reactor(known,cpu,ram);
+}
+static gboolean render_reactor_sample(gpointer data) {
+	map_hud_set_reactors(data);
+	sync_node_reactor();
+	return G_SOURCE_REMOVE;
+}
+void panel_reactor_sample(const char *rows) {
+	g_idle_add_full(G_PRIORITY_DEFAULT,render_reactor_sample,g_strdup(rows),g_free);
+}
 static gboolean render_home_sample(gpointer data) {
 	struct dock_readout *s=data;
 	home_dock_sample(s->busy,s->cores,s->n,s->used,s->total,s->rx,s->tx,s->network,s->health,s->health_cpu,s->time,s->date);
@@ -2475,10 +2514,65 @@ static void tray_region_changed(void) {
 	update_dock();
 	schedule_region();
 }
+// Transmit: the picker answers the ScreenCast backend over any view. It
+// takes the keyboard while open and gives it back when it closes.
+extern void panelTransmitAnswer(unsigned,int,int);
+static void transmit_changed(void) {
+	if(transmit_keys && !transmit_picker_visible()) {
+		transmit_keys=FALSE;
+		if(!expanded && !slash_open) return_keys();
+	}
+	schedule_region();
+}
+void panel_transmit_open(unsigned serial,const char *rows) {
+	media_player_close();notice_log_close();mission_log_dismiss();system_tray_close();
+	node_volume_close();systems_board_close();readout_board_close();
+	if(slash_open) close_slash();
+	transmit_picker_layout(output_width,output_height);
+	if(!transmit_picker_open(serial,rows)) {panelTransmitAnswer(serial,-1,0);return;}
+	transmit_keys=TRUE;
+	gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
+	schedule_region();
+}
+void panel_transmit_changed(void) {systems_board_power_changed();}
+// Muster: the roll board on Home takes the keyboard while it offers and
+// gives it back when it closes or starts mustering.
+static void muster_changed(void) {
+	update_dock();
+	if(muster_keys && !muster_board_wants_keys()) {
+		muster_keys=FALSE;
+		if(!expanded && !slash_open && !transmit_keys) return_keys();
+	}
+	schedule_region();
+}
+const char *panel_muster_open(const char *text) {
+	if(!home_visible || !home_dock_shown || node_dock_shown()) return "Muster is on Home.";
+	media_player_close();notice_log_close();mission_log_dismiss();system_tray_close();
+	node_volume_close();systems_board_close();readout_board_close();
+	if(slash_open) close_slash();
+	update_dock();
+	if(!muster_board_open(text)) return "Nothing to muster.";
+	muster_keys=TRUE;
+	gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
+	schedule_region();
+	return NULL;
+}
+void panel_muster_status(const char *node,const char *status,int amber) {muster_board_status(node,status,amber!=0);}
+void panel_muster_done(const char *summary) {
+	if(home_visible && home_dock_shown && !node_dock_shown()) muster_board_done(summary);
+}
+// UPower, the profile daemon, the backlight or Night watch changed.
+static void power_changed(void) {
+	const struct power_info *pi=power_info();
+	home_dock_set_power(pi->battery==POWER_BATTERY,(int)floor(pi->percent),
+		pi->charge==POWER_CHARGING?1:pi->charge==POWER_FULL?2:0);
+	systems_board_power_changed();
+}
 static void systems_region_changed(void) {
 	map_hud_device_board_changed();
 	home_dock_systems_open(systems_board_visible());
 	home_dock_readout_open(HOME_READOUT_NET,systems_board_visible() && systems_board_module()==SYSTEMS_NETWORK);
+	home_dock_readout_open(HOME_READOUT_POWER,systems_board_visible() && systems_board_module()==SYSTEMS_POWER);
 	home_dock_status_open(systems_board_visible() && systems_board_module()==SYSTEMS_SOUND);
 	if(systems_keys && !systems_board_visible()) {
 		systems_keys=FALSE;
@@ -2575,6 +2669,11 @@ static void readout_activated(enum home_readout readout) {
 	if(readout==HOME_READOUT_NET) {
 		if(systems_board_visible() && systems_board_module()==SYSTEMS_NETWORK) systems_board_close();
 		else invoke_command("systems network");
+		return;
+	}
+	if(readout==HOME_READOUT_POWER) {
+		if(systems_board_visible() && systems_board_module()==SYSTEMS_POWER) systems_board_close();
+		else invoke_command("systems power");
 		return;
 	}
 	enum readout_board_kind kind=readout==HOME_READOUT_CLOCK?READOUT_BOARD_CALENDAR:READOUT_BOARD_LOAD;
@@ -2761,6 +2860,7 @@ static void node_panel_update(void) {
 		gtk_widget_set_size_request(node_readout,readout,NODE_TELEMETRY_SCREEN_HEIGHT);
 	}
 	gtk_widget_set_visible(GTK_WIDGET(node_telemetry_layer),shown && settled && telemetry_visible);
+	g_atomic_int_set(&reactor_node_telemetry,shown && telemetry_visible);
 	gtk_fixed_move(GTK_FIXED(node_dock),node_hover,start,0);
 	gtk_widget_set_size_request(node_hover,strip,NODE_PREVIEW_HEIGHT);
 	gtk_widget_set_visible(node_hover,previews);
@@ -3196,12 +3296,18 @@ const char *panel_native_command(const char *name,const char *arg) {
 		open_readout_board(strcmp(name,"calendar")==0?READOUT_BOARD_CALENDAR:READOUT_BOARD_LOAD);
 		return NULL;
 	}
+	if(strcmp(name,"muster")==0) {
+		extern int panelMusterReopen(void);
+		close_slash();
+		return panelMusterReopen()?NULL:"There is no muster roll to offer in this session.";
+	}
 	gboolean scan=strcmp(name,"systems scan")==0;
 	gboolean wifi_scan=strcmp(name,"systems wifi scan")==0;
 	enum systems_module module=SYSTEMS_LAST;
 	if(strcmp(name,"systems sound")==0) module=SYSTEMS_SOUND;
 	if(strcmp(name,"systems bluetooth")==0 || scan) module=SYSTEMS_BLUETOOTH;
 	if(strcmp(name,"systems network")==0 || wifi_scan) module=SYSTEMS_NETWORK;
+	if(strcmp(name,"systems power")==0) module=SYSTEMS_POWER;
 	if(strcmp(name,"systems")==0 || module!=SYSTEMS_LAST) {
 		if(!home_visible || !home_dock_shown) return "The Systems board is unavailable.";
 		close_slash();
@@ -3498,8 +3604,11 @@ static void init_home_controls(GtkOverlay *overlay) {
 	goal_map_init(overlay,update_dock);
 	coordinator_preview_init(overlay,close_coordinator,open_coordinator_button,schedule_region);
 	node_volume_init(overlay,volume_region_changed);
+	transmit_picker_init(overlay,transmit_changed);
+	muster_board_init(overlay,muster_changed);
 	systems_board_init(overlay,systems_region_changed);
 	systems_board_set_opener(open_systems);
+	power_watch(power_changed);
 	readout_board_init(overlay,readout_region_changed);
 	home_dock_readout_handler(readout_activated);
 	home_dock_status_handlers(status_activated,status_changed);
@@ -3774,6 +3883,7 @@ int panel_init(void) {
 	gtk_widget_add_css_class(GTK_WIDGET(window), "mothership-shell");
 	map_hud_init();
 	map_hud_set_stealth_handler(stealth_node);
+	map_hud_set_cryo_handler(cryo_node);
 	map_hud_set_turn_back_handler(turn_back_from_map);
 	map_pointer_init(window);
 	GtkWidget *overlay = gtk_overlay_new();

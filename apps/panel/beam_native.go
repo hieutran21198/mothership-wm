@@ -35,6 +35,9 @@ func panelBeamBegin(id C.uint64_t, x, y C.int) {
 	counts := make([]C.int, len(targets))
 	for i, t := range targets {
 		names[i], descriptions[i], counts[i] = C.CString(t.label), C.CString(t.description), C.int(t.windows)
+		if t.cryo {
+			counts[i] |= switcherCryo
+		}
 	}
 	cur := C.size_t(math.MaxUint)
 	if current >= 0 {

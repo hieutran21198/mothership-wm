@@ -56,6 +56,10 @@ var loadoutOffer func(domainipc.Snapshot, string) (int, int, bool)
 // totals when the acknowledged view changes; tests leave it nil.
 var missionSelectionChanged func(domainipc.Selection)
 
+// musterObserve lets the native shell follow Node layouts and the first
+// Home of a session for the muster roll; tests leave it nil.
+var musterObserve func(domainipc.Snapshot)
+
 // rerender refreshes the view from outside a state update.
 func (c *controller) rerender() {
 	c.mu.Lock()
@@ -154,6 +158,9 @@ func (c *controller) render() {
 	v.home = c.online && s.WMReady && s.Selection.State == "acknowledged" && s.Selection.View == "home"
 	if missionSelectionChanged != nil && c.online && s.WMReady {
 		missionSelectionChanged(s.Selection)
+	}
+	if musterObserve != nil && c.online && s.WMReady {
+		musterObserve(s)
 	}
 	if loadoutOffer != nil && c.online && s.WMReady && v.node != "" {
 		v.loadoutMissing, v.loadoutTotal, v.loadoutRunning = loadoutOffer(s, v.node)

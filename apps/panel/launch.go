@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"mothership-wm/internal/domainipc"
+	"mothership-wm/internal/reactor"
 )
 
 type appAction int
@@ -101,7 +102,7 @@ func appCommand(ctx context.Context, action appAction, display string, env []str
 		key, _, _ := strings.Cut(item, "=")
 		switch key {
 		case "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "GDK_BACKEND", launchTokenKey,
-			"XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID", "DBUS_SESSION_BUS_ADDRESS":
+			"XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID", "DBUS_SESSION_BUS_ADDRESS", reactor.RootEnv:
 			continue
 		}
 		if action == openBrave && !nativeSession(env) {
@@ -126,11 +127,12 @@ func appCommand(ctx context.Context, action appAction, display string, env []str
 	return cmd, name, nil
 }
 
-func (l *appLauncher) startTracked(action appAction, node bool, token string) (int, error) {
+// startTracked launches for node, or for Home when node is empty.
+func (l *appLauncher) startTracked(action appAction, node, token string) (int, error) {
 	return l.start(action, node, token, "")
 }
 
-func (l *appLauncher) start(action appAction, node bool, token, browserURL string) (int, error) {
+func (l *appLauncher) start(action appAction, node, token, browserURL string) (int, error) {
 	cmd, name, err := appCommand(l.ctx, action, l.display, os.Environ(), browserURL)
 	if err != nil {
 		l.report(err.Error())
@@ -160,12 +162,19 @@ func (l *appLauncher) start(action appAction, node bool, token, browserURL strin
 			}
 		}
 	}
+	// Start in the Node's reactor so the app and its children count for it.
+	if dir := reactor.LaunchDir(node); dir != "" {
+		if fd, err := syscall.Open(dir, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0); err == nil {
+			defer syscall.Close(fd)
+			cmd.SysProcAttr = &syscall.SysProcAttr{UseCgroupFD: true, CgroupFD: fd}
+		}
+	}
 	if err := cmd.Start(); err != nil {
 		err = fmt.Errorf("could not start %s: %w", name, err)
 		l.report(err.Error())
 		return 0, err
 	}
-	if !node {
+	if node == "" {
 		l.report(name + " launch requested. Look in Home / Inbox.")
 	}
 	l.owned.Add(1)

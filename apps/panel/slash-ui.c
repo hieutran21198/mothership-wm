@@ -310,7 +310,7 @@ static const char *form_rows(const struct slash_command *cmd,const char *query) 
 		window_results(cmd,first,value);
 		if(window_id(value) && !results->len)
 			add_row(MODULE_WINDOWS,value,cmd->path,cmd,first?first:value,first?value:NULL,TRUE);
-		return window_unavailable?"Window search needs a newer Mothership WM.":
+		return window_unavailable?"Window search needs a newer Mothership compositor.":
 			window_waiting?"Scanning windows…":*value?"No matching windows.":"No open windows.";
 	}
 	if(g_str_equal(type,"slot") || g_str_equal(type,"node-or-slot")) {

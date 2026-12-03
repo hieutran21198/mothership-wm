@@ -49,6 +49,8 @@ in
   profiles.panel-native.module = {
     packages = [ pkgs.pkg-config pkgs.stdenv.cc pkgs.gtk4 pkgs.librsvg pkgs.libepoxy pkgs.wayland pkgs.wayland-protocols pkgs.wayland-scanner ];
     env.MOTHERSHIP_GST_LIBRARY = "${lib.getLib gst.gstreamer}/lib/libgstreamer-1.0.so.0";
+    # ScreenCast backend for Transmit; the launcher starts it on the private app bus.
+    env.MOTHERSHIP_XDPW = "${pkgs.xdg-desktop-portal-wlr}/libexec/xdg-desktop-portal-wlr";
     env.GST_PLUGIN_PATH_1_0 = lib.makeSearchPath "lib/gstreamer-1.0" wallpaperPlugins;
     # The stable layer-shell runtime supplies the linker symlink; the panel
     # uses a small ABI shim, not a second toolkit binding.

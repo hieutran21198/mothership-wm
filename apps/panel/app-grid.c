@@ -1,6 +1,8 @@
 //go:build linux && cgo && panel
 
+#include <fcntl.h>
 #include <gio/gdesktopappinfo.h>
+#include <unistd.h>
 #include <gtk/gtk.h>
 #include "app-grid.h"
 
@@ -48,8 +50,20 @@ static void desktop_launch_pid(GDesktopAppInfo *app,GPid pid,gpointer data) {
 	g_spawn_close_pid(pid);
 }
 
+// Runs in the child between fork and exec: join the Node's reactor so the
+// app and everything it starts count for that Node. Writing 0 moves the
+// writer itself; open, write and close are async-signal-safe.
+static void join_reactor(gpointer data) {
+	const char *procs=data;
+	int fd=open(procs,O_WRONLY|O_CLOEXEC);
+	if(fd<0) return;
+	if(write(fd,"0",1)<0) {}
+	close(fd);
+}
+
 gboolean app_catalog_launch_native(GDesktopAppInfo *app,const char *display,
-		const char *bus,const char *token,const char *gtk_theme,int *pid,GError **error) {
+		const char *bus,const char *token,const char *gtk_theme,const char *cgroup_procs,
+		int *pid,GError **error) {
 	// Launch Exec with GIO's desktop-entry argument handling. Do not ask
 	// an existing desktop's activation service to open the app for us.
 	if(!g_app_info_should_show(G_APP_INFO(app)) ||
@@ -63,7 +77,8 @@ gboolean app_catalog_launch_native(GDesktopAppInfo *app,const char *display,
 	}
 	g_autoptr(GAppLaunchContext) context=g_app_launch_context_new();
 	const char *unset[]={"DISPLAY","WAYLAND_SOCKET","XDG_ACTIVATION_TOKEN",
-		"DESKTOP_STARTUP_ID","QT_QPA_PLATFORM","MOTHERSHIP_GRID_LAUNCH",NULL};
+		"DESKTOP_STARTUP_ID","QT_QPA_PLATFORM","MOTHERSHIP_GRID_LAUNCH",
+		"MOTHERSHIP_REACTOR_ROOT",NULL};
 	for(int i=0;unset[i];i++) g_app_launch_context_unsetenv(context,unset[i]);
 	if(*token)g_app_launch_context_setenv(context,"MOTHERSHIP_GRID_LAUNCH",token);
 	if(*gtk_theme)g_app_launch_context_setenv(context,"GTK_THEME",gtk_theme);
@@ -74,7 +89,8 @@ gboolean app_catalog_launch_native(GDesktopAppInfo *app,const char *display,
 		*bus ? bus : "unix:path=/dev/null");
 	*pid=0;
 	return g_desktop_app_info_launch_uris_as_manager(app,NULL,context,
-		G_SPAWN_SEARCH_PATH_FROM_ENVP,NULL,NULL,desktop_launch_pid,pid,error);
+		G_SPAWN_SEARCH_PATH_FROM_ENVP,*cgroup_procs?join_reactor:NULL,(gpointer)cgroup_procs,
+		desktop_launch_pid,pid,error);
 }
 
 GDesktopAppInfo *app_catalog_find(const char *id,const char **executable,int *dbus) {

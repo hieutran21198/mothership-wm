@@ -73,6 +73,7 @@ Each entry of `shell.colors` is a six-digit RGB hex value. The shell derives eve
 | `focus_metal` | Focus marks drawn on metal, and map signals on a light map | `focus`, darkened |
 | `ok`, `warn`, `danger` | Status: healthy or connected, warning, error or critical | `#76E0AE`, `#F7BE69`, `#FF343E` |
 | `link` | Linked-device marks, such as Bluetooth | `#A88CFF` |
+| `ice` | A Node in [Cryosleep](../docs/software-knowledges/flows/run-node-reactor-and-cryosleep.md): stasis brackets, tag compartment and Thaw | `#CCEDFF` |
 
 Validation rejects a palette whose pairs cannot be read: lettering on its surface needs a contrast of 4.5:1 (`metal_ink` on `metal`, `text` on `glass`, `header_ink` on `header`, `active_ink` on `active_header`), and signals need 3:1 (`accent` and `focus` on `glass`). The machined finish also needs `focus_metal` on `metal` at 3:1 and `metal_ink` on `active_header` at 4.5:1.
 

@@ -10,6 +10,7 @@
 #include "display-settings.h"
 #include "screenshot.h"
 #include "slash-ui.h"
+#include "systems-power.h"
 #include "theme-switcher.h"
 
 extern void panel_refresh_theme_availability(void);
@@ -310,6 +311,7 @@ void panel_place_window_preview(uint32_t serial,uint64_t id,int x,int y,int w,in
 }
 static void display_available(void *d,struct mothership_map_pointer_v1 *p,uint32_t available) {
 	(void)d;(void)p;display_settings_available(available!=0);
+	power_native(available!=0);
 }
 static void display_current(void *d,struct mothership_map_pointer_v1 *p,const char *name,const char *connector,
 		int32_t w,int32_t h,int32_t hz,int32_t scale) {
@@ -375,6 +377,63 @@ gboolean map_pointer_dock_gap_available(void) {
 }
 void map_pointer_apply_dock_gap(int gap) {
 	if(map_pointer_dock_gap_available()) mothership_map_pointer_v1_set_dock_gap(pointer,gap);
+}
+// Night watch belongs to the WM's gamma tables; the Panel only sends the
+// temperature for the current schedule.
+void map_pointer_night_watch(unsigned kelvin,unsigned ramp_ms) {
+	if(pointer && panel_authenticated &&
+			mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_SET_NIGHT_WATCH_SINCE_VERSION)
+		mothership_map_pointer_v1_set_night_watch(pointer,kelvin,ramp_ms);
+}
+static void night_watch_available(void *d,struct mothership_map_pointer_v1 *p,uint32_t available) {
+	(void)d;(void)p;
+	power_night_available(available!=0);
+}
+extern void panelTransmitWindow(char *,unsigned,unsigned);
+extern void panelTransmitWindowGone(unsigned,unsigned);
+extern void panelTransmitSession(unsigned,unsigned,unsigned,char *,int);
+static void transmit_window(void *d,struct mothership_map_pointer_v1 *p,const char *identifier,uint32_t hi,uint32_t lo) {
+	(void)d;(void)p;panelTransmitWindow((char *)identifier,hi,lo);
+}
+static void transmit_window_gone(void *d,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo) {
+	(void)d;(void)p;panelTransmitWindowGone(hi,lo);
+}
+static void transmit_session(void *d,struct mothership_map_pointer_v1 *p,uint32_t session,uint32_t hi,uint32_t lo,const char *connector) {
+	(void)d;(void)p;panelTransmitSession(session,hi,lo,(char *)connector,1);panel_transmit_changed();
+}
+static void transmit_end(void *d,struct mothership_map_pointer_v1 *p,uint32_t session) {
+	(void)d;(void)p;panelTransmitSession(session,0,0,"",0);panel_transmit_changed();
+}
+void map_pointer_stop_transmit(unsigned session) {
+	if(pointer && panel_authenticated &&
+			mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_STOP_TRANSMIT_SINCE_VERSION)
+		mothership_map_pointer_v1_stop_transmit(pointer,session);
+}
+// Muster: the WM's window order and Flow sizes. Returns FALSE when this WM
+// cannot answer, and the roll then records no sizes.
+extern void panelMusterLayoutRow(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
+extern void panelMusterLayoutEnd(unsigned);
+int map_pointer_layout_query(unsigned serial) {
+	if(!pointer || !panel_authenticated ||
+			mothership_map_pointer_v1_get_version(pointer)<MOTHERSHIP_MAP_POINTER_V1_LAYOUT_QUERY_SINCE_VERSION) return 0;
+	mothership_map_pointer_v1_layout_query(pointer,serial);
+	return 1;
+}
+void map_pointer_set_window_size(unsigned hi,unsigned lo,unsigned width,unsigned height) {
+	if(pointer && panel_authenticated &&
+			mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_SET_WINDOW_SIZE_SINCE_VERSION)
+		mothership_map_pointer_v1_set_window_size(pointer,hi,lo,width,height);
+}
+static void layout_row(void *d,struct mothership_map_pointer_v1 *p,uint32_t serial,uint32_t hi,uint32_t lo,
+		uint32_t order,uint32_t width,uint32_t height) {
+	(void)d;(void)p;panelMusterLayoutRow(serial,hi,lo,order,width,height);
+}
+static void layout_end(void *d,struct mothership_map_pointer_v1 *p,uint32_t serial) {
+	(void)d;(void)p;panelMusterLayoutEnd(serial);
+}
+static void brightness_key(void *d,struct mothership_map_pointer_v1 *p,int32_t step) {
+	(void)d;(void)p;
+	power_brightness_step(step>0?1:-1);
 }
 static void dock_gap(void *d,struct mothership_map_pointer_v1 *p,uint32_t preferred,uint32_t effective) {
 	(void)d;(void)p;
@@ -446,6 +505,10 @@ static const struct mothership_map_pointer_v1_listener events={
 	.window_action_result=window_action_result,
 	.shell_theme_result=shell_theme_result,
 	.dock_gap=dock_gap,
+	.night_watch_available=night_watch_available,.brightness_key=brightness_key,
+	.transmit_window=transmit_window,.transmit_window_gone=transmit_window_gone,
+	.transmit_session=transmit_session,.transmit_end=transmit_end,
+	.layout_row=layout_row,.layout_end=layout_end,
 };
 
 static void apply_aim(void) {

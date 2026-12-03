@@ -235,13 +235,26 @@ func saveLaunchOnEntry(node string, on bool) error {
 
 const loadoutPace = 3 * time.Second
 
-// runLoadout launches entries in order. Each launch waits up to
-// loadoutPace for its window, so windows usually join in loadout order.
+// runLoadout launches entries in order and reports what did not join.
 func runLoadout(node, session string, entries []string) {
 	defer func() {
 		loadoutRunning.Delete(node)
 		active.rerender()
 	}()
+	failed := launchSequence(node, session, entries, nil)
+	if len(failed) == 0 {
+		return
+	}
+	onGTK(func() {
+		receiveNotification(notification{Source: node, App: "System", Title: "Loadout incomplete",
+			Body: strings.Join(failed, "; ") + "."}, notificationSnapshot())
+	})
+}
+
+// launchSequence launches entries into node in order. Each launch waits up
+// to loadoutPace for its window, so windows usually join in that order.
+// step reports how many launches have settled; it returns what failed.
+func launchSequence(node, session string, entries []string, step func(int)) []string {
 	var mu sync.Mutex
 	var failed []string
 	fail := func(entry, why string) {
@@ -285,23 +298,24 @@ func runLoadout(node, session string, entries []string) {
 		if err := <-started; err != "" {
 			fail(entry, err)
 			wg.Done()
-			continue
+		} else {
+			select {
+			case <-settled:
+			case <-time.After(loadoutPace):
+			case <-active.ctx.Done():
+				mu.Lock()
+				defer mu.Unlock()
+				return append([]string(nil), failed...)
+			}
 		}
-		select {
-		case <-settled:
-		case <-time.After(loadoutPace):
-		case <-active.ctx.Done():
-			return
+		if step != nil {
+			step(i + 1)
 		}
 	}
 	wg.Wait()
-	if len(failed) == 0 {
-		return
-	}
-	onGTK(func() {
-		receiveNotification(notification{Source: node, App: "System", Title: "Loadout incomplete",
-			Body: strings.Join(failed, "; ") + "."}, notificationSnapshot())
-	})
+	mu.Lock()
+	defer mu.Unlock()
+	return failed
 }
 
 // launchLoadoutEntry runs on the GTK thread. done is always called exactly

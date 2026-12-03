@@ -201,6 +201,32 @@ func (d *desktop) request(ctx context.Context, c *net.UnixConn, packet string) {
 			return
 		}
 		sendSuccess(c, req.ID)
+	case domainipc.NodeLayoutMethod:
+		b, err := domainipc.Decode[domainipc.LayoutBody](req.Body)
+		if err != nil || !domain.ValidName(b.Domain) || !domainipc.ValidLayout(b.Mode) || b.RestoreFlow {
+			badBody()
+			return
+		}
+		if err := d.service.PresetNodeMode(b.Domain, b.Mode); err != nil {
+			sendCommandError(c, req.ID, err)
+			return
+		}
+		sendSuccess(c, req.ID)
+	case domainipc.NodeSleepMethod, domainipc.NodeWakeMethod:
+		b, err := domainipc.Decode[domainipc.DomainBody](req.Body)
+		if err != nil || !domain.ValidName(b.Domain) {
+			badBody()
+			return
+		}
+		run := d.sleepNode
+		if req.Method == domainipc.NodeWakeMethod {
+			run = d.wakeNode
+		}
+		if err := run(b.Domain); err != nil {
+			sendCommandError(c, req.ID, err)
+			return
+		}
+		sendSuccess(c, req.ID)
 	case domainipc.PrepareFocusMethod:
 		b, err := domainipc.Decode[domainipc.DomainBody](req.Body)
 		if err != nil || !validWord(b.Domain) {
@@ -374,6 +400,12 @@ func nodeWire(n domain.Node) domainipc.NodeProfile {
 	return domainipc.NodeProfile{Domain: n.Name, Description: n.Description, CreatedAt: n.CreatedAt, LastActive: n.LastActive, Shortcut: n.NumberKey(), Loadout: n.Loadout}
 }
 
+func nodeWireCryo(n domain.Node, cryo map[string]int64) domainipc.NodeProfile {
+	p := nodeWire(n)
+	p.Cryo = cryo[n.Name]
+	return p
+}
+
 func sendSnapshot(c *net.UnixConn, id uint64, s app.Snapshot) bool {
 	wire := domainipc.Snapshot{
 		Revision: s.Revision, WMReady: s.WMReady, Session: s.Session, Domains: s.Domains, MapVisible: s.WMReady && s.Selection.Kind == app.SelectionAcknowledged && s.Selection.Home && !s.Selection.DefaultNode,
@@ -381,7 +413,7 @@ func sendSnapshot(c *net.UnixConn, id uint64, s app.Snapshot) bool {
 		Agents: s.Agents, Requests: s.Requests, CoordinatorRevision: s.CoordinatorRevision,
 	}
 	for _, n := range s.Nodes {
-		wire.NodeProfiles = append(wire.NodeProfiles, nodeWire(n))
+		wire.NodeProfiles = append(wire.NodeProfiles, nodeWireCryo(n, s.Cryo))
 	}
 	for _, w := range s.Windows {
 		wire.Windows = append(wire.Windows, windowWire(w))
@@ -414,6 +446,8 @@ func eventWire(u app.Update) domainipc.Event {
 		sel := selectionWire(u.Selection)
 		sel.LastActive = u.Node.LastActive
 		body = sel
+	case app.NodeCryoChanged:
+		body = domainipc.CryoBody{Domain: u.Domain, Since: u.Since}
 	case app.NodeLoadoutChanged:
 		body = domainipc.LoadoutBody{Domain: u.Domain, Entries: append([]string{}, u.Node.Loadout...)}
 	case app.AgentUpdated:

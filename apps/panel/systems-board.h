@@ -2,9 +2,9 @@
 #define MOTHERSHIP_SYSTEMS_BOARD_H
 #include <gtk/gtk.h>
 
-// The Systems board: Sound, Bluetooth and Network (Wi-Fi) control,
+// The Systems board: Sound, Bluetooth, Network (Wi-Fi) and Power control,
 // projected above the Systems dock button on Home.
-enum systems_module { SYSTEMS_LAST=-1, SYSTEMS_SOUND=0, SYSTEMS_BLUETOOTH=1, SYSTEMS_NETWORK=2 };
+enum systems_module { SYSTEMS_LAST=-1, SYSTEMS_SOUND=0, SYSTEMS_BLUETOOTH=1, SYSTEMS_NETWORK=2, SYSTEMS_POWER=3 };
 
 void systems_board_init(GtkOverlay *root,void (*region)(void));
 // The shell's opener, which enforces Home scope and takes the keyboard;
@@ -32,6 +32,8 @@ void systems_ship_mark_path(cairo_t *cr,double cx,double cy,double scale);
 const char *systems_bt_glyph(const char *icon);
 gboolean systems_board_toggle_sound_mute(gboolean input);
 gboolean systems_board_set_volume(gboolean input,int percent);
+// GTK thread: battery, profile, backlight or Night watch changed.
+void systems_board_power_changed(void);
 // Thread-safe: sound state from the Panel's pactl watcher.
 void systems_board_sound_post(const char *);
 // GTK thread: the privacy lamp's note beside Input ("In use by …"), or
