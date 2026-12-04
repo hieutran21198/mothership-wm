@@ -34,6 +34,27 @@ paths and required native evidence.
 Use the project tooling and its local instructions. Do not add global tools,
 extra process gates, duplicate runbooks, or stale copies of task handoffs.
 
+## Shell design assignments
+
+For a new shell surface or a material redesign, use this order:
+
+1. The lead uses GPT-6.2 Sol High to plan the user task, ownership and native
+   checks. Keep routine fixes in the lead session.
+2. Assign the Codex `ui-designer` role with GPT-6.1 Terra Medium if the client
+   supports that selection. Ask the designer to make a rendered concept with
+   the existing shell design skill. Include the current surface and relevant
+   keyboard actions in the brief.
+3. Review the concept with Hiêu. Send visual changes to the designer. If
+   feedback changes the user flow, revise the plan first and update only
+   the affected design. Repeat the review as needed.
+4. After Hiêu approves the concept, the lead implements it in the native
+   shell. Verify the design, keyboard and focus behavior, and performance in
+   an approved test session. A concept preview does not prove native behavior.
+
+If the client cannot select the role or model, report the limit. Do not
+claim that Terra ran. Keep the existing design approval and desktop
+session boundaries.
+
 ## GTK themes
 
 Keep the Panel theme and the GTK application theme independent. The
