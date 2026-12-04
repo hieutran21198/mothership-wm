@@ -6,14 +6,14 @@ layer and keeps frame ink and client content sharp. Pixels stay in the WM.
 
 ## Supported surfaces
 
-Live scene glass covers the Notification Log in
+Live scene glass covers the Notices board in
 Home or a Node. The compositor
 advertises the supported popup slots to the watched panel. When it does
 not advertise a slot, that popup uses a translucent tint over the live
 scene and does not request GPU work. For diagnostics, set
 `MOTHERSHIP_EXPERIMENT_GRID_FROST=0` on both processes to disable live
 glass and restore the popup's wallpaper-sampled backdrop.
-Notification Log items add a local tint to the same glass;
+Notices board items add a local tint to the same glass;
 they do not sample the wallpaper again.
 
 The shell reports the popup's logical bounds and current opacity to the
@@ -76,7 +76,7 @@ edge; another change outside reused the cache. Both refreshed when the
 EGL test app submitted a changed frame. With 30 synthetic drag/settle
 cycles per popup in each run, cache-hit check p95 stayed at or below
 0.004 ms. Release-to-submit p95 was 0.79–0.92 ms for App Grid and
-1.08–11.42 ms for Notification Log. The worst sample was 13.43 ms.
+1.08–11.42 ms for Notices board. The worst sample was 13.43 ms.
 This is compositor timing on a disposable headless output. It is not a
 physical-display time-to-visible measurement, a video wallpaper check,
 or a result from the user's desktop.

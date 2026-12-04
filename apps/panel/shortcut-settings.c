@@ -71,10 +71,10 @@ GtkWidget *shortcut_settings_new(void (*close)(void)) {
 		if(!labels[i])continue;
 		GtkStringList *options=gtk_string_list_new(NULL);
 		if(i==3) {
-			gtk_string_list_append(options,"Win + 1–9");
-			gtk_string_list_append(options,"Win + F1–F9");
+			gtk_string_list_append(options,"Meta + 1–9");
+			gtk_string_list_append(options,"Meta + F1–F9");
 		} else for(guint j=0;j<sizeof(keys)-1;j++) {
-			char label[8];g_snprintf(label,sizeof(label),"Win + %c",keys[j]);
+			char label[12];g_snprintf(label,sizeof(label),"Meta + %c",keys[j]);
 			gtk_string_list_append(options,label);
 		}
 		GtkWidget *label=gtk_label_new(labels[i]);

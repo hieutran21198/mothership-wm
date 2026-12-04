@@ -2,7 +2,7 @@
 #define MOTHERSHIP_HOME_PANEL_H
 #include <gtk/gtk.h>
 #include "../../internal/wayland/map-frame.h"
-enum home_action { HOME_CENTER, HOME_RELOAD, HOME_AUDIO, HOME_LOCK, HOME_NOTIFICATIONS, HOME_ACTIONS };
+enum home_action { HOME_RELOAD, HOME_AUDIO, HOME_LOCK, HOME_NOTIFICATIONS, HOME_ACTIONS };
 enum { HOME_HEIGHT=SHELL_DOCK_HEIGHT };
 int panel_gap(void);
 int panel_home_gap(void);

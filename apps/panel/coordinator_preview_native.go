@@ -719,7 +719,7 @@ func renderCoordinatorConversation() {
 	}
 	if pending := ui.summary.Pending; pending != nil {
 		coordinatorLine(pending.Summary, "coordinator-message")
-		coordinatorCommandButton("Allow", domainipc.PreviewCommand{Op: "provider.approval", Request: pending.ID})
+		coordinatorCommandButton("Approve", domainipc.PreviewCommand{Op: "provider.approval", Request: pending.ID})
 		coordinatorCommandButton("Deny", domainipc.PreviewCommand{Op: "provider.deny", Request: pending.ID})
 	}
 }
@@ -819,15 +819,15 @@ func renderCoordinatorShip() {
 			renderCoordinatorEvents(*o, history, node, "")
 		}
 	} else if assignment == nil {
-		coordinatorButton("Enter Node", "open-node", node)
+		coordinatorButton("Connect", "open-node", node)
 	} else if !ui.inspect {
 		coordinatorLine(objective.Text, "coordinator-message")
 		renderCoordinatorAssignmentActions(*objective, *assignment)
 		coordinatorButton("Inspect session", "ship-conversation", strconv.FormatUint(objective.ID, 10))
-		coordinatorButton("Enter Node", "open-node", node)
+		coordinatorButton("Connect", "open-node", node)
 	} else {
 		coordinatorButton("Ship details", "ship-conversation", strconv.FormatUint(objective.ID, 10))
-		coordinatorButton("Enter Node", "open-node", node)
+		coordinatorButton("Connect", "open-node", node)
 		if ui.detail.Objective != nil {
 			renderCoordinatorEvents(*ui.detail.Objective, ui.detail.Events, node, ui.detail.Streaming)
 		} else {
@@ -1005,7 +1005,7 @@ func renderCoordinatorAssignment(o domainipc.PreviewObjective, a domainipc.Previ
 	coordinatorLine(a.Target.Node+" · "+a.State, "notification-title")
 	renderCoordinatorAssignmentActions(o, a)
 	if home && a.Attempt > 0 && slices.Contains(coordinatorUI.summary.Nodes, a.Target.Node) {
-		coordinatorButton("Enter Node", "open-node", a.Target.Node)
+		coordinatorButton("Connect", "open-node", a.Target.Node)
 	}
 }
 

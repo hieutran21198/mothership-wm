@@ -22,7 +22,7 @@ const agentUsage = `usage:
   mothership agent approve|deny AGENT [NOTE]         decide an agent's open request
   mothership agent answer AGENT TEXT                 answer an agent's question
   mothership agent tell AGENT TEXT                   send a goal or guidance
-  mothership agent interrupt|resume AGENT            ask an agent to stop, or let it continue
+  mothership agent stop|resume AGENT                 ask an agent to stop, or let it continue
   mothership agent attach AGENT NODE                 give an agent a Node to work in
   mothership agent detach|disconnect AGENT           release its Node, or end its session`
 
@@ -104,8 +104,12 @@ func agentCommand(args []string, in io.Reader, out, stderr io.Writer) int {
 	case verb == "answer" && need(2):
 		_, err := call(domainipc.AgentsResolveMethod, domainipc.AgentsResolveBody{Agent: rest[0], Decision: domainipc.DecisionAnswer, Text: text(1)})
 		return finishAgent(stderr, err)
-	case verb == "tell" && need(2), (verb == "interrupt" || verb == "resume") && len(rest) == 1:
-		_, err := call(domainipc.AgentsDirectMethod, domainipc.AgentsDirectBody{Agent: rest[0], Kind: verb, Text: text(1)})
+	case verb == "tell" && need(2), (verb == "stop" || verb == "resume") && len(rest) == 1:
+		kind := verb
+		if verb == "stop" {
+			kind = domainipc.DirectiveInterrupt // The wire name predates the verb.
+		}
+		_, err := call(domainipc.AgentsDirectMethod, domainipc.AgentsDirectBody{Agent: rest[0], Kind: kind, Text: text(1)})
 		return finishAgent(stderr, err)
 	case verb == "attach" && len(rest) == 2, verb == "detach" && len(rest) == 1:
 		_, err := call(domainipc.AgentsAttachMethod, domainipc.AgentsAttachBody{Agent: rest[0], Node: text(1)})

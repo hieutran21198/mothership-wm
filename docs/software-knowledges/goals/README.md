@@ -14,13 +14,13 @@ Each criterion names the Flow scenario that demonstrates it.
 - [Stream Domain state to local clients](stream-desktopd-state.md): draft.
 - [Use Home to find unassigned windows](use-home-inbox.md).
 
-- [Organize open windows from Command Center](use-command-center.md).
+- [Organize open windows from Slash](use-command-center.md).
 
 - [Launch Mothership Shell in COSMIC](launch-native-shell.md).
 - [Open a terminal or file manager from Command Center](open-native-apps.md).
 - [Use the analog theme in GTK applications](use-gtk-application-theme.md).
 - [Open and save files from an app](open-app-file-dialogs.md).
-- [Enter Nodes from Home and choose a layout](view-node-layouts.md).
+- [Connect to Nodes from Home and choose a layout](view-node-layouts.md).
 
 - [See and use the fleet on Home](show-center-map.md).
 

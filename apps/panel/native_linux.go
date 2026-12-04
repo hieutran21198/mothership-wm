@@ -617,9 +617,9 @@ func panelAction(op C.int, a, b *C.char) {
 		if key == domainipc.Flow {
 			key = "restore-flow"
 		}
-		submitPanelCommand("node layout", []string{key}, reportFormCommandError)
+		submitPanelCommand("layout", []string{key}, reportFormCommandError)
 	case 11:
-		submitPanelCommand("node next", nil, reportFormCommandError)
+		submitPanelCommand("windows next", nil, reportFormCommandError)
 	case 12:
 		relay, _ := strconv.ParseUint(key, 10, 64)
 		active.connect(name, relay, nil)
@@ -898,6 +898,16 @@ func attachGridWindow(c *controller, session, node string, timeout time.Duration
 	}
 }
 
+// panelShortcuts is the table desktopd last confirmed; Slash labels keys from it.
+var panelShortcuts atomic.Pointer[domainipc.Shortcuts]
+
+func currentShortcuts() domainipc.Shortcuts {
+	if s := panelShortcuts.Load(); s != nil {
+		return *s
+	}
+	return domainipc.DefaultShortcuts()
+}
+
 //export panelShortcutRequest
 func panelShortcutRequest(save, closeKey, gridKey, settingsKey, functionRow C.int) {
 	c := active
@@ -931,6 +941,7 @@ func panelShortcutRequest(save, closeKey, gridKey, settingsKey, functionRow C.in
 		if err != nil {
 			message = err.Error()
 		} else {
+			panelShortcuts.Store(&next)
 			close, grid, settings = C.int(next.CloseWindow[0]), C.int(next.AppGrid[0]), C.int(next.NodeSettings[0])
 			if next.NodeKeys == "function" {
 				fn = 1

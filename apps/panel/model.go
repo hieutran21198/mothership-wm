@@ -25,6 +25,7 @@ type controller struct {
 	agentsChanged                             func(before, after domainipc.Snapshot, e domainipc.Event)
 	coordinatorChanged                        func(available bool)
 	nodeSwitch                                nodeSwitch
+	trail                                     viewTrail
 	mu                                        sync.Mutex
 	state                                     domainipc.Snapshot
 	agentGeneration                           uint64
@@ -135,6 +136,9 @@ func (c *controller) render() {
 	s := c.state
 	if c.nodeSwitch.reconcile(s, c.online && s.WMReady, c.pending) && c.showSwitch != nil {
 		c.showSwitch(nil)
+	}
+	if c.online && s.WMReady {
+		c.trail.observe(s)
 	}
 	title := "View unavailable"
 	if c.online && s.WMReady {
@@ -326,6 +330,7 @@ func (c *controller) subscribe() error {
 				if i := slices.Index(c.nodeSwitch.recent, v.Domain); i >= 0 {
 					c.nodeSwitch.recent[i] = v.Name
 				}
+				c.trail.rename(v.Domain, v.Name)
 			}
 			// The rendered view holds no agent fields; their surfaces
 			// update through notifyAgents without redrawing the shell.

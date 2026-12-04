@@ -694,10 +694,6 @@ static void draw_icon(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data) {
 	else ink(cr,!safe?shell_mix(shell.edge,shell.glass,.2):active?shell.active_ink:shell.metal_ink);
 	cairo_set_line_width(cr,1.25);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
 	switch(act) {
-	case HOME_CENTER:
-		cairo_move_to(cr,0,-8);cairo_line_to(cr,4,-4);cairo_line_to(cr,8,6);cairo_line_to(cr,3,4);
-		cairo_line_to(cr,0,8);cairo_line_to(cr,-3,4);cairo_line_to(cr,-8,6);cairo_line_to(cr,-4,-4);cairo_close_path(cr);
-		path(cr,0,-3,0,3);break;
 	case HOME_RELOAD:
 		cairo_arc(cr,0,0,6,-2.70,-.24);cairo_new_sub_path(cr);
 		cairo_arc(cr,0,0,6,.44,2.9);
@@ -907,10 +903,9 @@ GtkWidget *home_dock_new(void (*action)(enum home_action)) {
 	g_signal_connect(health_lamp,"unmap",G_CALLBACK(update_health_tick),NULL);
 	gtk_fixed_put(GTK_FIXED(dock),health_lamp,0,0);
 	gtk_widget_set_visible(health_lamp,FALSE);
-	const char *labels[]={"Command Center","Reload configuration (Home only)",
-		"Systems","Lock host session","Notification Log"};
+	const char *labels[]={"Reload configuration (Home only)",
+		"Systems","Lock host session","Notices"};
 	for(int i=0;i<HOME_ACTIONS;i++){
-		if(i==HOME_CENTER)continue;
 		GtkWidget *ink_widget=gtk_drawing_area_new();
 		gtk_widget_set_can_target(ink_widget,FALSE);
 		gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(ink_widget),draw_icon,GINT_TO_POINTER(i),NULL);

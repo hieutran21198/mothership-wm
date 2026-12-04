@@ -1,6 +1,6 @@
 # Navigate Home and lay out a Node
 
-Supports [Enter Nodes from Home and choose a layout](../goals/view-node-layouts.md).
+Supports [Connect to Nodes from Home and choose a layout](../goals/view-node-layouts.md).
 
 Shell displays Nodes and requests explicit actions. desktopd resolves named
 Nodes and membership, remembers the acknowledged mode for each Node in the
@@ -271,7 +271,7 @@ at the currently painted width. Motion Off applies the final state immediately.
 Commit and cancel take effect as the strip begins to fold away. The drag-to-Node
 strip appears and disappears immediately so its drop targets stay in sync.
 
-On commit, Shell uses the existing [Fly or Home transition](use-command-center.md#f-command-3)
+On commit, Shell uses the existing [Connect or Home transition](use-command-center.md#f-command-3)
 to request the destination. desktopd resolves it and publishes the
 selection after WM applies it. The WM restores the eligible focus in the
 destination as in [F-VIEW-3](#f-view-3). A missing destination or stale
@@ -345,7 +345,7 @@ The clip changes only painting and pointer coverage. Layout owns all
 client sizes. See the [approved preview](../system/node-window-motion-preview.html).
 
 Open and close native Wayland clients in Flow and Stage at 100% and 150%.
-Use the frame Close control, **Win + Q**, and the client's own close action.
+Use the frame Close control, **Meta + Q**, and the client's own close action.
 Observe that the app pixels keep their scale and the window folds inward
 from both sides. Confirm keyboard focus moves to an eligible window at
 unmap and the next Stage presentation appears only after the clip clears.

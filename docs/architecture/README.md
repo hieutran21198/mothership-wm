@@ -44,7 +44,7 @@ keyboard capture use their existing paths.
 Commands use installed desktop entry IDs or live session Window IDs;
 display names and window titles are completion labels. A client can use
 the registry and typed execution boundary without emulating Slash.
-See the [Command Center flow](../software-knowledges/flows/use-command-center.md#slash-in-a-node).
+See [Slash in a Node](../software-knowledges/flows/use-command-center.md#slash-in-a-node).
 
 ### Agent plane
 
@@ -135,7 +135,7 @@ outcomes. Starting another turn is an explicit decision.
 | Recovery | A local private bounded journal stores orchestration facts, provider session locators, visible messages and compact results. Provider history remains in the runtime's own store. No separate broker, database, or inference service is required. |
 
 See [Work with agents](../software-knowledges/flows/work-with-agents.md#home-comms)
-and [Home Chat profiles and setup](../../services/desktopd/README.md#home-chat).
+and [Home Comms profiles and setup](../../services/desktopd/README.md#home-comms).
 
 ### GTK theme boundary
 

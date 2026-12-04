@@ -110,11 +110,19 @@ func panelSlashCommands() *C.char {
 	slashCommandContext = ctx
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\t%t\n", ctx.Node, ctx.DefaultNode)
+	// In a Node, a Home-only command is listed as one that returns Home first.
+	home := homeContext(ctx)
 	for _, spec := range commandRegistry {
-		if spec.Available(ctx) {
-			fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\n", spec.Name, spec.Description,
-				spec.Arguments, spec.Scope, spec.Usage(), spec.Confirmation)
+		remote := ""
+		switch {
+		case spec.Available(ctx):
+		case ctx.InNode && spec.Scope == homeScope && spec.Available(home):
+			remote = "1"
+		default:
+			continue
 		}
+		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", spec.Name, spec.Description,
+			spec.Arguments, spec.Scope, spec.Usage(), spec.Confirmation, commandKey(spec.Name, ctx.InNode, currentShortcuts()), remote)
 	}
 	return C.CString(b.String())
 }
@@ -143,6 +151,10 @@ func panelSlashRun(name, first, second *C.char, request C.uint64_t, confirmed C.
 		return
 	}
 	ctx.Confirmed = confirmed != 0
+	if spec, found := lookupCommand(command); found && ctx.InNode && spec.Scope == homeScope {
+		runOnHome(spec, args, ctx, message, func() { C.slash_ui_command_done(C.guint64(request)) })
+		return
+	}
 	executeCommand(command, args, ctx, dispatchPanelCommand, func(err error) {
 		switch {
 		case err != nil:
@@ -153,6 +165,64 @@ func panelSlashRun(name, first, second *C.char, request C.uint64_t, confirmed C.
 		default:
 			C.slash_ui_command_done(C.guint64(request))
 		}
+	})
+}
+
+// homeContext is the view a command would run against after returning Home.
+func homeContext(ctx commandContext) commandContext {
+	ctx.InNode, ctx.Node = false, ""
+	return ctx
+}
+
+// runOnHome runs a Home-only command chosen in a Node: it returns Home, waits
+// for desktopd to acknowledge that view, then runs the command there. What can
+// be refused is refused before the view changes. Once on Home, Slash has
+// closed, so a failure is reported as a Home notice.
+func runOnHome(spec commandSpec, args []string, ctx commandContext, refuse func(string), left func()) {
+	home := homeContext(ctx)
+	switch {
+	case !spec.Available(home):
+		refuse(fmt.Sprintf("Command %q is unavailable on Home.", spec.Name))
+		return
+	case spec.Confirmation != "" && !ctx.Confirmed:
+		refuse("Confirm this command before running it.")
+		return
+	}
+	if err := spec.Validate(args, home); err != nil {
+		refuse(err.Error())
+		return
+	}
+	if active == nil {
+		refuse("Desktop is busy or unavailable. Try again.")
+		return
+	}
+	active.submitCommand(domainipc.HomeMethod, domainipc.Empty{}, 0, func(err error) {
+		if err != nil {
+			refuse(err.Error())
+			return
+		}
+		left()
+		var attempt func(tries int)
+		attempt = func(tries int) {
+			onGTK(func() {
+				now := panelCommandContext()
+				if now.InNode || now.Session != ctx.Session {
+					if tries > 0 && now.Session == ctx.Session {
+						time.AfterFunc(50*time.Millisecond, func() { attempt(tries - 1) })
+					} else {
+						panelNotice(fmt.Sprintf("Home did not open in time; %s was not run.", spec.Name))
+					}
+					return
+				}
+				now.Confirmed = ctx.Confirmed
+				executeCommand(spec.Name, args, now, dispatchPanelCommand, func(err error) {
+					if err != nil {
+						onGTK(func() { panelNotice(err.Error()) })
+					}
+				})
+			})
+		}
+		attempt(40)
 	})
 }
 

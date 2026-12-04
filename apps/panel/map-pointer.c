@@ -158,6 +158,12 @@ static void node_apps(void *data,struct mothership_map_pointer_v1 *p) {
 static void node_slash(void *data,struct mothership_map_pointer_v1 *p) {
 	(void)data;(void)p;panel_node_slash();
 }
+// Meta chords the WM recognizes over an app in a Node.
+static void node_shortcut(void *data,struct mothership_map_pointer_v1 *p,uint32_t shortcut) {
+	(void)data;(void)p;
+	if(shortcut==MOTHERSHIP_MAP_POINTER_V1_NODE_SHORTCUT_COMMS) panel_node_comms();
+	else if(shortcut==MOTHERSHIP_MAP_POINTER_V1_NODE_SHORTCUT_HELP) panel_node_help();
+}
 static void node_save_loadout(void *data,struct mothership_map_pointer_v1 *p) {
 	(void)data;(void)p;panel_node_save_loadout();
 }
@@ -488,7 +494,7 @@ static const struct mothership_map_pointer_v1_listener events={
 	.picker_highlight=picker_highlight,.picker_end=picker_end,.node_number=node_number,
 	.display_available=display_available,.display_current=display_current,.display_mode=display_mode,
 	.display_done=display_done,.display_result=display_result,
-	.scene_glass_available=scene_glass_available,.node_slash=node_slash,
+	.scene_glass_available=scene_glass_available,.node_slash=node_slash,.node_shortcut=node_shortcut,
 	.group_state=group_state,.group_settings_anchor=group_settings_anchor,
 	.node_notifications=node_notifications,.node_save_loadout=node_save_loadout,
 	.screenshot_available=screenshot_available,.screenshot_open=screenshot_open,.screenshot_frame=screenshot_frame,

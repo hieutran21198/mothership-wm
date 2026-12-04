@@ -1,0 +1,1007 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mothership interaction model</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Chakra+Petch:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:"Chakra Local";src:url(../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-Regular.ttf)}
+@font-face{font-family:"Chakra Local";font-weight:600;src:url(../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-SemiBold.ttf)}
+@font-face{font-family:"Chakra Local";font-weight:700;src:url(../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-Bold.ttf)}
+@font-face{font-family:"Black Ops Local";src:url(../../../internal/shellfonts/fonts/black-ops-one/BlackOpsOne-Regular.ttf)}
+:root{
+  --ui:"Chakra Local","Chakra Petch",system-ui,sans-serif;--disp:"Black Ops Local","Black Ops One",system-ui,sans-serif;
+  --ink:#dcebf4;--mut:#9db9c8;--dim:#6f8896;--prompt:#a4e0ea;--edge:#6fbdd2;--soft:#36596a;
+  --glass:#0b1a25;--glass2:#102a37;--focus:#93eaf1;--amber:#ffc766;--ok:#8fd18a;--danger:#e5634f;--ice:#bfe6ff;
+  --key:#162934;--key-edge:#425d69;--key-ink:#c0d3de;
+  --c4:polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px);
+  --c7:polygon(7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px),0 7px);
+  --tag:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;color:var(--ink);font:14px/1.4 var(--ui)}
+html:not([data-embed]) body{background:#070d12}
+html[data-embed] .page{padding:0}
+button{font:inherit;color:inherit}
+.page{max-width:1720px;margin:0 auto;padding:14px 16px 28px;display:grid;grid-template-columns:minmax(0,1fr) 344px;gap:14px}
+.review{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+.review h1{font:22px/1.1 var(--disp);margin:0;letter-spacing:.03em;color:var(--foreground,var(--ink))}
+.review p{margin:0;color:var(--muted-foreground,var(--mut));font-size:13px;max-width:760px}
+.review p b{color:var(--foreground,var(--ink))}
+.review .opts{display:flex;flex-wrap:wrap;gap:8px 14px;margin-left:auto;align-items:center;font-size:12.5px;color:var(--muted-foreground,var(--mut))}
+.seg{display:inline-flex;border:1px solid var(--soft)}
+.seg button{background:#0d1a23;border:0;padding:4px 9px;cursor:pointer;color:var(--mut)}
+.seg button[aria-pressed=true]{background:#1c3d4b;color:var(--ink)}
+.rbtn{background:#0d1a23;border:1px solid var(--soft);padding:4px 10px;cursor:pointer}
+.rbtn:hover,.seg button:hover{color:#fff}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.where b{color:var(--foreground,var(--focus));font-weight:600}
+
+/* ---- the shell viewport: 1280 x 760 logical px, scaled to fit ---- */
+.fit{position:relative;overflow:hidden;border:1px solid #1c2a33}
+.stage{position:absolute;left:0;top:0;width:1280px;height:760px;transform-origin:0 0;overflow:hidden;user-select:none;
+  background:radial-gradient(120% 90% at 30% 10%,#1b3442 0%,#0b1720 55%,#060c11 100%)}
+.plate{position:relative;isolation:isolate;background:var(--b,var(--soft));clip-path:var(--cp,var(--c7))}
+.plate::before{content:"";position:absolute;inset:1px;z-index:-1;background:var(--f,var(--glass));clip-path:var(--cp,var(--c7))}
+.cap{height:18px;min-width:18px;padding:0 5px;display:inline-flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:600;
+  color:var(--key-ink);--b:var(--key-edge);--f:var(--key);--cp:var(--c4);white-space:nowrap}
+.cap.amber{--b:var(--amber);color:var(--amber)}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:square;flex:none}
+
+#home,#node{position:absolute;inset:0}
+svg.frame,svg.routes{position:absolute;inset:0;width:1280px;height:760px;pointer-events:none}
+.scope{position:absolute;left:36px;top:27px;font:15px var(--disp);letter-spacing:.1em;color:var(--mut)}
+.scope span{font:12px var(--ui);letter-spacing:0;margin-left:10px;color:var(--dim)}
+.tally{position:absolute;right:34px;top:24px;height:24px;display:inline-flex;align-items:center;gap:7px;padding:0 9px;border:0;cursor:pointer;
+  --cp:var(--tag);--b:var(--amber);color:var(--amber);font-weight:600;font-size:13px}
+#fleet{position:absolute;inset:0;transform-origin:100% 42%;transition:transform 220ms ease-in-out}
+#fleet.narrow{transform:scale(.69)}
+.ship{position:absolute;display:flex;align-items:center;gap:9px;background:none;border:0;padding:0;cursor:pointer;color:var(--edge);transform:translate(-18px,-50%)}
+.ship.flag{transform:translate(-32px,-50%);cursor:default}
+.ship:hover,.ship.sel{color:var(--focus)}
+.ship.asleep{color:#5d7f93}
+.tag{--cp:var(--tag);--b:currentColor;height:24px;display:inline-flex;align-items:stretch;font-weight:600;font-size:15px;color:inherit;white-space:nowrap}
+.tag>*{display:flex;align-items:center;padding:0 7px;color:var(--ink)}
+.tag .bar{width:2.5px;padding:0;background:var(--focus);margin:4px 0 4px 4px}
+.tag .slot{color:var(--dim);font-size:11px;padding-right:0}
+.tag .cmp{border-left:1px solid var(--soft);font-size:12px;gap:4px;padding:0 6px}
+.cmp.approval,.cmp.question{color:var(--amber)}.cmp.done{color:var(--ok)}.cmp.failed{color:var(--danger)}.cmp.working{color:var(--focus)}.cmp.ice{color:var(--ice)}
+.ship.att{color:var(--amber)}
+.ship.sweep .tag{animation:sweep 700ms ease-out 1}
+@keyframes sweep{0%{filter:brightness(2.2)}100%{filter:none}}
+.marker{position:absolute;display:flex;align-items:center;gap:8px;background:none;border:0;padding:0;cursor:pointer;color:var(--edge);transform:translate(-11px,-50%)}
+.marker i{width:22px;height:16px;border:1.5px solid currentColor;border-top-width:4px;display:block}
+.marker.sel{color:var(--focus)}
+.marker .tag{font-size:12px}
+.detail{position:absolute;width:300px;padding:12px 14px;--b:var(--edge);--f:#0c1c28;z-index:3}
+.detail h3{font:19px var(--disp);margin:0 0 2px;letter-spacing:.04em}
+.detail p{margin:2px 0;color:var(--mut);font-size:13px}
+.detail .acts{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap}
+.oc{background:rgba(26,48,62,.75);border:0;padding:4px 9px;cursor:pointer;font-size:12.5px;display:inline-flex;gap:6px;align-items:center}
+.oc:hover{background:#1f4455}
+.guide{position:absolute;display:flex;gap:13px;align-items:center;font-size:12px;color:var(--mut)}
+.guide.home{left:32px;bottom:108px;height:26px;padding:0 9px;--cp:var(--tag)}
+.guide.node{right:16px;bottom:24px;flex-direction:column;align-items:flex-start;gap:5px;font-size:11.5px}
+.guide button{background:none;border:0;padding:0;cursor:pointer;display:inline-flex;gap:6px;align-items:center;color:inherit}
+.guide button:hover{color:#fff}
+.guide .need{color:var(--amber)}
+
+/* ---- dock ---- */
+#dock{position:absolute;bottom:22px;height:62px}
+#dock svg.rail{position:absolute;inset:0;width:100%;height:100%}
+.kbtn{position:absolute;top:20px;width:44px;height:36px;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(#303f49,#1b262d);clip-path:var(--c4);color:#c7d8e2}
+.kbtn:hover{background:linear-gradient(#3a4c57,#212e36)}
+.kbtn.on{box-shadow:inset 0 0 0 1.5px var(--focus);color:var(--focus)}
+.kbtn svg.i{width:18px;height:18px}
+.kbtn.att::after{content:"";position:absolute;top:0;right:0;border-top:11px solid var(--amber);border-left:11px solid transparent}
+.kbtn small{position:absolute;right:4px;bottom:1px;font-size:10px;font-weight:700;color:var(--focus)}
+.bay{position:absolute;top:5px;height:51px;display:flex;align-items:center;gap:14px;padding:0 14px;font-size:12px;color:var(--mut);overflow:hidden}
+.bay b{color:var(--ink);font-weight:600}
+.lamp{width:22px;height:22px;border:1.5px solid #3f6a55;border-radius:50%;display:grid;place-items:center}
+.lamp::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.bars{display:flex;gap:2px;align-items:flex-end;height:22px}.bars i{width:4px;background:var(--edge)}
+.sep{width:1px;height:30px;background:var(--soft)}
+.card{position:relative;width:62px;height:36px;border:1px solid var(--soft);background:#0d1c26;cursor:pointer;font-size:10px;color:var(--mut);display:grid;place-items:center;padding:0}
+.card.focus{border-color:var(--focus);color:var(--ink)}
+.card.focus::after{content:"";position:absolute;left:14px;right:14px;bottom:-6px;height:2px;background:var(--focus)}
+.card.pin::before{content:"";position:absolute;left:3px;bottom:3px;width:6px;height:6px;background:var(--focus);transform:rotate(45deg)}
+
+/* ---- node view ---- */
+.wins{position:absolute;left:24px;right:24px;top:24px;bottom:108px;display:grid;gap:12px}
+.wins.stage{padding:0 16%}
+.win{display:flex;flex-direction:column;--f:#0e1b24;--b:#2a4250;min-width:0;cursor:pointer}
+.win.focus{--b:var(--focus)}
+.win header{height:28px;display:flex;align-items:center;gap:8px;padding:0 12px;font-size:12.5px;color:var(--mut);border-bottom:1px solid #1f3340}
+.win.focus header{color:var(--ink);background:rgba(147,234,241,.08)}
+.win header b{font-weight:600}
+.win .body{flex:1;padding:12px;font:12px/1.6 ui-monospace,Menlo,monospace;color:#7f9aa8;overflow:hidden}
+.win .body .you{color:var(--prompt)}.win .body .ag{color:var(--ink)}
+.win .line{padding:6px 12px;border-top:1px solid #1f3340;font:12px ui-monospace,Menlo,monospace;color:var(--ink);min-height:30px}
+.win .line::after{content:"▏";color:var(--focus)}
+.win footer{padding:4px 12px;font-size:10.5px;color:var(--dim);border-top:1px solid #1f3340}
+.empty{position:absolute;inset:0 0 108px;display:grid;place-items:center;color:var(--dim)}
+
+/* ---- overlays ---- */
+.slash{position:absolute;left:50%;bottom:94px;width:480px;transform:translateX(-50%);display:flex;flex-direction:column;gap:9px;z-index:10}
+.pane{--b:var(--edge);--f:rgba(9,21,31,.96)}
+.subject{padding:11px 15px 9px;border-bottom:1px solid var(--soft)}
+.subject h4{margin:0;font-size:14.5px;font-weight:600}
+.subject p{margin:3px 0 0;font-size:12.5px;color:var(--mut)}
+.subject code{font:12px ui-monospace,Menlo,monospace;color:var(--prompt)}
+.subject .pos{float:right;font-size:11px;color:var(--dim)}
+.rows{max-height:318px;overflow:auto;padding:8px 8px 0;display:flex;flex-direction:column;gap:2px}
+.rhead{font-size:10.5px;letter-spacing:.09em;color:var(--dim);padding:7px 9px 2px;text-transform:uppercase}
+.row{min-height:40px;display:flex;align-items:center;gap:10px;padding:0 9px;cursor:pointer;position:relative;flex:none}
+.row.sel{background:rgba(5,14,21,.75)}
+.row.sel::before{content:"";position:absolute;inset:0;pointer-events:none;background:
+  linear-gradient(var(--focus),var(--focus)) 0 0/6px 1px no-repeat,linear-gradient(var(--focus),var(--focus)) 0 0/1px 6px no-repeat,
+  linear-gradient(var(--focus),var(--focus)) 100% 0/6px 1px no-repeat,linear-gradient(var(--focus),var(--focus)) 100% 0/1px 6px no-repeat,
+  linear-gradient(var(--focus),var(--focus)) 0 100%/6px 1px no-repeat,linear-gradient(var(--focus),var(--focus)) 0 100%/1px 6px no-repeat,
+  linear-gradient(var(--focus),var(--focus)) 100% 100%/6px 1px no-repeat,linear-gradient(var(--focus),var(--focus)) 100% 100%/1px 6px no-repeat}
+.row .kind{width:58px;flex:none;color:var(--dim);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
+.row .kind.amber{color:var(--amber)}.row .kind.ok{color:var(--ok)}.row .kind.danger{color:var(--danger)}
+.row .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none;max-width:250px}
+.row .det{color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.row.dim .name,.row.dim .det{color:var(--dim)}
+.hint{color:var(--mut);padding:9px 15px 2px;font-size:12.5px}
+.hint.err{color:var(--amber)}
+.foot{display:flex;justify-content:flex-end;gap:4px;padding:9px 12px 10px}
+.prompt{display:flex;align-items:center;gap:8px;padding:5px 15px;min-height:38px;color:var(--prompt);cursor:text}
+.prompt .mark{font-weight:600}
+.pline{flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:0}
+.chip{height:23px;padding:0 9px;display:inline-flex;align-items:center;color:var(--ink);font-size:13.5px;font-weight:600;white-space:nowrap;max-width:260px;overflow:hidden;
+  --cp:var(--c4);--b:rgba(115,190,210,.55);--f:#0f2531}
+.chip.cmd0{color:var(--prompt)}
+.chip.subj{--f:#1a2f1f;--b:var(--ok)}.chip.subj.req{--f:#33290f;--b:var(--amber)}
+.chip.target{--b:var(--focus);--f:#173845}
+.prompt input,.composer input{flex:1;min-width:60px;background:transparent;border:0;outline:0;color:#e1edf8;caret-color:var(--focus);font:inherit;padding:0 4px;height:26px}
+.board{position:absolute;left:50%;bottom:94px;width:520px;transform:translateX(-50%);padding:14px 16px;z-index:9}
+.board h3,.comms h3{font:17px var(--disp);margin:0 0 6px;letter-spacing:.05em}
+.board p{margin:4px 0;color:var(--mut);font-size:13px}
+.board .n{display:flex;gap:10px;padding:6px 0;border-top:1px solid #1d3442;font-size:13px}
+.board .n b{font-weight:600}.board .n.unread b{color:var(--focus)}
+.board .n span{color:var(--mut)}
+.comms{position:absolute;display:flex;flex-direction:column;padding:14px 16px;z-index:8}
+.comms.home{left:32px;top:54px;width:372px;bottom:142px}
+.comms.node{right:24px;top:24px;width:340px;bottom:108px}
+.comms .msgs{flex:1;overflow:auto;display:flex;flex-direction:column;gap:9px;font-size:13px;padding:4px 0}
+.comms .m{border-left:2px solid var(--soft);padding-left:9px}
+.comms .m b{display:block;font-size:11px;letter-spacing:.06em;color:var(--dim);font-weight:600;text-transform:uppercase}
+.comms .m.them{border-color:var(--edge)}.comms .m.them b{color:var(--prompt)}
+.composer{display:flex;align-items:center;gap:6px;border-top:1px solid var(--soft);padding-top:8px;color:var(--prompt)}
+.toast{position:absolute;right:30px;top:58px;max-width:360px;padding:8px 13px;font-size:13px;z-index:20;--b:var(--edge);--f:#0c1c28}
+.toast.err{--b:var(--amber);color:var(--amber)}
+
+/* ---- side column ---- */
+aside{display:flex;flex-direction:column;gap:12px;min-width:0}
+aside section{border:1px solid #1c2a33;background:#0a141b;padding:11px 13px}
+aside h2{font:13px var(--ui);font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--mut);margin:0 0 7px}
+.steps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px;font-size:13px}
+.steps li{padding-left:20px;position:relative;color:var(--mut)}
+.steps li::before{content:"";position:absolute;left:2px;top:5px;width:9px;height:9px;border:1.5px solid var(--dim)}
+.steps li.done{color:var(--ink)}.steps li.done::before{background:var(--ok);border-color:var(--ok)}
+.steps b{color:var(--ink);font-weight:600}
+kbd{font:600 11px var(--ui);background:var(--key);border:1px solid var(--key-edge);padding:0 5px;color:var(--key-ink);white-space:nowrap}
+.trace{font:11.5px/1.5 ui-monospace,Menlo,monospace;display:flex;flex-direction:column;gap:5px;max-height:300px;overflow:auto}
+.trace div{border-left:2px solid var(--soft);padding-left:7px;color:var(--mut);overflow-wrap:anywhere}
+.trace .src{display:inline-block;min-width:54px;color:var(--dim);text-transform:uppercase;font-size:10px;letter-spacing:.06em}
+.trace .cmd{color:var(--prompt)}.trace .err{color:var(--amber)}.trace .agent{border-color:var(--ok)}
+.diff{font-size:12.5px;color:var(--mut);margin:0;padding-left:16px}.diff li{margin:2px 0}.diff code{color:var(--prompt);font:11.5px ui-monospace,Menlo,monospace}
+.diff s{color:var(--dim)}
+summary{cursor:pointer;color:var(--mut)}summary h2{display:inline;margin:0}details[open] summary{margin-bottom:7px}
+@media(max-width:1180px){.page{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){#fleet{transition:none}.ship.sweep .tag{animation:none}}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="review">
+    <h1>Mothership · interaction model</h1>
+    <p><b>Concept preview.</b> Sample Nodes, agents, requests and readings; every action is simulated. Slash is driven by the real command
+      registry with the proposed changes applied. <b>Alt stands in for Meta</b> (a browser cannot receive the real key); tap Alt alone for a bare Meta tap.</p>
+    <div class="opts">
+      <span class="where" id="where"></span>
+      <span>Home-only command typed in a Node
+        <span class="seg" id="optHome"><button data-v="1">Return Home and run (chosen)</button><button data-v="0">Hidden (today)</button></span></span>
+      <span>Walk the fleet with
+        <span class="seg" id="optWalk"><button data-v="tab">Tab (chosen)</button><button data-v="wasd">W A S D</button></span></span>
+      <button class="rbtn" id="agentEvent">Agent event ▸</button>
+      <button class="rbtn" id="reset">Reset</button>
+    </div>
+  </div>
+
+  <div class="fit" id="fit"><div class="stage" id="stage" tabindex="-1">
+    <div id="home"></div>
+    <div id="node" hidden></div>
+    <div id="dock"></div>
+    <div id="over"></div>
+    <div id="slashbox"></div>
+    <div id="toastbox"></div>
+  </div></div>
+
+  <aside>
+    <section><h2>Try the daily loop</h2><ol class="steps" id="steps"></ol></section>
+    <section><h2>Command trace</h2>
+      <div class="trace" id="trace"></div>
+      <p style="margin:8px 0 0;font-size:12px;color:var(--dim)">Review aid, not shell UI. Keys, controls, Slash and agents all land on the same command names.</p></section>
+    <section><details><summary><h2>Registry: today → proposed</h2></summary><ul class="diff" id="diff"></ul></details></section>
+  </aside>
+</div>
+
+<script>
+try { if (window.self !== window.top) document.documentElement.dataset.embed = ""; } catch (e) { document.documentElement.dataset.embed = ""; }
+// The real registry, extracted from internal/command/command.go (working tree, 2026-12-03).
+// n name, d description, a arguments, s scope, r route, q requirement, x agent access, c confirmation.
+const REAL = [{"n":"apps","d":"Launch an installed app in the current view","a":"app","s":"Global","r":"Domain","q":"","x":"node","c":""},{"n":"nodes","d":"Connect using a Node shortcut number","a":"node-or-slot","s":"Global","r":"Domain","q":"","x":"human","c":""},{"n":"windows","d":"Find and focus a window across Nodes","a":"window","s":"Global","r":"Domain","q":"","x":"view","c":""},{"n":"missions","d":"Open the Mission Log","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"missions clear","d":"Clear all recorded Mission Log days","a":"","s":"Home","r":"Domain","q":"","x":"human","c":"Clear all Mission Log history? Press Enter to confirm or Esc to cancel."},{"n":"systems","d":"Open the Systems board","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"notifications","d":"Open notifications for the current view","a":"","s":"CurrentView","r":"Shell","q":"","x":"human","c":""},{"n":"notifications mark-read","d":"Mark notifications read in the current scope","a":"","s":"CurrentView","r":"Domain","q":"","x":"human","c":""},{"n":"notifications clear","d":"Clear notification history in the current scope","a":"","s":"CurrentView","r":"Domain","q":"","x":"human","c":"Clear notification history? On Home this clears all sources. Press Enter to confirm or Esc to cancel."},{"n":"settings","d":"Open settings for the current view","a":"","s":"CurrentView","r":"Shell","q":"","x":"human","c":""},{"n":"screenshot","d":"Open the screenshot chooser","a":"","s":"Global","r":"Shell","q":"ScreenshotRequired","x":"human","c":""},{"n":"calendar","d":"Open the calendar","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"telemetry","d":"Open the CPU and memory readouts","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"home","d":"Return to Home","a":"","s":"Global","r":"Domain","q":"","x":"view","c":""},{"n":"node launch","d":"Launch missing apps from the current Node’s loadout","a":"","s":"Node","r":"Domain","q":"NamedNodeIfInside","x":"node","c":""},{"n":"node next","d":"Focus the next window in the current Node","a":"","s":"Node","r":"Domain","q":"","x":"view","c":""},{"n":"node layout","d":"Change the current Node layout","a":"stack|float|flow|flow-horizontal|flow-vertical|stage|restore-flow","s":"Node","r":"Domain","q":"","x":"view","c":""},{"n":"node volume","d":"Open the current Node's volume controls","a":"","s":"Node","r":"Shell","q":"","x":"human","c":""},{"n":"node silent","d":"Control Silent Running for the current Node","a":"off|notices|audio|toggle?","s":"Node","r":"Domain","q":"","x":"node","c":""},{"n":"nodes connect","d":"Connect to a named Node","a":"node","s":"Home","r":"Domain","q":"","x":"view","c":""},{"n":"nodes number","d":"Connect using a Node shortcut number","a":"slot","s":"Global","r":"Domain","q":"","x":"human","c":""},{"n":"nodes new","d":"Create an empty Node","a":"name","s":"Home","r":"Domain","q":"","x":"fleet","c":""},{"n":"nodes rename","d":"Rename a Node and retain its windows and loadout","a":"node,name","s":"Home","r":"Domain","q":"","x":"fleet","c":""},{"n":"nodes delete","d":"Delete an empty Node","a":"node","s":"Home","r":"Domain","q":"","x":"fleet","c":"Delete %s? Press Enter to confirm or Esc to cancel."},{"n":"nodes force-delete","d":"Delete a Node and keep its windows open on Home","a":"node","s":"Home","r":"Domain","q":"","x":"fleet","c":"Force delete %s? Its windows return to the Home map and stay open. Press Enter to confirm or Esc to cancel."},{"n":"nodes launch","d":"Launch missing apps from a Node's loadout","a":"node","s":"Home","r":"Domain","q":"","x":"human","c":""},{"n":"nodes sleep","d":"Put a Node into Cryosleep: freeze its apps until you enter it","a":"node","s":"Home","r":"Domain","q":"","x":"human","c":""},{"n":"nodes wake","d":"Wake a Node from Cryosleep","a":"node","s":"Home","r":"Domain","q":"","x":"human","c":""},{"n":"nodes save-loadout","d":"Save the current apps as a Node loadout","a":"node?","s":"Global","r":"Domain","q":"NamedNodeIfInside","x":"human","c":""},{"n":"nodes clear-loadout","d":"Clear a Node's saved loadout","a":"node?","s":"Global","r":"Domain","q":"NamedNodeIfInside","x":"human","c":""},{"n":"nodes launch-on-entry","d":"Set whether a Node launches its loadout on entry","a":"on|off,node?","s":"Global","r":"Domain","q":"NamedNodeIfInside","x":"human","c":""},{"n":"windows move","d":"Move a window to a Node and keep the current view","a":"node,window","s":"Global","r":"Domain","q":"","x":"fleet","c":""},{"n":"windows home","d":"Return a window to the Home Inbox","a":"window","s":"Global","r":"Domain","q":"","x":"fleet","c":""},{"n":"windows previews","d":"Open the Node's window preview tray","a":"","s":"Node","r":"Shell","q":"","x":"human","c":""},{"n":"windows close","d":"Ask the focused or chosen window to close","a":"window?","s":"Node","r":"Window","q":"","x":"view","c":""},{"n":"windows minimize","d":"Minimize the focused or chosen window","a":"window?","s":"Node","r":"Window","q":"","x":"view","c":""},{"n":"windows minimize-group","d":"Minimize the focused or chosen window's group","a":"window?","s":"Node","r":"Window","q":"","x":"view","c":""},{"n":"windows restore","d":"Restore and focus the chosen window","a":"window","s":"Node","r":"Window","q":"","x":"view","c":""},{"n":"windows maximize","d":"Toggle maximization for the focused or chosen window","a":"window?","s":"Node","r":"Window","q":"","x":"view","c":""},{"n":"windows float","d":"Toggle floating for the focused or chosen window","a":"window?","s":"Node","r":"Window","q":"","x":"view","c":""},{"n":"windows pin","d":"Pin the focused or chosen window","a":"window?","s":"Node","r":"Window","q":"","x":"view","c":""},{"n":"windows unpin","d":"Unpin the focused or chosen window","a":"window?","s":"Node","r":"Window","q":"","x":"view","c":""},{"n":"windows reorder","d":"Reorder the focused window within Flow","a":"left|right|up|down","s":"Node","r":"Window","q":"","x":"view","c":""},{"n":"settings display","d":"Open display settings","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"settings shortcuts","d":"Open the shortcut editor","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"settings fleet","d":"Open Fleet Settings","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"settings dock","d":"Open Home dock settings","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"settings reload","d":"Reload the saved Panel configuration","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"systems sound","d":"Open the Sound board","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"systems bluetooth","d":"Open Bluetooth controls","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"systems scan","d":"Scan for Bluetooth devices","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"systems network","d":"Open network controls","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"systems wifi scan","d":"Scan for Wi-Fi networks","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"systems power","d":"Open battery, brightness and Night watch","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"muster","d":"Open the Muster roll of the last session","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"systems mute","d":"Toggle output mute","a":"","s":"Home","r":"Shell","q":"","x":"system","c":""},{"n":"systems mic-mute","d":"Toggle microphone mute","a":"","s":"Home","r":"Shell","q":"","x":"system","c":""},{"n":"systems volume","d":"Set default output volume","a":"percent","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"systems mic-volume","d":"Set default microphone volume","a":"percent","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"systems bluetooth power","d":"Set Bluetooth power","a":"on|off","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"systems wifi power","d":"Set Wi-Fi power","a":"on|off","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"screenshot area","d":"Select an area to capture","a":"","s":"Global","r":"Shell","q":"ScreenshotRequired","x":"human","c":""},{"n":"screenshot window","d":"Select a window to capture","a":"","s":"Global","r":"Shell","q":"ScreenshotRequired","x":"human","c":""},{"n":"screenshot display","d":"Capture the display","a":"","s":"Global","r":"Shell","q":"ScreenshotRequired","x":"human","c":""},{"n":"media","d":"Open the media player","a":"","s":"CurrentView","r":"Shell","q":"","x":"human","c":""},{"n":"media play","d":"Resume playback","a":"","s":"CurrentView","r":"Shell","q":"","x":"system","c":""},{"n":"media pause","d":"Pause playback","a":"","s":"CurrentView","r":"Shell","q":"","x":"system","c":""},{"n":"media toggle","d":"Toggle playback","a":"","s":"CurrentView","r":"Shell","q":"","x":"system","c":""},{"n":"media next","d":"Play the next track","a":"","s":"CurrentView","r":"Shell","q":"","x":"system","c":""},{"n":"media previous","d":"Play the previous track","a":"","s":"CurrentView","r":"Shell","q":"","x":"system","c":""},{"n":"tray","d":"Open the system tray","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"arcade","d":"Start the fleet arcade trial","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"command-center","d":"Open Command Center","a":"","s":"Home","r":"Shell","q":"","x":"human","c":""},{"n":"coordinate","d":"Talk to Mothership or inspect this ship's agent","a":"text?","s":"Global","r":"Shell","q":"CoordinatorPreviewRequired","x":"human","c":""},{"n":"lock","d":"Lock the host session","a":"","s":"Home","r":"Domain","q":"NestedHostRequired","x":"human","c":""},{"n":"terminal","d":"Open a Ghostty terminal","a":"","s":"Global","r":"Domain","q":"","x":"node","c":""},{"n":"files","d":"Open COSMIC Files","a":"","s":"Global","r":"Domain","q":"","x":"node","c":""},{"n":"agents","d":"Go to a connected agent's window","a":"agent","s":"Global","r":"Domain","q":"","x":"human","c":""},{"n":"agents approve","d":"Approve an agent's pending request","a":"agent","s":"Global","r":"Domain","q":"","x":"human","c":""},{"n":"agents deny","d":"Deny an agent's pending request","a":"agent","s":"Global","r":"Domain","q":"","x":"human","c":""},{"n":"agents answer","d":"Answer an agent's question","a":"agent,text","s":"Global","r":"Domain","q":"","x":"human","c":""},{"n":"agents tell","d":"Send a goal or guidance to an agent","a":"agent,text","s":"Global","r":"Domain","q":"","x":"human","c":""},{"n":"agents interrupt","d":"Ask an agent to stop its current work","a":"agent","s":"Global","r":"Domain","q":"","x":"human","c":""},{"n":"agents resume","d":"Tell an interrupted agent to continue","a":"agent","s":"Global","r":"Domain","q":"","x":"human","c":""},{"n":"agents attach","d":"Give an agent a Node to work in","a":"agent,node","s":"Global","r":"Domain","q":"","x":"human","c":""},{"n":"agents detach","d":"Release an agent from its Node","a":"agent","s":"Global","r":"Domain","q":"","x":"human","c":""},{"n":"agents disconnect","d":"End an agent's Mothership session","a":"agent","s":"Global","r":"Domain","q":"","x":"human","c":"Disconnect %s? Its session ends and its open request is cancelled. Press Enter to confirm or Esc to cancel."},{"n":"help","d":"Browse commands, usage and scope","a":"command?","s":"Global","r":"Catalog","q":"","x":"human","c":""}];
+
+// ---- The proposal, as a small explicit patch over the real registry ----------------------------
+const PATCH = {
+  drop: {
+    'nodes number': 'duplicate of nodes <slot>',
+    'settings dock': 'opens the same pane as settings',
+    'command-center': 'legacy form; each of its buttons is already a command',
+    'node launch': 'merged into nodes launch [node]',
+    'node silent': 'merged into nodes silent [mode] [node]',
+    'agents approve': 'becomes approve [request]',
+    'agents deny': 'becomes deny [request]',
+    'agents answer': 'becomes answer [request] <text>',
+  },
+  rename: {
+    'coordinate': 'comms', 'notifications': 'notices', 'notifications mark-read': 'notices mark-read',
+    'notifications clear': 'notices clear', 'node next': 'windows next', 'node layout': 'layout',
+    'node volume': 'volume', 'agents interrupt': 'agents stop',
+  },
+  change: {
+    'nodes': { d: 'Connect to a Node, or manage the fleet' },
+    'nodes connect': { a: 'node-or-slot', s: 'Global', d: 'Connect to a Node by name or number' },
+    'nodes launch': { a: 'node?', s: 'Global', x: 'node' },
+    'nodes sleep': { x: 'fleet' }, 'nodes wake': { x: 'fleet' },
+    'comms': { d: 'Talk to Mothership, or to the agent in this Node', q: '' },
+    'notices': { d: 'Open notices for the current view' },
+    'layout': { d: 'Change the layout of this Node' },
+    'volume': { d: "Open this Node's volume controls" },
+    'windows next': { d: 'Focus the next window in this Node' },
+    'agents stop': { d: 'Ask an agent to stop its current work' },
+  },
+  add: [
+    { n: 'attention', d: 'Open what needs your attention, most urgent first', s: 'Global', r: 'Shell' },
+    { n: 'back', d: 'Return to the previous view', s: 'Global' },
+    { n: 'approve', d: 'Approve a waiting request', a: 'request?', s: 'Global' },
+    { n: 'deny', d: 'Deny a waiting request, with an optional note', a: 'request?,text?', s: 'Global' },
+    { n: 'answer', d: 'Answer a waiting question', a: 'request?,text', s: 'Global' },
+    { n: 'nodes silent', d: 'Set Silent running for a Node', a: 'off|notices|audio|toggle?,node?', s: 'Global', x: 'node' },
+    { n: 'theme', d: 'Open the theme switcher', s: 'Home', r: 'Shell' },
+  ],
+};
+const REG = [];
+for (const c of REAL) {
+  if (PATCH.drop[c.n]) continue;
+  const n = PATCH.rename[c.n] || c.n;
+  REG.push({ ...c, n, was: n !== c.n ? c.n : '', ...(PATCH.change[n] || {}) });
+}
+for (const c of PATCH.add) REG.push({ a: '', r: 'Domain', q: '', x: 'human', c: '', isNew: true, ...c });
+const SPEC = Object.fromEntries(REG.map(c => [c.n, c]));
+
+// One key per command. `home` is the bare key on Home; `any` is the Meta chord that works in every view.
+const KEYS = {
+  'home': { any: 'Meta' }, 'back': { any: 'Meta + Tab' },
+  'attention': { home: 'A', any: 'Meta + A' }, 'comms': { home: 'C', any: 'Meta + C' },
+  'notices': { home: 'N', any: 'Meta + N' }, 'settings': { home: ',', any: 'Meta + ,' },
+  'help': { home: '?', any: 'Meta + ?' }, 'nodes connect': { home: '2–9', any: 'Meta + 2–9' },
+  'systems': { home: 'D' }, 'missions': { home: 'L' }, 'theme': { home: 'T' }, 'settings reload': { home: 'R' }, 'arcade': { home: 'G' },
+  'windows close': { any: 'Meta + Q' }, 'windows pin': { any: 'Meta + P' }, 'windows unpin': { any: 'Meta + P' },
+  'windows reorder': { any: 'Meta + Shift + Arrows' }, 'windows move': { any: 'Meta + Shift + 2–9' },
+  'windows home': { any: 'Meta + Shift + 1' }, 'windows next': { any: 'Alt + Tab' },
+  'nodes save-loadout': { any: 'Meta + S' }, 'screenshot': { any: 'Print' },
+};
+const APPS = [['Brave', 'brave-browser.desktop'], ['Ghostty', 'com.mitchellh.ghostty.desktop'], ['Code', 'code.desktop'], ['COSMIC Files', 'com.system76.CosmicFiles.desktop']];
+const SPARE = [[640, 150], [1060, 330], [200, 340], [480, 120], [810, 585]];
+const RANK = { approval: 0, question: 1, failed: 2, review: 3 };
+
+// ---- state ----------------------------------------------------------------------------------
+let S, wid, HS = [], toastTimer;
+const win = (app, title, x = {}) => ({ id: ++wid, app, title, ...x });
+function fresh() {
+  wid = 10;
+  const dev = [win('Ghostty', 'codex · mothership-wm', { agent: 'codex-1' }), win('Code', 'native.c · panel'), win('Brave', 'PR #214 · Slash chips')];
+  S = {
+    view: 'home', prev: null, sel: null, detail: false, overlay: null, board: null, comms: false, draft: '', typed: '',
+    focus: {}, done: {}, trace: [], script: 0, sweep: null, last: '',
+    opt: S ? S.opt : { homeRun: true, walk: 'tab' },
+    nodes: [
+      { name: 'Dev', slot: 2, x: 350, y: 225, desc: 'Shell and compositor work', windows: dev, layout: 'flow', silent: 'off',
+        agent: { id: 'codex-1', name: 'Codex', state: 'approval', activity: 'wants to move a window to Review' } },
+      { name: 'Review', slot: 3, x: 905, y: 200, desc: 'Pull requests waiting on you', windows: [win('Brave', 'PR #209 · Night watch')], layout: 'flow', silent: 'off', agent: null },
+      { name: 'Research', slot: 4, x: 320, y: 470, desc: 'Reading and notes', windows: [win('Ghostty', 'claude · notes', { agent: 'claude-2' }), win('Brave', 'Wayland protocols')], layout: 'flow', silent: 'off',
+        agent: { id: 'claude-2', name: 'Claude', state: 'question', activity: 'asks which release date to use' } },
+      { name: 'Docs', slot: 5, x: 935, y: 455, desc: 'Release notes', windows: [win('Code', 'release.md')], layout: 'flow', silent: 'off',
+        agent: { id: 'claude-3', name: 'Claude', state: 'done', activity: 'draft of the release notes is ready' } },
+      { name: 'Ops', slot: 6, x: 640, y: 560, desc: 'Deploy checks', windows: [win('Ghostty', 'deploy.log')], layout: 'flow', silent: 'off', agent: null, sleeping: true },
+    ],
+    inbox: [win('COSMIC Files', 'Downloads')],
+    requests: [
+      { id: 1, kind: 'approval', agent: 'codex-1', node: 'Dev', title: 'Codex wants to move “PR #214 · Slash chips” to Review', cmd: 'windows move', args: ['Review', dev[2].id],
+        why: 'fleet access · Review is not Codex’s Node, so it asks first' },
+      { id: 2, kind: 'question', agent: 'claude-2', node: 'Research', title: 'Claude asks: which release date should the notes use?' },
+      { id: 3, kind: 'review', agent: 'claude-3', node: 'Docs', title: 'Claude finished: draft of the release notes' },
+    ],
+    notices: [
+      { node: 'Dev', title: 'Codex · approval needed', body: 'windows move Review', unread: true },
+      { node: 'Research', title: 'Claude · question', body: 'Which release date should the notes use?', unread: true },
+      { node: 'Docs', title: 'Claude · completed', body: 'Draft of the release notes is ready', unread: true },
+      { node: 'Home', title: 'System', body: 'Ops entered Cryosleep', unread: false },
+    ],
+    log: { 'codex-1': ['$ task panel:test', 'ok   apps/panel   4.2s', 'waiting for approval: windows move Review'], 'claude-2': ['reading docs/architecture/README.md', 'question sent: which release date?'], 'claude-3': ['wrote release.md', 'completed: draft ready'] },
+    msgs: [{ who: 'Mothership', text: 'Three Nodes have agents at work. Two requests are waiting for you.' }],
+  };
+}
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const on = f => { HS.push(f); return `data-h="${HS.length - 1}"`; };
+const ICON = {
+  work: '<path d="M5 3l7 5-7 5z" fill="currentColor" stroke="none"/>', check: '<path d="M3 8.5l3.2 3.2L13 5" stroke-width="2"/>',
+  fail: '<path d="M4 4l8 8M12 4l-8 8" stroke-width="2"/>', sleep: '<path d="M8 2v12M3 5l10 6M13 5L3 11"/>',
+  silent: '<path d="M11 2.5a6 6 0 1 0 2.5 9A5 5 0 0 1 11 2.5z"/>', home: '<path d="M2.5 8L8 3l5.5 5M4.5 7.5V13h7V7.5"/>',
+  gear: '<circle cx="8" cy="8" r="2.5"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/>',
+  bell: '<path d="M4 11V7.5a4 4 0 0 1 8 0V11l1.2 1.5H2.8zM6.5 14.2h3"/>', reload: '<path d="M12.5 8a4.5 4.5 0 1 1-1.3-3.2M12.5 2.5v3h-3"/>',
+  systems: '<path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"/><circle cx="10" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/>',
+  lock: '<rect x="3.5" y="7" width="9" height="6.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>',
+  volume: '<path d="M2.5 6.5H5l3-2.5v8L5 9.5H2.5zM10.5 6a3 3 0 0 1 0 4M12 4.2a5.5 5.5 0 0 1 0 7.6"/>',
+};
+const ico = n => `<svg class="i" viewBox="0 0 16 16">${ICON[n]}</svg>`;
+const cap = (k, cls = '') => String(k).split(' + ').map(p => `<span class="cap plate ${cls}">${esc(p)}</span>`).join('');
+const nodeBy = t => S.nodes.find(n => n.name.toLowerCase() === String(t).toLowerCase() || String(n.slot) === String(t));
+const cur = () => S.nodes.find(n => n.name === S.view);
+const agents = () => S.nodes.filter(n => n.agent).map(n => ({ ...n.agent, node: n.name }));
+const allWins = () => [...S.nodes.flatMap(n => n.windows.map(w => ({ ...w, node: n.name }))), ...S.inbox.map(w => ({ ...w, node: '' }))];
+const queue = () => [...S.requests].sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.id - b.id);
+const needCount = () => S.requests.filter(r => r.kind !== 'review').length;
+const focused = n => n.windows.find(w => w.id === S.focus[n.name]) || n.windows[0];
+const avail = spec => spec.s === 'Home' ? S.view === 'home' : spec.s === 'Node' ? S.view !== 'home' : true;
+const keyFor = name => { const k = KEYS[name]; if (!k) return ''; if (name === 'systems' && S.opt.walk === 'wasd') return ''; return S.view === 'home' ? (k.home || k.any || '') : (k.any || ''); };
+const slotKey = n => S.view === 'home' ? String(n.slot) : 'Meta + ' + n.slot;
+const usage = spec => spec.n + (spec.a ? ' ' + spec.a.split(',').map(a => a.endsWith('?') ? `[${a.slice(0, -1)}]` : `<${a}>`).join(' ') : '');
+const required = spec => (spec.a || '').split(',').filter(a => a && !a.endsWith('?')).length;
+function toast(text, err) {
+  $('#toastbox').innerHTML = text ? `<div class="toast plate ${err ? 'err' : ''}" role="status">${esc(text)}</div>` : '';
+  clearTimeout(toastTimer); if (text) toastTimer = setTimeout(() => { $('#toastbox').innerHTML = ''; }, 3200);
+}
+function setView(v) {
+  if (v === S.view) return;
+  S.prev = S.view; if (v !== 'home') S.last = v; S.overlay = null; S.board = null; S.comms = false; S.typed = '';
+  if (v === 'home') { S.sel = { t: 'node', name: S.view }; S.detail = false; }
+  S.view = v;
+}
+
+// ---- commands: every entry point calls run() with a registry name --------------------------------
+const EXEC = {
+  'home': () => { if (S.view === 'home') return 'Already Home.'; setView('home'); },
+  'back': () => { if (!S.prev) throw 'There is no previous view yet.'; setView(S.prev); },
+  'nodes connect': ([t]) => {
+    if (String(t) === '1') return EXEC.home();
+    const n = nodeBy(t); if (!n) throw /^\d$/.test(t) ? `No Node has number ${t}.` : `No Node named ${t}.`;
+    if (S.view === n.name) return `Already in ${n.name}.`;
+    const woke = n.sleeping; n.sleeping = false; setView(n.name);
+    S.requests = S.requests.filter(r => !(r.kind === 'review' && r.node === n.name)); if (n.agent && n.agent.state === 'done') n.agent.state = 'idle';
+    return woke ? `${n.name} woke from Cryosleep.` : '';
+  },
+  'nodes new': ([name]) => {
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(name || '')) throw 'Use 1–32 letters, digits, hyphens or underscores for a Node name.';
+    if (nodeBy(name)) throw `A Node named ${name} already exists.`;
+    let slot = 2; while (S.nodes.some(n => n.slot === slot)) slot++;
+    const [x, y] = SPARE[(S.nodes.length) % SPARE.length];
+    S.nodes.push({ name, slot, x, y, desc: 'New Node', windows: [], layout: 'flow', silent: 'off', agent: null });
+    if (S.view === 'home') S.sel = { t: 'node', name };
+    return `${name} joined the fleet at number ${slot}.`;
+  },
+  'nodes rename': ([a, b]) => {
+    const n = nodeBy(a); if (!n) throw `No Node named ${a}.`;
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(b || '')) throw 'Use 1–32 letters, digits, hyphens or underscores for a Node name.';
+    if (nodeBy(b)) throw `A Node named ${b} already exists.`;
+    S.requests.forEach(r => { if (r.node === n.name) r.node = b; }); if (S.sel && S.sel.name === n.name) S.sel.name = b; n.name = b;
+  },
+  'nodes delete': ([a]) => {
+    const n = nodeBy(a); if (!n) throw `No Node named ${a}.`;
+    if (n.agent) throw `${n.agent.id} still manages ${n.name}. Detach it first.`;
+    if (n.windows.length) throw `${n.name} still has windows. nodes force-delete keeps them open on Home.`;
+    S.nodes = S.nodes.filter(x => x !== n); S.sel = null; return `Deleted ${n.name}.`;
+  },
+  'nodes force-delete': ([a]) => {
+    const n = nodeBy(a); if (!n) throw `No Node named ${a}.`;
+    if (n.agent) throw `${n.agent.id} still manages ${n.name}. Detach it first.`;
+    S.inbox.push(...n.windows); S.nodes = S.nodes.filter(x => x !== n); S.sel = null; return `Deleted ${n.name}. Its windows are on Home.`;
+  },
+  'nodes sleep': ([a]) => { const n = nodeBy(a); if (!n) throw `No Node named ${a}.`; n.sleeping = true; return `${n.name} is in Cryosleep.`; },
+  'nodes wake': ([a]) => { const n = nodeBy(a); if (!n) throw `No Node named ${a}.`; n.sleeping = false; return `${n.name} is awake.`; },
+  'nodes silent': ([mode, node]) => {
+    const n = node ? nodeBy(node) : cur(); if (!n) throw 'Name a Node.';
+    n.silent = !mode || mode === 'toggle' ? (n.silent === 'off' ? 'notices' : 'off') : mode;
+    return `Silent running in ${n.name}: ${n.silent}.`;
+  },
+  'nodes launch': ([node]) => { const n = node ? nodeBy(node) : cur(); if (!n) throw 'Name a Node.'; n.windows.push(win('COSMIC Files', 'Loadout · files')); return `Launched 1 missing app in ${n.name}.`; },
+  'nodes save-loadout': ([node]) => { const n = node ? nodeBy(node) : cur(); if (!n) throw 'Name a Node.'; return `Saved ${n.windows.length} apps as the ${n.name} loadout.`; },
+  'layout': ([m]) => { const n = cur(); n.layout = m === 'stage' ? 'stage' : 'flow'; return `${n.name} layout: ${m}.`; },
+  'windows': ([id]) => {
+    const w = allWins().find(x => String(x.id) === String(id)); if (!w) throw 'Choose a live window.';
+    if (!w.node) throw 'That window is unassigned. Move it to a Node first.';
+    setView(w.node); S.focus[w.node] = w.id;
+  },
+  'windows next': () => { const n = cur(); if (n.windows.length < 2) throw 'There is no other window in this Node.'; const i = n.windows.indexOf(focused(n)); S.focus[n.name] = n.windows[(i + 1) % n.windows.length].id; },
+  'windows move': ([node, id]) => {
+    const dest = nodeBy(node); if (!dest) throw `No Node named ${node}.`;
+    const w = takeWin(id); dest.windows.push(w); return `Moved “${w.title}” to ${dest.name}.`;
+  },
+  'windows home': ([id]) => { const w = takeWin(id); S.inbox.push(w); return `“${w.title}” is unassigned on Home.`; },
+  'windows close': ([id]) => { const w = takeWin(id || (cur() && focused(cur()) || {}).id); return `Closed “${w.title}”.`; },
+  'windows pin': ([id]) => { const w = findWin(id); w.pinned = true; return `Pinned “${w.title}” to Home.`; },
+  'windows unpin': ([id]) => { const w = findWin(id); w.pinned = false; return `Unpinned “${w.title}”.`; },
+  'apps': ([app]) => { const a = APPS.find(x => x[1] === app); if (!a) throw 'Choose an installed desktop entry.'; return launch(a[0]); },
+  'terminal': () => launch('Ghostty'), 'files': () => launch('COSMIC Files'),
+  'attention': () => { const r = queue()[0]; if (!r) throw 'Nothing needs your attention.'; openSlash({ subject: { t: 'request', id: r.id } }); },
+  'approve': ([rid]) => {
+    const r = reqBy(rid, 'approval'); const a = agentBy(r.agent);
+    const msg = EXEC[r.cmd](r.args) || ''; drop(r); a.state = 'working'; a.activity = 'continuing';
+    S.log[a.id].push(`approved: ${r.cmd}`); S.trace.unshift({ src: 'agent', via: a.id, cmd: r.cmd, args: label(r.cmd, r.args), res: 'ran after approval' });
+    return `Approved. ${msg}`;
+  },
+  'deny': ([rid, text]) => { const r = reqBy(rid, 'approval'); const a = agentBy(r.agent); drop(r); a.state = 'working'; a.activity = 'told no'; S.log[a.id].push('denied' + (text ? `: ${text}` : '')); return `Denied. ${a.name} was told${text ? ' why' : ''}.`; },
+  'answer': ([rid, text]) => { const r = reqBy(rid, 'question'); const a = agentBy(r.agent); drop(r); a.state = 'working'; a.activity = 'continuing with your answer'; S.log[a.id].push(`you: ${text}`); return `Answer sent to ${a.name}.`; },
+  'agents': ([id]) => { const a = agentBy(id); const n = nodeBy(a.node); const w = n.windows.find(x => x.agent === id); n.sleeping = false; setView(n.name); if (w) S.focus[n.name] = w.id; seen(a); },
+  'agents tell': ([id, text]) => { const a = agentBy(id); S.log[id].push(`you: ${text}`); seen(a); a.state = 'working'; a.activity = 'working on your message'; return `Sent to ${a.name} in ${a.node}.`; },
+  'agents stop': ([id]) => { const a = agentBy(id); a.state = 'working'; a.activity = 'stop requested'; S.log[id].push('stop requested'); return `Asked ${a.name} to stop.`; },
+  'agents resume': ([id]) => { const a = agentBy(id); a.activity = 'continuing'; return `${a.name} continues.`; },
+  'agents disconnect': ([id]) => { const a = agentBy(id); nodeBy(a.node).agent = null; S.requests = S.requests.filter(r => r.agent !== id); return `${id} disconnected.`; },
+  'comms': ([text]) => { S.comms = true; S.overlay = null; if (text) say(text); },
+  'notices': () => board('notices', 'Notices', keyFor('notices')),
+  'notices mark-read': () => { S.notices.forEach(n => n.unread = false); return 'Marked read.'; },
+  'notices clear': () => { S.notices = []; return 'Notice history cleared.'; },
+  'help': () => openSlash({ help: true }),
+  'settings reload': () => 'Panel configuration reloaded.',
+  'lock': () => 'Lock requested. Simulated here.',
+  'arcade': () => 'Arcade is not part of this preview.',
+  'nodes clear-loadout': () => 'Loadout cleared.',
+  'nodes launch-on-entry': ([v]) => `Launch on entry: ${v}.`,
+};
+function findWin(id) { const w = id ? allWins().find(x => String(x.id) === String(id)) : cur() && focused(cur()); if (!w) throw 'Choose a live window.'; return (w.node ? nodeBy(w.node).windows : S.inbox).find(x => x.id === w.id); }
+function takeWin(id) {
+  const w = allWins().find(x => String(x.id) === String(id)); if (!w) throw 'Choose a live window.';
+  const list = w.node ? nodeBy(w.node).windows : S.inbox; const real = list.find(x => x.id === w.id);
+  list.splice(list.indexOf(real), 1); if (S.sel && S.sel.id === w.id) S.sel = null; return real;
+}
+function launch(app) { const w = win(app, app === 'Ghostty' ? 'shell' : 'New window'); const n = cur(); if (n) { n.windows.push(w); S.focus[n.name] = w.id; return `${app} opened in ${n.name}.`; } S.inbox.push(w); return `${app} opened on Home, unassigned.`; }
+function agentBy(id) { const a = agents().find(x => x.id === id); if (!a) throw 'Choose a connected agent.'; const real = nodeBy(a.node).agent; real.node = a.node; return real; }
+function reqBy(rid, kind) { const r = rid ? S.requests.find(x => String(x.id) === String(rid)) : queue().find(x => x.kind === kind); if (!r) throw kind === 'approval' ? 'No approval is waiting.' : 'No question is waiting.'; if (r.kind !== kind) throw kind === 'approval' ? 'That request is a question. Use answer.' : 'That request needs approve or deny.'; return r; }
+function drop(r) { S.requests = S.requests.filter(x => x !== r); }
+function seen(a) { S.requests = S.requests.filter(r => !(r.kind === 'review' && r.agent === a.id)); if (a.state === 'done') a.state = 'idle'; }
+function say(text) { S.msgs.push({ who: 'You', text }); S.msgs.push({ who: 'Mothership', text: 'Simulated reply. In the product this turn goes to the selected provider.' }); }
+function board(id, title, key, body) { S.board = S.board && S.board.id === id ? null : { id, title, key, body }; S.overlay = S.board ? 'board' : null; }
+function label(name, args) {
+  return args.map((v, i) => { const w = allWins().find(x => String(x.id) === String(v)); return w && /window/.test((SPEC[name].a || '').split(',')[i] || '') ? `“${w.title}”` : /\s/.test(String(v)) ? `“${v}”` : v; }).join(' ');
+}
+function exec(name, args) {
+  if (EXEC[name]) return EXEC[name](args);
+  const spec = SPEC[name], top = name.split(' ')[0];
+  if (spec.r === 'Shell') { board(top, top === 'settings' ? (S.view === 'home' ? 'Home Panel Settings' : 'Node Panel Settings') : top[0].toUpperCase() + top.slice(1), keyFor(top), `${spec.d}. Existing surface; this proposal does not change it.`); return; }
+  return `${name}: simulated.`;
+}
+function run(src, via, name, args = []) {
+  const spec = SPEC[name]; let res;
+  try {
+    if (!spec) throw `Unknown command “${name}”.`;
+    if (!avail(spec)) {
+      if (spec.s === 'Home' && src === 'slash' && S.opt.homeRun) { EXEC.home(); S.trace.unshift({ src, via, cmd: 'home', args: '', res: 'returned Home first' }); }
+      else throw `“${name}” is unavailable in this view.`;
+    }
+    const msg = exec(name, args);
+    res = { ok: true, msg };
+    S.trace.unshift({ src, via, cmd: name, args: label(name, args), res: 'ok' });
+    S.done[name] = true; if (src === 'slash') S.done.slash = true; if (S.view !== 'home' && src === 'slash') S.done.nodeSlash = true;
+  } catch (err) {
+    if (typeof err !== 'string') throw err;
+    res = { ok: false, msg: err }; S.trace.unshift({ src, via, cmd: name, args: spec ? label(name, args) : args.join(' '), res: err, err: true });
+  }
+  S.trace.length = Math.min(S.trace.length, 40);
+  if (src !== 'slash') { toast(res.msg || '', !res.ok); render(); }
+  return res;
+}
+
+// ---- Slash: one command line for commands, subjects and requests ---------------------------------
+let chips = [], rowsNow = [], selIdx = 0, hintNow = '', hintErr = false, sticky = false, confirming = null, preset = null, I = null, gen = 0;
+const hint = t => { if (!sticky) hintNow = t; };
+function openSlash(o = {}) {
+  S.overlay = 'slash'; S.board = null; chips = []; confirming = null; preset = null; hintNow = ''; hintErr = false; sticky = false; selIdx = 0; gen++;
+  if (o.subject) chips.push({ kind: 'subject', ...o.subject });
+  else if (o.help) chips.push({ kind: 'cmd', text: 'help' });
+  else if (o.auto !== false && S.view === 'home' && S.sel) chips.push({ kind: 'subject', ...S.sel });
+  $('#slashbox').innerHTML = `<div class="slash"><div class="pane plate"><div id="subj"></div><div class="rows" id="rows"></div><div class="hint" id="hint"></div>
+    <div class="foot" id="sfoot"></div></div><div class="pane plate prompt" id="sprompt"><span class="mark">/</span><div class="pline" id="pline"><input id="si" aria-label="Slash command" autocomplete="off" spellcheck="false"></div></div></div>`;
+  I = $('#si'); I.addEventListener('keydown', slashKey); I.addEventListener('input', slashInput);
+  $('#sprompt').addEventListener('mousedown', e => { if (e.target !== I) { e.preventDefault(); I.focus(); } });
+  S.done.slashOpen = true; renderSlash();
+}
+function closeSlash() { if (S.overlay === 'slash') S.overlay = null; $('#slashbox').innerHTML = ''; I = null; }
+function subjectOf(c) {
+  if (c.t === 'node') return nodeBy(c.name); if (c.t === 'window') return allWins().find(w => w.id === c.id); return S.requests.find(r => r.id === c.id);
+}
+function childWords(path) {
+  const pre = path ? path + ' ' : '', seen = new Map(), typing = I && I.value.trim();
+  for (const c of REG) {
+    if (!c.n.startsWith(pre) || c.n === path) continue;
+    const hereOk = avail(c) || (S.opt.homeRun && c.s === 'Home' && typing);
+    if (!hereOk) continue;
+    const w = c.n.slice(pre.length).split(' ')[0]; if (!seen.has(w)) seen.set(w, pre + w);
+  }
+  return [...seen].map(([word, full]) => ({ word, full, spec: SPEC[full] }));
+}
+const hit = (s, t) => { s = s.toLowerCase(); return !t ? 1 : s.startsWith(t) ? 1 : s.includes(t) ? 2 : 0; };
+function wordRows(path, tl) {
+  return childWords(path).map(w => ({ w, m: hit(w.word, tl) })).filter(x => x.m).sort((a, b) => a.m - b.m).map(({ w }) => {
+    const spec = w.spec, dim = spec && !avail(spec), runs = spec && w.word !== 'help' && (spec.a || '').split(',').every(a => !a || /^(text|request)\?$/.test(a));
+    return { kind: dim ? 'on home' : 'command', label: w.full, det: dim ? 'Returns Home, then: ' + spec.d : spec ? spec.d : 'More commands', key: keyFor(w.full), dim,
+      take: () => { chips = chips.filter(c => c.kind !== 'subject'); chips.push({ kind: 'cmd', text: w.word }); }, run: runs ? [w.full, []] : null, exact: w.word };
+  });
+}
+function values(type, tl) {
+  if (type === 'node' || type === 'node-or-slot') return S.nodes.filter(n => hit(n.name, tl) || String(n.slot) === tl).map(n => ({ kind: 'node', label: n.name, value: n.name, det: nodeLine(n), key: slotKey(n) }));
+  if (type === 'window') return allWins().filter(w => hit(w.title + ' ' + w.app, tl)).map(w => ({ kind: 'window', label: w.title, value: w.id, det: `${w.app} · ${w.node || 'Home, unassigned'}` }));
+  if (type === 'app') return APPS.filter(a => hit(a[0], tl)).map(a => ({ kind: 'app', label: a[0], value: a[1], det: 'Installed app' }));
+  if (type === 'agent') return agents().filter(a => hit(a.id + ' ' + a.name, tl)).map(a => ({ kind: 'agent', label: a.id, value: a.id, det: `${a.name} · ${a.node} · ${a.activity}` }));
+  if (type === 'request') return queue().filter(r => r.kind !== 'review' && hit(r.title, tl)).map(r => ({ kind: r.kind, label: '#' + r.id, value: r.id, det: r.title }));
+  if (type === 'slot') return S.nodes.filter(n => String(n.slot).startsWith(tl)).map(n => ({ kind: 'node', label: String(n.slot), value: String(n.slot), det: n.name }));
+  if (type.includes('|')) return type.split('|').filter(c => hit(c, tl)).map(c => ({ kind: 'choice', label: c, value: c, det: '' }));
+  return [];
+}
+const nodeLine = n => `${n.windows.length} window${n.windows.length === 1 ? '' : 's'}${n.agent ? ` · ${n.agent.name} ${n.agent.activity}` : ''}${n.sleeping ? ' · Cryosleep' : ''}`;
+function argRows(spec, args, t) {
+  const list = (spec.a || '').split(',').filter(Boolean), vals = args.map(a => a.value), tl = t.toLowerCase();
+  const fill = v => { while (preset && preset.name === spec.n && v.length === preset.at) v.push(preset.value); return v; };
+  fill(vals);
+  const ready = () => ({ kind: 'run', label: [spec.n, label(spec.n, vals)].join(' ').trim(), det: spec.d, key: 'Enter', run: [spec.n, vals] });
+  if (vals.length >= list.length) return [ready()];
+  const raw = list[vals.length], type = raw.replace('?', ''), restOptional = list.slice(vals.length).every(a => a.endsWith('?'));
+  const rows = [];
+  if (type === 'text' || type === 'name' || type === 'percent') {
+    if (t) rows.push({ kind: 'run', label: `${spec.n} ${label(spec.n, vals)} “${t}”`.replace(/\s+/g, ' '), det: spec.d, key: 'Enter', run: [spec.n, [...vals, t]] });
+    else { if (restOptional) rows.push(ready()); hint(type === 'name' ? 'Type a name for the Node.' : type === 'percent' ? 'Type a percentage from 0 to 100.' : 'Type the message.'); }
+    return rows;
+  }
+  if (restOptional && !t) rows.push(ready());
+  for (const v of values(type, tl)) { const nv = fill([...vals, v.value]); rows.push({ ...v, take: () => chips.push({ kind: 'arg', text: v.label, value: v.value }), run: nv.length >= list.length ? [spec.n, nv] : null, exact: v.label }); }
+  if (!rows.length) hint(`No matching ${type.includes('|') ? 'choice' : type}.`);
+  return rows;
+}
+function rootRows(t) {
+  const tl = t.toLowerCase(), rows = wordRows('', tl);
+  for (const n of S.nodes) if (hit(n.name, tl) && n.name !== S.view) rows.push({ kind: 'node', label: n.name, det: 'Connect · ' + nodeLine(n), key: slotKey(n), run: ['nodes connect', [n.name]] });
+  if (tl.length > 1) for (const w of allWins()) if (hit(w.title + ' ' + w.app, tl) && w.node) rows.push({ kind: 'window', label: w.title, det: `Focus · ${w.app} · ${w.node}`, run: ['windows', [w.id]] });
+  return rows;
+}
+function tellRows(t, subj) {
+  let text = t, only = '';
+  const m = t.match(/^@(\S+)\s*(.*)$/); if (m) { only = m[1].toLowerCase(); text = m[2]; }
+  if (!text) return [];
+  const here = subj && subj.t === 'node' ? nodeBy(subj.name) : cur(), rows = [];
+  const add = a => rows.push({ kind: 'tell', label: `Tell ${a.name} in ${a.node}`, det: `“${text}”`, run: ['agents tell', [a.id, text]] });
+  const list = agents().sort((a, b) => (here && b.node === here.name ? 1 : 0) - (here && a.node === here.name ? 1 : 0));
+  for (const a of list) if (only ? hit(a.id + ' ' + a.node + ' ' + a.name, only) : here && a.node === here.name) add(a);
+  if (!only || hit('home mothership', only)) rows.push({ kind: 'tell', label: 'Tell Mothership', det: `“${text}”`, run: ['comms', [text]] });
+  return rows;
+}
+function subjectRows(c, t) {
+  const tl = t.toLowerCase(), o = subjectOf(c), rows = [];
+  const add = (lab, det, name, args, x = {}) => { if (hit(lab, tl)) rows.push({ kind: 'here', label: lab, det, key: x.key || '', run: name ? [name, args] : null, ...x }); };
+  if (!o) return rows;
+  if (c.t === 'request') {
+    const a = agents().find(x => x.id === o.agent);
+    if (o.kind === 'approval') {
+      if (!t) { add('Approve', 'Runs the command exactly as shown', 'approve', [o.id]); add('Deny', 'Type a note first to say why', 'deny', [o.id]); }
+      else rows.push({ kind: 'here', label: 'Deny with this note', det: `“${t}”`, run: ['deny', [o.id, t]] });
+    } else if (o.kind === 'question') {
+      if (t) rows.push({ kind: 'here', label: 'Answer', det: `“${t}”`, run: ['answer', [o.id, t]] }); else hint('Type your answer, then Enter.');
+    } else if (t) rows.push({ kind: 'here', label: `Tell ${a.name}`, det: `“${t}”`, run: ['agents tell', [a.id, t]] });
+    if (!t) add(o.kind === 'review' ? 'Go to the result' : 'Go and look', `Connect to ${o.node} at ${a.name}’s window`, 'agents', [o.agent]);
+    return rows;
+  }
+  if (c.t === 'node') {
+    add('Connect', nodeLine(o), 'nodes connect', [o.name], { key: slotKey(o) });
+    if (o.agent) { add(`Go to ${o.agent.name}’s window`, o.agent.activity, 'agents', [o.agent.id]); add(`Stop ${o.agent.name}`, 'Ask it to stop its current work', 'agents stop', [o.agent.id]); }
+    add(o.sleeping ? 'Wake' : 'Sleep', o.sleeping ? 'Wake from Cryosleep without entering' : 'Cryosleep: freeze its apps until you enter', o.sleeping ? 'nodes wake' : 'nodes sleep', [o.name]);
+    add('Silent running', `Now: ${o.silent}`, 'nodes silent', ['toggle', o.name]);
+    add('Launch loadout', 'Start its missing apps', 'nodes launch', [o.name]);
+    add('Rename…', 'Keeps its windows and loadout', null, null, { take: () => { chips = [{ kind: 'cmd', text: 'nodes' }, { kind: 'cmd', text: 'rename' }, { kind: 'arg', text: o.name, value: o.name }]; } });
+    add('Delete', 'Only an empty Node', 'nodes delete', [o.name]);
+    return rows;
+  }
+  add('Move to Node…', 'Keeps your view', null, null, { key: o.node ? keyFor('windows move') : '', take: () => { chips = [{ kind: 'cmd', text: 'windows' }, { kind: 'cmd', text: 'move' }]; preset = { name: 'windows move', at: 1, value: o.id }; } });
+  if (o.node) {
+    add(o.pinned ? 'Unpin' : 'Pin to Home', 'Show it beside its ship on Home', o.pinned ? 'windows unpin' : 'windows pin', [o.id], { key: keyFor('windows pin') });
+    add('Return to Home', 'Unassign it and keep your view', 'windows home', [o.id], { key: keyFor('windows home') });
+  }
+  add('Close', 'Ask the app to close it', 'windows close', [o.id], { key: o.node ? keyFor('windows close') : '' });
+  return rows;
+}
+function emptyRows() {
+  const rows = [], q = queue();
+  if (q.length) { rows.push({ header: 'Attention' }); q.slice(0, 3).forEach((r, i) => rows.push({ kind: r.kind, label: r.node + ' · ' + r.agent, det: r.title, key: i ? '' : keyFor('attention'), take: () => { chips = [{ kind: 'subject', t: 'request', id: r.id }]; } })); }
+  const n = cur();
+  rows.push({ header: n ? 'In ' + n.name : 'On Home' });
+  if (n) {
+    const w = focused(n);
+    if (w) rows.push({ kind: 'here', label: 'This window…', det: w.title, key: 'Meta + M', take: () => { chips = [{ kind: 'subject', t: 'window', id: w.id }]; } });
+    if (n.agent) rows.push({ kind: 'here', label: `${n.agent.name} in this Node`, det: n.agent.activity + ' · type to tell it something', key: keyFor('comms'), run: ['comms', []] });
+    rows.push(...wordRows('', 'layout'), ...wordRows('', 'apps'));
+  } else rows.push(...wordRows('', 'apps'), ...wordRows('', 'comms'), ...wordRows('nodes', 'new').map(r => ({ ...r, take: () => { chips = [{ kind: 'cmd', text: 'nodes' }, { kind: 'cmd', text: 'new' }]; } })));
+  rows.push({ header: 'Go' });
+  if (n) rows.push({ kind: 'go', label: 'home', det: 'Return to Home', key: keyFor('home'), run: ['home', []] });
+  if (S.prev && S.prev !== 'home') rows.push({ kind: 'go', label: 'back', det: 'Return to ' + S.prev, key: keyFor('back'), run: ['back', []] });
+  for (const x of S.nodes) if (x.name !== S.view) rows.push({ kind: 'node', label: x.name, det: nodeLine(x), key: slotKey(x), run: ['nodes connect', [x.name]] });
+  rows.push({ header: 'Commands' });
+  for (const m of ['nodes', 'windows', 'agents', 'notices', 'settings', 'help']) rows.push(...wordRows('', m).filter(r => r.exact === m));
+  return rows;
+}
+function helpRows(tl) {
+  return REG.filter(c => (avail(c) || (S.opt.homeRun && c.s === 'Home')) && c.n !== 'help' && (hit(c.n, tl) || (tl.length > 2 && hit(c.d, tl) === 2) || hit(c.d, tl) === 1))
+    .sort((a, b) => rankHelp(a) - rankHelp(b))
+    .map(c => ({ kind: avail(c) ? c.s === 'Node' ? 'node' : c.s === 'Home' ? 'home' : 'any view' : 'on home', label: usage(c), det: c.d, key: keyFor(c.n), dim: !avail(c),
+      take: () => { chips = c.n.split(' ').map(text => ({ kind: 'cmd', text })); } }));
+}
+const DAILY = ['home', 'back', 'nodes connect', 'attention', 'comms', 'notices', 'settings', 'windows next', 'windows close', 'windows pin', 'windows move'];
+const rankHelp = c => DAILY.includes(c.n) ? DAILY.indexOf(c.n) : keyFor(c.n) ? 50 : 99;
+function compute() {
+  const t = I.value.trim(), subj = chips[0] && chips[0].kind === 'subject' ? chips[0] : null;
+  const cmd = chips.filter(c => c.kind === 'cmd').map(c => c.text).join(' '), args = chips.filter(c => c.kind === 'arg');
+  if (!sticky) { hintNow = ''; hintErr = false; }
+  let rows;
+  if (subj) { rows = subjectRows(subj, t); if (t && subj.t !== 'request') { const more = rootRows(t); if (more.length) rows.push({ header: 'All commands' }, ...more); } }
+  else if (cmd === 'help') rows = helpRows(t.toLowerCase());
+  else if (!cmd && !t) rows = emptyRows();
+  else if (!cmd) rows = rootRows(t);
+  else {
+    const spec = SPEC[cmd], kids = wordRows(cmd, t.toLowerCase());
+    if (spec && (args.length || !childWords(cmd).length || (preset && preset.name === cmd))) rows = argRows(spec, args, t);
+    else {
+      rows = kids;
+      if (spec && spec.a && !t.includes(' ')) { const first = spec.a.split(',')[0].replace('?', ''); const name = cmd === 'nodes' ? 'nodes connect' : cmd; for (const v of values(first, t.toLowerCase())) rows.push({ ...v, det: (cmd === 'nodes' ? 'Connect · ' : cmd === 'windows' ? 'Focus · ' : cmd === 'apps' ? 'Launch · ' : 'Go to · ') + v.det, run: [name, [v.value]] }); }
+      if (!rows.length) hint('No matching command.');
+    }
+  }
+  if (t && (!cmd || subj) && !(subj && subj.t === 'request') && (rows.every(r => r.header) || t.includes(' ') || t[0] === '@')) {
+    const tell = tellRows(t, subj); if (tell.length) rows.push({ header: 'Say it' }, ...tell);
+  }
+  if (!rows.some(r => !r.header) && !hintNow) hint('No matching command.');
+  return rows;
+}
+function renderSlash() {
+  if (!I) return;
+  rowsNow = compute();
+  const pick = rowsNow.filter(r => !r.header); if (selIdx >= pick.length) selIdx = Math.max(0, pick.length - 1);
+  const line = $('#pline'); [...line.querySelectorAll('.chip')].forEach(e => e.remove());
+  let cmdSeen = 0;
+  chips.forEach((c, i) => {
+    const e = document.createElement('span'); const o = c.kind === 'subject' ? subjectOf(c) : null;
+    e.className = 'chip plate ' + (c.kind === 'subject' ? 'subj ' + (c.t === 'request' ? 'req' : '') : c.kind === 'cmd' && !cmdSeen++ ? 'cmd0' : '') + (i === chips.length - 1 && !I.value ? ' target' : '');
+    e.textContent = c.kind === 'subject' ? (o ? c.t === 'node' ? o.name : c.t === 'window' ? o.title : `${nodeBy(o.node) ? o.node : 'request'} · ${o.kind === 'review' ? 'result' : o.kind}` : 'gone') : c.text;
+    line.insertBefore(e, I);
+  });
+  const subj = chips[0] && chips[0].kind === 'subject' ? chips[0] : null, o = subj && subjectOf(subj), q = queue();
+  $('#subj').innerHTML = !o ? '' : subj.t === 'request'
+    ? `<div class="subject"><span class="pos">${q.indexOf(o) + 1} of ${q.length}</span><h4>${esc(o.title)}</h4>${o.cmd ? `<p><code>${esc(o.cmd + ' ' + label(o.cmd, o.args))}</code></p><p>${esc(o.why)}</p>` : `<p>${esc(o.agent)} · ${esc(o.node)}</p>`}</div>`
+    : subj.t === 'node' ? `<div class="subject"><h4>${esc(o.name)}</h4><p>${esc(o.desc)} · ${esc(nodeLine(o))}</p></div>`
+    : `<div class="subject"><h4>${esc(o.title)}</h4><p>${esc(o.app)} · ${esc(o.node || 'Home, unassigned')}</p></div>`;
+  const box = $('#rows'); box.innerHTML = ''; let k = 0;
+  for (const r of rowsNow) {
+    const e = document.createElement('div');
+    if (r.header) { e.className = 'rhead'; e.textContent = r.header; box.appendChild(e); continue; }
+    const idx = k++, tone = r.kind === 'approval' || r.kind === 'question' ? 'amber' : r.kind === 'review' ? 'ok' : r.kind === 'failed' ? 'danger' : '';
+    e.className = 'row' + (idx === selIdx ? ' sel' : '') + (r.dim ? ' dim' : '');
+    e.innerHTML = `<span class="kind ${tone}">${esc(r.kind === 'review' ? 'ready' : r.kind === 'here' ? '' : r.kind)}</span><span class="name">${esc(r.label)}</span><span class="det">${esc(r.det || '')}</span>${r.key && r.key !== 'Enter' ? cap(r.key) : ''}`;
+    e.addEventListener('mousedown', ev => { ev.preventDefault(); selIdx = idx; r.take ? take(r) : enter(); });
+    box.appendChild(e);
+  }
+  const s = box.querySelector('.sel'); if (s) s.scrollIntoView({ block: 'nearest' });
+  const h = $('#hint'); h.textContent = hintNow; h.hidden = !hintNow; h.className = 'hint' + (hintErr ? ' err' : '');
+  const reqMode = subj && subj.t === 'request';
+  $('#sfoot').innerHTML = cap('↑') + cap('↓') + (reqMode ? cap('Tab Next') : cap('Tab')) + cap('Enter') + cap('⌫ Term') + cap('Esc');
+  I.placeholder = chips.length ? (reqMode && o && o.kind === 'question' ? 'Type your answer' : '') : 'Type a command, a name, or just say it';
+  I.focus();
+}
+function take(r) { r.take(); I.value = ''; selIdx = 0; confirming = null; sticky = false; renderSlash(); }
+function enter() {
+  const r = rowsNow.filter(x => !x.header)[selIdx]; if (!r) return;
+  const g = gen;
+  if (confirming) { const c = confirming; confirming = null; sticky = false; return finish(run('slash', 'Slash', c[0], c[1]), g); }
+  if (!r.run) return take(r);
+  const spec = SPEC[r.run[0]];
+  if (spec && spec.c) { confirming = r.run; sticky = true; hintNow = spec.c.replace('%s', r.run[1][0] || ''); hintErr = true; return renderSlash(); }
+  finish(run('slash', 'Slash', r.run[0], r.run[1]), g);
+}
+function finish(res, g) {
+  if (!res.ok) { sticky = true; hintNow = res.msg; hintErr = true; render(); renderSlash(); return; }
+  if (S.overlay === 'slash' && gen === g) closeSlash();   // a command that opened Slash itself (attention, help) keeps it
+  toast(res.msg || ''); render(); if (S.overlay === 'slash') renderSlash();
+}
+function slashKey(e) {
+  const n = rowsNow.filter(r => !r.header).length;
+  if (e.key === 'ArrowDown') selIdx = Math.min(selIdx + 1, n - 1);
+  else if (e.key === 'ArrowUp') selIdx = Math.max(selIdx - 1, 0);
+  else if (e.key === 'Tab') {
+    const subj = chips[0] && chips[0].kind === 'subject' && chips[0].t === 'request' ? chips[0] : null;
+    if (subj && !I.value) { const q = queue(), i = q.findIndex(r => r.id === subj.id); subj.id = q[(i + (e.shiftKey ? q.length - 1 : 1)) % q.length].id; selIdx = 0; }
+    else { const r = rowsNow.filter(x => !x.header)[selIdx]; if (r && r.take) { e.preventDefault(); return take(r); } }
+  } else if (e.key === 'Enter') { e.preventDefault(); return enter(); }
+  else if (e.key === 'Backspace' && !I.value && chips.length) { chips.pop(); preset = null; selIdx = 0; }
+  else return;
+  e.preventDefault(); if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') { confirming = null; sticky = false; } renderSlash();
+}
+function slashInput() {
+  confirming = null; sticky = false; selIdx = 0;
+  if (I.value.endsWith(' ')) { const t = I.value.trim().toLowerCase(); const r = t && compute().find(x => x.take && x.exact && x.exact.toLowerCase() === t); if (r) return take(r); }
+  renderSlash();
+}
+
+// ---- shell rendering --------------------------------------------------------------------------
+const HULL = '<svg class="hull" width="36" height="60" viewBox="0 0 36 60"><path d="M18 2l6 8 3 12 6 8v16l-6 4-2 8H11l-2-8-6-4V30l6-8 3-12z" fill="#14303d" stroke="currentColor" stroke-width="1.3"/><path d="M18 13v22M12 41h12" stroke="currentColor" opacity=".55" fill="none"/></svg>';
+const FLAG = '<svg class="hull" width="64" height="104" viewBox="0 0 64 104"><path d="M32 3l7 6 4 14 5 6v20l6 5v16l8 4v18l-6 4H40l-2-6H26l-2 6H8l-6-4V74l8-4V54l6-5V29l5-6 4-14z" fill="#16323f" stroke="currentColor" stroke-width="1.4"/><path d="M32 18v34M20 60h24M14 80h36" stroke="currentColor" opacity=".5" fill="none"/></svg>';
+const MX = 640, MY = 330;
+function agentCmp(a) {
+  if (!a || a.state === 'idle') return '';
+  const m = a.state === 'approval' ? '!' : a.state === 'question' ? '?' : ico(a.state === 'done' ? 'check' : a.state === 'failed' ? 'fail' : 'work');
+  return `<span class="cmp ${a.state}">${m}<span>${esc(a.name)}</span></span>`;
+}
+function renderHome() {
+  const H = $('#home'); H.hidden = S.view !== 'home'; if (H.hidden) { H.innerHTML = ''; return; }
+  const sel = S.sel, sn = sel && sel.t === 'node' ? nodeBy(sel.name) : null, need = needCount();
+  let h = `<svg class="frame" viewBox="0 0 1280 760" fill="none"><polygon points="26,14 1254,14 1266,26 1266,648 1254,660 26,660 14,648 14,26" stroke="#6fbdd2" stroke-width="1"/>
+    <polygon points="28.1,19 1251.9,19 1261,28.1 1261,645.9 1251.9,655 28.1,655 19,645.9 19,28.1" stroke="#36596a" stroke-width="1"/></svg>
+    <div class="scope">HOME<span>${S.nodes.length} Nodes · ${agents().length} agents at work</span></div>`;
+  if (S.requests.length) h += `<button class="tally plate" ${on(() => run('control', 'Attention', 'attention'))} aria-label="${need} need attention. Open the queue.">${need ? `! Attention · ${need}` : `Ready · ${S.requests.length}`} ${cap('A', 'amber')}</button>`;
+  h += `<div id="fleet" class="${S.comms ? 'narrow' : ''}"><svg class="routes" viewBox="0 0 1280 760" fill="none">`;
+  if (sn) h += `<line x1="${MX}" y1="${MY}" x2="${sn.x}" y2="${sn.y}" stroke="#93eaf1" stroke-dasharray="6 5" opacity=".7"/><circle cx="${sn.x}" cy="${sn.y}" r="46" stroke="#93eaf1" stroke-dasharray="5 6"/>`;
+  h += `</svg><div class="ship flag" style="left:${MX}px;top:${MY}px">${FLAG}<span class="tag plate" style="--f:#0c1c28"><span class="slot">1</span><span>Mothership</span></span></div>`;
+  for (const n of S.nodes) {
+    const att = n.agent && (n.agent.state === 'approval' || n.agent.state === 'question' || n.agent.state === 'failed');
+    h += `<button class="ship ${sn === n ? 'sel' : ''} ${att ? 'att' : ''} ${S.sweep === n.name ? 'sweep' : ''} ${n.sleeping ? 'asleep' : ''}" style="left:${n.x}px;top:${n.y}px" ${on(() => { S.sel = { t: 'node', name: n.name }; S.detail = true; render(); })}
+      aria-label="${esc(n.name)}, number ${n.slot}, ${esc(nodeLine(n))}">${HULL}<span class="tag plate" style="--f:#0c1c28">${n.name === S.last ? '<i class="bar"></i>' : ''}<span class="slot">${n.slot}</span><span>${esc(n.name)}</span>${agentCmp(n.agent)}${n.silent !== 'off' ? `<span class="cmp">${ico('silent')}</span>` : ''}${n.sleeping ? `<span class="cmp ice">${ico('sleep')}2h</span>` : ''}</span></button>`;
+  }
+  S.inbox.forEach((w, i) => { h += `<button class="marker ${sel && sel.id === w.id ? 'sel' : ''}" style="left:${1010 + i * 20}px;top:${110 + i * 44}px" ${on(() => { S.sel = { t: 'window', id: w.id }; S.detail = false; render(); })} aria-label="Unassigned window ${esc(w.title)}"><i></i><span class="tag plate" style="--f:#0c1c28"><span>${esc(w.app)} · ${esc(w.title)}</span></span></button>`; });
+  if (sn && S.detail) {
+    const [dx, dy] = placeDetail(sn);
+    h += `<div class="detail plate" style="left:${dx}px;top:${dy}px"><h3>${esc(sn.name)}</h3><p>${esc(sn.desc)}</p><p>${sn.windows.length ? esc(sn.windows.map(w => w.app).join(' · ')) : 'No windows open'}</p>
+      ${sn.agent ? `<p>${esc(sn.agent.name)} · ${esc(sn.agent.activity)}</p>` : ''}
+      <div class="acts"><button class="oc" ${on(() => run('control', 'Detail', 'nodes connect', [sn.name]))}>Connect ${cap('↵')}</button>
+      <button class="oc" ${on(() => { openSlash({ subject: { t: 'node', name: sn.name } }); render(); })}>Commands ${cap('/')}</button></div></div>`;
+  }
+  h += '</div>'; S.sweep = null;
+  if (S.comms) h += commsPane('home');
+  if (S.overlay !== 'slash' && !S.board) h += guideHome(sel, need);
+  H.innerHTML = h;
+}
+// Detail sits right of the tag, else below, above or left: the first spot that covers no ship and stays in the frame.
+const tagW = n => 50 + n.name.length * 9.5 + (n.agent && n.agent.state !== 'idle' ? 74 : 0) + (n.sleeping ? 48 : 0);
+function placeDetail(n) {
+  const W = 300, Hh = 150, tw = tagW(n);
+  const blocks = [[MX - 34, MY - 54, 190, 108], ...S.nodes.filter(x => x !== n).map(x => [x.x - 20, x.y - 32, 40 + tagW(x), 64])];
+  const clear = ([x, y]) => x >= 30 && x + W <= 1250 && y >= 50 && y + Hh <= 612 && !blocks.some(([bx, by, bw, bh]) => x < bx + bw && x + W > bx && y < by + bh && y + Hh > by);
+  const spots = [[n.x + 30 + tw, n.y - 44], [n.x - 18, n.y + 40], [n.x - 18, n.y - 40 - Hh], [n.x - 34 - W, n.y - 44]];
+  return spots.find(clear) || [Math.min(Math.max(n.x + 30 + tw, 30), 950), Math.min(Math.max(n.y - 44, 50), 462)];
+}
+function gk(key, text, fn, cls = '') { return `<button class="${cls}" ${on(fn)}>${cap(key, cls === 'need' ? 'amber' : '')}<span>${esc(text)}</span></button>`; }
+function guideHome(sel, need) {
+  let g = '';
+  if (S.comms) g = gk('↵', 'Send', () => {}) + gk('Esc', 'Close, draft kept', () => { escape(); });
+  else if (sel && sel.t === 'node') g = gk('↵', 'Connect', () => run('control', 'guide', 'nodes connect', [sel.name])) + gk('Space', 'Detail', () => { S.detail = !S.detail; render(); }) + gk('/', sel.name + ' commands', () => { openSlash(); render(); }) + gk('Esc', 'Clear', () => escape());
+  else if (sel) g = gk('/', 'Window commands', () => { openSlash(); render(); }) + gk('Esc', 'Clear', () => escape());
+  else {
+    if (S.requests.length) g += gk('A', need ? `Attention · ${need}` : 'Ready results', () => run('control', 'guide', 'attention'), 'need');
+    g += gk('/', 'Slash', () => { openSlash(); render(); }) + gk(S.opt.walk === 'tab' ? 'Tab' : 'W A S D', 'Fleet', () => { walk(1); }) + gk('2–9', 'Connect', () => {}) + gk('C', 'Comms', () => run('control', 'guide', 'comms')) + gk('?', 'Keys', () => run('control', 'guide', 'help'));
+  }
+  return `<div class="guide home plate" style="--f:#0c1c28">${g}</div>`;
+}
+function commsPane(where) {
+  const n = cur(), a = n && n.agent;
+  const title = where === 'home' ? 'Comms · Mothership' : a ? `Comms · ${a.name} in ${n.name}` : `Comms · ${n.name}`;
+  const msgs = where === 'home' ? S.msgs.map(m => `<div class="m ${m.who === 'You' ? '' : 'them'}"><b>${esc(m.who)}</b>${esc(m.text)}</div>`).join('')
+    : a ? S.log[a.id].map(l => `<div class="m ${l.startsWith('you:') ? '' : 'them'}"><b>${l.startsWith('you:') ? 'You' : esc(a.name)}</b>${esc(l.replace(/^you: /, ''))}</div>`).join('')
+    : `<div class="m them"><b>Mothership</b>No agent has a seat in ${esc(n.name)}. A message here goes to Mothership.</div>`;
+  return `<div class="comms plate ${where}" style="--b:var(--edge)"><h3>${esc(title)}</h3><div class="msgs">${msgs}</div>
+    <div class="composer"><span>›</span><input id="ci" aria-label="Message" placeholder="${where === 'home' ? 'Ask or delegate' : a ? 'Tell ' + a.name : 'Tell Mothership'}" autocomplete="off"></div></div>`;
+}
+function renderNode() {
+  const N = $('#node'), n = cur(); N.hidden = !n; if (!n) { N.innerHTML = ''; return; }
+  const f = focused(n), shown = n.layout === 'stage' ? (f ? [f] : []) : n.windows;
+  let h = n.windows.length ? `<div class="wins ${n.layout === 'stage' ? 'stage' : ''}" style="grid-template-columns:repeat(${Math.max(1, shown.length)},minmax(0,1fr))">` : `<div class="empty">No windows open in ${esc(n.name)}. Press Meta + / and type an app name.</div>`;
+  for (const w of shown) {
+    const isF = w === f, lines = w.agent && S.log[w.agent] ? S.log[w.agent].map(l => `<div class="${l.startsWith('you:') ? 'you' : 'ag'}">${esc(l)}</div>`).join('') : '<div>…</div><div>… …</div><div>…</div>';
+    h += `<div class="win plate ${isF ? 'focus' : ''}" ${on(() => { S.focus[n.name] = w.id; render(); })}><header><b>${esc(w.app)}</b><span>${esc(w.title)}</span>${w.pinned ? '<span style="margin-left:auto;color:var(--focus)">◆ pinned</span>' : ''}</header>
+      <div class="body">${lines}</div>${isF ? `<div class="line">${esc(S.typed)}</div><footer>Meta + Q Close | Meta + P Pin | Meta + M Commands</footer>` : ''}</div>`;
+  }
+  if (n.windows.length) h += '</div>';
+  if (S.comms) h += commsPane('node');
+  if (S.overlay !== 'slash' && !S.board) {
+    const need = needCount();
+    h += `<div class="guide node">${S.requests.length ? gk('Meta + A', need ? `Attention · ${need}` : 'Ready', () => run('control', 'guide', 'attention'), 'need') : ''}${gk('Meta', 'Home', () => run('control', 'guide', 'home'))}${gk('Meta + /', 'Slash', () => { openSlash(); render(); })}${S.prev ? gk('Meta + Tab', 'Back', () => run('control', 'guide', 'back')) : ''}</div>`;
+  }
+  N.innerHTML = h;
+}
+function renderDock() {
+  const D = $('#dock'), n = cur(), unread = S.notices.filter(x => x.unread && (!n || x.node === n.name)).length, att = needCount() > 0;
+  const Lw = n ? 174 : 70, bay = n ? 620 : 492, Rw = n ? 122 : 174, W = Lw + bay + Rw;
+  D.style.left = (640 - bay / 2 - Lw) + 'px'; D.style.width = W + 'px';
+  const pts = `0,62 0,20 6,14 ${Lw - 14},14 ${Lw},0 ${Lw + bay},0 ${Lw + bay + 14},14 ${W - 6},14 ${W},20 ${W},62`;
+  let h = `<svg class="rail" viewBox="0 0 ${W} 62"><defs><linearGradient id="mg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b3942"/><stop offset="1" stop-color="#141c22"/></linearGradient></defs>
+    <polygon points="${pts}" fill="url(#mg)" stroke="#55707d" stroke-width="1"/><polygon points="${Lw + 7},5 ${Lw + bay - 7},5 ${Lw + bay - 7},56 ${Lw + 7},56" fill="#070f15" stroke="#22323b"/></svg>`;
+  const b = (x, icon, name, fn, cls = '', extra = '') => `<button class="kbtn ${cls}" style="left:${x}px" aria-label="${name}" ${on(fn)}>${ico(icon)}${extra}</button>`;
+  const bell = (x) => b(x, 'bell', 'Notices', () => run('control', 'Notices', 'notices'), (S.board && S.board.id === 'notices' ? 'on ' : '') + (att ? 'att' : ''), unread ? `<small>${unread}</small>` : '');
+  if (!n) {
+    h += b(13, 'reload', 'Reload', () => run('control', 'Reload', 'settings reload'));
+    h += `<div class="bay" style="left:${Lw + 7}px;width:${bay - 14}px"><span class="lamp"></span><span>CPU</span><span class="bars">${[9, 14, 6, 18, 11, 7, 15, 10].map(v => `<i style="height:${v}px"></i>`).join('')}</span>
+      <span class="sep"></span><span>RAM <b>7.8 / 16 GiB</b></span><span class="sep"></span><span>NET <b>↓ 1.2 ↑ 0.3</b></span><span class="sep"></span><span style="margin-left:auto;text-align:right"><b>19:42</b><br>03/12</span></div>`;
+    const x0 = Lw + bay + 13;
+    h += b(x0, 'systems', 'Systems', () => run('control', 'Systems', 'systems'), S.board && S.board.id === 'systems' ? 'on' : '') + b(x0 + 52, 'lock', 'Lock', () => run('control', 'Lock', 'lock')) + bell(x0 + 104);
+  } else {
+    h += b(13, 'home', 'Return to Home', () => run('control', 'Home', 'home')) + b(65, 'gear', 'Node Panel Settings', () => run('control', 'Settings', 'settings'), S.board && S.board.id === 'settings' ? 'on' : '')
+      + b(117, 'silent', 'Silent running', () => run('control', 'Silent running', 'nodes silent', ['toggle']), n.silent !== 'off' ? 'on' : '');
+    const f = focused(n);
+    h += `<div class="bay" style="left:${Lw + 7}px;width:${bay - 14}px;gap:10px">${n.windows.map(w => `<button class="card ${w === f ? 'focus' : ''} ${w.pinned ? 'pin' : ''}" ${on(() => { S.focus[n.name] = w.id; render(); })} aria-label="${esc(w.title)}">${esc(w.app.split(' ').pop().slice(0, 7))}</button>`).join('') || '<span>No windows</span>'}</div>`;
+    const x0 = Lw + bay + 13;
+    h += b(x0, 'volume', 'Node volume', () => run('control', 'Volume', 'volume'), S.board && S.board.id === 'volume' ? 'on' : '') + bell(x0 + 52);
+  }
+  D.innerHTML = h;
+}
+function renderOver() {
+  const O = $('#over'), b = S.board; if (!b) { O.innerHTML = ''; return; }
+  let body = `<p>${esc(b.body || '')}</p>`;
+  if (b.id === 'notices') { const n = cur(), list = S.notices.filter(x => !n || x.node === n.name); body = list.length ? list.map(x => `<div class="n ${x.unread ? 'unread' : ''}"><b>${esc(x.title)}</b><span>${esc(x.node)} · ${esc(x.body)}</span></div>`).join('') : '<p>No notices here.</p>'; }
+  O.innerHTML = `<div class="board plate"><h3>${esc(b.title)}</h3>${body}<div class="foot" style="padding:10px 0 0">${b.key ? cap(b.key) : ''}${cap('Esc')}<span style="font-size:11px;color:var(--dim);align-self:center;margin-left:4px">close</span></div></div>`;
+}
+const STEPS = [
+  ['slashOpen', '<b>Discover.</b> On Home press <kbd>/</kbd>. Every row shows its key. <kbd>?</kbd> lists all commands for this view.'],
+  ['nodes connect', '<b>Navigate.</b> <kbd>Tab</kbd> to a ship, <kbd>Enter</kbd> to connect. Or press its number.'],
+  ['nodeSlash', '<b>Act in context.</b> In the Node press <kbd>Meta + M</kbd> for the focused window, or <kbd>Meta + /</kbd> and type <kbd>lay</kbd>.'],
+  ['tell', '<b>Delegate.</b> Open Slash and type a sentence. Enter sends it to the agent in this Node, or to Mothership.'],
+  ['attention', '<b>Monitor.</b> Tags show <kbd>!</kbd> <kbd>?</kbd> and a tick. Press <kbd>Meta + A</kbd> from any view.'],
+  ['decide', '<b>Decide in place.</b> <kbd>Enter</kbd> approves. Type a note to deny or answer. <kbd>Tab</kbd> is the next request.'],
+  ['home', '<b>Return.</b> Tap <kbd>Meta</kbd> for Home. <kbd>Meta + `</kbd> stands in for the Meta + Tab tap that goes back.'],
+];
+function renderSide() {
+  const r = S.done, d = { ...r, tell: r['agents tell'] || (r.comms && S.msgs.length > 1), decide: r.approve || r.deny || r.answer, home: r.home && r.back };
+  $('#steps').innerHTML = STEPS.map(([k, t]) => `<li class="${d[k] ? 'done' : ''}">${t}</li>`).join('');
+  $('#trace').innerHTML = S.trace.length ? S.trace.map(t => `<div class="${t.src === 'agent' ? 'agent' : ''}"><span class="src">${esc(t.src)}</span>${esc(t.via)} → <span class="cmd">${esc(t.cmd)}${t.args ? ' ' + esc(t.args) : ''}</span> <span class="${t.err ? 'err' : ''}">· ${esc(t.res)}</span></div>`).join('') : '<div>Nothing run yet.</div>';
+  $('#where').innerHTML = `View: <b>${esc(S.view === 'home' ? 'Home' : S.view)}</b>`;
+  for (const [id, v] of [['optHome', S.opt.homeRun ? '1' : '0'], ['optWalk', S.opt.walk]]) document.querySelectorAll(`#${id} button`).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+}
+function render() {
+  HS = []; renderHome(); renderNode(); renderDock(); renderOver(); renderSide();
+  if (S.overlay !== 'slash') { $('#slashbox').innerHTML = ''; I = null; }
+  const ci = $('#ci');
+  if (ci) { ci.value = S.draft; ci.oninput = () => { S.draft = ci.value; }; ci.onkeydown = e => { if (e.key === 'Enter' && ci.value.trim()) { const t = ci.value.trim(); S.draft = ''; const n = cur(); n && n.agent ? run('control', 'Comms', 'agents tell', [n.agent.id, t]) : run('control', 'Comms', 'comms', [t]); } }; }
+  if (S.overlay === 'slash' && I) I.focus(); else if (ci && !S.board) ci.focus(); else if (document.activeElement && document.activeElement.tagName === 'INPUT') document.activeElement.blur();
+}
+
+// ---- keyboard ---------------------------------------------------------------------------------
+function walk(dir, axis) {
+  const ring = [...S.nodes.slice().sort((a, b) => a.slot - b.slot).map(n => ({ t: 'node', name: n.name, x: n.x, y: n.y })), ...S.inbox.map((w, i) => ({ t: 'window', id: w.id, x: 1010 + i * 20, y: 110 + i * 44 }))];
+  if (!ring.length) return;
+  const at = S.sel ? ring.findIndex(r => S.sel.t === r.t && (r.t === 'node' ? r.name === S.sel.name : r.id === S.sel.id)) : -1;
+  let next;
+  if (!axis) next = ring[(at + dir + ring.length) % ring.length] || ring[0];
+  else {
+    const o = at < 0 ? { x: MX, y: MY } : ring[at]; let best = 1e9;
+    for (const r of ring) { const dx = r.x - o.x, dy = r.y - o.y, along = axis === 'x' ? dx * dir : dy * dir, off = Math.abs(axis === 'x' ? dy : dx); if (r === o || along <= 8) continue; const cost = along + off * 1.6; if (cost < best) { best = cost; next = r; } }
+    if (!next) return;
+  }
+  S.sel = next.t === 'node' ? { t: 'node', name: next.name } : { t: 'window', id: next.id }; S.detail = false; render();
+}
+function escape() {
+  if (S.overlay === 'slash') closeSlash(); else if (S.board) { S.board = null; S.overlay = null; } else if (S.comms) S.comms = false;
+  else if (S.view === 'home' && S.detail) S.detail = false; else if (S.view === 'home') S.sel = null;
+  render();
+}
+function toggleSlash(o, via) { if (S.overlay === 'slash') { closeSlash(); render(); } else { openSlash(o); render(); } }
+function metaChord(e) {
+  const c = e.code, n = cur(), d = /^Digit([1-9])$/.exec(c);
+  if (c === 'Slash') { if (e.shiftKey) run('key', 'Meta + ?', 'help'); else toggleSlash(); return true; }
+  if (c === 'KeyA') { const open = S.overlay === 'slash' && chips[0] && chips[0].t === 'request'; if (open) { closeSlash(); render(); } else run('key', 'Meta + A', 'attention'); return true; }
+  if (c === 'KeyC') { if (S.comms) { S.comms = false; render(); } else run('key', 'Meta + C', 'comms'); return true; }
+  if (c === 'KeyN') { run('key', 'Meta + N', 'notices'); return true; }
+  if (c === 'Comma') { run('key', 'Meta + ,', 'settings'); return true; }
+  if (c === 'Backquote') { run('key', 'Meta + Tab', 'back'); return true; }
+  if (d) {
+    if (e.shiftKey && n && focused(n)) d[1] === '1' ? run('key', 'Meta + Shift + 1', 'windows home', [focused(n).id]) : nodeBy(d[1]) ? run('key', 'Meta + Shift + ' + d[1], 'windows move', [nodeBy(d[1]).name, focused(n).id]) : toast(`No Node has number ${d[1]}.`, true);
+    else if (!e.shiftKey) d[1] === '1' ? run('key', 'Meta + 1', 'home') : run('key', 'Meta + ' + d[1], 'nodes connect', [d[1]]);
+    return true;
+  }
+  if (!n) return false;
+  const f = focused(n);
+  if (c === 'KeyM' && f) { toggleSlash({ subject: { t: 'window', id: f.id } }); S.done.nodeSlash = true; renderSide(); return true; }
+  if (c === 'KeyQ' && f) { run('key', 'Meta + Q', 'windows close', [f.id]); return true; }
+  if (c === 'KeyP' && f) { run('key', 'Meta + P', f.pinned ? 'windows unpin' : 'windows pin', [f.id]); return true; }
+  if (c === 'KeyS') { run('key', 'Meta + S', 'nodes save-loadout', []); return true; }
+  return false;
+}
+function bareKey(e) {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, n = cur();
+  if (S.board) { if (S.board.key && k === S.board.key.toLowerCase()) { S.board = null; S.overlay = null; render(); return true; } return true; }
+  if (n) {  // In a Node, bare keys belong to the focused app.
+    if (e.key.length === 1) S.typed = (S.typed + e.key).slice(-60); else if (e.key === 'Backspace') S.typed = S.typed.slice(0, -1); else if (e.key === 'Enter') S.typed = ''; else return false;
+    renderNode(); return true;
+  }
+  const wasd = S.opt.walk === 'wasd';
+  if (k === '/') { openSlash(); render(); return true; }
+  if (k === '?') { run('key', '?', 'help'); return true; }
+  if (k === 'Tab' && !wasd) { walk(e.shiftKey ? -1 : 1); return true; }
+  if (wasd && 'wasd'.includes(k) && k.length === 1) { walk(k === 'w' || k === 'a' ? -1 : 1, k === 'a' || k === 'd' ? 'x' : 'y'); return true; }
+  if (k === 'Enter' && S.sel) { S.sel.t === 'node' ? run('key', 'Enter', 'nodes connect', [S.sel.name]) : (openSlash(), render()); return true; }
+  if (k === ' ' && S.sel && S.sel.t === 'node') { S.detail = !S.detail; render(); return true; }
+  if (/^[1-9]$/.test(k)) { k === '1' ? (S.sel = null, render()) : run('key', k, 'nodes connect', [k]); return true; }
+  const bare = { a: 'attention', c: 'comms', n: 'notices', ',': 'settings', d: 'systems', l: 'missions', t: 'theme', r: 'settings reload', g: 'arcade' }[k];
+  if (bare && !(wasd && k === 'd')) { run('key', k === ',' ? ',' : k.toUpperCase(), bare); return true; }
+  return false;
+}
+let metaAlone = false;
+const isMeta = e => e.key === 'Alt' || e.key === 'Meta' || e.key === 'OS';
+addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('.review,aside')) return;
+  if (isMeta(e)) { metaAlone = true; e.preventDefault(); return; }
+  metaAlone = false;
+  if (e.altKey || e.metaKey) { if (metaChord(e)) { e.preventDefault(); e.stopPropagation(); } return; }
+  if (e.ctrlKey) return;
+  if (e.key === 'Escape') { e.preventDefault(); escape(); return; }
+  if (e.target.tagName === 'INPUT') return;
+  if (bareKey(e)) e.preventDefault();
+}, true);
+addEventListener('keyup', e => { if (isMeta(e)) { e.preventDefault(); if (metaAlone) { metaAlone = false; if (S.view !== 'home') run('key', 'Meta', 'home'); } } }, true);
+$('#stage').addEventListener('mousedown', e => { if (S.overlay === 'slash' && !e.target.closest('.slash')) { closeSlash(); render(); } }, true);
+$('#stage').addEventListener('click', e => { const t = e.target.closest('[data-h]'); if (t) { const f = HS[+t.dataset.h]; if (f) f(e); } });
+
+// ---- review controls ----------------------------------------------------------------------------
+$('#optHome').addEventListener('click', e => { if (e.target.dataset.v) { S.opt.homeRun = e.target.dataset.v === '1'; render(); if (S.overlay === 'slash') renderSlash(); } });
+$('#optWalk').addEventListener('click', e => { if (e.target.dataset.v) { S.opt.walk = e.target.dataset.v; render(); } });
+$('#reset').addEventListener('click', () => { fresh(); closeSlash(); toast(''); render(); });
+$('#agentEvent').addEventListener('click', () => {
+  const step = S.script++ % 3, dev = nodeBy('Dev') || S.nodes[0], docs = nodeBy('Docs') || S.nodes[0];
+  if (step === 0 && dev) { dev.windows.push(win('Brave', 'GTK4 · GtkEventControllerKey')); S.trace.unshift({ src: 'agent', via: 'codex-1', cmd: 'apps', args: 'brave-browser.desktop', res: 'node access · its own Node, ran at once' }); toast(''); }
+  else if (step === 1 && docs) {
+    if (!docs.agent) docs.agent = { id: 'claude-3', name: 'Claude', state: 'idle', activity: '' };
+    docs.agent.state = 'approval'; docs.agent.activity = 'wants to show you the draft';
+    S.requests.push({ id: Math.max(0, ...S.requests.map(r => r.id)) + 1, kind: 'approval', agent: docs.agent.id, node: docs.name, title: `Claude wants to connect you to ${docs.name}`, cmd: 'nodes connect', args: [docs.name], why: 'view access · it would change what you see, so it always asks' });
+    S.trace.unshift({ src: 'agent', via: docs.agent.id, cmd: 'nodes connect', args: docs.name, res: 'view access · waiting for you' });
+  } else if (dev && dev.agent) {
+    dev.agent.state = 'failed'; dev.agent.activity = 'tests failed: 2';
+    S.requests.push({ id: Math.max(0, ...S.requests.map(r => r.id)) + 1, kind: 'failed', agent: dev.agent.id, node: dev.name, title: 'Codex failed: 2 panel tests do not pass' });
+    S.trace.unshift({ src: 'agent', via: dev.agent.id, cmd: 'status', args: 'failed', res: 'reported by the agent' });
+  }
+  render(); if (S.overlay === 'slash') renderSlash();
+});
+function fit() { const f = $('#fit'), s = f.clientWidth / 1280; $('#stage').style.transform = `scale(${s})`; f.style.height = Math.round(760 * s) + 'px'; }
+addEventListener('resize', fit);
+$('#diff').innerHTML = `<li>${REAL.length} commands today → ${REG.length} proposed.</li>`
+  + Object.entries(PATCH.rename).map(([a, b]) => `<li><s>${a}</s> → <code>${b}</code></li>`).join('')
+  + Object.entries(PATCH.drop).map(([a, b]) => `<li><s>${a}</s> ${b}</li>`).join('')
+  + PATCH.add.map(c => `<li>new <code>${usage({ ...c, a: c.a || '' })}</code></li>`).join('')
+  + '<li><code>nodes connect</code> works in every view and takes a name or a number.</li>';
+
+// Deep link for review: #keys=Tab,Tab,Enter,M+Slash,type:lay  (M+ is Meta, S+ is Shift, tap is a bare Meta tap)
+function play(seq) {
+  const CODE = { '/': 'Slash', ',': 'Comma', '`': 'Backquote', ' ': 'Space', '?': 'Slash' };
+  for (const tok of seq.split(',')) {
+    if (!tok) continue;
+    if (tok.startsWith('type:')) { const a = document.activeElement; if (a && a.tagName === 'INPUT') { a.value += decodeURIComponent(tok.slice(5)); a.dispatchEvent(new Event('input', { bubbles: true })); } continue; }
+    if (tok === 'tap') { for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { key: 'Alt', code: 'AltLeft', bubbles: true, cancelable: true })); continue; }
+    let k = tok, alt = false, shift = false;
+    for (;;) { if (k.startsWith('M+')) { alt = true; k = k.slice(2); } else if (k.startsWith('S+')) { shift = true; k = k.slice(2); } else break; }
+    if (k === 'Space') k = ' ';
+    const code = CODE[k] || (/^\d$/.test(k) ? 'Digit' + k : /^[a-z]$/i.test(k) ? 'Key' + k.toUpperCase() : k);
+    const a = document.activeElement && document.activeElement !== document.body ? document.activeElement : window;
+    a.dispatchEvent(new KeyboardEvent('keydown', { key: k, code, altKey: alt, shiftKey: shift || k === '?', bubbles: true, cancelable: true }));
+  }
+}
+fresh(); fit(); render();
+const m = location.hash.match(/keys=([^&]+)/); if (m) play(decodeURIComponent(m[1]));
+</script>
+</body>
+</html>

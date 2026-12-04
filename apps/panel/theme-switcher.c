@@ -298,9 +298,9 @@ gboolean theme_switcher_key(guint key,GdkModifierType mods) {
 		gtk_widget_grab_focus(targets[(focused+count+direction)%count]);
 		return TRUE;
 	}
-	if(lower==GDK_KEY_a || lower==GDK_KEY_d) {
+	if(lower==GDK_KEY_a || lower==GDK_KEY_d || key==GDK_KEY_Left || key==GDK_KEY_Right) {
 		int count=(int)choices->len;
-		select_card((selected+count+(lower==GDK_KEY_a?-1:1))%count,TRUE);
+		select_card((selected+count+(lower==GDK_KEY_a || key==GDK_KEY_Left?-1:1))%count,TRUE);
 		return TRUE;
 	}
 	if(key==GDK_KEY_Return || key==GDK_KEY_KP_Enter) {

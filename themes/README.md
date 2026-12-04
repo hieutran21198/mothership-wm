@@ -69,7 +69,7 @@ Each entry of `shell.colors` is a six-digit RGB hex value. The shell derives eve
 
 | Optional roles | Used for | Default |
 | --- | --- | --- |
-| `primary` | Face of a primary key such as Send, Save and Fly | `accent` |
+| `primary` | Face of a primary key such as Send, Save and Connect | `accent` |
 | `focus_metal` | Focus marks drawn on metal, and map signals on a light map | `focus`, darkened |
 | `ok`, `warn`, `danger` | Status: healthy or connected, warning, error or critical | `#76E0AE`, `#F7BE69`, `#FF343E` |
 | `link` | Linked-device marks, such as Bluetooth | `#A88CFF` |

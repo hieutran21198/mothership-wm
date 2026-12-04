@@ -83,7 +83,7 @@ mothership agent list
 mothership agent approve codex-1
 mothership agent answer codex-1 Use SQLite
 mothership agent tell codex-1 Start with the changelog
-mothership agent interrupt codex-1
+mothership agent stop codex-1
 ```
 
 These are refused when run from inside the agent's own process tree.

@@ -36,6 +36,10 @@ func (s *Service) CommandPolicy(id string, gen uint64, spec command.Spec, args [
 	if spec.Access == command.HumanOnly {
 		return "", 0, ErrHumanOnly
 	}
+	// A command that names its Node acts there, whatever Node the call came from.
+	if named := spec.NodeArgument(args); named != "" && spec.Access == command.NodeAccess {
+		node = named
+	}
 	if node != "" && !domain.ValidName(node) {
 		return "", 0, ErrUnknownDomain
 	}

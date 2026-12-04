@@ -170,6 +170,14 @@ Node's dashed route to Mothership. Escape or a blank click clears the
 selection. Dragging across a ship cancels the click. Shell popups and the
 dock take pointer priority over the map.
 
+On focused Home, **Tab** walks the fleet (implemented 2026-12-03, awaiting
+native acceptance): ships in shortcut-number order, then ships without a
+number, then the Bluetooth planets and Wi-Fi beacons, then the dock's
+controls; **Shift + Tab** walks back. A walked ship gets the same ring and
+route as a click but no Detail. **Space** opens or folds Detail for the
+selected ship and **Enter** connects. While a dock control has focus, Tab
+belongs to the dock. Unassigned window markers do not join the ring yet.
+
 Open **Fleet Settings** from **Home Panel Settings** (comma). Keep the
 chamfered settings panel and reachable footer. Fleet groups Ship mode, Fleet
 size and Motion. Display groups Max FPS, Background, its conditional color
@@ -203,7 +211,7 @@ previews defaults, Cancel or Escape rolls back, and Save writes the values.
   to the left, below, or above if the card does not fit. Keep its painted rim
   inside the Home frame. On small outputs the card can overlap its anchor.
   World content must not show through or receive card clicks. Hide Detail
-  during the radar, Arcade, and Connect relay; Disconnect restores selection
+  during the radar, Arcade, and Connect relay; returning Home restores selection
   without opening it. Click the selected Node again to reopen it.
 
 ## System Tray
@@ -524,7 +532,7 @@ state, so they appear on Home only.
 - All of it paints under ships, labels, routes and badges, follows the Fleet
   motion setting and freezes with the fleet.
 
-## Connect and Disconnect
+## Connect and return Home
 
 - Mothership occupies the fleet's first slot and supplies the origin of
   every route. The dashed line and both relay glyphs use the same endpoints
@@ -537,7 +545,7 @@ state, so they appear on Home only.
   retract the Home fleet around viewport center as the WM expands a
   centered clip over the real workspace. Do not capture the workspace or
   reconfigure clients for animation frames. Keep the wallpaper still; late clients join normally when they map.
-- Disconnect returns to Home with the most recently connected Node selected and the route dashed again. Do not animate a
+- Home returns with the most recently connected Node selected and the route dashed again. Do not animate a
   flying icon when returning.
 - Switching directly from Node A to B uses the same acknowledgement.
   A rejected switch leaves A selected. If WM fails to acknowledge or
@@ -604,7 +612,8 @@ against this contract. Use matched zoom for geometry comparisons.
 | Start on Home and return from a Node | One pair of 45° frame contours, wallpaper visible, 16 logical px above the dock. The first-entry radar hands off once. Return shows the settled fleet. |
 | Resize with several ships, including an unnumbered Node and a long name | Every ship stays inside the frame. The same hull and visible name select that Node at both 100% and 150%. |
 | Drag and scroll in empty space and over a hull | Neither gesture moves the view or repositions ships. A drag ending on a ship does not select it. |
-| Select, Connect and Disconnect | One opaque Detail card opens and the dashed route stops short of both hulls. Connect waits for the WM. Disconnect restores selection with Detail closed. |
+| Select, Connect and return Home | One opaque Detail card opens and the dashed route stops short of both hulls. Connect waits for the WM. Returning Home restores selection with Detail closed. |
+| Walk the fleet with Tab | Each press selects the next ship in number order with its ring and route and no Detail, then the planets and beacons, then the dock. Space opens and folds Detail, Enter connects, Escape clears. The Home guide switches between the fleet keys and the selected ship's keys. |
 | Turn back an empty Node at 100% and 150% | The amber return arrow clears the empty-state label, crescent and rocket. Confirm and observe the dismiss motion: the ship jumps out at the nearest edge. Follow [F-MAP-7](../flows/show-center-map.md#f-map-7) for eligibility and recovery. |
 | Select a Bluetooth planet and use its actions | The card clears the planet and Home guide. Both actions wait for BlueZ. Outside a scan, disconnect removes the planet and closes its card. Forget starts on Cancel and removes the planet after confirmation from BlueZ. Check the [device flow](../flows/control-devices.md#f-dev-5) at 100% and 150%. |
 | Start and finish a Bluetooth or Wi-Fi scan | Read the purple and green ring fronts over light and dark map backgrounds, including with Motion Off. Connected markers remain. Disconnected paired planets and saved beacons appear during their radio's scan, leave when it ends, and clear any open card and keyboard focus. |

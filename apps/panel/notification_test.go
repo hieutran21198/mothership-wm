@@ -43,7 +43,7 @@ func TestNotificationLogKeepsPendingApprovalsWhenCleared(t *testing.T) {
 	if err := l.clear(""); err != nil || len(l.entries) != 1 || l.entries[0].id != 1 {
 		t.Fatalf("clear removed the pending approval: %+v, %v", l.entries, err)
 	}
-	a.status = "Rejected"
+	a.status = "Denied"
 	if err := l.clear(""); err != nil || len(l.entries) != 0 {
 		t.Fatalf("clear kept a settled approval: %+v, %v", l.entries, err)
 	}

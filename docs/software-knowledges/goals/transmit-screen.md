@@ -18,7 +18,7 @@ Settings, and the WM has no capture protocol
 | G-CAST-3 On air | While anything is shared, the privacy lamp shows **SCR · TX** with the app's name, and on Home the Node's ship tag gains a **TX** compartment. A shared window carries a TX lamp in its title and still amber marks at its top corners; a shared display carries marks at its four corners and a **Transmitting** label at the top edge. None of it is in the stream. No blinking. | [F-CAST-3](../flows/transmit-screen.md#f-cast-3) |
 | G-CAST-4 Stop | The user can stop every transmission from the lamp's board in one action, independent of the app's own controls. The app sees its stream end. | [F-CAST-4](../flows/transmit-screen.md#f-cast-4) |
 | G-CAST-5 Contained | Only the session's portal backend can capture. Other clients do not see the capture globals, and no capture path goes through desktopd or the Panel. | [F-CAST-5](../flows/transmit-screen.md#f-cast-5) |
-| G-CAST-7 Hold toasts | **Hold toasts while transmitting** (on by default for a display) keeps notification toasts off screen until the transmission ends; the lamp counts them and the Notification Log keeps them. | [F-CAST-7](../flows/transmit-screen.md#f-cast-7) |
+| G-CAST-7 Hold toasts | **Hold toasts while transmitting** (on by default for a display) keeps notification toasts off screen until the transmission ends; the lamp counts them and the Notices board keeps them. | [F-CAST-7](../flows/transmit-screen.md#f-cast-7) |
 | G-CAST-6 Cancel | Esc, a click outside or 60 s without an answer cancels; the app is told the user declined. | [F-CAST-6](../flows/transmit-screen.md#f-cast-6) |
 
 Not in scope: remote control (RemoteDesktop portal), sharing a region or a

@@ -157,7 +157,7 @@ func (s *Service) runHomeDesktopCommand(ctx context.Context, run *providerRun, i
 		return "", err
 	}
 	switch request.Name {
-	case "apps", "terminal", "files", "node launch":
+	case "apps", "terminal", "files", "nodes launch":
 		return "Mothership accepted the launch request. Use desktop_state to confirm a new window.", nil
 	}
 	return "Mothership completed the command.", nil

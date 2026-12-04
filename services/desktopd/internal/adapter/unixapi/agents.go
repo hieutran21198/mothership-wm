@@ -406,13 +406,13 @@ func (d *desktop) runAgentCommand(agent string, c *app.PendingCommand) error {
 			return err
 		}
 		return d.unassign(ref.Session, ref.WindowID)
-	case "node layout":
+	case "layout":
 		mode, restore := c.Args[0], c.Args[0] == "restore-flow"
 		if restore {
 			mode = domainipc.Flow
 		}
 		return d.viewAction(domainipc.LayoutMethod, c.Node, mode, restore)
-	case "node next":
+	case "windows next":
 		return d.viewAction(domainipc.NextMethod, c.Node, "", false)
 	}
 	return d.relay(domainipc.ShellRun{Name: c.Name, Args: c.Args, Node: c.Node, Agent: agent})

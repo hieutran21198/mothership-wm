@@ -6,7 +6,7 @@ intended timing, visuals or input behavior.
 
 ## Capture a live Mothership session
 
-Press **Win + Shift + F12** in the affected app to start recording. Repeat
+Press **Meta + Shift + F12** in the affected app to start recording. Repeat
 the problem, then press the same chord to stop and save. There is no
 redraw tint, screen recording, focus change or terminal step. The WM
 writes `render-debug-*.csv` under `$XDG_STATE_HOME/mothership-wm/render-debug`

@@ -20,7 +20,7 @@ func TestCommandRegistry(t *testing.T) {
 		if len(params) > 2 {
 			t.Errorf("native Slash cannot pass %v", params)
 		}
-		if len(params) == 2 && strings.HasSuffix(params[0], "?") {
+		if len(params) == 2 && strings.HasSuffix(params[0], "?") && !strings.HasSuffix(params[1], "?") {
 			t.Errorf("optional argument must follow required arguments in %s", spec.Name)
 		}
 		switch spec.Scope {
@@ -32,7 +32,7 @@ func TestCommandRegistry(t *testing.T) {
 	for _, name := range []string{"apps", "nodes", "nodes connect", "nodes new", "nodes rename",
 		"nodes delete", "nodes force-delete", "nodes launch", "windows", "missions", "systems",
 		"systems sound", "systems bluetooth", "systems scan", "systems mute", "systems network", "systems power", "muster",
-		"systems wifi scan", "notifications", "settings", "settings display", "settings shortcuts",
+		"systems wifi scan", "notices", "settings", "settings display", "settings shortcuts",
 		"screenshot", "calendar", "telemetry", "help"} {
 		if !seen[name] {
 			t.Errorf("missing existing Slash command %q", name)
@@ -50,16 +50,24 @@ func TestExecuteCommand(t *testing.T) {
 		handler     string
 		failure     string
 	}{
-		{label: "legacy slot", name: "nodes", args: []string{"2"}, ctx: node, handler: "nodes number"},
-		{label: "default disabled", name: "nodes", args: []string{"1"}, ctx: home, failure: "disabled"},
-		{label: "default enabled", name: "nodes", args: []string{"1"}, ctx: commandContext{DefaultNode: true}, handler: "nodes number"},
+		{label: "shorthand number", name: "nodes", args: []string{"2"}, ctx: node, handler: "nodes connect"},
+		{label: "shorthand name", name: "nodes", args: []string{"Review"}, ctx: home, handler: "nodes connect"},
+		{label: "number 1 is Home", name: "nodes", args: []string{"1"}, ctx: home, handler: "nodes connect"},
+		{label: "connect from a Node", name: "nodes connect", args: []string{"Review"}, ctx: node, handler: "nodes connect"},
+		{label: "connect needs a valid name", name: "nodes connect", args: []string{"Dev+Ops"}, ctx: home, failure: "name or a number"},
 		{label: "home from Node", name: "home", ctx: node, handler: "home"},
 		{label: "home only", name: "nodes rename", args: []string{"Dev", "Review"}, ctx: node, failure: "unavailable"},
-		{label: "Node only", name: "node layout", args: []string{"flow"}, ctx: home, failure: "unavailable"},
-		{label: "Default Node layout", name: "node layout", args: []string{"flow"}, ctx: commandContext{InNode: true}, handler: "node layout"},
-		{label: "invalid layout", name: "node layout", args: []string{"grid"}, ctx: node, failure: "Choose"},
-		{label: "varied contextual mute", name: "node silent", args: []string{"audio"}, ctx: node, handler: "node silent"},
-		{label: "implicit contextual mute", name: "node silent", ctx: node, handler: "node silent"},
+		{label: "Node only", name: "layout", args: []string{"flow"}, ctx: home, failure: "unavailable"},
+		{label: "Default Node layout", name: "layout", args: []string{"flow"}, ctx: commandContext{InNode: true}, handler: "layout"},
+		{label: "invalid layout", name: "layout", args: []string{"grid"}, ctx: node, failure: "Choose"},
+		{label: "next window is a windows verb", name: "windows next", ctx: node, handler: "windows next"},
+		{label: "varied contextual mute", name: "nodes silent", args: []string{"audio"}, ctx: node, handler: "nodes silent"},
+		{label: "implicit contextual mute", name: "nodes silent", ctx: node, handler: "nodes silent"},
+		{label: "mute a named Node from Home", name: "nodes silent", args: []string{"notices", "Dev"}, ctx: home, handler: "nodes silent"},
+		{label: "launch defaults to this Node", name: "nodes launch", ctx: node, handler: "nodes launch"},
+		{label: "launch a named Node from Home", name: "nodes launch", args: []string{"Dev"}, ctx: home, handler: "nodes launch"},
+		{label: "no loadout in the Default Node", name: "nodes launch", ctx: commandContext{InNode: true}, failure: "unavailable"},
+		{label: "retired names are gone", name: "nodes number", args: []string{"2"}, ctx: home, failure: "Unknown"},
 		{label: "percent bounds", name: "systems volume", args: []string{"101"}, ctx: home, failure: "percentage"},
 		{label: "screenshot capability", name: "screenshot window", ctx: commandContext{}, failure: "unavailable"},
 		{label: "screenshot from Node", name: "screenshot display", ctx: node, handler: "screenshot display"},

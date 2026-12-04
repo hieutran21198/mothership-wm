@@ -51,9 +51,9 @@ each process’s terminal to stop it. No daemon is installed to run at login.
 
 Other local clients use the [desktopd JSON socket contract](../../docs/architecture/desktopd-client-ipc.md).
 
-## Home Chat
+## Home Comms
 
-Home Chat is included in the ordinary Mothership launcher. Build and
+Home Comms is included in the ordinary Mothership launcher. Build and
 select a candidate as described in [Use Mothership Dev](../../docs/software-knowledges/flows/use-native-dev-session.md#register-and-use-the-dev-login).
 The same chat is available when starting a candidate in nested mode.
 

@@ -2,7 +2,7 @@
 
 The System Tray gives the user access to applications that register a status
 item, including applications with no open window. It is separate from the
-Notification Log and the Node app list.
+Notices board and the Node app list.
 
 1. The launcher starts a private application bus for the session. desktopd
    registers the StatusNotifier watcher and host on that bus. It does not
@@ -50,7 +50,7 @@ keyboard, then click the fleet and connect to a Node. Close one fixture
 while its menu is open and verify the remaining entries. Close the last
 and check that the strip and recess disappear without moving the dock.
 With items present, entering a Node closes the tray. Volume and
-Notification Log remain available on the Node rail, and returning to
+Notices board remain available on the Node rail, and returning to
 Home shows the same registrations.
 
 ### F-TRAY-2

@@ -252,7 +252,7 @@ func TestAgentCommandsFollowThePolicy(t *testing.T) {
 		seen["apps"].Access != "node" || seen["apps"].Approval {
 		t.Fatalf("unexpected command list %+v", list)
 	}
-	for _, name := range []string{"systems", "agents approve", "lock", "screenshot", "notifications clear"} {
+	for _, name := range []string{"systems", "agents approve", "lock", "screenshot", "notices clear"} {
 		if _, listed := seen[name]; listed {
 			t.Errorf("%q is for the human only", name)
 		}
@@ -262,7 +262,7 @@ func TestAgentCommandsFollowThePolicy(t *testing.T) {
 	a.refused(domainipc.CommandsRunMethod, `{"name":"agents approve","args":["codex-1"]}`, "forbidden")
 	a.refused(domainipc.CommandsRunMethod, `{"name":"replace-panel"}`, "unknown_command")
 	a.refused(domainipc.CommandsRunMethod, `{"name":"nodes new","args":["Bad+Name"]}`, "invalid_args")
-	a.refused(domainipc.CommandsRunMethod, `{"name":"node layout","args":["stage"]}`, "rejected")
+	a.refused(domainipc.CommandsRunMethod, `{"name":"layout","args":["stage"]}`, "rejected")
 	a.refused(domainipc.CommandsRunMethod, `{"name":"nodes new","args":["Ops"]}`, "rejected")
 
 	// Its own Node: created and attached without asking.

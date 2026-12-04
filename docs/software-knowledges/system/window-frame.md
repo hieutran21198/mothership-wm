@@ -27,14 +27,14 @@ material.
   Tiled members show **Maximize/Restore** and **Close**. The maximized member
   takes the interior below the Group header, with the same frame padding
   as a tile. The outer group frame meets the rail while that member is focused.
-- In a named Node or Default Node, **Win + Q** requests the same close
+- In a named Node or Default Node, **Meta + Q** requests the same close
   for the keyboard-focused window. Do not force-kill the app, close its
   other windows, or handle the shortcut while an overlay owns focus.
   A held key sends one request.
 - Give every frame a flat footer band that mirrors the header separator.
   Only the keyboard-focused frame lists its window chords there, left-aligned:
-  **Win + Q Close** (with the configured close key), **Win + P Pin**, and
-  **Win + Shift + Arrows Move** while the window can reorder in Flow. Use
+  **Meta + Q Close** (with the configured close key), **Meta + P Pin**, and
+  **Meta + Shift + Arrows Move** while the window can reorder in Flow. Use
   the shell guide keycaps (17px chamfered cap, 10px semibold Chakra Petch
   chord, plain action label after it), as in the notification and Mission
   Log guides. Center the caps between the footer separator and the outline
@@ -94,7 +94,7 @@ Home uses a fixed frame with the same client controls. Follow the
 4. Compare landscape, square and portrait with auto axis, plus a manual
    override. Leave and re-enter the Node. Verify that hidden Nodes never
    receive input and report separately if the parent owns Alt+Tab.
-5. In Flow, Stage and Default Node, use **Win + Q** with a disposable app
+5. In Flow, Stage and Default Node, use **Meta + Q** with a disposable app
    focused. Verify that only that window receives the close request. With
    Slash focused, the same chord must not close the app underneath.
 6. Check the footer hints at 100% and 150% on a wide frame, a narrow

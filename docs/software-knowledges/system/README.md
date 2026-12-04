@@ -6,6 +6,7 @@ changes. Keep technical choices and their rationale in
 Flows for behavior, and Artifacts for domain rules.
 
 - [Mothership system overview](mothership-wm.md): product direction, participants and the part that owns each principle.
+- [Interaction model](interaction-model.md): the rules every key, control, Slash row and agent tool follows, the key map and the product's words.
 - [Home fleet UI contract](center-map-ui.md): frame, ships, routes and Node Detail.
 
 - [Agent presence preview](agent-presence-preview.html): proposed agent

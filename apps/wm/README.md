@@ -50,7 +50,7 @@ with its release point. The cache is bounded to 640 × 400 pixels per image
 and refreshed when the source contents or viewport changes. If a safe copy
 cannot be made, the preview falls back instead of sampling the client buffer.
 Stage scale transitions and Map video frost still use their fallback for
-explicit-sync sources. The Notification Log can sample
+explicit-sync sources. The Notices board can sample
 explicit-sync windows through the bounded [scene-glass capture](../../docs/architecture/shell-scene-glass.md).
 
 ## Manual acceptance
@@ -88,7 +88,7 @@ patch. The WM generates the protocol bindings from the checked-in XML.
 In a disposable full Mothership session, open Home Settings with comma.
 Change **Cursor size**, select **All Nodes** under **Show toasts**, and
 save. Reopen Settings and verify that both changes persisted. Open the
-Notification Log and use its
+Notices board and use its
 Node filter to exercise a real layer popup. Repeat at 100% and 150%.
 For a freeze, launch the test session with `WAYLAND_DEBUG=client`.
 Each command-center layer popup must receive `xdg_popup.configure`

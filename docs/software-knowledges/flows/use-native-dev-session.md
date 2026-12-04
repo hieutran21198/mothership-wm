@@ -40,7 +40,7 @@ Run `task mothership:select CANDIDATE=/absolute/candidate` as the same
 user to select an already tested build. Select **Mothership Dev** at
 login. The login entry never builds from the source tree. It starts the selected
 candidate and reports its path in the `MOTHERSHIP_BUILD` startup line.
-Press **C** on Home to open [Home Chat](../../../services/desktopd/README.md#home-chat)
+Press **C** on Home to open [Home Comms](../../../services/desktopd/README.md#home-comms)
 in the same session. Chat state follows the user profile across builds.
 Updating the candidate selection does not restart a session.
 Save work and log out and in to apply a changed WM or desktopd. Use

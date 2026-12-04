@@ -1896,9 +1896,10 @@ static gboolean content_holds(struct plane frame,double inset,const graphene_rec
 
 static void profile_detail_actions(struct profile_layout *layout,gboolean is_default,const struct profile_data *record) {
 	if(shell.machined) {
-		layout->fly.x-=36;
-		layout->fly.w+=36;
-		layout->stealth.x-=36;
+		// The machined key carries its word, "Connect", beside the arrow.
+		layout->fly.x-=PROFILE_CONNECT_LABEL;
+		layout->fly.w+=PROFILE_CONNECT_LABEL;
+		layout->stealth.x-=PROFILE_CONNECT_LABEL;
 	}
 	if(is_default) layout->stealth=(struct profile_rect){0};
 	else if(record && record->empty) {
@@ -2016,6 +2017,8 @@ void map_hud_press(gboolean down,double x,double y) {
 }
 
 void map_hud_set_stealth_handler(void (*toggle)(const char *)) { stealth_toggle=toggle; }
+static void (*selection_changed)(void);
+void map_hud_set_selection_handler(void (*changed)(void)) { selection_changed=changed; }
 
 void map_hud_set_turn_back_handler(void (*activate)(const char *)) { turn_back_node=activate; }
 
@@ -2090,6 +2093,7 @@ gboolean map_hud_deselect(void) {
 	sync_detail();
 	reset_route();
 	redraw_fleet();
+	if(selection_changed) selection_changed();
 	return TRUE;
 }
 
@@ -2107,6 +2111,7 @@ void map_hud_restore_selection(const char *name) {
 	sync_detail();
 	sync_route_motion();
 	redraw_fleet();
+	if(selection_changed) selection_changed();
 }
 
 // A hull or its whole tag. Hulls win over tags.
@@ -2219,12 +2224,14 @@ gboolean map_hud_place_contact_detail(const char *name,int width,int height,
 	return TRUE;
 }
 
-void map_hud_select_contact(const char *name) {
+// A click selects a ship and opens its Detail. A keyboard walk selects only;
+// Space then opens or folds the Detail of the selected ship.
+static void select_contact(const char *name,gboolean with_detail) {
 	if(name && *name && (!names || !g_strv_contains((const char *const *)names,name))) return;
 	clear_planet_detail();
 	clear_wifi_detail();
 	if(g_strcmp0(selected_node,name)==0) {
-		if(!name || detail_open) return;
+		if(!name || detail_open || !with_detail) return;
 		detail_start=fx_start();
 	} else {
 		begin_detail_fold();
@@ -2234,13 +2241,53 @@ void map_hud_select_contact(const char *name) {
 		reset_route();
 		begin_select();
 		// Detail unfolds once the ring has drawn in.
-		detail_start=select_start?select_start+FX_DETAIL_DELAY_US:0;
+		detail_start=with_detail && select_start?select_start+FX_DETAIL_DELAY_US:0;
 	}
-	detail_open=selected_node!=NULL;
+	detail_open=with_detail && selected_node!=NULL;
 	if(detail_start) fx_kick();
 	sync_detail();
 	sync_route_motion();
 	redraw_fleet();
+	if(selection_changed) selection_changed();
+}
+
+void map_hud_select_contact(const char *name) {
+	select_contact(name,TRUE);
+}
+
+static gboolean toggle_detail(void) {
+	if(!selected_node || !*selected_node) return FALSE;
+	if(!detail_open) {
+		select_contact(selected_node,TRUE);
+		return TRUE;
+	}
+	begin_detail_fold();
+	detail_open=FALSE;
+	detail_start=0;
+	sync_detail();
+	redraw_fleet();
+	return TRUE;
+}
+
+// Ships in shortcut-number order, then any without a number in catalog order.
+static const char *fleet_next(const char *from,gboolean reverse) {
+	const char *order[64];
+	guint n=0;
+	for(int slot=2;slot<=9 && n<G_N_ELEMENTS(order);slot++) {
+		const char *name=map_hud_shortcut(slot);
+		if(name && *name) order[n++]=name;
+	}
+	for(char **name=names;name && *name && n<G_N_ELEMENTS(order);++name) {
+		if(!**name) continue;
+		struct profile_data *record=profile_for(*name);
+		if(!record || record->shortcut<2 || record->shortcut>9) order[n++]=*name;
+	}
+	if(!n) return NULL;
+	if(from && *from) for(guint i=0;i<n;i++) if(g_str_equal(order[i],from)) {
+		if(reverse) return i?order[i-1]:NULL;
+		return i+1<n?order[i+1]:NULL;
+	}
+	return order[reverse?n-1:0];
 }
 
 void map_hud_click(double px,double py,void (*connect)(const char *)) {
@@ -4123,6 +4170,7 @@ static gboolean planet_card_click(double x,double y) {
 static gboolean wifi_type(guint key,GdkModifierType mods);
 static gboolean wifi_card_key(guint key,GdkModifierType mods,gboolean reverse);
 static gboolean map_focus_next(gboolean reverse);
+static gboolean fleet_focus_next(gboolean reverse);
 
 gboolean map_hud_device_key(guint key,GdkModifierType mods) {
 	if(!planet_detail_allowed()) return FALSE;
@@ -4143,7 +4191,7 @@ gboolean map_hud_device_key(guint key,GdkModifierType mods) {
 			gtk_widget_queue_draw(planet_detail_layer);
 			return TRUE;
 		}
-		return map_focus_next(reverse);
+		return fleet_focus_next(reverse);
 	}
 	if(mods&GDK_SHIFT_MASK) return FALSE;
 	if(key==GDK_KEY_Escape) {
@@ -4162,6 +4210,8 @@ gboolean map_hud_device_key(guint key,GdkModifierType mods) {
 			open_planet_detail(path,TRUE);
 			return TRUE;
 		}
+		// Space peeks at the selected ship; Enter connects, in the shell's handler.
+		if(key==GDK_KEY_space && !planet_path && toggle_detail()) return TRUE;
 	}
 	return planet_confirming;
 }
@@ -4556,6 +4606,33 @@ static gboolean wifi_type(guint key,GdkModifierType mods) {
 	return TRUE;
 }
 
+// IM-4 on Home: Tab walks the fleet in number order, then the planets and
+// beacons, then leaves the map for the dock; Shift+Tab walks back. A walked
+// ship is selected without its Detail.
+static gboolean fleet_focus_next(gboolean reverse) {
+	gboolean device=planet_focus || wifi_focus;
+	gboolean ship=selected_node && *selected_node;
+	const char *next=NULL;
+	if(!reverse) {
+		if(device) return map_focus_next(FALSE);
+		if((next=fleet_next(selected_node,FALSE))) {
+			select_contact(next,FALSE);
+			return TRUE;
+		}
+		if(ship) map_hud_deselect();
+		return map_focus_next(FALSE);
+	}
+	if(ship) {
+		if((next=fleet_next(selected_node,TRUE))) select_contact(next,FALSE);
+		else map_hud_deselect();
+		return next!=NULL;
+	}
+	// From a device, or from nothing: back through the devices, then the last ship.
+	if(map_focus_next(TRUE)) return TRUE;
+	if((next=fleet_next(NULL,TRUE))) select_contact(next,FALSE);
+	return next!=NULL;
+}
+
 // Tab walks the planets, then the Wi-Fi beacons; Shift+Tab walks back.
 static gboolean map_focus_next(gboolean reverse) {
 	const char *next=NULL;
@@ -4578,7 +4655,7 @@ static gboolean map_focus_next(gboolean reverse) {
 
 static gboolean wifi_card_key(guint key,GdkModifierType mods,gboolean reverse) {
 	if(key==GDK_KEY_Tab || key==GDK_KEY_ISO_Left_Tab) {
-		if(wifi_layout.card.w<=0) return map_focus_next(reverse);
+		if(wifi_layout.card.w<=0) return fleet_focus_next(reverse);
 		const struct wifi_network *n=wifi_card_network();
 		if(!n) return FALSE;
 		static const enum wifi_control card_order[]={WIFI_CLOSE,WIFI_FIELD,WIFI_SHOW,WIFI_PRIMARY,WIFI_PORTAL,WIFI_FORGET};

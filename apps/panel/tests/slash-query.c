@@ -3,15 +3,15 @@
 
 char *panelSlashCommands(void) {
 	return g_strdup("Dev\tfalse\n"
-		"nodes\tChoose a slot\tnode-or-slot\tGlobal\tnodes <slot>\t\n"
-		"nodes connect\tConnect\tnode\tHome\tnodes connect <node>\t\n"
-		"nodes rename\tRename a Node\tnode,name\tHome\tnodes rename <node> <name>\t\n"
-		"windows\tFind windows\twindow\tGlobal\twindows <window>\t\n"
-		"windows close\tAsk a window to close\twindow?\tNode\twindows close [window]\t\n"
-		"systems wifi scan\tScan networks\t\tHome\tsystems wifi scan\t\n"
-		"agents approve\tApprove a request\tagent\tGlobal\tagents approve <agent>\t\n"
-		"agents answer\tAnswer a question\tagent,text\tGlobal\tagents answer <agent> <text>\t\n"
-		"help\tHelp\tcommand?\tGlobal\thelp [command]\t\n");
+		"nodes\tConnect\tnode-or-slot\tGlobal\tnodes <node>\t\t\t\n"
+		"nodes connect\tConnect\tnode-or-slot\tGlobal\tnodes connect <node>\t\t2–9\t\n"
+		"nodes rename\tRename a Node\tnode,name\tHome\tnodes rename <node> <name>\t\t\t1\n"
+		"windows\tFind windows\twindow\tGlobal\twindows <window>\t\t\t\n"
+		"windows close\tAsk a window to close\twindow?\tNode\twindows close [window]\t\tMeta + Q\t\n"
+		"systems wifi scan\tScan networks\t\tHome\tsystems wifi scan\t\t\t1\n"
+		"agents approve\tApprove a request\tagent\tGlobal\tagents approve <agent>\t\t\t\n"
+		"agents answer\tAnswer a question\tagent,text\tGlobal\tagents answer <agent> <text>\t\t\t\n"
+		"help\tHelp\tcommand?\tGlobal\thelp [command]\t\t\t\n");
 }
 
 char *panelSlashAgentRows(char *command) {
@@ -43,28 +43,51 @@ static void query(const char *text) {
 }
 
 static void discovery(void) {
+	// The fixture is Node Dev. Its empty prompt leaves out Home-only commands.
 	query("");
-	g_assert_cmpuint(results->len,==,5);
+	g_assert_cmpuint(results->len,==,4);
 	g_assert_cmpstr(row(0)->name,==,"nodes");
-	g_assert_cmpstr(row(2)->name,==,"systems");
-	g_assert_null(row(2)->command);
+	g_assert_cmpstr(row(1)->name,==,"windows");
+	g_assert_cmpstr(row(2)->name,==,"agents");
+	// Typing still finds them, marked as returning Home.
+	query("sys");
+	g_assert_cmpstr(row(0)->name,==,"systems");
+	g_assert_null(row(0)->command);
 	query("SyStEmS wi");
 	g_assert_cmpstr(row(0)->path,==,"systems wifi");
 	g_assert_false(row(0)->ready);
 	query("systems wifi s");
 	g_assert_cmpstr(row(0)->command->description,==,"Scan networks");
 	g_assert_true(row(0)->ready);
+	g_assert_cmpstr(row(0)->detail,==,"Returns Home");
 	query("help wifi");
 	g_assert_true(showing_help);
 	g_assert_cmpuint(results->len,==,1);
 	g_assert_cmpstr(row(0)->name,==,"/systems wifi scan");
-	g_assert_cmpstr(row(0)->detail,==,"Home");
+	g_assert_cmpstr(row(0)->detail,==,"Returns Home");
+	// A command with a key shows the key, in help and in its own row.
+	query("help windows close");
+	g_assert_cmpstr(row(0)->detail,==,"Meta + Q");
+	query("nodes co");
+	g_assert_cmpstr(row(0)->path,==,"nodes connect");
+	g_assert_cmpstr(row(0)->detail,==,"2–9");
 }
 
 static void node_completion(void) {
 	query("nodes 2");
 	g_assert_cmpstr(row(0)->name,==,"Dev");
-	g_assert_cmpstr(row(0)->args[0],==,"2");
+	g_assert_cmpstr(row(0)->args[0],==,"Dev");
+	g_assert_cmpstr(row(0)->detail,==,"2");
+	// A number with no Node still reaches the command, which reports it; 1 is Home.
+	query("nodes 1");
+	g_assert_cmpuint(results->len,==,1);
+	g_assert_cmpstr(row(0)->args[0],==,"1");
+	query("nodes connect ");
+	g_assert_cmpstr(row(0)->name,==,"Dev");
+	g_assert_cmpstr(row(0)->path,==,"nodes connect");
+	query("nodes connect Rev");
+	g_assert_cmpstr(row(0)->path,==,"nodes connect");
+	g_assert_cmpstr(row(0)->args[0],==,"Review");
 	query("nodes Rev");
 	g_assert_cmpstr(row(0)->path,==,"nodes connect");
 	g_assert_cmpstr(row(0)->args[0],==,"Review");

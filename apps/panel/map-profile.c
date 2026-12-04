@@ -506,9 +506,9 @@ static void draw_profile(GtkSnapshot *snap,GtkWidget *widget,struct profile_layo
 		cairo_restore(cr);
 	}
 	if(shell.machined) {
-		// Fly is the card's primary action.
+		// Connect is the card's primary action.
 		const unsigned ink=shell_key(cr,b.x,b.y,b.w,b.h,4,key_state(button_state)|SHELL_KEY_PRIMARY);
-		print_label(cr,"Fly  ↗",b.x+14,b.y+(b.h-3)*.5-9,b.w-20,14,FALSE,ink);
+		print_label(cr,"Connect  ↗",b.x+14,b.y+(b.h-3)*.5-9,b.w-20,14,FALSE,ink);
 	} else {
 		analog_button_paint(cr,b.x,b.y,b.w,b.h,button_state);
 		cairo_save(cr);cairo_translate(cr,b.x+b.w*.5,b.y+b.h*.5);cairo_rotate(cr,.60);

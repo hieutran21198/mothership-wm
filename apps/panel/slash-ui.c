@@ -41,8 +41,12 @@ enum slash_kind {
 };
 struct slash_command {
 	char **fields,**params;
-	const char *path,*description,*scope,*usage,*confirmation;
+	// key is the binding that runs the command in this view, or "".
+	const char *path,*description,*scope,*usage,*confirmation,*key;
+	// remote: a Home-only command listed in a Node. Running it returns Home first.
+	gboolean remote;
 };
+static const char *const REMOTE_DETAIL="Returns Home";
 enum { ROW_COUNT=5, ROW_HEIGHT=48, WIDTH_CAP=480 };
 enum { TERM_HEIGHT=23, TERM_PAD=9, TERM_MAX=200 };
 struct suggestion {
@@ -129,9 +133,9 @@ static gboolean matches_app(GDesktopAppInfo *info,const char *term) {
 static enum slash_kind command_glyph(const char *path) {
 	// Icons are a presentation choice. The catalog owns names and actions.
 	static const struct {const char *prefix;enum slash_kind kind;} icons[]={
-		{"apps",MODULE_APPS},{"nodes",MODULE_NODES},{"node",MODULE_NODES},
+		{"apps",MODULE_APPS},{"nodes",MODULE_NODES},{"layout",MODULE_NODES},{"volume",MODULE_NODES},
 		{"windows",MODULE_WINDOWS},{"missions",MODULE_MISSIONS},{"systems",MODULE_SYSTEMS},
-		{"notifications",MODULE_NOTIFICATIONS},{"settings",MODULE_SETTINGS},
+		{"notices",MODULE_NOTIFICATIONS},{"settings",MODULE_SETTINGS},
 		{"screenshot",MODULE_SCREENSHOT},{"calendar",MODULE_CALENDAR},{"telemetry",MODULE_TELEMETRY}
 	};
 	for(guint i=0;i<G_N_ELEMENTS(icons);i++) {
@@ -158,12 +162,13 @@ static void load_commands(void) {
 	current_scope=g_strdup(context[0]);
 	default_available=g_strcmp0(context[1],"true")==0;
 	for(guint i=1;lines[i] && *lines[i];i++) {
-		char **fields=g_strsplit(lines[i],"\t",6);
-		if(g_strv_length(fields)!=6) {g_strfreev(fields);continue;}
+		char **fields=g_strsplit(lines[i],"\t",8);
+		if(g_strv_length(fields)!=8) {g_strfreev(fields);continue;}
 		struct slash_command *cmd=g_new0(struct slash_command,1);
 		cmd->fields=fields;
 		cmd->path=fields[0];cmd->description=fields[1];cmd->params=g_strsplit(fields[2],",",-1);
-		cmd->scope=fields[3];cmd->usage=fields[4];cmd->confirmation=fields[5];
+		cmd->scope=fields[3];cmd->usage=fields[4];cmd->confirmation=fields[5];cmd->key=fields[6];
+		cmd->remote=*fields[7]!=0;
 		g_ptr_array_add(commands,cmd);
 	}
 }
@@ -195,6 +200,8 @@ static void add_paths(const char *query,gboolean complete_only) {
 	for(guint i=0;i<commands->len;i++) {
 		const struct slash_command *cmd=g_ptr_array_index(commands,i);
 		if(g_ascii_strncasecmp(cmd->path,query,length)!=0) continue;
+		// The empty prompt of a Node lists what applies there; typing finds the rest.
+		if(cmd->remote && !length) continue;
 		const char *word=cmd->path+start;
 		const char *next=strchr(word,' ');
 		g_autofree char *path=next?g_strndup(cmd->path,next-cmd->path):g_strdup(cmd->path);
@@ -205,14 +212,19 @@ static void add_paths(const char *query,gboolean complete_only) {
 			if(!next) {
 				row->command=cmd;
 				row->ready=!complete_only && (!cmd->params[0] || optional(cmd->params[0]));
+				if(cmd->remote) {g_free(row->detail);row->detail=g_strdup(REMOTE_DETAIL);}
+				else if(*cmd->key && !row->detail) row->detail=g_strdup(cmd->key);
 			}
 			seen=TRUE;
 			break;
 		}
 		if(seen) continue;
 		const char *label=path+start;
-		add_row(command_glyph(path),label,path,next?NULL:cmd,NULL,NULL,
+		// IM-1: a command's row carries the key that runs it.
+		struct suggestion *row=add_row(command_glyph(path),label,path,next?NULL:cmd,NULL,NULL,
 			!next && !complete_only && (!cmd->params[0] || optional(cmd->params[0])));
+		if(!next && cmd->remote) row->detail=g_strdup(REMOTE_DETAIL);
+		else if(!next && *cmd->key) row->detail=g_strdup(cmd->key);
 	}
 }
 
@@ -231,7 +243,8 @@ static void slot_rows(const struct slash_command *cmd,const char *query) {
 		const char *name=slot==1?"Default Node":map_hud_shortcut(slot);
 		if(!name || (*query && !g_str_equal(query,number))) continue;
 		if(*query) chosen=(int)results->len;
-		struct suggestion *row=add_row(MODULE_NODES,name,cmd->path,cmd,number,NULL,TRUE);
+		// A numbered row passes the Node's name, so a Node called "2" cannot shadow it.
+		struct suggestion *row=add_row(MODULE_NODES,name,cmd->path,cmd,slot==1?number:name,NULL,TRUE);
 		row->detail=g_strdup(number);
 	}
 }
@@ -367,7 +380,8 @@ static void help_rows(const char *query) {
 		if(!match(cmd->path,fold,FALSE)) continue;
 		g_autofree char *label=g_strdup_printf("/%s",cmd->usage);
 		struct suggestion *row=add_row(command_glyph(cmd->path),label,cmd->path,cmd,NULL,NULL,FALSE);
-		row->detail=g_strdup(cmd->scope);
+		// The key where the command has one, else where it applies.
+		row->detail=g_strdup(cmd->remote?REMOTE_DETAIL:*cmd->key?cmd->key:cmd->scope);
 	}
 }
 
@@ -880,6 +894,14 @@ void slash_ui_show(void) {
 	gtk_widget_set_can_focus(root,TRUE);
 	gtk_widget_set_visible(root,TRUE);
 	animate_slash(TRUE,slash_animations());
+	refresh_entry();
+}
+// Open with terms already chosen, as if the person had completed them.
+void slash_ui_show_terms(const char *preset) {
+	slash_ui_show();
+	if(!preset || !*preset) return;
+	g_auto(GStrv) words=g_strsplit(preset," ",-1);
+	for(guint i=0;words[i];i++) if(*words[i]) g_ptr_array_add(terms,g_strdup(words[i]));
 	refresh_entry();
 }
 void slash_ui_hide(void) {

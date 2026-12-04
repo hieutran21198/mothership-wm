@@ -7,7 +7,7 @@ struct profile_rect { double x,y,w,h; };
 // cryo is the Cryosleep key; it takes turn_back's place on a Node with apps.
 struct profile_layout { struct profile_rect card,fly,stealth,turn_back,cryo; };
 
-enum { PROFILE_CORNER=10, PROFILE_FLY_CORNER=8, PROFILE_RIM_GAP=6, PROFILE_PADDING=16, PROFILE_ACTION=40 };
+enum { PROFILE_CORNER=10, PROFILE_FLY_CORNER=8, PROFILE_RIM_GAP=6, PROFILE_PADDING=16, PROFILE_ACTION=40, PROFILE_CONNECT_LABEL=60 };
 
 struct profile_data {
 	char *description;

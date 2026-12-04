@@ -111,7 +111,7 @@ func agentNotices(before, after domainipc.Snapshot, e domainipc.Event) []agentNo
 func approvalNotice(a domainipc.Agent, request domainipc.AgentRequest) agentNotice {
 	title := request.Title
 	if target, ok := strings.CutPrefix(request.Command, "nodes connect "); ok {
-		title = "Switch to " + target
+		title = "Connect to " + target
 	} else if request.Command == "home" {
 		title = "Return to Home"
 	}

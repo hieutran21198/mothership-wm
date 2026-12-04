@@ -42,7 +42,7 @@ func syncNotificationApprovals(e domainipc.Event) {
 				}
 				continue
 			case domainipc.RequestDenied:
-				a.status = "Rejected"
+				a.status = "Denied"
 			case domainipc.RequestExpired:
 				a.status = "Request expired"
 			default:
@@ -120,7 +120,7 @@ func panelResolveNotificationApproval(id C.guint, approve C.gboolean) {
 		renderNotificationLog()
 		return
 	}
-	decision, status := domainipc.DecisionDeny, "Rejected"
+	decision, status := domainipc.DecisionDeny, "Denied"
 	if approve != 0 {
 		decision, status = domainipc.DecisionApprove, "Approved"
 	}

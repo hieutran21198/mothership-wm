@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
  for(int focused=0;focused<2;focused++) {
   for(int scale=1;scale<=2;scale++) {
    struct window_chrome c={.w=scale==1?360:1440,.h=720,.scale=scale,
-    .small_actions=true,.focused=focused,.title="Atlas",.hints="Win+Q Close"};
+    .small_actions=true,.focused=focused,.title="Atlas",.hints="Meta+Q Close"};
    struct wlr_box top={0,0,c.w,WINDOW_CONTENT_TOP};
    struct chrome_pixels *strip=draw_strip(&c,top,TOP);
    assert(strip);

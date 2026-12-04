@@ -59,6 +59,8 @@ void map_hud_click(double x,double y,void (*connect)(const char *));
 // The Node Detail Silent running button asks the shell to toggle that Node.
 void map_hud_set_turn_back_handler(void (*activate)(const char *));
 void map_hud_set_stealth_handler(void (*toggle)(const char *));
+// Called after the selected ship changes, so the shell can show its keys.
+void map_hud_set_selection_handler(void (*changed)(void));
 // Cryosleep key in Detail: wake is TRUE while the Node sleeps.
 void map_hud_set_cryo_handler(void (*toggle)(const char *,gboolean wake));
 void map_hud_configure(const char *, const char *);

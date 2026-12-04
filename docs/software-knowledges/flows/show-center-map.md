@@ -7,7 +7,7 @@ The [fleet UI contract](../system/center-map-ui.md) owns its appearance.
 
 Start a managed session. As soon as desktopd acknowledges Home, Panel shows
 the fleet inside the outer frame above the Home dock. Connect to a Node, then
-return with bare Meta or Disconnect. The same Home screen appears. All apps
+return with bare Meta or the dock's Home control. The same Home screen appears. All apps
 stay alive in their workspaces. M has no view-switching action.
 
 ### F-MAP-2

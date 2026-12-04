@@ -80,7 +80,7 @@ void slash_term_draw(cairo_t *cr,PangoLayout *layout,int width,int height,int pa
 	pango_cairo_show_layout(cr,layout);
 }
 
-// Mission Log: A/D change day; L, Q or Esc close.
+// Mission Log: A/D change day; L, its opener, or Esc closes.
 void mission_log_guide_draw(cairo_t *cr,int width) {
 	if(width<160) return;
 	PangoLayout *layout=pango_cairo_create_layout(cr);
@@ -88,8 +88,7 @@ void mission_log_guide_draw(cairo_t *cr,int width) {
 	pango_layout_set_font_description(layout,font);pango_font_description_free(font);
 	key(cr,layout,0,1,19,"A",FALSE);
 	key(cr,layout,22,1,19,"D",FALSE);
-	key(cr,layout,width-80,1,20,"L",FALSE);
-	key(cr,layout,width-56,1,20,"Q",FALSE);
+	key(cr,layout,width-56,1,20,"L",FALSE);
 	key(cr,layout,width-32,1,32,"Esc",FALSE);
 	g_object_unref(layout);
 }
@@ -152,17 +151,18 @@ void notification_log_close_guide_draw(cairo_t *cr,int width) {
 	PangoLayout *layout=pango_cairo_create_layout(cr);
 	PangoFontDescription *font=shell_font_description(NULL,10,PANGO_WEIGHT_SEMIBOLD);
 	pango_layout_set_font_description(layout,font);pango_font_description_free(font);
-	key(cr,layout,width-80,1,20,"Q",FALSE);
 	key(cr,layout,width-56,1,20,"N",FALSE);
 	key(cr,layout,width-32,1,32,"Esc",FALSE);
 	g_object_unref(layout);
 }
 
-static const char *const home_keys[][2]={
-	{"W","Default"},{"/","Slash"},{",","Settings"},{"R","Reload"},
-	{"N","Notices"},{"L","Missions"},{"D","Systems"},{"T","Themes"},
-};
-enum { GUIDE_CAP=18, GUIDE_CAP_CUT=3, GUIDE_CAPTION_GAP=6, GUIDE_ITEM_GAP=14, GUIDE_PAD=6, GUIDE_CUT=5 };
+// The Home guide shows what applies now: the daily keys while nothing is
+// selected, and the selection's keys while a ship is. D, L, T, R and G keep
+// working; Slash and ? list them with every other command.
+struct guide_item { const char *key,*caption; };
+static const struct guide_item fleet_keys[]={{"/","Slash"},{"Tab","Fleet"},{"2–9","Connect"},{"C","Comms"},{"?","Keys"}};
+static const struct guide_item ship_keys[]={{"↵","Connect"},{"Space","Detail"},{"/","Slash"},{"Esc","Clear"}};
+enum { GUIDE_ITEMS=5, GUIDE_CAP=18, GUIDE_CAP_PAD=5, GUIDE_CAP_CUT=3, GUIDE_CAPTION_GAP=6, GUIDE_ITEM_GAP=14, GUIDE_PAD=6, GUIDE_CUT=5 };
 
 // Linear metrics: the width native.c reserves matches the painted width at
 // any output scale.
@@ -194,20 +194,27 @@ static PangoLayout *guide_layout(cairo_t *cr,double size,PangoWeight weight) {
 	return layout;
 }
 
-// Item widths (keycap, gap, caption) for the shown keys; returns the count.
-static int guide_items(gboolean default_node,int *widths,const char **key,const char **caption) {
-	PangoLayout *layout=guide_layout(NULL,12,PANGO_WEIGHT_NORMAL);
+// Item widths (keycap, gap, caption) and keycap widths for the shown keys;
+// returns the count. A keycap is as wide as its legend needs.
+static int guide_items(int context,int *widths,int *caps,const struct guide_item **items) {
+	const gboolean ship=(context&HOME_GUIDE_SHIP)!=0;
+	const struct guide_item *list=ship?ship_keys:fleet_keys;
+	const int count=ship?(int)G_N_ELEMENTS(ship_keys):(int)G_N_ELEMENTS(fleet_keys);
+	PangoLayout *glyph=guide_layout(NULL,11,PANGO_WEIGHT_SEMIBOLD),*label=guide_layout(NULL,12,PANGO_WEIGHT_NORMAL);
 	int n=0;
-	for(int i=0;i<(int)G_N_ELEMENTS(home_keys);i++) {
-		if(i==0 && !default_node) continue;
-		if(i==(int)G_N_ELEMENTS(home_keys)-1 && !map_pointer_theme_available()) continue;
-		pango_layout_set_text(layout,home_keys[i][1],-1);
-		int w,h;pango_layout_get_pixel_size(layout,&w,&h);
-		widths[n]=GUIDE_CAP+GUIDE_CAPTION_GAP+w;
-		key[n]=home_keys[i][0];caption[n]=home_keys[i][1];
-		n++;
+	for(int i=0;i<count;i++) {
+		if(g_str_equal(list[i].key,"C") && !(context&HOME_GUIDE_COMMS)) continue;
+		int w,h;
+		pango_layout_set_text(glyph,list[i].key,-1);
+		pango_layout_get_pixel_size(glyph,&w,&h);
+		caps[n]=MAX(GUIDE_CAP,w+2*GUIDE_CAP_PAD);
+		pango_layout_set_text(label,list[i].caption,-1);
+		pango_layout_get_pixel_size(label,&w,&h);
+		widths[n]=caps[n]+GUIDE_CAPTION_GAP+w;
+		items[n++]=&list[i];
 	}
-	g_object_unref(layout);
+	g_object_unref(glyph);
+	g_object_unref(label);
 	return n;
 }
 
@@ -226,28 +233,28 @@ static int guide_wrap(int width,int n,const int *widths,int *row,int *x,int *row
 	return widest;
 }
 
-int home_guide_width(int available,gboolean default_node) {
-	int widths[G_N_ELEMENTS(home_keys)],row[G_N_ELEMENTS(home_keys)],x[G_N_ELEMENTS(home_keys)],rows;
-	const char *key[G_N_ELEMENTS(home_keys)],*caption[G_N_ELEMENTS(home_keys)];
-	int n=guide_items(default_node,widths,key,caption);
+int home_guide_width(int available,int context) {
+	int widths[GUIDE_ITEMS],caps[GUIDE_ITEMS],row[GUIDE_ITEMS],x[GUIDE_ITEMS],rows;
+	const struct guide_item *items[GUIDE_ITEMS];
+	int n=guide_items(context,widths,caps,items);
 	int widest=guide_wrap(available,n,widths,row,x,&rows);
 	// Two keys must share the first row.
 	if(n<2 || row[1]!=0 || widest>available) return 0;
 	return widest;
 }
 
-int home_guide_height(int width,gboolean default_node) {
-	int widths[G_N_ELEMENTS(home_keys)],row[G_N_ELEMENTS(home_keys)],x[G_N_ELEMENTS(home_keys)],rows;
-	const char *key[G_N_ELEMENTS(home_keys)],*caption[G_N_ELEMENTS(home_keys)];
-	int n=guide_items(default_node,widths,key,caption);
+int home_guide_height(int width,int context) {
+	int widths[GUIDE_ITEMS],caps[GUIDE_ITEMS],row[GUIDE_ITEMS],x[GUIDE_ITEMS],rows;
+	const struct guide_item *items[GUIDE_ITEMS];
+	int n=guide_items(context,widths,caps,items);
 	guide_wrap(width,n,widths,row,x,&rows);
 	return HOME_GUIDE_STRIP_HEIGHT+HOME_GUIDE_ROW_PITCH*(rows-1);
 }
 
-void home_guide_draw(cairo_t *cr,int width,gboolean default_node) {
-	int widths[G_N_ELEMENTS(home_keys)],row[G_N_ELEMENTS(home_keys)],x[G_N_ELEMENTS(home_keys)],rows;
-	const char *key[G_N_ELEMENTS(home_keys)],*caption[G_N_ELEMENTS(home_keys)];
-	int n=guide_items(default_node,widths,key,caption);
+void home_guide_draw(cairo_t *cr,int width,int context) {
+	int widths[GUIDE_ITEMS],caps[GUIDE_ITEMS],row[GUIDE_ITEMS],x[GUIDE_ITEMS],rows;
+	const struct guide_item *items[GUIDE_ITEMS];
+	int n=guide_items(context,widths,caps,items);
 	int strip=MIN(width,guide_wrap(width,n,widths,row,x,&rows));
 	int height=HOME_GUIDE_STRIP_HEIGHT+HOME_GUIDE_ROW_PITCH*(rows-1);
 	// Dark glass in the tag shape with a steel-cyan contour.
@@ -261,18 +268,18 @@ void home_guide_draw(cairo_t *cr,int width,gboolean default_node) {
 		double cx=x[i]+.5,cy=inset+row[i]*HOME_GUIDE_ROW_PITCH+.5,mid=cy-.5+GUIDE_CAP*.5;
 		cairo_save(cr);
 		cairo_translate(cr,cx,cy);
-		guide_key_face(cr,GUIDE_CAP-1,GUIDE_CAP-1,GUIDE_CAP_CUT,FALSE);
+		guide_key_face(cr,caps[i]-1,GUIDE_CAP-1,GUIDE_CAP_CUT,FALSE);
 		cairo_restore(cr);
 		int w,h;
-		pango_layout_set_text(glyph,key[i],-1);
+		pango_layout_set_text(glyph,items[i]->key,-1);
 		pango_layout_get_pixel_size(glyph,&w,&h);
 		ink(cr,shell.metal_ink);
-		cairo_move_to(cr,round(x[i]+(GUIDE_CAP-w)*.5),round(mid-h*.5));
+		cairo_move_to(cr,round(x[i]+(caps[i]-w)*.5),round(mid-h*.5));
 		pango_cairo_show_layout(cr,glyph);
-		pango_layout_set_text(label,caption[i],-1);
+		pango_layout_set_text(label,items[i]->caption,-1);
 		pango_layout_get_pixel_size(label,&w,&h);
 		ink(cr,shell.text);
-		cairo_move_to(cr,x[i]+GUIDE_CAP+GUIDE_CAPTION_GAP,round(mid-h*.5));
+		cairo_move_to(cr,x[i]+caps[i]+GUIDE_CAPTION_GAP,round(mid-h*.5));
 		pango_cairo_show_layout(cr,label);
 	}
 	g_object_unref(glyph);

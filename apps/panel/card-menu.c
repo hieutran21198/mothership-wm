@@ -113,7 +113,7 @@ static void select_first(void) {
 static void build_main(void) {
 	clear_rows();
 	add_row("Move to Node…",NULL,ROW_MOVE,NULL,TRUE);
-	add_row(target_pinned?"Unpin":"Pin as comms",NULL,ROW_PIN,NULL,TRUE);
+	add_row(target_pinned?"Unpin":"Pin to Home",NULL,ROW_PIN,NULL,TRUE);
 	add_row("Close",NULL,ROW_CLOSE,NULL,TRUE);
 	select_first();
 }
@@ -164,8 +164,8 @@ gboolean card_menu_key(guint key,GdkModifierType mods) {
 	if(!card_menu_visible()) return FALSE;
 	if(mods&(GDK_CONTROL_MASK|GDK_ALT_MASK|GDK_SUPER_MASK|GDK_META_MASK|GDK_HYPER_MASK)) return TRUE;
 	switch(gdk_keyval_to_lower(key)) {
-	case GDK_KEY_w: case GDK_KEY_a: step(-1); return TRUE;
-	case GDK_KEY_s: case GDK_KEY_d: step(1); return TRUE;
+	case GDK_KEY_w: case GDK_KEY_a: case GDK_KEY_Up: case GDK_KEY_Left: step(-1); return TRUE;
+	case GDK_KEY_s: case GDK_KEY_d: case GDK_KEY_Down: case GDK_KEY_Right: step(1); return TRUE;
 	case GDK_KEY_Return: case GDK_KEY_KP_Enter: run_row(selected); return TRUE;
 	case GDK_KEY_Escape: card_menu_close(); return TRUE;
 	default: return TRUE;

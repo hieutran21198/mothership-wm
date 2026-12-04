@@ -23,7 +23,7 @@ While playing, go Home and confirm the same player moves into the lower-right
 corner of the map, above the rail and clear of fleet contacts. The move takes
 220 ms. When the target size changes, the WM requests the new size once at
 the start of the move. Use its controls while Home is active. With Home overlays open, their
-input and content have priority. Fly into a Node and confirm the earlier
+input and content have priority. Connect to a Node and confirm the earlier
 position and size return without reopening the player.
 
 ### F-PIP-3

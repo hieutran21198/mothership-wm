@@ -164,7 +164,7 @@ desktopd list | grep -q "^window $host mapped Dev$" || fail 'a denied command ch
 
 # 4. A view change waits for the person; the agent cannot approve itself.
 tool mothership_run '{"command":"nodes connect","args":["Lab"]}'; expect 'Approval pending'
-until_ok 50 noticed 'Switch to Lab' || fail 'the Panel did not record the approval request'
+until_ok 50 noticed 'Connect to Lab' || fail 'the Panel did not record the approval request'
 human list | grep -q 'waiting_approval (mothership)' || fail "approval wait is not observed: $(human list)"
 kill -USR1 "$(cat "$test_root/runtime.pid")"
 until_ok 50 grep -q 'exit=' "$test_root/self-approve" || fail 'the self-approval attempt did not finish'
@@ -180,7 +180,7 @@ until_ok 50 noticed 'Ship today or Monday?' || fail 'the Panel did not record th
 human answer smoke-1 Monday || fail 'answer'
 receive 40; expect 'answered request'; expect 'Monday'
 human tell smoke-1 Wrap up now || fail 'tell'
-human interrupt smoke-1 || fail 'interrupt'
+human stop smoke-1 || fail 'stop'
 tool mothership_status '{"activity":"Wrapping up"}'
 expect 'The person says: Wrap up now'; expect 'asked you to stop'
 human list | grep -q 'stop requested' || fail 'the stop request is not visible'

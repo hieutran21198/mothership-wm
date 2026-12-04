@@ -45,7 +45,7 @@ func TestAgentNoticesTellOnlyWhatTheHumanNeeds(t *testing.T) {
 	request := domainipc.AgentRequest{ID: 4, Agent: "codex-1", Kind: domainipc.RequestApproval, Title: "Run nodes connect Dev",
 		Detail: "Connect to a named Node", Command: "nodes connect Dev", State: domainipc.RequestOpen}
 	got := tell(domainipc.RequestUpdatedEvent, request)
-	if len(got) != 1 || !got[0].request || got[0].title != "Switch to Dev" ||
+	if len(got) != 1 || !got[0].request || got[0].title != "Connect to Dev" ||
 		got[0].approval == nil || got[0].approval.ID != request.ID || got[0].approval.Command != request.Command {
 		t.Fatalf("request %+v", got)
 	}

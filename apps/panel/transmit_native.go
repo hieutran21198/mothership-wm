@@ -91,7 +91,7 @@ func panelTransmitSession(session C.uint, hi, lo C.uint, connector *C.char, live
 	}
 	transmitState.Unlock()
 	if ended {
-		systemNotice("Transmit ended", fmt.Sprintf("%d notification%s held while transmitting %s in the Notification Log.",
+		systemNotice("Transmit ended", fmt.Sprintf("%d notification%s held while transmitting %s in Notices.",
 			held, plural(held), map[bool]string{true: "are", false: "is"}[held != 1]))
 	}
 }

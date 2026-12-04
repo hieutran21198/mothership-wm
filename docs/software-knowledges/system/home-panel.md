@@ -21,7 +21,7 @@ insets equally. Keep every control reachable.
 | Part | Normal-width recipe |
 | --- | --- |
 | Rail | The Node Panel silhouette: one opaque graphite outline with paired, parallel thin strokes that climbs from each wing into the raised center display with one 45° shoulder. Each cut has equal horizontal and vertical runs. Keep the positive end and seam gaps from the [shell design system](shell-design.md). |
-| Actions | Reload sits on the left. Systems, Lock and Notification Log sit on the right. Each button face is 44 × 36 logical px at full size. Leave 13 px at both ends of each wing and 8 px between its buttons. |
+| Actions | Reload sits on the left. Systems, Lock and Notices sit on the right. Each button face is 44 × 36 logical px at full size. Leave 13 px at both ends of each wing and 8 px between its buttons. |
 | Readout | 51 px high, painted directly in the recessed display with no box of its own, at the same vertical offset as the Node telemetry. Quiet ink. Separate Health, CPU, RAM, NET, and time/date. On Home, CPU / RAM, NET and the time are [readout openers](#actions-and-readouts); the Health lamp and Node telemetry stay paint-only and never take focus. |
 | Frame gap | The Home fleet frame ends 16 logical px above the painted top of the panel at every supported width. The frame follows the saved Panel gap. |
 
@@ -101,7 +101,7 @@ rate, Scale, Cancel and Apply. See the [native Display flow](../flows/use-native
 ### Keyboard Shortcuts
 
 Open **Keyboard Shortcuts** next to **Display**. The editor changes the
-Win key bindings for Close focused window and Node Settings, and switches the Node group between 1–9 and F1–F9. These use
+Meta key bindings for Close focused window and Node Settings, and switches the Node group between 1–9 and F1–F9. These use
 physical key positions. Single-key Home controls, Alt+Tab, and
 session recovery keys do not change. Defaults only edits the draft.
 
@@ -114,7 +114,7 @@ guide reads the saved Node Settings binding.
 ### Node Volume
 
 The Node speaker button opens an analog glass board above that button,
-styled like the Notification Log. Each app in this Node with an
+styled like the Notices board. Each app in this Node with an
 identifiable playback stream has one row: app name, volume, and a mute
 button. Shared or unidentifiable streams are excluded rather than
 changing their audio in another Node. Home's output-volume readout is
@@ -131,7 +131,7 @@ The controls require a local PulseAudio-compatible playback server
 
 ## Theme switcher
 
-Open with **T** on focused Home. Center the analog glass board at least 16
+Open with **T** on focused Home, or `theme` in Slash. Center the analog glass board at least 16
 logical px above the dock with 8 px clearance inside the fleet frame. Use the
 active pack's glass, ink, edge and focus roles, one
 thin 45° contour, and Open Corners on the actions and cards. Keep **Current**
@@ -144,13 +144,16 @@ owns preview, persistence and recovery.
 ## Home keyboard guide
 
 Show a small, noninteractive key strip inside the fleet frame above the
-left side of the dock. Render the **W**, **/**, **,**, **R**, **N**, **L**
-**D** and **T** keycaps (W only while Default Node is enabled), each followed by a
-short caption: **Default**, **Slash**, **Settings**, **Reload**,
-**Notices**, **Missions**, **Systems** and **Themes** (the original guide was approved 2026-11-30 in the
-[Home map system preview](home-map-system-preview.html); captions replace the
-earlier caption-free strip). Use one glass strip in the map tag shape, 26
-logical px tall, with 18 px keycaps and 12 px shell-font captions. Wrap at
+left side of the dock. It lists what applies now (approved 2026-12-03 with
+the [interaction model](interaction-model.md); the strip itself was approved
+2026-11-30 in the [Home map system preview](home-map-system-preview.html)).
+With nothing selected: **/** Slash, **Tab** Fleet, **2–9** Connect, **C**
+Comms (only where Comms exists) and **?** Keys. With a ship selected:
+**↵** Connect, **Space** Detail, **/** Slash and **Esc** Clear. **,**, **N**,
+**D**, **L**, **T**, **R** and **G** keep working; Slash and **?** list them
+beside their commands. Use one glass strip in the map tag shape, 26
+logical px tall, with 18 px keycaps that widen to fit a longer legend and
+12 px shell-font captions. Wrap at
 narrow widths, and hide it when arcade, Settings, Slash, the Mission
 Log, Command Center or the theme switcher is open. The guide is on by default. Save **Keyboard guide** under
 `home_panel.show_keyboard_guide`; Cancel leaves the old value. This setting
@@ -165,15 +168,17 @@ never changes the actual shortcuts or the guides in other views.
 | Panel Settings | Use the contextual comma shortcut. Turning **Video wallpaper** off uses the bundled image and keeps the selected MP4 path. Fleet Settings opens from here. |
 | Lock | Request lock for the shell's active local Wayland login, only when the same login can be validated. Report success only if logind acknowledges `LockedHint`. If it is not available or confirmed, say so; no in-app imitation. |
 | `,` | Toggles Panel Settings on focused Home. Editable fields keep the literal comma. |
-| `N` | Toggle the Notification Log on focused Home. Retain normal typing in Slash. |
-| `L` | Toggle the [Mission Log](../flows/review-mission-log.md) on focused Home. It and the Notification Log replace each other. |
+| `N` | Toggle the Notices board on focused Home. Retain normal typing in Slash. |
+| `L` | Toggle the [Mission Log](../flows/review-mission-log.md) on focused Home. It and the Notices board replace each other. |
 | `T` | Open the [theme switcher](#theme-switcher) on focused Home. |
-| `/` | Open the Slash palette on focused Home. It is not a global shortcut or a terminal. |
+| `/` | Open the Slash palette on focused Home. It is not a terminal. |
+| `?` | Open Slash on `help`: every command of this view with its key. |
+| Meta + `/`, `?`, `N`, `,`, `C` | The same actions with Meta held. They also work while a shell field is being typed in, and the chord that opened a surface closes it. In a Node the same chords work over an app. See the [key map](interaction-model.md#keys). |
 | Readouts | On Home, CPU / RAM opens the Load history, NET the Systems board on Network (as `systems network`), PWR (only with a system battery, at full telemetry width) the Systems board on [Power](../flows/control-power.md) (as `systems power`) and the time a read-only calendar. Flat analog openers over the unchanged readings, with Open Corners on hover, focus, press and on; Tab reaches them before the dock buttons. See [Open boards from the Home readouts](../flows/open-readout-boards.md). |
 
 ## Slash palette
 
-The same palette opens in a Node with **Win + /**. See the
+The same palette opens in a Node with **Meta + /**. See the
 [Node command scope](../flows/use-command-center.md#slash-in-a-node).
 
 Center the input and analog dropdown together above the dock, with the same
@@ -189,18 +194,23 @@ Keep the pane geometry fixed. Accept input from the start of opening and
 release it when closing starts. A menu capture clears the projection before
 sampling the display.
 
-- An empty prompt lists `apps`, `nodes`, `windows`, `missions`,
-  `notifications` and `settings`. Complete a module to show its available
-  commands. `windows <query>` searches live windows in every Node, also
+- An empty prompt lists the first word of every command available in the
+  view, such as `apps`, `nodes`, `windows`, `notices` and `settings`.
+  Complete a module to show its available commands. The
+  [interaction model](interaction-model.md#slash) owns the planned
+  contextual prompt. `windows <query>` searches live windows in every Node, also
   from a Node; see [Search windows](../flows/search-windows.md).
 - `apps <query>` searches the installed catalog and uses the [installed app launch rules](app-launch.md); `apps` alone lists the catalog. It never runs
   arbitrary shell text.
-- `nodes launch <name>` starts the missing apps of that Node's
-  [loadout](../flows/launch-node-loadout.md) without changing the view.
-- `nodes <number>` uses the same assignment as the Node shortcut keys on
-  Home and inside a Node.
-- On Home, `nodes connect <name>` focuses an existing named Node. `nodes new
-  <name>` creates a Node and leaves Home selected.
+- `nodes launch [name]` starts the missing apps of a Node's
+  [loadout](../flows/launch-node-loadout.md) without changing the view, and
+  `nodes silent [mode] [name]` sets [Silent running](../flows/run-silent.md).
+  Both act on the Node you are in unless you name another; on Home they
+  need the name.
+- `nodes connect <name-or-number>` connects to a Node from any view, and
+  `nodes <name-or-number>` is the same command. A number is the Node's
+  shortcut number; a name wins over a number, and 1 is Home.
+- On Home, `nodes new <name>` creates a Node and leaves Home selected.
   [Rename](../flows/use-command-center.md#rename-a-node) uses
   `nodes rename <old-name> <new-name>`. `nodes delete <name>` and `nodes
   force-delete <name>` show confirmation before submission and report the
@@ -208,17 +218,24 @@ sampling the display.
 - `agents <id>` goes to the window that hosts a connected
   [agent](../flows/work-with-agents.md). `agents approve`, `deny` and
   `answer <id> <text>` settle its open request; `agents tell <id> <text>`,
-  `interrupt` and `resume` steer it; `agents attach <id> <node>`, `detach`
+  `stop` and `resume` steer it; `agents attach <id> <node>`, `detach`
   and `disconnect` manage its place. They work in every view. Agent rows
   read **Name · Node · state · activity** with the ID at the right.
 - On Home, `calendar` and `telemetry` open the [readout boards](../flows/open-readout-boards.md).
-- Use `notifications` to open the Notification Log and `screenshot` to open
-  the capture tool. `settings`, `settings display` and
+- Use `notices` to open the Notices board, `screenshot` to open the capture
+  tool, `comms` to open Comms and, on Home, `theme` to open the theme
+  switcher. In a Node, `layout <mode>` changes the layout, `volume` opens
+  Node Volume and `windows next` focuses the next window. `settings`, `settings display` and
   `settings shortcuts` open the same panes as their Home controls without
   changing or saving a setting. Display controls require a native session;
   nested Display shows this restriction and keeps controls disabled.
-- Click or Tab completes only. Enter on `maps`, `notifications`,
-  `screenshot` or `settings` opens it; Enter on `apps`, `nodes` or an
+- A command's row shows the key that runs it in this view, and `help`
+  shows it for every command. In a Node, typing finds Home-only commands
+  too, marked **Returns Home**: Enter returns Home, waits for that view,
+  then runs the command there. They stay out of a Node's empty prompt.
+  `back` returns to the previous view.
+- Click or Tab completes only. Enter on `notices`, `screenshot` or
+  `settings` opens it; Enter on `apps`, `nodes` or an
   incomplete command fills the next stage. Enter on an app or Node result launches or connects;
   Enter on a selected view command opens it. While Connect, New or Rename is in
   progress, keep the command visible and ignore repeated submissions.
@@ -331,7 +348,7 @@ just for automated evidence.
 A named Node or the active Default Node uses the same rail height as Home
 and follows the [Panel gap](#home-panel-settings). The left wing fits three
 mechanical controls. The
-right wing fits Volume and Notification Log. The centered bay targets 716
+right wing fits Volume and Notices. The centered bay targets 716
 logical px where space permits. On wider outputs, use 70% of the output
 for the bay and wing allowance, plus 98 px for the wider readout. Window
 count and Telemetry do not set the rail width. The outer panel is
@@ -402,7 +419,7 @@ without focusing it. Middle-click a card or `+N` tile to send the normal
 close request. Right-click it, press **Meta + M** for the focused window,
 or press **M**, **Menu** or **Shift + F10** on a selected grid tile, to open
 a small analog menu centered over the card, 16 logical px above the dock:
-**Move to Node…**, **Pin as comms** or **Unpin**, and **Close**, with the
+**Move to Node…**, **Pin to Home** or **Unpin**, and **Close**, with the
 [analog item highlight](shell-design.md#analog-item-highlights) and a
 W/S, Enter and Esc key guide. The card stays lifted while its menu is open.
 A pinned card shows a small cyan 45° diamond in its lower-left corner.
@@ -456,10 +473,11 @@ session; changing Default Node does not change any named Node.
 Node Panel Settings saves the independent preference
 `node_panel.show_keyboard_guide` (default true). The guide displays `Meta`,
 `Alt + Tab`, `Meta + Tab`, `Meta + /`, `Meta + N`, and `Meta + ,`, one
-keycap per action. [Meta + Tab](../flows/view-node-layouts.md#f-view-7)
+keycap per action. **Meta + C** opens Comms for the Node and **Meta + ?**
+opens Slash on `help`; the guide does not list them yet. [Meta + Tab](../flows/view-node-layouts.md#f-view-7)
 opens the Node switcher. **Meta + /** opens Slash in the active Node without
 requiring pointer focus on the panel. **Meta + N** opens the
-[Notification Log](../flows/show-notifications.md#reading) for that Node.
+[Notices board](../flows/show-notifications.md#reading) for that Node.
 A bare Meta tap returns to Home. Hide it when Node Settings or
 Slash is open. The guide does not create bindings or receive input. Use **Meta + ,** to
 open Node Panel Settings from the focused app. Plain comma remains app
@@ -482,6 +500,6 @@ Opening Node Panel Settings hides the interactive previews, but keeps the
 enabled telemetry readout in its usual position and at its usual width.
 It still follows the normal narrow-width rule.
 An inset divider separates the two displays. Do not add a floating frame
-or a support foot. The outer rail, controls, and client area stay fixed. The Node bell starts Notification Log on the current Node filter,
+or a support foot. The outer rail, controls, and client area stay fixed. The Node bell starts Notices board on the current Node filter,
 including an empty Node; Home opens it on All. Default Node windows use
 their own notification category, separate from Home system notices.

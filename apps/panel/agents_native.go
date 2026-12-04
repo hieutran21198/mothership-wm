@@ -102,7 +102,7 @@ func runAgentCommand(name string, args []string, ctx commandContext, done func(e
 		resolve(domainipc.DecisionAnswer, args[1])
 	case "agents tell":
 		direct(domainipc.DirectiveTell, args[1])
-	case "agents interrupt":
+	case "agents stop":
 		direct(domainipc.DirectiveInterrupt, "")
 	case "agents resume":
 		direct(domainipc.DirectiveResume, "")

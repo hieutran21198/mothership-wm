@@ -28,8 +28,8 @@ Failure and recovery: see [F-AGENT-6](#f-agent-6).
 | Report | Bridge → desktopd; runtime hook → desktopd | The agent reports its state and one activity line. A runtime hook reports with `mothership agent report` and is matched by process tree, so the record says who established the state. |
 | Organize | Bridge → desktopd → Panel | Ask for a registry command. An allowed one runs at once: desktopd runs Node changes itself and relays the commands the Panel owns, such as launching an app into the agent's Node. The person's view stays where it is. |
 | Ask | Bridge → desktopd → Panel | A question, or a command that needs approval, opens one request. desktopd shows the agent as waiting. The Panel logs a notice in the agent's Node, shows its toast in any view unless toasts are off or the Node runs silent, and marks the Node as needing attention. |
-| Decide | Person → Panel → desktopd | Choose **Approve** or **Reject** on the request in the toast or Notification Log. The Panel submits the exact request ID shown. Slash and the terminal continue to support decisions and answers. An approved command runs as stored, then the request closes and the agent gets the decision and the result together. |
-| Steer | Person → Panel → desktopd | `/agents tell`, `interrupt`, `resume`, `attach`, `detach`; `/agents <id>` goes to the agent's window. Messages reach the agent with its next call or wait. Interrupt is a request to the agent, not a signal to its process. |
+| Decide | Person → Panel → desktopd | Choose **Approve** or **Deny** on the request in the toast or Notices board. The Panel submits the exact request ID shown. Slash and the terminal continue to support decisions and answers. An approved command runs as stored, then the request closes and the agent gets the decision and the result together. |
+| Steer | Person → Panel → desktopd | `/agents tell`, `stop`, `resume`, `attach`, `detach`; `/agents <id>` goes to the agent's window. Messages reach the agent with its next call or wait. Interrupt is a request to the agent, not a signal to its process. |
 | Result | Bridge → desktopd → Panel | The agent reports `completed` or `failed` with a result line; the Panel logs it in the agent's Node. |
 | Leave | Bridge, or Person → desktopd | The session closes: the record turns `disconnected`, then expires. `/agents disconnect` ends a session and removes the record at once. |
 
@@ -37,7 +37,7 @@ Failure and recovery: see [F-AGENT-6](#f-agent-6).
 
 Agent presence uses surfaces the shell already has; nothing new is drawn.
 
-- **Notification Log and toast.** Arrival, a request, a wait in the
+- **Notices board and toast.** Arrival, a request, a wait in the
   runtime's own window, the result, a failure and the disconnect are
   notices from the agent, filed under the Node it works in (Home when it
   has none). Progress while working is not a notice. Approval notices show
@@ -86,7 +86,7 @@ refused with the agent's name.
 Each of arrival, question, approval request, result and disconnect adds
 one notice under the agent's Node. Answer the question with `/agents
 answer`, send guidance with `/agents tell` and a stop with `/agents
-interrupt`: the agent receives all three, and the record shows **stop
+stop`: the agent receives all three, and the record shows **stop
 requested** until the agent reports it stopped.
 
 ### F-AGENT-6
@@ -149,7 +149,7 @@ Claude Code and other runtimes, which use the same bridge.
 
 ## Home Comms
 
-Open **Comms** on Home with **C** or `coordinate` in Slash. Select a
+Open **Comms** on Home with **C** or `comms` in Slash. Select a
 provider and send an ordinary question. The conversation stays in the
 left bay and the fleet remains usable on the right. Clear work can be
 delegated directly from the conversation to configured workspaces.
@@ -167,7 +167,7 @@ list first.
 | Talk | Operator → desktopd → Home session | A message appears once and the reply streams in place. An ordinary reply creates no ship work. |
 | Delegate | Home tool → desktopd → ship provider | Desktopd commits an attempt before starting the provider. The row in Comms selects the same Node and route as its tag on the fleet. Up to four ships can run while Home accepts more messages. |
 | Inspect | Operator → Panel | Select a ship to see its Detail. Open its activity to review the assignment and provider events. Draft text stays in Home. |
-| Decide | Operator → desktopd → provider | Allow or deny the exact live request. Stop one turn independently. Retry a failed or interrupted attempt, or send guidance for a new turn in the same workspace. |
+| Decide | Operator → desktopd → provider | Approve or deny the exact live request. Stop one turn independently. Retry a failed or interrupted attempt, or send guidance for a new turn in the same workspace. |
 | Follow a goal | Operator → Map | Open the goal, select a participating ship and inspect its exact task, attempt and returned report. The handoff and state remain readable with motion off. |
 | Evaluate | Ship → desktopd → Home | A returned result or failure wakes Home for the original goal. Home can delegate another distinct check or send a revision for verification. Progress alone updates the view. Once the available checks are exhausted, Home records the evidence and asks for the missing information in Comms. |
 | Finish | Home → operator | Choose the completion mode at dispatch or let Home choose. A goal set to automatic can close on a ready evaluation. For human review, read the returned version, accept it or give feedback in Comms. An answer or revision continues the same goal. Tool permission applies only to the requested action. |
@@ -180,11 +180,11 @@ list first.
 | --- | --- | --- |
 | Observe | Home → desktopd | On an operator turn, Home reads the current view, Nodes and live window IDs and discovers the existing agent commands. It needs no ship workspace. |
 | Request | Home → desktopd → Comms | A request shows the command, arguments and destination. For example, ask Home to open Brave or move a window to a named Node. |
-| Decide | Operator → desktopd | Allow runs the displayed command once. Deny, expiry, withdrawal before dispatch or a stale desktop context leaves the action unrun. If the session stops after dispatch, check the result before asking again. |
+| Decide | Operator → desktopd | Approve runs the displayed command once. Deny, expiry, withdrawal before dispatch or a stale desktop context leaves the action unrun. If the session stops after dispatch, check the result before asking again. |
 | Report | Panel → desktopd → Home | The Panel runs the command through the same dispatcher as Slash. Home reports its result and can check the live windows for a launch. |
 
 The [Agent rules](../artifacts/agent.md#home-comms) define the permission and
 scope. App launch uses the [installed app policy](../system/app-launch.md).
 
-[Candidate setup](../../../services/desktopd/README.md#home-chat) ·
+[Candidate setup](../../../services/desktopd/README.md#home-comms) ·
 [Approved Comms and Map flow](../../explorations/home-operations-audit/concept.html)

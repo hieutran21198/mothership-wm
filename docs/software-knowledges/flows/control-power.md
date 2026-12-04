@@ -50,4 +50,4 @@ battery shows no PWR readout.
   wlsunset, so no extra daemon and no gamma access for other clients.
 - Open: sunrise and sunset times need a location source (GeoClue); fixed
   times ship first.
-- Open: whether Win + F-key profile cycling is wanted.
+- Open: whether Meta + F-key profile cycling is wanted.

@@ -108,3 +108,45 @@ func TestNodeSwitchFromHomeAndDefaultPreference(t *testing.T) {
 		t.Fatalf("disabled Default Node was used: %q, %v", name, ok)
 	}
 }
+
+func TestViewTrailReturnsToThePreviousView(t *testing.T) {
+	view := func(session, kind, node string) domainipc.Snapshot {
+		return domainipc.Snapshot{Session: session, Domains: []string{"Dev", "Review"},
+			Selection: domainipc.Selection{State: "acknowledged", View: kind, Domain: node}}
+	}
+	var trail viewTrail
+	if _, ok := trail.back([]string{"Dev"}); ok {
+		t.Fatal("a fresh trail has nowhere to go back to")
+	}
+	trail.observe(view("wm-1", "home", ""))
+	trail.observe(view("wm-1", "home", "")) // A repeated snapshot is not a move.
+	if _, ok := trail.back([]string{"Dev"}); ok {
+		t.Fatal("the first view has no previous view")
+	}
+	trail.observe(view("wm-1", "domain", "Dev"))
+	if previous, ok := trail.back([]string{"Dev"}); !ok || !previous.home {
+		t.Fatalf("back from Dev = %+v, %v; want Home", previous, ok)
+	}
+	trail.observe(view("wm-1", "home", ""))
+	if previous, ok := trail.back([]string{"Dev"}); !ok || previous.home || previous.node != "Dev" {
+		t.Fatalf("back from Home = %+v, %v; want Dev", previous, ok)
+	}
+	// An unacknowledged selection is not a view the person has seen.
+	pending := view("wm-1", "domain", "Review")
+	pending.Selection.State = "pending"
+	trail.observe(pending)
+	if previous, _ := trail.back([]string{"Dev"}); previous.node != "Dev" {
+		t.Fatalf("a pending selection moved the trail to %+v", previous)
+	}
+	trail.rename("Dev", "Backend")
+	if previous, ok := trail.back([]string{"Backend"}); !ok || previous.node != "Backend" {
+		t.Fatalf("back after rename = %+v, %v", previous, ok)
+	}
+	if _, ok := trail.back([]string{"Review"}); ok {
+		t.Fatal("back must not return to a deleted Node")
+	}
+	trail.observe(view("wm-2", "home", ""))
+	if _, ok := trail.back([]string{"Backend"}); ok {
+		t.Fatal("a new session starts a new trail")
+	}
+}

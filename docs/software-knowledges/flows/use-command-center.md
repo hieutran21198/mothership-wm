@@ -1,15 +1,17 @@
-# Create a Node, move a window and Fly
+# Create a Node, move a window and Connect
 
-Supports [the Command Center Goal](../goals/use-command-center.md). The
-Command Center reads live state from desktopd. WM owns visible windows
-and keyboard input; the UI itself is not assignable to a Node.
+Supports [Organize open windows from Slash](../goals/use-command-center.md).
+The Panel reads live state from desktopd. WM owns visible windows and
+keyboard input; the shell itself is not assignable to a Node. Slash is the
+entry point. The earlier Command Center form is retired and is no longer a
+command.
 
 | Step | Part | Action |
 | --- | --- | --- |
-| Read | Command Center | Subscribe to the private snapshot and updates. The current view is confirmed only by desktopd state. |
-| Create | Command Center → desktopd | Create an empty Node. The Command Center form and Slash `nodes new <name>` leave the current selection unchanged. |
-| Attach or move | Command Center → desktopd → WM | Submit one live session and Window ID and a target Node. Reconcile the current view if affected, without selecting the destination. Confirm after the WM applies the change. |
-| Fly or Home | Command Center → desktopd → WM | Explicitly select the named Node or Home. Slash `nodes <number>` selects the Node assigned to that shortcut number. Return input to the eligible destination window or clear focus. |
+| Read | Panel | Subscribe to the private snapshot and updates. The current view is confirmed only by desktopd state. |
+| Create | Panel → desktopd | Create an empty Node. Slash `nodes new <name>` leaves the current selection unchanged. |
+| Attach or move | Panel → desktopd → WM | Submit one live session and Window ID and a target Node. Reconcile the current view if affected, without selecting the destination. Confirm after the WM applies the change. |
+| Connect or Home | Panel → desktopd → WM | Explicitly select the named Node or Home. Slash `nodes connect` takes a Node name or its shortcut number in every view, and `nodes <name-or-number>` is the same command. A name wins over a number, and number 1 is Home. Return input to the eligible destination window or clear focus. |
 
 ### F-COMMAND-1
 
@@ -19,14 +21,14 @@ A stale ID is rejected, not replaced by another window.
 
 ### F-COMMAND-2
 
-With A and B in Dev and B focused, move B to Review without Fly. Dev stays
+With A and B in Dev and B focused, move B to Review without connecting. Dev stays
 selected; B loses visibility and input; the next key goes to A. Moving
 the last eligible focused window clears input. Do not report success if
 the WM projection is not acknowledged.
 
 ### F-COMMAND-3
 
-Fly to Review and confirm it contains the same B and its in-window state.
+Connect to Review and confirm it contains the same B and its in-window state.
 Use Home separately to return. No command restarts a window. When the UI
 is dismissed it does not retain keyboard focus.
 
@@ -69,12 +71,15 @@ the manager, check the remaining deletion conditions again.
 
 ## Slash in a Node
 
-Press **Win + /** in any Node, including Default Node. The palette uses
+Press **Meta + /** in any Node, including Default Node. The palette uses
 the same entry and completion as Home. It offers app launch, window search, view changes, and commands for the
 current Node. Node management, Display, and global Shortcuts stay on Home.
-Use `nodes <number>` to switch directly to an assigned Node, or `home` to
-return to Home. Slash filters discovery, Tab completion and help using
-the same scope check that execution uses.
+Use `nodes <name-or-number>` to switch directly to another Node, or `home`
+to return to Home. `nodes launch` and `nodes silent` act on the Node you are
+in unless you name another. Slash filters discovery, Tab completion and help using
+the same scope check that execution uses. A Home-only command is found by
+typing and returns Home before it runs; a machine-wide board never opens in
+a Node.
 
 Launch an app in the current Node without changing Nodes. Press Esc or
 click outside the palette to close it and return keyboard focus to the
@@ -101,9 +106,11 @@ name and verify that both Nodes keep their original names and windows.
 ### F-COMMAND-8
 
 Open Slash on Home and type `help`. Inspect a command's usage, description
-and scope. Connect to a Node and check that Home-only commands no longer
-appear and Node commands become available. Type a Home-only command in
-that Node and verify it has no effect. Use Tab or click to complete a row.
+and scope. Connect to a Node and check that Home-only commands leave the
+empty prompt and Node commands become available. Type a Home-only command
+in that Node: its row reads **Returns Home**, and Enter returns Home and
+runs it there. A command that needs confirmation still asks before the view
+changes. Use Tab or click to complete a row.
 Use Enter separately to submit. Explicit confirmation is required for
 Node deletion and clearing a log from Slash.
 

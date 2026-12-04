@@ -180,3 +180,54 @@ func (c *controller) finishNodeSwitch(commit, includeDefault bool) {
 	method, body := nodeSelectionRequest(name, 0)
 	c.startCommand(method, body, 0, nil)
 }
+
+// viewRef names an acknowledged view: Home, a named Node, or the Default
+// Node when home is false and node is empty.
+type viewRef struct {
+	home bool
+	node string
+}
+
+// viewTrail remembers the acknowledged view before the current one, so
+// `back` returns to it. Home is a view like any Node.
+type viewTrail struct {
+	session              string
+	current, previous    viewRef
+	known, knownPrevious bool
+}
+
+func (t *viewTrail) observe(s domainipc.Snapshot) {
+	if t.session != s.Session {
+		*t = viewTrail{session: s.Session}
+	}
+	sel := s.Selection
+	if sel.State != "acknowledged" {
+		return
+	}
+	now := viewRef{home: sel.View == "home", node: sel.Domain}
+	if !now.home && now.node == "" && sel.View != "home_node" {
+		return
+	}
+	if t.known && now != t.current {
+		t.previous, t.knownPrevious = t.current, true
+	}
+	t.current, t.known = now, true
+}
+
+// rename keeps the trail pointing at a Node that changed its name.
+func (t *viewTrail) rename(from, to string) {
+	if t.previous.node == from && !t.previous.home {
+		t.previous.node = to
+	}
+	if t.current.node == from && !t.current.home {
+		t.current.node = to
+	}
+}
+
+// back reports the previous view while it still exists.
+func (t *viewTrail) back(domains []string) (viewRef, bool) {
+	if !t.knownPrevious || (t.previous.node != "" && !slices.Contains(domains, t.previous.node)) {
+		return viewRef{}, false
+	}
+	return t.previous, true
+}

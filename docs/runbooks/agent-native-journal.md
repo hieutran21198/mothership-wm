@@ -31,7 +31,7 @@ why, what was checked and what is open. Nothing is committed.
 | MCP over stdio as the integration boundary, plus a hook CLI | Documented by Codex, Claude Code, OpenCode and Hermes; no provider adapter needed |
 | Present agents only through existing surfaces (Node-scoped notices, the amber Node mark, Slash) | The project requires an approved preview before new map or shell visuals; a preview is delivered instead |
 | Window titles stay in the Panel | Existing privacy rule; agents get IDs, app IDs and Nodes |
-| `systems volume` and `nodes launch` stay human-only | The first opens a machine-wide board; `node launch` covers the second for an agent's own Node |
+| `systems volume` stays human-only; `nodes launch [node]` is one command with node access (2026-12-03) | The first opens a machine-wide board. The second runs at once in an agent's own Node and needs approval for any other, decided by the Node the command names |
 
 Rejected: an agent socket in the Panel; a generic provider framework; a
 task queue or memory in Mothership; signalling the runtime process to

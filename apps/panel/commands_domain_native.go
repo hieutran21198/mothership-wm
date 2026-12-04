@@ -35,12 +35,22 @@ func runDomainCommand(name string, args []string, ctx commandContext, done func(
 	switch name {
 	case "home":
 		active.submitCommand(domainipc.HomeMethod, domainipc.Empty{}, 0, done)
+	case "back":
+		active.mu.Lock()
+		previous, known := active.trail.back(active.state.Domains)
+		active.mu.Unlock()
+		switch {
+		case !known:
+			done(errors.New("There is no previous view to return to."))
+		case previous.home:
+			active.submitCommand(domainipc.HomeMethod, domainipc.Empty{}, 0, done)
+		default:
+			active.connect(previous.node, 0, done)
+		}
 	case "nodes new":
 		createPanelNode(args[0], done)
 	case "nodes connect":
-		active.connect(args[0], 0, done)
-	case "nodes number":
-		openNumberedNode(args[0], ctx, done)
+		connectPanelNode(args[0], ctx, done)
 	case "nodes rename":
 		renamePanelNode(args[0], args[1], ctx.Session, done)
 	case "nodes delete", "nodes force-delete":
@@ -49,9 +59,9 @@ func runDomainCommand(name string, args []string, ctx commandContext, done func(
 		sleepPanelNode(args[0], done)
 	case "nodes wake":
 		wakePanelNode(args[0], done)
-	case "nodes launch", "node launch":
+	case "nodes launch":
 		node := ctx.Node
-		if name == "nodes launch" {
+		if len(args) > 0 {
 			node = args[0]
 		}
 		if node == "" {
@@ -71,21 +81,21 @@ func runDomainCommand(name string, args []string, ctx commandContext, done func(
 			node, args = args[0], args[1:]
 		}
 		movePanelWindow(commandWindowRef(ctx, args[0]), node, false, done)
-	case "node layout":
+	case "layout":
 		mode := args[0]
 		restore := mode == "restore-flow"
 		if restore {
 			mode = domainipc.Flow
 		}
 		layoutPanelNode(ctx.Node, mode, restore, done)
-	case "node next":
+	case "windows next":
 		active.submitCommand(domainipc.NextMethod, domainipc.DomainBody{Domain: ctx.Node}, 0, done)
-	case "node silent":
+	case "nodes silent":
 		done(runSilentCommand(args, ctx))
-	case "notifications mark-read":
+	case "notices mark-read":
 		markNotificationsRead(commandNotificationScope(ctx))
 		done(nil)
-	case "notifications clear":
+	case "notices clear":
 		done(clearNotifications(commandNotificationScope(ctx)))
 	case "missions clear":
 		clearMissionHistory(done)
@@ -109,10 +119,26 @@ func createPanelNode(node string, done func(error)) {
 	active.submitCommand(domainipc.CreateMethod, domainipc.CreateBody{Domain: node}, 0, done)
 }
 
+// connectPanelNode takes a Node name or a shortcut number. A name wins, so a
+// Node called "2" stays reachable whatever number it holds.
+func connectPanelNode(target string, ctx commandContext, done func(error)) {
+	numbered := len(target) == 1 && target[0] >= '1' && target[0] <= '9'
+	if numbered && !slices.Contains(notificationSnapshot().Domains, target) {
+		openNumberedNode(target, ctx, done)
+		return
+	}
+	active.connect(target, 0, done)
+}
+
 func openNumberedNode(raw string, ctx commandContext, done func(error)) {
 	slot, _ := strconv.Atoi(raw)
-	if slot == 1 && ctx.DefaultNode {
-		active.connect("", 0, done)
+	if slot == 1 {
+		// Number 1 is Home, or the Default Node where that is enabled.
+		if ctx.DefaultNode {
+			active.connect("", 0, done)
+		} else {
+			active.submitCommand(domainipc.HomeMethod, domainipc.Empty{}, 0, done)
+		}
 		return
 	}
 	for _, p := range notificationSnapshot().NodeProfiles {
@@ -198,11 +224,15 @@ func layoutPanelNode(node, mode string, restoreFlow bool, done func(error)) {
 
 func runSilentCommand(args []string, ctx commandContext) error {
 	node := ctx.Node
-	if node == "" && ctx.InNode {
+	if len(args) > 1 {
+		if node = args[1]; !slices.Contains(notificationSnapshot().Domains, node) {
+			return errors.New("Choose an existing named Node.")
+		}
+	} else if node == "" && ctx.InNode {
 		node = noticeDefault
 	}
 	if node == "" {
-		return errors.New("Silent running applies to a Node.")
+		return errors.New("Name a Node, or run this inside one.")
 	}
 	if len(args) == 0 || args[0] == "toggle" {
 		return toggleSilentMode(node)

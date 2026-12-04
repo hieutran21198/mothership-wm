@@ -6,7 +6,7 @@ Design: [Fleet Ops preview, scene 5](../system/fleet-ops-preview.html).
 
 | Step | Executor | Operation and outcome |
 | --- | --- | --- |
-| Open | Panel | Completing the `windows` module in [Slash](../system/home-panel.md#slash-palette) on Home or with **Win + /** in a Node requests one window list. Unlike Node-scoped commands, it covers the whole session. |
+| Open | Panel | Completing the `windows` module in [Slash](../system/home-panel.md#slash-palette) on Home or with **Meta + /** in a Node requests one window list. Unlike Node-scoped commands, it covers the whole session. |
 | List | WM → Panel | `window_list` (private shell protocol v27) returns one `window_list_row` per live mapped toplevel: session window ID, title and app ID, then `window_list_end`. No pixels are sent. An older WM shows **Window search needs a newer Mothership compositor.** |
 | Join | Panel | Join rows with the desktopd snapshot for membership; drop windows desktopd does not list as mapped. List windows in named Nodes. Unassigned windows are available through [Home markers](use-home-inbox.md). Order by Node recency (the [switcher order](view-node-layouts.md#f-view-7)), unvisited Nodes by name, then by title. |
 | Filter | Panel | Case-insensitive substring match on title, app name and app ID. Prefix matches rank first. Show app icon, one-line title and Node label with its number key. Show **No matching windows** when empty. |
@@ -38,7 +38,7 @@ Trace desktopd's socket traffic and panel logs: no title appears.
 
 From Home, select a window in a hidden Node and press Enter. The Node
 opens and the chosen window, not its last focused sibling, receives the
-next key. Repeat from inside another Node with **Win + /**. Use Home to dock
+next key. Repeat from inside another Node with **Meta + /**. Use Home to dock
 an unassigned window before opening it.
 
 ### F-SCAN-3

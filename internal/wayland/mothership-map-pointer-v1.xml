@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="44">
+  <interface name="mothership_map_pointer_v1" version="45">
     <description summary="nested Home fleet and shell input">
       Route primary-button sequences inside the focused Home frame to the
       shell. Coordinates are logical and local to the viewport. Arcade can
@@ -640,5 +640,17 @@
       <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
       <arg name="width" type="uint"/><arg name="height" type="uint"/>
     </request>
+    <enum name="node_shortcut">
+      <entry name="comms" value="1" summary="open Comms for the active Node"/>
+      <entry name="help" value="2" summary="list the commands and keys of the active Node"/>
+      <entry name="attention" value="3" summary="open what waits on the person"/>
+    </enum>
+    <event name="node_shortcut" since="45">
+      <description summary="a Meta chord pressed over an app in a Node">
+        The Panel runs the registry command the chord names. One event
+        carries every such chord, so a new chord needs no new event.
+      </description>
+      <arg name="shortcut" type="uint" enum="node_shortcut"/>
+    </event>
   </interface>
 </protocol>

@@ -81,6 +81,9 @@ static GtkWidget *home_settings_body,*display_settings_body,*shortcuts_body;
 static GtkWidget *dock, *home_settings, *cursor_size_input, *dock_gap_input, *home_settings_note, *video_off, *video_on, *home_guide_off, *home_guide_on;
 static GtkWidget *home_guide;
 static guint theme_held_key;
+// The Meta chord whose press is held, so its auto-repeat cannot toggle again.
+// Cleared on release, and when focus leaves and the release goes elsewhere.
+static guint meta_held;
 static GtkWidget *node_dock,*node_hover,*node_keys,*node_settings,*node_guide_off,*node_guide_on,*node_guide_error;
 static GtkWindow *node_telemetry_layer;
 // Silent running: the left-wing toggle is node_actions[3]; the Settings row
@@ -168,6 +171,7 @@ static void media_reposition(void);
 static void open_systems(enum systems_module);
 static void open_readout_board(enum readout_board_kind);
 static void open_slash(gboolean in_node);
+static void open_slash_with(gboolean in_node,const char *terms);
 static void open_node_notice(GtkButton *,gpointer);
 static void open_system_tray(GtkButton *,gpointer);
 static void close_slash(void);
@@ -247,7 +251,6 @@ static void refresh_actions(void) {
 	gtk_widget_set_sensitive(move, enabled && node && selected(windows) != NULL);
 	gtk_widget_set_sensitive(fly, enabled && node);
 	gtk_widget_set_sensitive(home, enabled && !home_visible);
-	gtk_button_set_label(GTK_BUTTON(home),home_visible?"Home":"Disconnect");
 	gtk_widget_set_sensitive(terminal, enabled);
 	gtk_widget_set_sensitive(files, enabled);
 	gtk_widget_set_sensitive(entry, enabled);
@@ -299,6 +302,22 @@ void panel_home_tap(void) {
 void panel_node_slash(void) {
 	if(!node_dock_shown()) return;
 	open_slash(TRUE);
+}
+
+// Meta + C and Meta + ? over an app in a Node.
+void panel_node_comms(void) {
+	if(!node_dock_shown()) return;
+	// The WM has already handed the shell the keyboard for this chord, so a
+	// surface must take it. Where Comms cannot open, Slash does.
+	if(coordinator_preview_widget() && current_node && *current_node) {
+		invoke_command("comms");
+		if(coordinator_preview_visible()) return;
+	}
+	open_slash(TRUE);
+}
+
+void panel_node_help(void) {
+	if(node_dock_shown()) open_slash_with(TRUE,"help");
 }
 
 void panel_node_notifications(void) {
@@ -580,8 +599,9 @@ static gboolean enter_numbered_node(uint32_t slot) {
 		cancel_connect_relay();
 		cancel_fleet_press();
 		map_hud_pause_route();
-		char number[2]={(char)('0'+slot),0};
-		panelCommandFromUI("nodes number",number);
+		// The number is already resolved; the name cannot be mistaken for another Node.
+		g_autofree char *target=g_strdup(name);
+		panelCommandFromUI("nodes connect",target);
 	}
 	return TRUE;
 }
@@ -828,6 +848,7 @@ static void lose_window_focus(GObject *window, GParamSpec *prop, gpointer data) 
 	if (!focused) {
 		theme_switcher_cancel();
 		theme_held_key=0;
+		meta_held=0;
 		cancel_fleet_press();
 		map_hud_window_cancel();
 		if (slash_open) close_slash();
@@ -856,6 +877,24 @@ static gboolean editing_input(void) {
 	for(GtkWidget *w=gtk_window_get_focus(window);w;w=gtk_widget_get_parent(w))
 		if (GTK_IS_EDITABLE(w) || GTK_IS_TEXT_VIEW(w)) return TRUE;
 	return FALSE;
+}
+
+// What the Home guide should list: the selection's keys, or the daily ones.
+static int home_guide_context(void) {
+	const char *selected=map_hud_selected();
+	return (selected && *selected?HOME_GUIDE_SHIP:0)|(coordinator_preview_widget()?HOME_GUIDE_COMMS:0);
+}
+
+// A selection made inside the map re-lays the guide once, after the caller returns.
+static guint guide_refresh;
+static gboolean refresh_home_guide(gpointer unused) {
+	(void)unused;
+	guide_refresh=0;
+	update_dock();
+	return G_SOURCE_REMOVE;
+}
+static void map_selection_changed(void) {
+	if(!guide_refresh) guide_refresh=g_idle_add(refresh_home_guide,NULL);
 }
 
 static gboolean home_fleet_pointer(void) {
@@ -888,9 +927,50 @@ void panel_refresh_theme_availability(void) {
 	update_dock();
 }
 
+// IM-2 and IM-3: Meta + key reaches the shell in every view, also from a
+// text field, and the key that opened a surface closes it. Over an app in a
+// Node the WM delivers the opening chord; once a shell surface holds the
+// keyboard, and always on Home, the chord arrives here.
+static gboolean shell_meta_key(guint key) {
+	guint lower=gdk_keyval_to_lower(key);
+	if(lower!=GDK_KEY_slash && lower!=GDK_KEY_question && lower!=GDK_KEY_n && lower!=GDK_KEY_comma && lower!=GDK_KEY_c)
+		return FALSE;
+	gboolean in_node=node_dock_shown();
+	if((!enabled && !in_node) || relay_target || turn_back_target || map_hud_arcade_active()) return FALSE;
+	if(meta_held==lower) return TRUE; // Auto-repeat must not toggle again.
+	meta_held=lower;
+	switch(lower) {
+	case GDK_KEY_slash:
+		if(slash_open) close_slash();
+		else if(in_node || home_visible) open_slash(in_node);
+		break;
+	case GDK_KEY_question:
+		if(slash_open) close_slash();
+		else if(in_node || home_visible) open_slash_with(in_node,"help");
+		break;
+	case GDK_KEY_n:
+		if(!notice_log_close()) invoke_command("notices");
+		break;
+	case GDK_KEY_comma:
+		if(map_settings_active) cancel_map_settings(NULL,NULL);
+		else if(dock_settings_open) dock_cancel(NULL,NULL);
+		else if(node_settings && gtk_widget_get_visible(node_settings)) node_settings_close();
+		else invoke_command("settings");
+		break;
+	default:
+		if(coordinator_preview_visible()) close_coordinator();
+		else if(coordinator_preview_widget()) invoke_command("comms");
+	}
+	return TRUE;
+}
+
 static gboolean shell_key_repeat(GtkEventControllerKey *keys,guint key,guint code,GdkModifierType mods,gpointer data) {
 	(void)keys;(void)code;(void)data;
 	guint lower=gdk_keyval_to_lower(key);
+	// Shift is part of ?, and no other modifier may join Meta.
+	if((mods&(GDK_SUPER_MASK|GDK_META_MASK|GDK_HYPER_MASK)) && !(mods&(GDK_CONTROL_MASK|GDK_ALT_MASK)) &&
+			(!(mods&GDK_SHIFT_MASK) || key==GDK_KEY_question) &&
+			!theme_switcher_visible() && !screenshot_visible() && shell_meta_key(key)) return TRUE;
 	if(theme_held_key && theme_held_key==lower) return TRUE;
 	if(theme_switcher_visible()) {
 		gboolean handled=theme_switcher_key(key,mods);
@@ -913,7 +993,15 @@ static gboolean shell_key_repeat(GtkEventControllerKey *keys,guint key,guint cod
 	if((settings_comma_held && key==GDK_KEY_comma) || (planet_key_held && key==planet_key_held)) return TRUE;
 	if(goal_map_has_focus()) return FALSE;
 	// Resolve the Home target before a dock widget handles Tab or Enter.
-	if(!home_fleet_input() || !map_hud_device_key(key,mods)) return FALSE;
+	if(!home_fleet_input()) return FALSE;
+	// Tab walks the fleet, then the devices, then the dock. While a dock
+	// control has focus Tab is the dock's; the map ring starts again once
+	// focus has left it.
+	gboolean tab=key==GDK_KEY_Tab || key==GDK_KEY_ISO_Left_Tab;
+	GtkWidget *focused=gtk_window_get_focus(window);
+	if(tab && focused && dock && gtk_widget_is_ancestor(focused,dock)) return FALSE;
+	if(!map_hud_device_key(key,mods)) return FALSE;
+	if(tab) panelGoalMapContact((char *)map_hud_selected());
 	if(key==GDK_KEY_Escape || key==GDK_KEY_Return || key==GDK_KEY_KP_Enter || key==GDK_KEY_space)
 		planet_key_held=key;
 	return TRUE;
@@ -949,9 +1037,9 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
 		return FALSE;
 	}
 	if(notice_log_visible() && (lower==GDK_KEY_w || lower==GDK_KEY_a)) return FALSE;
-	// The Mission Log owns its day keys and Escape; L and Q close it too.
+	// The Mission Log owns its day keys and Escape; L, its opener, closes it too.
 	if(mission_log_visible() && (lower==GDK_KEY_a || lower==GDK_KEY_d || key==GDK_KEY_Left ||
-			key==GDK_KEY_Right || key==GDK_KEY_Escape || lower==GDK_KEY_q || lower==GDK_KEY_l)) return FALSE;
+			key==GDK_KEY_Right || key==GDK_KEY_Escape || lower==GDK_KEY_l)) return FALSE;
 	// The calendar owns its month keys, so D does not open Systems.
 	if(readout_board_shown()==READOUT_BOARD_CALENDAR && (lower==GDK_KEY_a || lower==GDK_KEY_d ||
 			key==GDK_KEY_Left || key==GDK_KEY_Right)) return FALSE;
@@ -1004,7 +1092,7 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
 				!slash_open && (!expanded || dock_settings_open)) {
 			settings_comma_held=TRUE;
 			if(dock_settings_open) dock_cancel(NULL,NULL);
-			else invoke_command("settings dock");
+			else invoke_command("settings");
 			return TRUE;
 		}
 	}
@@ -1031,10 +1119,15 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
 		if(home_fleet_input() && !(mods & commands)) return map_hud_deselect();
 		return FALSE;
 	}
-	if (lower==GDK_KEY_q && !(mods & commands) && notice_log_close()) return TRUE;
 	if(key==GDK_KEY_slash && !(mods & commands) && enabled && !expanded && !editing_input() &&
 			home_visible) {
 		open_slash(FALSE);
+		return TRUE;
+	}
+	// ? lists the commands and keys of this view.
+	if(key==GDK_KEY_question && !(mods & (commands&~GDK_SHIFT_MASK)) && enabled && !expanded && !editing_input() &&
+			home_visible) {
+		open_slash_with(FALSE,"help");
 		return TRUE;
 	}
 	unsigned shortcut=modal_shortcut(key);
@@ -1074,7 +1167,7 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
 				slash_open || editing_input() || (mods & commands)) return FALSE;
 		if (!(shortcut_held&shortcut)) {
 			shortcut_held|=shortcut;
-			invoke_command("notifications");
+			invoke_command("notices");
 		}
 		return TRUE;
 	}
@@ -1110,6 +1203,7 @@ static void key_released(GtkEventControllerKey *keys,guint key,guint code,
 		GdkModifierType mods,gpointer data) {
 	(void)keys; (void)code; (void)mods; (void)data;
 	if(gdk_keyval_to_lower(key)==theme_held_key) theme_held_key=0;
+	if(gdk_keyval_to_lower(key)==meta_held || key==GDK_KEY_Super_L || key==GDK_KEY_Super_R) meta_held=0;
 	if(key==GDK_KEY_Escape) arcade_escape_held=settings_escape_held=FALSE;
 	if(key==planet_key_held) planet_key_held=0;
 	if(key==GDK_KEY_comma) settings_comma_held=FALSE;
@@ -1856,8 +1950,8 @@ static void update_dock(void) {
 			map_settings_active?CLAMP(output_height-125,120,565):-1);
 	}
 	if(home_guide) {
-		int width=home_guide_width(home_dock_width(),default_node_enabled);
-		int height=width>0?home_guide_height(width,default_node_enabled):0;
+		int width=home_guide_width(home_dock_width(),home_guide_context());
+		int height=width>0?home_guide_height(width,home_guide_context()):0;
 		int lift=active_corner==MAP_TRAY_BOTTOM_LEFT?MAP_TRAY_DEPTH:0;
 		gboolean show=saved_home_guide && visible && width>0 &&
 			output_height>=HOME_HEIGHT+panel_gap()+16+height+24+lift &&
@@ -2003,6 +2097,9 @@ static gboolean home_actions_available(void) {
 }
 
 static void open_slash(gboolean in_node) {
+	open_slash_with(in_node,NULL);
+}
+static void open_slash_with(gboolean in_node,const char *terms) {
 	if(expanded || slash_open) return;
 	if(in_node && gtk_widget_get_visible(node_settings)) return;
 	close_coordinator();
@@ -2013,7 +2110,7 @@ static void open_slash(gboolean in_node) {
 	slash_open=TRUE;
 	slash_in_node=in_node;
 	gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
-	slash_ui_show();
+	slash_ui_show_terms(terms);
 	update_dock();
 }
 static void close_turn_back(void) {
@@ -2225,24 +2322,20 @@ static void prepare_screenshot(gboolean invoking_menu) {
 static void home_action(enum home_action action) {
 	if(!enabled || relay_target || map_hud_arcade_active()) return;
 	switch(action) {
-	case HOME_CENTER:
-		if(expanded) toggle_center(NULL,GINT_TO_POINTER(FALSE));
-		else invoke_command("command-center");
-		break;
 	case HOME_RELOAD:
 		if(!expanded && !slash_open && home_visible) invoke_command("settings reload");
 		break;
 	case HOME_AUDIO: if(!systems_board_close()) invoke_command("systems");break;
 	case HOME_LOCK: invoke_command("lock");break;
 	case HOME_NOTIFICATIONS:
-		if(!expanded && !slash_open && !notice_log_close()) invoke_command("notifications");
+		if(!expanded && !slash_open && !notice_log_close()) invoke_command("notices");
 		break;
 	default: break;
 	}
 }
 static void draw_home_guide(GtkDrawingArea *area,cairo_t *cr,int width,int height,gpointer unused) {
 	(void)area;(void)height;(void)unused;
-	home_guide_draw(cr,width,default_node_enabled);
+	home_guide_draw(cr,width,home_guide_context());
 }
 
 static GtkWidget *mechanical_on_off(GtkWidget **off,GtkWidget **on,const char *subject) {
@@ -2727,7 +2820,7 @@ static void show_node_volume(void) {
 static void open_node_volume(GtkButton *button,gpointer unused) {
 	(void)button;(void)unused;
 	if(!node_dock_shown() || gtk_widget_get_visible(node_settings))return;
-	if(!node_volume_close()) invoke_command("node volume");
+	if(!node_volume_close()) invoke_command("volume");
 }
 static void show_node_notice(void) {
 	media_player_close();
@@ -2743,7 +2836,7 @@ static void show_node_notice(void) {
 static void open_node_notice(GtkButton *button,gpointer unused) {
 	(void)button;(void)unused;
 	if(!node_dock_shown() || gtk_widget_get_visible(node_settings))return;
-	if(!notice_log_close()) invoke_command("notifications");
+	if(!notice_log_close()) invoke_command("notices");
 }
 
 static void close_notice_navigation_popups(void) {
@@ -3141,7 +3234,11 @@ static gboolean picker_key(guint key) {
 	if(key==GDK_KEY_Escape) {dismiss_window_picker(0);return TRUE;}
 	if(key==GDK_KEY_Menu || gdk_keyval_to_lower(key)==GDK_KEY_m) {picker_card_menu();return TRUE;}
 	if(key==GDK_KEY_Return || key==GDK_KEY_KP_Enter) {dismiss_window_picker(picker_selected);return TRUE;}
-	if(key!=GDK_KEY_w && key!=GDK_KEY_a && key!=GDK_KEY_s && key!=GDK_KEY_d) return FALSE;
+	// IM-4: arrows or W A S D move, whatever the Caps Lock state.
+	guint lower=gdk_keyval_to_lower(key);
+	key=lower==GDK_KEY_w || key==GDK_KEY_Up?GDK_KEY_w:lower==GDK_KEY_s || key==GDK_KEY_Down?GDK_KEY_s:
+		lower==GDK_KEY_a || key==GDK_KEY_Left?GDK_KEY_a:lower==GDK_KEY_d || key==GDK_KEY_Right?GDK_KEY_d:0;
+	if(!key) return FALSE;
 	int current=0;
 	while(current<picker_tile_count && picker_row_id(picker_tiles[current])!=picker_selected) current++;
 	if(current==picker_tile_count || !picker_cols) return TRUE;
@@ -3170,9 +3267,9 @@ const char *panel_native_command(const char *name,const char *arg) {
 			map_hud_arcade_active() || screenshot_visible())
 		return "The shell is busy. Try again after the current action.";
 
-	if(strcmp(name,"coordinate")==0) {
+	if(strcmp(name,"comms")==0) {
 		if(!home_visible && arg && *arg) return "Return to Home to talk to Mothership.";
-		return open_coordinator(arg)?NULL:"The coordinator preview is unavailable.";
+		return open_coordinator(arg)?NULL:"Comms is unavailable.";
 	}
 	close_coordinator();
 	if(g_str_has_prefix(name,"media ")) {
@@ -3215,7 +3312,7 @@ const char *panel_native_command(const char *name,const char *arg) {
 		open_node_settings();
 		return NULL;
 	}
-	if(strcmp(name,"settings")==0 || strcmp(name,"settings dock")==0 ||
+	if(strcmp(name,"settings")==0 ||
 			strcmp(name,"settings fleet")==0 || strcmp(name,"settings display")==0 ||
 			strcmp(name,"settings shortcuts")==0) {
 		if(settings_close_id) return "Settings are closing. Try again in a moment.";
@@ -3233,11 +3330,6 @@ const char *panel_native_command(const char *name,const char *arg) {
 		}
 		return NULL;
 	}
-	if(strcmp(name,"command-center")==0) {
-		close_slash();
-		if(!expanded) toggle_center(NULL,GINT_TO_POINTER(TRUE));
-		return NULL;
-	}
 	if(expanded || (node_settings && gtk_widget_get_visible(node_settings)))
 		return "Close the current panel before opening another.";
 	if(strcmp(name,"media")==0) {
@@ -3253,9 +3345,26 @@ const char *panel_native_command(const char *name,const char *arg) {
 		if(!tray_keys && !show_system_tray()) return "The system tray is unavailable.";
 		return NULL;
 	}
-	if(strcmp(name,"node volume")==0 || strcmp(name,"windows previews")==0) {
+	if(strcmp(name,"theme")==0) {
+		// The same board as T on Home.
+		if(!home_visible || !map_pointer_theme_available()) return "Themes are unavailable in this view.";
+		close_slash();
+		media_player_close();
+		system_tray_close();
+		mission_log_dismiss();
+		systems_board_close();
+		readout_board_close();
+		notice_log_close();
+		if(!theme_switcher_open()) return "The theme switcher is unavailable.";
+		cancel_fleet_press();
+		map_hud_window_cancel();
+		gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
+		update_dock();
+		return NULL;
+	}
+	if(strcmp(name,"volume")==0 || strcmp(name,"windows previews")==0) {
 		if(!node_dock_shown()) return "Open a Node first.";
-		if(strcmp(name,"node volume")==0) {
+		if(strcmp(name,"volume")==0) {
 			close_slash();
 			if(!node_volume_keys) show_node_volume();
 		} else {
@@ -3265,7 +3374,7 @@ const char *panel_native_command(const char *name,const char *arg) {
 		}
 		return NULL;
 	}
-	if(strcmp(name,"notifications")==0) {
+	if(strcmp(name,"notices")==0) {
 		close_slash();
 		if(notice_log_visible()) return NULL;
 		if(node_dock_shown()) show_node_notice();
@@ -3883,6 +3992,7 @@ int panel_init(void) {
 	gtk_widget_add_css_class(GTK_WIDGET(window), "mothership-shell");
 	map_hud_init();
 	map_hud_set_stealth_handler(stealth_node);
+	map_hud_set_selection_handler(map_selection_changed);
 	map_hud_set_cryo_handler(cryo_node);
 	map_hud_set_turn_back_handler(turn_back_from_map);
 	map_pointer_init(window);

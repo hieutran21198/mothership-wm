@@ -49,5 +49,5 @@ if [ "$review_mode" = simulated ] && [ ! -e "$profile/.fleet-seeded" ]; then
   touch "$profile/.fleet-seeded"
 fi
 
-printf 'Personal agent review profile: %s\nOn Home, press c or open Slash and enter coordinate.\n' "$profile"
+printf 'Personal agent review profile: %s\nOn Home, press c or open Slash and enter comms.\n' "$profile"
 exec "$candidate/mothership"

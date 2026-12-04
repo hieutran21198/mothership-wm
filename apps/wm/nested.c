@@ -2215,9 +2215,9 @@ static void apply_view_clip(struct xdg_view *view) {
 static const char *frame_hints(struct nested *wm,struct xdg_view *view,bool movable,char *out,size_t size) {
 	const char *close=nested_seat_close_key_name(wm->seat);
 	if(wm->focused!=view || !close) return NULL;
-	const char *pin=pin_ready(wm)?(wl_list_empty(&view->pin_link)?"|Win + P Pin":"|Win + P Unpin"):"";
-	snprintf(out,size,"Win + %s Close%s%s",close,pin,
-		movable?"|Win + Shift + Arrows Move":"");
+	const char *pin=pin_ready(wm)?(wl_list_empty(&view->pin_link)?"|Meta + P Pin":"|Meta + P Unpin"):"";
+	snprintf(out,size,"Meta + %s Close%s%s",close,pin,
+		movable?"|Meta + Shift + Arrows Move":"");
 	return out;
 }
 
@@ -5892,6 +5892,10 @@ static struct wlr_surface *node_panel_key(void *data,uint32_t key) {
 		else if(key==KEY_SLASH &&
 			wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_NODE_SLASH_SINCE_VERSION)
 			mothership_map_pointer_v1_send_node_slash(wm->map_pointer);
+		else if((key==KEY_C || key==KEY_HELP) &&
+			wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_NODE_SHORTCUT_SINCE_VERSION)
+			mothership_map_pointer_v1_send_node_shortcut(wm->map_pointer,key==KEY_C?
+				MOTHERSHIP_MAP_POINTER_V1_NODE_SHORTCUT_COMMS:MOTHERSHIP_MAP_POINTER_V1_NODE_SHORTCUT_HELP);
 		else if(key==KEY_COMMA &&
 			wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_NODE_SETTINGS_SINCE_VERSION)
 			mothership_map_pointer_v1_send_node_settings(wm->map_pointer);

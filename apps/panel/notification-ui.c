@@ -204,7 +204,7 @@ void notice_approval_details(guint id,gboolean in_toast,const char *command,cons
 		toast_text(a->command,command);
 		gtk_label_set_text(GTK_LABEL(a->state),state);
 		if(actionable && !a->approve) {
-			a->reject=approval_action(a,"Reject",FALSE);
+			a->reject=approval_action(a,"Deny",FALSE);
 			a->approve=approval_action(a,"Approve",TRUE);
 		}
 	}
@@ -447,8 +447,8 @@ static gboolean row_key(GtkEventControllerKey *keys,guint key,guint code,GdkModi
 	if(!row) return FALSE;
 	int step=0;
 	switch(gdk_keyval_to_lower(key)) {
-	case GDK_KEY_w: case GDK_KEY_a: step=-1;break;
-	case GDK_KEY_s: case GDK_KEY_d: step=1;break;
+	case GDK_KEY_w: case GDK_KEY_a: case GDK_KEY_Up: case GDK_KEY_Left: step=-1;break;
+	case GDK_KEY_s: case GDK_KEY_d: case GDK_KEY_Down: case GDK_KEY_Right: step=1;break;
 	}
 	if(step) {
 		GtkWidget *next=neighbor_row(row,step);
@@ -611,7 +611,7 @@ void notice_init(GtkOverlay *root,void (*region)(void)) {
 	log_header=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
 	gtk_widget_set_hexpand(log_header,TRUE);
 	gtk_box_append(GTK_BOX(header),log_header);
-	GtkWidget *heading=label("Notification Log","notification-title");
+	GtkWidget *heading=label("Notices","notification-title");
 	gtk_widget_add_css_class(heading,"shell-system-title");
 	gtk_widget_set_hexpand(heading,TRUE);
 	gtk_box_append(GTK_BOX(log_header),heading);

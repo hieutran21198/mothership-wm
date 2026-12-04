@@ -17,9 +17,9 @@ Center entry. It does not require a socket name or another terminal.
 
 ### F-LAUNCH-2
 
-Open the Command Center, then run its existing create, attach/move, Fly
-and Home flow with two real disposable windows. Dismiss it and confirm
-the invisible area does not take the apps' input.
+Open Slash, then run the create, move, Connect and Home commands with two
+real disposable windows. Dismiss it and confirm the invisible area does not
+take the apps' input.
 
 ### F-LAUNCH-3
 

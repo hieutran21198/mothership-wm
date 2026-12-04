@@ -1,9 +1,10 @@
 # Fleet on Home
 
 Home shows Mothership and every named Node inside the outer frame above
-the dock. Click a ship or its name for Detail. Press **Enter** or click
-the spacecraft action to Connect. Unassigned windows appear in open space. Drag one onto a named ship to dock it. Click empty space or press **Escape** to clear the selection.
-**Meta + 1**, bare **Meta**, or **Disconnect** returns to Home.
+the dock. Click a ship or its name for Detail. **Tab** walks the ships in number
+order without opening Detail, and **Space** opens or folds it. Press
+**Enter** or click the spacecraft action to Connect. Unassigned windows appear in open space. Drag one onto a named ship to dock it. Click empty space or press **Escape** to clear the selection.
+**Meta + 1**, bare **Meta**, or the Node dock's **Home** control returns to Home.
 **Meta + Shift + 1** moves the focused window back to the Home map and
 leaves the current Node open. See the [move flow](../../docs/software-knowledges/flows/tractor-beam-window.md#f-beam-2).
 

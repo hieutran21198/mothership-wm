@@ -58,9 +58,9 @@ command's access class decides:
 | Access | Commands | For an agent |
 | --- | --- | --- |
 | human | Boards, settings, screenshots, lock, radio power, volume, history, loadout preferences, `nodes sleep` and `nodes wake`, every `agents` command | Refused. These open or steer a surface for the person at the seat. |
-| node | `apps`, `terminal`, `files`, `node launch`, `node silent` | Runs at once in the Node it works in or created. Another Node needs approval. |
+| node | `apps`, `terminal`, `files`, `nodes launch`, `nodes silent` | Runs at once in the Node it works in or created. Another Node needs approval. A command that names a Node in its arguments acts on that Node and is authorized against it, whatever Node the call came from. |
 | fleet | `nodes new`; `nodes rename`, `nodes delete`; `windows move`, `windows home` | Creating up to four Nodes runs at once. Rename and delete run at once only for a Node it created. A window moves at once only between its own Nodes. Everything else, and `nodes force-delete` always, needs approval. |
-| view | `home`, `nodes connect`, `windows` (focus), `node layout`, `node next`, window close, minimize, restore, maximize, float, pin and reorder | Always needs approval: it changes what the human sees or where keys go. |
+| view | `home`, `nodes connect`, `windows` (focus), `layout`, `windows next`, window close, minimize, restore, maximize, float, pin and reorder | Always needs approval: it changes what the human sees or where keys go. |
 | system | `systems mute`, `systems mic-mute`, `media` transport | Always needs approval, and runs only where the person could run it. |
 
 | Rule | Invariant or allowed change |

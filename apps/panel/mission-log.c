@@ -204,7 +204,7 @@ static gboolean pane_key(GtkEventControllerKey *keys,guint key,guint code,GdkMod
 	switch(gdk_keyval_to_lower(key)) {
 	case GDK_KEY_a: case GDK_KEY_Left: request_day(offset-1);return TRUE;
 	case GDK_KEY_d: case GDK_KEY_Right: request_day(offset+1);return TRUE;
-	case GDK_KEY_Escape: case GDK_KEY_q: case GDK_KEY_l: mission_log_dismiss();return TRUE;
+	case GDK_KEY_Escape: case GDK_KEY_l: mission_log_dismiss();return TRUE;
 	default: return FALSE;
 	}
 }

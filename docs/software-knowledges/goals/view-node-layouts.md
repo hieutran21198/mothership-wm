@@ -1,4 +1,4 @@
-# Enter Nodes from Home and choose a layout
+# Connect to Nodes from Home and choose a layout
 
 Tracking: [GitHub issue #9](https://github.com/hieutran21198/mothership-wm/issues/9).
 

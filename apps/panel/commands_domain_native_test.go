@@ -63,8 +63,8 @@ func TestDomainCommandsSendExistingDesktopRequests(t *testing.T) {
 		{name: "nodes", args: []string{"4"}, method: domainipc.FocusMethod, body: `{"domain":"Review"}`},
 		{name: "windows move", args: []string{"Review", "7"}, method: domainipc.AssignMethod, body: `{"session":"test-session","window_id":7,"domain":"Review"}`},
 		{name: "windows home", args: []string{"7"}, method: domainipc.UnassignMethod, body: `{"session":"test-session","window_id":7}`},
-		{name: "node layout", args: []string{"flow"}, method: domainipc.LayoutMethod, body: `{"domain":"Dev","mode":"flow"}`},
-		{name: "node layout", args: []string{"restore-flow"}, method: domainipc.LayoutMethod, body: `{"domain":"Dev","mode":"flow","restore_flow":true}`},
+		{name: "layout", args: []string{"flow"}, method: domainipc.LayoutMethod, body: `{"domain":"Dev","mode":"flow"}`},
+		{name: "layout", args: []string{"restore-flow"}, method: domainipc.LayoutMethod, body: `{"domain":"Dev","mode":"flow","restore_flow":true}`},
 		{name: "windows", args: []string{"8"}, method: domainipc.FocusWindowMethod, body: `{"session":"test-session","window_id":8}`, message: "Window closed."},
 	}
 	for _, tc := range cases {

@@ -97,36 +97,36 @@ type Spec struct {
 
 var Registry = []Spec{
 	{Name: "apps", Description: "Launch an installed app in the current view", Arguments: "app", Scope: Global, Access: NodeAccess},
-	{Name: "nodes", Description: "Connect using a Node shortcut number", Arguments: "node-or-slot", Scope: Global},
+	{Name: "nodes", Description: "Connect to a Node by name or number", Arguments: "node-or-slot", Scope: Global},
 	{Name: "windows", Description: "Find and focus a window across Nodes", Arguments: "window", Scope: Global, Access: ViewAccess},
 	{Name: "missions", Description: "Open the Mission Log", Scope: Home, Route: Shell},
 	{Name: "missions clear", Description: "Clear all recorded Mission Log days", Scope: Home, Confirmation: "Clear all Mission Log history? Press Enter to confirm or Esc to cancel."},
 	{Name: "systems", Description: "Open the Systems board", Scope: Home, Route: Shell},
-	{Name: "notifications", Description: "Open notifications for the current view", Scope: CurrentView, Route: Shell},
-	{Name: "notifications mark-read", Description: "Mark notifications read in the current scope", Scope: CurrentView},
-	{Name: "notifications clear", Description: "Clear notification history in the current scope", Scope: CurrentView, Confirmation: "Clear notification history? On Home this clears all sources. Press Enter to confirm or Esc to cancel."},
+	{Name: "notices", Description: "Open notices for the current view", Scope: CurrentView, Route: Shell},
+	{Name: "notices mark-read", Description: "Mark notices read in the current scope", Scope: CurrentView},
+	{Name: "notices clear", Description: "Clear notice history in the current scope", Scope: CurrentView, Confirmation: "Clear notice history? On Home this clears all sources. Press Enter to confirm or Esc to cancel."},
 	{Name: "settings", Description: "Open settings for the current view", Scope: CurrentView, Route: Shell},
 	{Name: "screenshot", Description: "Open the screenshot chooser", Scope: Global, Requires: ScreenshotRequired, Route: Shell},
 	{Name: "calendar", Description: "Open the calendar", Scope: Home, Route: Shell},
 	{Name: "telemetry", Description: "Open the CPU and memory readouts", Scope: Home, Route: Shell},
 	{Name: "home", Description: "Return to Home", Scope: Global, Access: ViewAccess},
-	{Name: "node launch", Description: "Launch missing apps from the current Node’s loadout", Scope: Node, Requires: NamedNodeIfInside, Access: NodeAccess},
-	{Name: "node next", Description: "Focus the next window in the current Node", Scope: Node, Access: ViewAccess},
-	{Name: "node layout", Description: "Change the current Node layout", Arguments: "stack|float|flow|flow-horizontal|flow-vertical|stage|restore-flow", Scope: Node, Access: ViewAccess},
-	{Name: "node volume", Description: "Open the current Node's volume controls", Scope: Node, Route: Shell},
-	{Name: "node silent", Description: "Control Silent Running for the current Node", Arguments: "off|notices|audio|toggle?", Scope: Node, Access: NodeAccess},
-	{Name: "nodes connect", Description: "Connect to a named Node", Arguments: "node", Scope: Home, Access: ViewAccess},
-	{Name: "nodes number", Description: "Connect using a Node shortcut number", Arguments: "slot", Scope: Global},
+	{Name: "back", Description: "Return to the previous view", Scope: Global},
+	{Name: "layout", Description: "Change the current Node layout", Arguments: "stack|float|flow|flow-horizontal|flow-vertical|stage|restore-flow", Scope: Node, Access: ViewAccess},
+	{Name: "volume", Description: "Open the current Node's volume controls", Scope: Node, Route: Shell},
+	{Name: "nodes connect", Description: "Connect to a Node by name or number", Arguments: "node-or-slot", Scope: Global, Access: ViewAccess},
 	{Name: "nodes new", Description: "Create an empty Node", Arguments: "name", Scope: Home, Access: FleetAccess},
 	{Name: "nodes rename", Description: "Rename a Node and retain its windows and loadout", Arguments: "node,name", Scope: Home, Access: FleetAccess},
 	{Name: "nodes delete", Description: "Delete an empty Node", Arguments: "node", Scope: Home, Confirmation: "Delete %s? Press Enter to confirm or Esc to cancel.", Access: FleetAccess},
 	{Name: "nodes force-delete", Description: "Delete a Node and keep its windows open on Home", Arguments: "node", Scope: Home, Confirmation: "Force delete %s? Its windows return to the Home map and stay open. Press Enter to confirm or Esc to cancel.", Access: FleetAccess},
-	{Name: "nodes launch", Description: "Launch missing apps from a Node's loadout", Arguments: "node", Scope: Home},
+	// A Node argument defaults to the Node the caller is in.
+	{Name: "nodes launch", Description: "Launch missing apps from a Node's loadout", Arguments: "node?", Scope: Global, Requires: NamedNodeIfInside, Access: NodeAccess},
+	{Name: "nodes silent", Description: "Control Silent running for a Node", Arguments: "off|notices|audio|toggle?,node?", Scope: Global, Access: NodeAccess},
 	{Name: "nodes sleep", Description: "Put a Node into Cryosleep: freeze its apps until you enter it", Arguments: "node", Scope: Home},
 	{Name: "nodes wake", Description: "Wake a Node from Cryosleep", Arguments: "node", Scope: Home},
 	{Name: "nodes save-loadout", Description: "Save the current apps as a Node loadout", Arguments: "node?", Scope: Global, Requires: NamedNodeIfInside},
 	{Name: "nodes clear-loadout", Description: "Clear a Node's saved loadout", Arguments: "node?", Scope: Global, Requires: NamedNodeIfInside},
 	{Name: "nodes launch-on-entry", Description: "Set whether a Node launches its loadout on entry", Arguments: "on|off,node?", Scope: Global, Requires: NamedNodeIfInside},
+	{Name: "windows next", Description: "Focus the next window in the current Node", Scope: Node, Access: ViewAccess},
 	{Name: "windows move", Description: "Move a window to a Node and keep the current view", Arguments: "node,window", Scope: Global, Access: FleetAccess},
 	{Name: "windows home", Description: "Return a window to the Home Inbox", Arguments: "window", Scope: Global, Access: FleetAccess},
 	{Name: "windows previews", Description: "Open the Node's window preview tray", Scope: Node, Route: Shell},
@@ -142,7 +142,6 @@ var Registry = []Spec{
 	{Name: "settings display", Description: "Open display settings", Scope: Home, Route: Shell},
 	{Name: "settings shortcuts", Description: "Open the shortcut editor", Scope: Home, Route: Shell},
 	{Name: "settings fleet", Description: "Open Fleet Settings", Scope: Home, Route: Shell},
-	{Name: "settings dock", Description: "Open Home dock settings", Scope: Home, Route: Shell},
 	{Name: "settings reload", Description: "Reload the saved Panel configuration", Scope: Home, Route: Shell},
 	{Name: "systems sound", Description: "Open the Sound board", Scope: Home, Route: Shell},
 	{Name: "systems bluetooth", Description: "Open Bluetooth controls", Scope: Home, Route: Shell},
@@ -168,8 +167,8 @@ var Registry = []Spec{
 	{Name: "media previous", Description: "Play the previous track", Scope: CurrentView, Route: Shell, Access: SystemAccess},
 	{Name: "tray", Description: "Open the system tray", Scope: Home, Route: Shell},
 	{Name: "arcade", Description: "Start the fleet arcade trial", Scope: Home, Route: Shell},
-	{Name: "command-center", Description: "Open Command Center", Scope: Home, Route: Shell},
-	{Name: "coordinate", Description: "Talk to Mothership or inspect this ship's agent", Arguments: "text?", Scope: Global, Route: Shell, Requires: CoordinatorPreviewRequired},
+	{Name: "theme", Description: "Open the theme switcher", Scope: Home, Route: Shell},
+	{Name: "comms", Description: "Talk to Mothership or inspect this Node's agent", Arguments: "text?", Scope: Global, Route: Shell, Requires: CoordinatorPreviewRequired},
 	{Name: "lock", Description: "Lock the host session", Scope: Home, Requires: NestedHostRequired},
 	{Name: "terminal", Description: "Open a Ghostty terminal", Scope: Global, Access: NodeAccess},
 	{Name: "files", Description: "Open COSMIC Files", Scope: Global, Access: NodeAccess},
@@ -178,7 +177,7 @@ var Registry = []Spec{
 	{Name: "agents deny", Description: "Deny an agent's pending request", Arguments: "agent", Scope: Global},
 	{Name: "agents answer", Description: "Answer an agent's question", Arguments: "agent,text", Scope: Global},
 	{Name: "agents tell", Description: "Send a goal or guidance to an agent", Arguments: "agent,text", Scope: Global},
-	{Name: "agents interrupt", Description: "Ask an agent to stop its current work", Arguments: "agent", Scope: Global},
+	{Name: "agents stop", Description: "Ask an agent to stop its current work", Arguments: "agent", Scope: Global},
 	{Name: "agents resume", Description: "Tell an interrupted agent to continue", Arguments: "agent", Scope: Global},
 	{Name: "agents attach", Description: "Give an agent a Node to work in", Arguments: "agent,node", Scope: Global},
 	{Name: "agents detach", Description: "Release an agent from its Node", Arguments: "agent", Scope: Global},
@@ -234,13 +233,24 @@ func (spec Spec) Args() []Arg {
 		case strings.Contains(raw, "|"):
 			arg.Name, arg.Type, arg.Choices = "choice", "choice", strings.Split(raw, "|")
 		case raw == "node-or-slot":
-			arg.Name, arg.Type = "slot", "slot"
+			arg.Name, arg.Type = "node", "node"
 		default:
 			arg.Name, arg.Type = raw, raw
 		}
 		out = append(out, arg)
 	}
 	return out
+}
+
+// NodeArgument returns the Node a command names in its arguments, or "".
+// A caller that authorizes by Node must use it, not the caller's own Node.
+func (spec Spec) NodeArgument(args []string) string {
+	for i, raw := range spec.ArgumentList() {
+		if strings.TrimSuffix(raw, "?") == "node" && i < len(args) {
+			return args[i]
+		}
+	}
+	return ""
 }
 
 type Executor func(name string, args []string, ctx Context, done func(error))
@@ -263,10 +273,9 @@ func Execute(name string, args []string, ctx Context, run Executor, done func(er
 			done(err)
 			return
 		}
-		// The original shorthand and its discoverable named form use the
-		// same executor and slot validation.
+		// The shorthand and its named form use the same executor.
 		if name == "nodes" {
-			name = "nodes number"
+			name = "nodes connect"
 		}
 		run(name, args, ctx, done)
 	}
@@ -295,12 +304,10 @@ func (spec Spec) Validate(args []string, ctx Context) error {
 			if !domainipc.ValidNodeName(value) {
 				return errors.New("Use 1–32 letters, digits, hyphens or underscores for a Node name.")
 			}
-		case param == "slot" || param == "node-or-slot":
-			if len(value) != 1 || value[0] < '1' || value[0] > '9' {
-				return errors.New("Use a Node number from 1 to 9.")
-			}
-			if value == "1" && !ctx.DefaultNode {
-				return errors.New("The Default Node is disabled.")
+		case param == "node-or-slot":
+			// The executor resolves a name first, then a shortcut number.
+			if !domainipc.ValidNodeName(value) {
+				return errors.New("Use a Node name or a number from 1 to 9.")
 			}
 		case param == "percent":
 			level, err := strconv.Atoi(value)
@@ -334,7 +341,7 @@ func (spec Spec) Usage() string {
 	usage.WriteString(spec.Name)
 	for _, arg := range spec.ArgumentList() {
 		if arg == "node-or-slot" {
-			arg = "slot"
+			arg = "node"
 		}
 		if strings.HasSuffix(arg, "?") {
 			fmt.Fprintf(&usage, " [%s]", strings.TrimSuffix(arg, "?"))

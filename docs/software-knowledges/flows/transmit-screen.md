@@ -30,18 +30,18 @@ unplugged) ends its stream; the app sees the stream end.
 | Capture | xdpw ↔ WM | xdpw binds `ext_image_copy_capture_manager_v1` with an output or foreign-toplevel image source; the WM advertises these four globals only to the announced backend. A display is captured from its output frame (before Night watch gamma). A window is captured from a private scene that holds only that window's surface tree and popups, never the Mothership frame or anything behind it. |
 | Hidden window | WM | That private scene's virtual output sends the window frame callbacks, so the stream keeps moving while its Node is hidden. A window in a Cryosleep Node sends its last frame until thawed. |
 | On air | Panel | The privacy lamp's status slot lights from the PipeWire stream with the consuming app's name ([lamp](show-privacy-lamp.md)). |
-| Hold | Panel | While a session the user asked to hold runs, new toasts stay in the Notification Log only. When the last holding session ends, one **Transmit ended** System notice counts what was held. |
+| Hold | Panel | While a session the user asked to hold runs, new toasts stay in the Notices board only. When the last holding session ends, one **Transmit ended** System notice counts what was held. |
 | Mark | WM | A shared window's frame carries a **TX** lamp before its title (Atlas: an amber jewel set in the rim; Classic: a flat lamp and TX) and 45° marks in the reserve colour at its top corners. The marks are not in the window's stream. A shared display carries no on-screen marks, because an output capture would send them to the viewers; the lamp and the Sound row show it instead. |
 | Stop | Panel → WM | Systems on Sound shows a **Transmitting** row (**1 display · 1 window**) with **Stop all** while anything is shared. Stop all sends `stop_transmit 0` over the authenticated Panel connection; the WM sends `stopped` on every session and xdpw ends its streams. |
 
 | Scenario | Given | When | Then | Covers |
 | --- | --- | --- | --- | --- |
 | <a id="f-cast-1"></a>F-CAST-1 Ask | Brave in Node Ops on a Meet call; Ghostty in Node Dev | Click Present → A window | The Transmit picker opens on the current view; Window lists **Ops** (Brave) and **Dev** (Ghostty), then Inbox. Nothing is captured yet; the lamp is dark. | G-CAST-1 |
-| <a id="f-cast-2"></a>F-CAST-2 Stream | As F-CAST-1 | Pick Ghostty running `watch -n1 date`; then Win + 1 to a different Node | The call shows Ghostty. After leaving Dev, the clock in the shared view keeps ticking. `pw-top` shows one video stream. | G-CAST-2 |
+| <a id="f-cast-2"></a>F-CAST-2 Stream | As F-CAST-1 | Pick Ghostty running `watch -n1 date`; then Meta + 1 to a different Node | The call shows Ghostty. After leaving Dev, the clock in the shared view keeps ticking. `pw-top` shows one video stream. | G-CAST-2 |
 | <a id="f-cast-3"></a>F-CAST-3 On air | As F-CAST-2 | Look at Dev and the dock | Ghostty's frame carries the amber brackets; the remote view does not. The lamp reads **SCR Brave**. No animation after the lamp's single ring. | G-CAST-3 |
 | <a id="f-cast-4"></a>F-CAST-4 Stop | A display is shared | Open the lamp; choose Stop all | The stream ends in the app, the corner marks go and the lamp clears. | G-CAST-4 |
 | <a id="f-cast-5"></a>F-CAST-5 Contained | Session running | Run `wayland-info` from a terminal in a Node; call `transmit.pick` on desktopd from that terminal | No `ext_image_copy_capture_manager_v1` or foreign-toplevel list is advertised. desktopd refuses the pick. | G-CAST-5 |
-| <a id="f-cast-7"></a>F-CAST-7 Hold toasts | A display is shared with Hold on | Send three notifications | No toast appears; the slot reads **3 toasts held**; the Notification Log lists all three. Stop: the count clears and no toast replays. | G-CAST-7 |
+| <a id="f-cast-7"></a>F-CAST-7 Hold toasts | A display is shared with Hold on | Send three notifications | No toast appears; the slot reads **3 toasts held**; the Notices board lists all three. Stop: the count clears and no toast replays. | G-CAST-7 |
 | <a id="f-cast-6"></a>F-CAST-6 Cancel | The picker is open | Press Esc; repeat and wait 60 s | The app reports that sharing was declined both times; nothing streams. | G-CAST-6 |
 
 ## Decisions

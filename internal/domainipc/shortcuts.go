@@ -45,7 +45,7 @@ func (s Shortcuts) Keycodes() ([4]int, error) {
 			return keys, fmt.Errorf("Choose a letter or comma for each shortcut.")
 		}
 		if i == 2 && keys[0] == key {
-			return keys, fmt.Errorf("Win + %s is already in use.", label)
+			return keys, fmt.Errorf("Meta + %s is already in use.", label)
 		}
 		keys[i] = key
 	}

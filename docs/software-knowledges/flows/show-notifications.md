@@ -51,19 +51,19 @@ window ID in memory for toast activation. A replacement keeps that target.
   stored description.
 - Approval notices keep that width and add a command strip and an action
   row. The toast offers **Approve** and **Reject** without taking keyboard
-  focus. Use the Notification Log for keyboard decisions or to read a
+  focus. Use the Notices board for keyboard decisions or to read a
   request that exceeds the toast's space. Dismissing the toast leaves the
   request open. The dock bell goes to the newest pending approval across
   Nodes, and clearing history keeps open approvals available.
 - Click the toast body to dismiss it and use [Connect to a window](search-windows.md#connect-to-a-window).
   The Panel sends the original window reference. The WM focuses it in
   its current Node and restores it if minimized. When there is no exact
-  target or the request fails, the Panel opens the Notification Log in the
+  target or the request fails, the Panel opens the Notices board in the
   current view, scoped to the notification's recorded source, and opens
   that record for reading. If the record was cleared, the toast simply dismisses. Use
   **×** to dismiss the toast alone. Neither click marks the entry read.
-- Toggle the analog Notification Log from the rightmost physical dock bell
-  or **N** on focused Home. **Q**, **N**, or **Esc** closes it;
+- Toggle the analog Notices board from the rightmost physical dock bell
+  or **N** on focused Home. **N**, its opener, or **Esc** closes it, as does **Meta + N** in any view;
   show these three keycaps in that order in the log footer without captions.
   Clicking outside the log dismisses it without activating a control
   behind it. The separate toast dismiss button keeps its own action.

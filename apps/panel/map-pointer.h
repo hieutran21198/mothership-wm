@@ -25,6 +25,8 @@ void panel_window_attention(uint64_t id,gboolean marked);
 void panel_window_overflow_attention(uint32_t count,gboolean pulse);
 void panel_window_attention_reset(void);
 void panel_node_slash(void);
+void panel_node_comms(void);
+void panel_node_help(void);
 void panel_node_notifications(void);
 void panel_node_save_loadout(void);
 void panel_open_node_settings(void);

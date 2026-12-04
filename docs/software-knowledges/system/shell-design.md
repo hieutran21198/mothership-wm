@@ -81,7 +81,7 @@ react. Do not resample a blur for an individual button.
 
 ### Analog item highlights
 
-Within the analog family, Slash results and Notification Log entries share
+Within the analog family, Slash results and Notices board entries share
 one item treatment. Hover or selection shows local background blur with a
 darker tint and four small, separated corners. Do not sink, scale, or shift
 the item on press. Fade only the highlight opacity (150 ms in, 180 ms out)
@@ -137,13 +137,19 @@ Hover does not change selection. The owning view controls content and actions.
 
 ## Keyboard navigation
 
-- Prefer **W / A / S / D** (up / left / down / right) for directional
-  navigation in shell-owned views. Avoid adding arrow-key bindings for the
-  same actions unless a native control or accessibility behavior needs them.
+The [interaction model](interaction-model.md#rules) owns the keyboard
+rules; this section applies rule IM-4 to shell-owned views.
+
+- Directional navigation accepts both the arrow keys and **W / A / S / D**
+  (up / left / down / right). Guides show W A S D.
+- **Tab** goes to the next target, **Enter** does the main action,
+  **Space** peeks or toggles, and **Backspace** removes. **Esc** closes one
+  layer, and the key that opened a surface closes it.
 - When an editable field has focus, let it receive **W / A / S / D** as text
   and let the arrow keys move the caret, navigate suggestions, or adjust the
   value as appropriate. Do not intercept either set of keys for shell
-  navigation while typing or composing text.
+  navigation while typing or composing text. Meta + key still reaches the
+  shell from a field.
 - Apply these bindings only in the active shell view, not to client apps or
   as a global key grab.
 
@@ -191,7 +197,7 @@ The [Flow window frame](window-frame.md) owns title, chrome, hit targets and vis
 
 - Preserve three rows: title, short purpose description, and open-app icons.
   Show an empty state when no apps are open; do not invent app icons.
-- Preview is read-only and never Fly; Fly is an explicit view switch. Do
+- Preview is read-only and never connects; Connect is an explicit view switch. Do
   not take app focus merely because an overlay or preview appears. The
   [Node layout](../flows/view-node-layouts.md) and [Command Center](../flows/use-command-center.md)
   flows own current behavior.
