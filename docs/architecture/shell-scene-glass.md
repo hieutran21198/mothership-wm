@@ -6,8 +6,9 @@ layer and keeps frame ink and client content sharp. Pixels stay in the WM.
 
 ## Supported surfaces
 
-Live scene glass covers the Notices board in
-Home or a Node. The compositor
+Live scene glass covers the Notices board and the two Slash panes (results
+and prompt) in Home or a Node. Slash result highlights add a local tint to
+the pane glass. The compositor
 advertises the supported popup slots to the watched panel. When it does
 not advertise a slot, that popup uses a translucent tint over the live
 scene and does not request GPU work. For diagnostics, set
