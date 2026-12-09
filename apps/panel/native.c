@@ -41,6 +41,7 @@
 #include "theme-switcher.h"
 #include "wallpaper-picker.h"
 #include "window-rules.h"
+#include "settings-controls.h"
 
 /* Stable GTK Layer Shell 1.3 runtime ABI; only the calls used by this
  * shell overlay. https://github.com/wmww/gtk4-layer-shell/blob/v1.3.0/include/gtk4-layer-shell.h */
@@ -86,7 +87,14 @@ static GtkWidget *form, *normal, *entry_button;
 static GtkWidget *home_settings_body,*display_settings_body,*shortcuts_body;
 static GtkWidget *home_rules_body,*home_rules_link,*node_settings_main,*node_rules_body,*node_rules_link;
 static GtkWidget *wallpaper_summary;
-static GtkWidget *dock, *home_settings, *cursor_size_input, *dock_gap_input, *home_settings_note, *video_off, *video_on, *home_guide_off, *home_guide_on, *load_bay_off, *load_bay_on, *quiet_cpu_input, *quiet_ram_input;
+static GtkWidget *dock, *home_settings, *cursor_size_input, *dock_gap_input, *home_settings_note, *video_on, *home_guide_on, *load_bay_on, *quiet_cpu_input, *quiet_ram_input;
+// Home Settings: an index rail of section keys beside one section bay.
+static GtkWidget *home_settings_split,*home_settings_rail,*home_settings_rail_pocket,*home_settings_rail_hint,*home_settings_stack,*toast_mode_note;
+static GPtrArray *home_rail_keys;
+static gboolean home_settings_narrow=TRUE;
+static void home_settings_layout(gboolean narrow);
+static void home_settings_show(const char *id);
+static void home_settings_page_step(int dir);
 static GtkWidget *home_guide;
 static guint theme_held_key;
 // The Meta chord whose press is held, so its auto-repeat cannot toggle again.
@@ -1122,6 +1130,19 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
 			cancel_connect_relay();
 		return TRUE;
 	}
+	if(dock_settings_open && !settings_close_id && gtk_widget_get_visible(home_settings_body)) {
+		// Alt+S, G and Q reach fields on any section, not only the shown one.
+		if((mods & commands)==GDK_ALT_MASK && (lower==GDK_KEY_s || lower==GDK_KEY_g || lower==GDK_KEY_q)) {
+			GtkWidget *field=lower==GDK_KEY_s?cursor_size_input:lower==GDK_KEY_g?dock_gap_input:quiet_cpu_input;
+			home_settings_show(lower==GDK_KEY_q?"load":"layout");
+			if(gtk_widget_is_sensitive(field)) gtk_widget_grab_focus(field);
+			return TRUE;
+		}
+		if((key==GDK_KEY_bracketleft || key==GDK_KEY_bracketright) && !(mods & commands) && !editing_input()) {
+			home_settings_page_step(key==GDK_KEY_bracketright?1:-1);
+			return TRUE;
+		}
+	}
 	if (key==GDK_KEY_comma && !(mods & commands)) {
 		if (editing_input()) return FALSE;
 		if (map_settings_active) {
@@ -1988,7 +2009,11 @@ static void update_dock(void) {
 		gtk_widget_set_size_request(form,MIN(482,width),MIN(565,MAX(1,height-offset)));
 	} else if(dock_settings_open) {
 		// Follow the centered readout and keep the form readable on narrow outputs.
-		int width=MIN(MAX(1,output_width-24),MAX(312,home_dock_telemetry_width()));
+		// From tablet width the rail sits beside the bay, so the plate widens.
+		const gboolean narrow=output_width<600;
+		home_settings_layout(narrow);
+		const int base=output_width>=1024?720:narrow?312:680;
+		int width=MIN(MAX(1,output_width-24),MAX(base,home_dock_telemetry_width()));
 		gtk_widget_set_halign(form,GTK_ALIGN_CENTER);
 		gtk_widget_set_valign(form,GTK_ALIGN_END);
 		gtk_widget_set_margin_start(form,12);
@@ -1996,7 +2021,7 @@ static void update_dock(void) {
 		gtk_widget_set_margin_top(form,8);
 		gtk_widget_set_margin_bottom(form,HOME_HEIGHT+panel_gap()+16);
 		int height=gtk_widget_get_visible(display_settings_body)?300:gtk_widget_get_visible(shortcuts_body)?325:
-			gtk_widget_get_visible(home_rules_body)?480:422;
+			gtk_widget_get_visible(home_rules_body)?480:narrow?560:460;
 		gtk_widget_set_size_request(form,width,MIN(height,MAX(1,output_height-HOME_HEIGHT-panel_gap()-24)));
 	} else {
 		gtk_widget_set_margin_start(form,12);
@@ -2098,21 +2123,21 @@ void panel_set_load_bay(int enabled,double min_cpu,int min_ram) {
 	load_bay_set_thresholds(min_cpu,min_ram);
 	if(unpinned) load_bay_close();
 	if(load_bay_on && !dock_settings_open)
-		gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(enabled?load_bay_on:load_bay_off),TRUE);
+		gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(load_bay_on),enabled);
 	update_dock();
 }
 
 void panel_set_home_guide(int enabled) {
 	saved_home_guide=enabled!=0;
 	if(home_guide_on && !dock_settings_open)
-		gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(saved_home_guide?home_guide_on:home_guide_off),TRUE);
+		gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(home_guide_on),saved_home_guide);
 	update_dock();
 }
 
 void panel_set_video_enabled(int enabled) {
 	saved_video_enabled=enabled!=0;
 	if(video_on && !dock_settings_open)
-		gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(saved_video_enabled?video_on:video_off),TRUE);
+		gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(video_on),saved_video_enabled);
 }
 
 void panel_set_toast_mode(int mode) {
@@ -2395,9 +2420,9 @@ static void open_dock_settings(void) {
 	if(!expanded) toggle_center(NULL,GINT_TO_POINTER(TRUE));
 	gtk_spin_button_set_value(GTK_SPIN_BUTTON(cursor_size_input),saved_cursor_size);
 	gtk_spin_button_set_value(GTK_SPIN_BUTTON(dock_gap_input),saved_dock_gap);
-	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(saved_video_enabled?video_on:video_off),TRUE);
-	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(saved_home_guide?home_guide_on:home_guide_off),TRUE);
-	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(load_bay_pinned()?load_bay_on:load_bay_off),TRUE);
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(video_on),saved_video_enabled);
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(home_guide_on),saved_home_guide);
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(load_bay_on),load_bay_pinned());
 	gtk_spin_button_set_value(GTK_SPIN_BUTTON(quiet_cpu_input),saved_quiet_cpu);
 	gtk_spin_button_set_value(GTK_SPIN_BUTTON(quiet_ram_input),saved_quiet_ram);
 	gtk_widget_set_visible(home_settings_note,FALSE);
@@ -2406,6 +2431,7 @@ static void open_dock_settings(void) {
 	gtk_widget_set_tooltip_text(wallpaper_summary,summary);
 	free(summary);
 	restore_toast_setting();
+	home_settings_show("layout");
 	dock_settings_open=TRUE;
 	gtk_widget_set_visible(normal,FALSE);
 	gtk_widget_set_visible(status,FALSE);
@@ -3930,6 +3956,195 @@ static void node_panel_init(GtkOverlay *overlay) {
 	gtk_overlay_add_overlay(overlay,node_settings);
 }
 
+/* ---------- Home Settings: index rail and section bay ---------- */
+
+static void home_section_toggled(GtkToggleButton *key,gpointer page) {
+	if(gtk_toggle_button_get_active(key))
+		gtk_stack_set_visible_child(GTK_STACK(home_settings_stack),GTK_WIDGET(page));
+}
+
+static void home_rail_add(GtkWidget *key) {
+	if(!home_rail_keys) home_rail_keys=g_ptr_array_new();
+	home_mechanical_button(key,FALSE);
+	gtk_widget_add_css_class(key,"settings-rail-key");
+	g_ptr_array_add(home_rail_keys,key);
+	gtk_grid_attach(GTK_GRID(home_settings_rail),key,0,(int)home_rail_keys->len-1,1,1);
+}
+
+// Section keys come first in the rail; the sub-page links follow them.
+static int home_section_index(GtkWidget *widget) {
+	for(guint i=0;home_rail_keys && i<home_rail_keys->len;i++) {
+		GtkWidget *key=g_ptr_array_index(home_rail_keys,i);
+		if(widget==key || (widget && gtk_widget_is_ancestor(widget,key))) return (int)i;
+	}
+	return -1;
+}
+
+static void home_settings_show(const char *id) {
+	GtkWidget *page=home_settings_stack?gtk_stack_get_child_by_name(GTK_STACK(home_settings_stack),id):NULL;
+	GtkWidget *key=page?g_object_get_data(G_OBJECT(page),"rail-key"):NULL;
+	if(key) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(key),TRUE);
+}
+
+// [ and ] page through the sections; focus stays where it was unless it was
+// on the rail, where it follows the lit key.
+static void home_settings_page_step(int dir) {
+	GPtrArray *keys=home_rail_keys;
+	int sections=0,current=0;
+	while(keys && sections<(int)keys->len && GTK_IS_TOGGLE_BUTTON(g_ptr_array_index(keys,sections))) {
+		if(gtk_toggle_button_get_active(g_ptr_array_index(keys,sections))) current=sections;
+		sections++;
+	}
+	if(!sections) return;
+	GtkWidget *next=g_ptr_array_index(keys,(current+dir+sections)%sections);
+	gboolean on_rail=home_section_index(gtk_window_get_focus(window))>=0;
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(next),TRUE);
+	if(on_rail) gtk_widget_grab_focus(next);
+}
+
+// The movement keys walk the rail, and the lit section follows the focus.
+// Tab leaves the rail for the bay.
+static gboolean home_rail_key(GtkEventControllerKey *c,guint key,guint code,GdkModifierType mods,gpointer data) {
+	(void)c;(void)code;(void)data;
+	if(mods&(GDK_CONTROL_MASK|GDK_ALT_MASK|GDK_SUPER_MASK)) return FALSE;
+	int dir=0;
+	switch(gdk_keyval_to_lower(key)) {
+	case GDK_KEY_Up: case GDK_KEY_Left: case GDK_KEY_w: case GDK_KEY_a: dir=-1; break;
+	case GDK_KEY_Down: case GDK_KEY_Right: case GDK_KEY_s: case GDK_KEY_d: dir=1; break;
+	default: return FALSE;
+	}
+	const int at=home_section_index(gtk_window_get_focus(window)),n=(int)home_rail_keys->len;
+	if(at<0) return FALSE;
+	for(int step=1;step<n;step++) {
+		GtkWidget *next=g_ptr_array_index(home_rail_keys,(at+dir*step+n*step)%n);
+		if(!gtk_widget_get_visible(next)) continue;
+		gtk_widget_grab_focus(next);
+		if(GTK_IS_TOGGLE_BUTTON(next)) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(next),TRUE);
+		break;
+	}
+	return TRUE;
+}
+
+// Narrow outputs stack the rail above the bay as a 3-column key grid.
+static void home_settings_layout(gboolean narrow) {
+	if(!home_settings_split || !home_rail_keys || narrow==home_settings_narrow) return;
+	home_settings_narrow=narrow;
+	gtk_orientable_set_orientation(GTK_ORIENTABLE(home_settings_split),
+		narrow?GTK_ORIENTATION_VERTICAL:GTK_ORIENTATION_HORIZONTAL);
+	gtk_widget_set_size_request(home_settings_rail_pocket,narrow?-1:172,-1);
+	gtk_widget_set_visible(home_settings_rail_hint,!narrow);
+	for(guint i=0;i<home_rail_keys->len;i++) {
+		GtkWidget *key=g_object_ref(g_ptr_array_index(home_rail_keys,i));
+		gtk_grid_remove(GTK_GRID(home_settings_rail),key);
+		gtk_grid_attach(GTK_GRID(home_settings_rail),key,narrow?(int)i%3:0,narrow?(int)i/3:(int)i,1,1);
+		g_object_unref(key);
+	}
+}
+
+// One section of the bay: an engraved name and a one-line caption, then rows.
+static GtkWidget *home_settings_page(const char *id,const char *key_label,const char *name,const char *caption) {
+	GtkWidget *page=g_object_new(GTK_TYPE_BOX,"orientation",GTK_ORIENTATION_VERTICAL,
+		"accessible-role",GTK_ACCESSIBLE_ROLE_GROUP,NULL);
+	gtk_widget_add_css_class(page,"settings-bay");
+	gtk_accessible_update_property(GTK_ACCESSIBLE(page),GTK_ACCESSIBLE_PROPERTY_LABEL,key_label,-1);
+	GtkWidget *head=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,10);
+	gtk_widget_add_css_class(head,"settings-bay-head");
+	GtkWidget *title=gtk_label_new(name);
+	gtk_widget_add_css_class(title,"settings-engraved");
+	gtk_widget_set_valign(title,GTK_ALIGN_BASELINE_CENTER);
+	gtk_box_append(GTK_BOX(head),title);
+	GtkWidget *line=gtk_label_new(caption);
+	gtk_widget_add_css_class(line,"shell-settings-hint");
+	gtk_widget_set_valign(line,GTK_ALIGN_BASELINE_CENTER);
+	gtk_label_set_xalign(GTK_LABEL(line),0);
+	gtk_label_set_ellipsize(GTK_LABEL(line),PANGO_ELLIPSIZE_END);
+	gtk_widget_set_hexpand(line,TRUE);
+	gtk_box_append(GTK_BOX(head),line);
+	gtk_box_append(GTK_BOX(page),head);
+	gtk_stack_add_named(GTK_STACK(home_settings_stack),page,id);
+
+	const int number=home_rail_keys?(int)home_rail_keys->len+1:1;
+	GtkWidget *key=gtk_toggle_button_new();
+	GtkWidget *face=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
+	GtkWidget *word=gtk_label_new(key_label);
+	gtk_label_set_xalign(GTK_LABEL(word),0);
+	gtk_widget_set_hexpand(word,TRUE);
+	gtk_box_append(GTK_BOX(face),word);
+	char index[8];
+	g_snprintf(index,sizeof index,"%d",number);
+	GtkWidget *ix=gtk_label_new(index);
+	gtk_widget_add_css_class(ix,"settings-rail-index");
+	gtk_box_append(GTK_BOX(face),ix);
+	gtk_button_set_child(GTK_BUTTON(key),face);
+	if(number>1) gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(key),g_ptr_array_index(home_rail_keys,0));
+	home_rail_add(key);
+	gtk_accessible_update_property(GTK_ACCESSIBLE(key),GTK_ACCESSIBLE_PROPERTY_LABEL,key_label,-1);
+	gtk_accessible_update_relation(GTK_ACCESSIBLE(key),GTK_ACCESSIBLE_RELATION_CONTROLS,home_settings_stack,NULL,-1);
+	g_object_set_data(G_OBJECT(page),"rail-key",key);
+	g_signal_connect(key,"toggled",G_CALLBACK(home_section_toggled),page);
+	if(number==1) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(key),TRUE);
+	return page;
+}
+
+static GtkWidget *home_settings_row_text(const char *title,const char *detail,GtkWidget *target,GtkWidget **name) {
+	GtkWidget *text=gtk_box_new(GTK_ORIENTATION_VERTICAL,1);
+	gtk_widget_set_hexpand(text,TRUE);
+	*name=gtk_label_new_with_mnemonic(title);
+	gtk_label_set_mnemonic_widget(GTK_LABEL(*name),target);
+	gtk_widget_add_css_class(*name,"settings-row-title");
+	gtk_label_set_xalign(GTK_LABEL(*name),0);
+	gtk_box_append(GTK_BOX(text),*name);
+	GtkWidget *more=gtk_label_new(detail);
+	gtk_widget_add_css_class(more,"shell-settings-hint");
+	gtk_label_set_xalign(GTK_LABEL(more),0);
+	gtk_label_set_wrap(GTK_LABEL(more),TRUE);
+	gtk_box_append(GTK_BOX(text),more);
+	return text;
+}
+
+static void home_settings_switch_row(GtkWidget *page,const char *title,const char *detail,GtkWidget *control) {
+	GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,12),*name;
+	gtk_widget_add_css_class(row,"settings-row");
+	gtk_box_append(GTK_BOX(row),home_settings_row_text(title,detail,control,&name));
+	gtk_box_append(GTK_BOX(row),control);
+	gtk_box_append(GTK_BOX(page),row);
+}
+
+static GtkWidget *home_settings_number(double low,double high,double step,int digits,int chars) {
+	GtkWidget *value=gtk_spin_button_new_with_range(low,high,step);
+	gtk_spin_button_set_digits(GTK_SPIN_BUTTON(value),digits);
+	gtk_spin_button_set_numeric(GTK_SPIN_BUTTON(value),TRUE);
+	gtk_editable_set_width_chars(GTK_EDITABLE(value),chars);
+	return value;
+}
+
+// A number row: name and readout, then the machined scale and its end values.
+static void home_settings_scale_row(GtkWidget *page,const char *title,const char *detail,GtkWidget *value,
+		const char *unit,gboolean logarithmic,const char *low,const char *high) {
+	GtkWidget *row=gtk_box_new(GTK_ORIENTATION_VERTICAL,5),*name;
+	gtk_widget_add_css_class(row,"settings-row");
+	GtkWidget *head=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,10);
+	gtk_box_append(GTK_BOX(head),home_settings_row_text(title,detail,value,&name));
+	gtk_box_append(GTK_BOX(head),settings_readout_new(GTK_SPIN_BUTTON(value),unit));
+	gtk_box_append(GTK_BOX(row),head);
+	gtk_box_append(GTK_BOX(row),settings_scale_new(GTK_SPIN_BUTTON(value),logarithmic,gtk_label_get_text(GTK_LABEL(name))));
+	GtkWidget *ends=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
+	gtk_widget_add_css_class(ends,"settings-scale-ends");
+	GtkWidget *from=gtk_label_new(low),*to=gtk_label_new(high);
+	gtk_label_set_xalign(GTK_LABEL(from),0);
+	gtk_widget_set_hexpand(from,TRUE);
+	gtk_box_append(GTK_BOX(ends),from);
+	gtk_box_append(GTK_BOX(ends),to);
+	gtk_box_append(GTK_BOX(row),ends);
+	gtk_box_append(GTK_BOX(page),row);
+}
+
+static void toast_mode_described(GtkToggleButton *mode,gpointer data) {
+	static const char *what[]={"Only the Node you are in raises toasts.","Every Node raises toasts.","No toasts are shown."};
+	if(toast_mode_note && gtk_toggle_button_get_active(mode))
+		gtk_label_set_text(GTK_LABEL(toast_mode_note),what[GPOINTER_TO_INT(data)]);
+}
+
 static void init_home_controls(GtkOverlay *overlay) {
 	dock=home_dock_new(home_action);
 	gtk_overlay_add_overlay(overlay,dock);
@@ -3998,108 +4213,127 @@ static void init_home_controls(GtkOverlay *overlay) {
 	gtk_box_append(GTK_BOX(content),head);
 	gtk_box_append(GTK_BOX(content),gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
 
+	// An index rail beside one section bay (approved 2026-12-09). The
+	// sub-pages keep their own bodies and save paths; their rail keys open them.
 	GtkWidget *body=gtk_scrolled_window_new();
 	gtk_widget_add_css_class(body,"home-settings-scroll");
 	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(body),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
 	gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(body),FALSE);
 	gtk_widget_set_vexpand(body,TRUE);
 	gtk_box_append(GTK_BOX(content),body);
-	GtkGrid *grid=GTK_GRID(gtk_grid_new());
-	gtk_grid_set_column_spacing(grid,9);
-	gtk_grid_set_row_spacing(grid,11);
-	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(body),GTK_WIDGET(grid));
-	settings_section(grid,0,"LAYOUT");
-	GtkWidget *guide_switch=mechanical_on_off(&home_guide_off,&home_guide_on,"Home keyboard guide");
-	settings_insert(grid,1,"Keyboard guide",guide_switch);
-	GtkWidget *bay_switch=mechanical_on_off(&load_bay_off,&load_bay_on,"Load bay always shown");
-	settings_insert(grid,2,"Load bay",bay_switch);
-	// A Load row is quiet, and hidden, when CPU and RAM are both under these.
-	GtkWidget *quiet=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
-	quiet_cpu_input=gtk_spin_button_new_with_range(0,100,.1);
-	gtk_spin_button_set_digits(GTK_SPIN_BUTTON(quiet_cpu_input),1);
-	quiet_ram_input=gtk_spin_button_new_with_range(0,65536,10);
-	GtkWidget *quiet_inputs[]={quiet_cpu_input,quiet_ram_input};
-	const char *quiet_units[]={"% CPU","MiB"};
-	const char *quiet_names[]={"Quiet below CPU percent","Quiet below RAM MiB"};
-	for(int i=0;i<2;i++) {
-		gtk_widget_add_css_class(quiet_inputs[i],"home-mechanical-spin");
-		gtk_widget_add_css_class(quiet_inputs[i],"cursor-size-input");
-		gtk_spin_button_set_numeric(GTK_SPIN_BUTTON(quiet_inputs[i]),TRUE);
-		gtk_editable_set_width_chars(GTK_EDITABLE(quiet_inputs[i]),i?5:3);
-		gtk_accessible_update_property(GTK_ACCESSIBLE(quiet_inputs[i]),GTK_ACCESSIBLE_PROPERTY_LABEL,quiet_names[i],
-			GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,"Load hides rows under both values; 0 turns one off",-1);
-		gtk_box_append(GTK_BOX(quiet),quiet_inputs[i]);
-		GtkWidget *unit=gtk_label_new(quiet_units[i]);
-		gtk_widget_add_css_class(unit,"shell-settings-hint");
-		gtk_box_append(GTK_BOX(quiet),unit);
+	home_settings_split=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,12);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(body),home_settings_split);
+	home_settings_rail=gtk_grid_new();
+	gtk_grid_set_row_spacing(GTK_GRID(home_settings_rail),3);
+	gtk_grid_set_column_spacing(GTK_GRID(home_settings_rail),3);
+	gtk_grid_set_column_homogeneous(GTK_GRID(home_settings_rail),TRUE);
+	gtk_widget_add_css_class(home_settings_rail,"settings-rail");
+	GtkEventController *rail_keys=gtk_event_controller_key_new();
+	gtk_event_controller_set_propagation_phase(rail_keys,GTK_PHASE_CAPTURE);
+	g_signal_connect(rail_keys,"key-pressed",G_CALLBACK(home_rail_key),NULL);
+	gtk_widget_add_controller(home_settings_rail,rail_keys);
+	GtkWidget *rail_column=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
+	gtk_widget_set_valign(rail_column,GTK_ALIGN_START);
+	home_settings_rail_pocket=settings_pocket_new(home_settings_rail);
+	gtk_accessible_update_property(GTK_ACCESSIBLE(home_settings_rail),GTK_ACCESSIBLE_PROPERTY_LABEL,"Settings sections",-1);
+	gtk_box_append(GTK_BOX(rail_column),home_settings_rail_pocket);
+	home_settings_rail_hint=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
+	gtk_widget_add_css_class(home_settings_rail_hint,"settings-rail-hint");
+	const char *hint_parts[]={"[","]","page"};
+	for(int i=0;i<3;i++) {
+		GtkWidget *part=gtk_label_new(hint_parts[i]);
+		gtk_widget_add_css_class(part,i<2?"shell-settings-key":"settings-engraved");
+		gtk_box_append(GTK_BOX(home_settings_rail_hint),part);
 	}
-	settings_insert(grid,3,"_Quiet below",quiet);
-	cursor_size_input=gtk_spin_button_new_with_range(CURSOR_SIZE_MIN,CURSOR_SIZE_MAX,4);
-	gtk_widget_add_css_class(cursor_size_input,"home-mechanical-spin");
-	gtk_widget_add_css_class(cursor_size_input,"cursor-size-input");
-	gtk_spin_button_set_numeric(GTK_SPIN_BUTTON(cursor_size_input),TRUE);
-	gtk_editable_set_width_chars(GTK_EDITABLE(cursor_size_input),4);
-	settings_insert(grid,4,"Cursor _size",cursor_size_input);
+	gtk_box_append(GTK_BOX(rail_column),home_settings_rail_hint);
+	gtk_box_append(GTK_BOX(home_settings_split),rail_column);
+	home_settings_stack=gtk_stack_new();
+	gtk_stack_set_transition_type(GTK_STACK(home_settings_stack),GTK_STACK_TRANSITION_TYPE_NONE);
+	gtk_widget_set_hexpand(home_settings_stack,TRUE);
+	gtk_box_append(GTK_BOX(home_settings_split),home_settings_stack);
+
+	GtkWidget *page=home_settings_page("layout","Layout","LAYOUT","Guide, pointer and dock spacing");
+	home_guide_on=settings_switch_new("Home keyboard guide");
+	home_settings_switch_row(page,"Keyboard guide","Key strip above the dock on Home",home_guide_on);
+	cursor_size_input=home_settings_number(CURSOR_SIZE_MIN,CURSOR_SIZE_MAX,4,0,3);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(cursor_size_input),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,"Pointer size in logical pixels", -1);
-	dock_gap_input=gtk_spin_button_new_with_range(0,SHELL_DOCK_GAP_MAX,1);
-	gtk_widget_add_css_class(dock_gap_input,"home-mechanical-spin");
-	gtk_widget_add_css_class(dock_gap_input,"cursor-size-input");
-	gtk_spin_button_set_numeric(GTK_SPIN_BUTTON(dock_gap_input),TRUE);
-	gtk_editable_set_width_chars(GTK_EDITABLE(dock_gap_input),4);
+	home_settings_scale_row(page,"Cursor _size","Mothership pointer",cursor_size_input,"px",FALSE,"16","64");
+	dock_gap_input=home_settings_number(0,SHELL_DOCK_GAP_MAX,1,0,3);
 	gtk_widget_set_sensitive(dock_gap_input,map_pointer_dock_gap_available());
-	settings_insert(grid,5,"Panel _gap",dock_gap_input);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(dock_gap_input),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
 		"Space below the panel in logical pixels", -1);
-	GtkWidget *display_link=gtk_button_new_with_label("Display ↗");
-	home_mechanical_button(display_link,FALSE);
-	gtk_widget_set_halign(display_link,GTK_ALIGN_START);
-	GtkWidget *links=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
-	gtk_grid_attach(grid,links,0,6,2,1);
-	gtk_box_append(GTK_BOX(links),display_link);
-	GtkWidget *shortcut_link=gtk_button_new_with_label("Keyboard Shortcuts ↗");
-	home_mechanical_button(shortcut_link,FALSE);
-	gtk_box_append(GTK_BOX(links),shortcut_link);
-	g_signal_connect(shortcut_link,"clicked",G_CALLBACK(command_clicked),"settings shortcuts");
-	display_settings_bind_link(display_link);
-	g_signal_connect(display_link,"clicked",G_CALLBACK(command_clicked),"settings display");
-	gtk_grid_attach(grid,gtk_separator_new(GTK_ORIENTATION_HORIZONTAL),0,7,2,1);
+	home_settings_scale_row(page,"Panel _gap","Dock to screen edge · 0 when maximized",dock_gap_input,"px",FALSE,"0","64");
 
-	settings_section(grid,8,"WALLPAPER");
+	page=home_settings_page("load","Load bay","LOAD BAY","When the Load bay shows and which rows it hides");
+	load_bay_on=settings_switch_new("Keep the Load bay open");
+	home_settings_switch_row(page,"Keep open","Whenever Home has room",load_bay_on);
+	// A Load row is quiet, and hidden, when CPU and RAM are both under these.
+	quiet_cpu_input=home_settings_number(0,100,.1,1,4);
+	quiet_ram_input=home_settings_number(0,65536,10,0,5);
+	GtkWidget *quiet_inputs[]={quiet_cpu_input,quiet_ram_input};
+	const char *quiet_names[]={"Quiet below CPU percent","Quiet below RAM MiB"};
+	for(int i=0;i<2;i++)
+		gtk_accessible_update_property(GTK_ACCESSIBLE(quiet_inputs[i]),GTK_ACCESSIBLE_PROPERTY_LABEL,quiet_names[i],
+			GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,"Load hides rows under both values; 0 turns one off",-1);
+	// Both limits are small numbers on wide ranges, so their scales are logarithmic.
+	home_settings_scale_row(page,"_Quiet below · CPU","Hide rows under this CPU share",quiet_cpu_input,"%",TRUE,"0 off","100");
+	home_settings_scale_row(page,"Quiet below · RAM","…and under this memory use",quiet_ram_input,"MiB",TRUE,"0 off","64 GiB");
+	GtkWidget *quiet_note=gtk_label_new("A row hides only when it is under both. 0 turns that limit off.");
+	gtk_widget_add_css_class(quiet_note,"shell-settings-hint");
+	gtk_label_set_xalign(GTK_LABEL(quiet_note),0);
+	gtk_label_set_wrap(GTK_LABEL(quiet_note),TRUE);
+	gtk_box_append(GTK_BOX(page),quiet_note);
+
+	page=home_settings_page("wallpaper","Wallpaper","WALLPAPER","The active wallpaper and video playback");
+	GtkWidget *wallpaper_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,12);
+	gtk_widget_add_css_class(wallpaper_row,"settings-row");
 	wallpaper_summary=gtk_label_new("");
 	gtk_widget_add_css_class(wallpaper_summary,"shell-settings-hint");
 	gtk_label_set_xalign(GTK_LABEL(wallpaper_summary),0);
 	gtk_label_set_ellipsize(GTK_LABEL(wallpaper_summary),PANGO_ELLIPSIZE_MIDDLE);
-	gtk_grid_attach(grid,wallpaper_summary,0,9,2,1);
+	gtk_widget_set_hexpand(wallpaper_summary,TRUE);
+	gtk_box_append(GTK_BOX(wallpaper_row),wallpaper_summary);
 	GtkWidget *wallpaper_link=gtk_button_new_with_label("Wallpaper & Slideshow ↗");
 	home_mechanical_button(wallpaper_link,FALSE);
-	gtk_widget_set_halign(wallpaper_link,GTK_ALIGN_START);
+	gtk_widget_set_valign(wallpaper_link,GTK_ALIGN_CENTER);
 	g_signal_connect(wallpaper_link,"clicked",G_CALLBACK(command_clicked),"wallpaper");
-	gtk_grid_attach(grid,wallpaper_link,0,10,2,1);
-	GtkWidget *video=mechanical_on_off(&video_off,&video_on,"Video wallpaper");
-	settings_insert(grid,11,"Video wallpaper",video);
-	GtkWidget *hint=gtk_label_new("4K video can increase GPU load.");
-	gtk_widget_add_css_class(hint,"shell-settings-hint");
-	gtk_label_set_xalign(GTK_LABEL(hint),0);
-	gtk_label_set_wrap(GTK_LABEL(hint),TRUE);
-	gtk_grid_attach(grid,hint,0,12,2,1);
-	settings_section(grid,13,"Show toasts");
-	GtkWidget *toast_modes=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
+	gtk_box_append(GTK_BOX(wallpaper_row),wallpaper_link);
+	gtk_box_append(GTK_BOX(page),wallpaper_row);
+	video_on=settings_switch_new("Video wallpaper");
+	home_settings_switch_row(page,"Video wallpaper","4K video can increase GPU load.",video_on);
+
+	page=home_settings_page("toasts","Toasts","SHOW TOASTS","Notification toasts across Nodes");
+	GtkWidget *toast_modes=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3);
+	gtk_box_set_homogeneous(GTK_BOX(toast_modes),TRUE);
+	gtk_widget_add_css_class(toast_modes,"settings-row");
 	const char *toast_labels[]={"Current Node","All Nodes","Off"};
 	for(int i=0;i<3;i++) {
 		toast_mode_input[i]=gtk_toggle_button_new_with_label(toast_labels[i]);
 		home_mechanical_button(toast_mode_input[i],FALSE);
 		if(i) gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(toast_mode_input[i]),GTK_TOGGLE_BUTTON(toast_mode_input[0]));
+		g_signal_connect(toast_mode_input[i],"toggled",G_CALLBACK(toast_mode_described),GINT_TO_POINTER(i));
 		gtk_box_append(GTK_BOX(toast_modes),toast_mode_input[i]);
 	}
 	gtk_accessible_update_property(GTK_ACCESSIBLE(toast_modes),GTK_ACCESSIBLE_PROPERTY_LABEL,"Show toasts",-1);
-	gtk_grid_attach(grid,toast_modes,0,14,2,1);
-	// Window Rules takes its own row under the Display and Shortcuts links.
-	gtk_grid_insert_row(grid,6);
+	gtk_box_append(GTK_BOX(page),toast_modes);
+	toast_mode_note=gtk_label_new("");
+	gtk_widget_add_css_class(toast_mode_note,"shell-settings-hint");
+	gtk_label_set_xalign(GTK_LABEL(toast_mode_note),0);
+	gtk_label_set_wrap(GTK_LABEL(toast_mode_note),TRUE);
+	gtk_box_append(GTK_BOX(page),toast_mode_note);
+
+	// The sub-page keys open the existing bodies. Display is last so its
+	// absence outside native mode leaves no hole in the narrow grid.
+	GtkWidget *shortcut_link=gtk_button_new_with_label("Shortcuts ↗");
+	g_signal_connect(shortcut_link,"clicked",G_CALLBACK(command_clicked),"settings shortcuts");
 	home_rules_link=gtk_button_new_with_label("Window Rules ↗");
-	home_mechanical_button(home_rules_link,FALSE);
-	gtk_widget_set_halign(home_rules_link,GTK_ALIGN_START);
 	g_signal_connect(home_rules_link,"clicked",G_CALLBACK(command_clicked),"settings rules");
-	gtk_grid_attach(grid,home_rules_link,0,7,2,1);
+	GtkWidget *display_link=gtk_button_new_with_label("Display ↗");
+	display_settings_bind_link(display_link);
+	g_signal_connect(display_link,"clicked",G_CALLBACK(command_clicked),"settings display");
+	GtkWidget *links[]={shortcut_link,home_rules_link,display_link};
+	for(size_t i=0;i<G_N_ELEMENTS(links);i++) home_rail_add(links[i]);
+	home_settings_layout(FALSE);
 	home_settings_note=gtk_label_new("");
 	gtk_label_set_wrap(GTK_LABEL(home_settings_note),TRUE);
 	gtk_widget_add_css_class(home_settings_note,"shell-settings-hint");

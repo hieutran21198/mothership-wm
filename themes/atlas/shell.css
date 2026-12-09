@@ -1,12 +1,6 @@
 /* Atlas shell: an ivory machined chassis with smoked displays. Every colour is
    a pack palette role, so editing pack.json re-skins these rules too. */
 
-.home-slash entry {
-  background-color: @mht_glass;
-  color: @mht_text;
-  caret-color: @mht_accent;
-}
-
 /* Mechanical keys: dark lettering on the cap, lit lettering when latched. */
 .home-mechanical-label {
   color: @mht_metal_ink;

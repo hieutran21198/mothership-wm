@@ -168,6 +168,19 @@ the item on press. Fade only the highlight opacity (150 ms in, 180 ms out)
 with ease-in-out. Keep the blur radius fixed and respect reduced motion.
 Hover does not change selection. The owning view controls content and actions.
 
+### Slash prompt
+
+Approved 2026-12-09 ([preview](slash-prompt-preview.html), direction B).
+The prompt is one glass pane; the entry paints no box of its own. A fitted
+well 6 px inside the pane holds the amber `/`; its cut is the parallel
+inset of the pane corner. Chosen terms read as a path, `nodes › rename ›
+alpha`, with no boxes: the first term in accent, the rest in display text,
+each followed by an edge-colored chevron. The term Backspace removes next
+takes the focus color and a 2 px underline. A seam separates the right
+compartment, which shows the current scope (Home or the Node name) and an
+Enter key that lights in focus only when Enter runs a command now. The
+caret uses accent.
+
 ### Shell sizing and mounted modules
 
 - Start from the shell's default size and the active bottom anchor. Content
@@ -274,6 +287,27 @@ rules; this section applies rule IM-4 to shell-owned views.
 - The [Home Panel](home-panel.md#geometry) defines the controls in each wing.
   Use legible, nearly flush inset controls with recognizable icons and
   accessible labels. Show discernible keyboard focus and toggle state.
+
+### Settings scales and switches
+
+The [Home Panel Settings](home-panel.md#home-panel-settings) bay uses these
+controls; other settings plates may adopt them.
+
+- **Scale.** A recessed slot with ten engraved ticks, an amber fill from
+  the start to the cap, and a raised cap with a grip line that shares the
+  key bevel. Engraved end values sit under the slot. The exact value stays
+  editable in a recessed readout to the right of the name, with the unit
+  inside the well. A wheel over a scale scrolls the form and never changes
+  the value. A disabled value dims the fill and the cap.
+- **Slide switch.** One recessed well holds OFF and ON. The raised cap
+  covers the word that does not apply, so the shown word is the state; ON
+  shows lit in amber. The switch has the switch role and its checked state.
+- **Rail.** Section keys sit in a recessed pocket and latch sunk with
+  amber text while their section shows. Each carries its engraved number.
+- The cap, readout and switch faces are drawn in code from the shared paint
+  helpers on both finishes. The GTK widgets underneath keep the hit boxes,
+  focus and accessible names.
+- Keys follow the [settings scale exception](interaction-model.md#implementation-status).
 
 ### Telemetry
 

@@ -49,7 +49,11 @@ struct slash_command {
 };
 static const char *const REMOTE_DETAIL="Returns Home";
 enum { ROW_COUNT=5, ROW_HEIGHT=48, WIDTH_CAP=480 };
-enum { TERM_HEIGHT=23, TERM_PAD=9, TERM_MAX=200 };
+enum { TERM_HEIGHT=26, TERM_SEP=16, TERM_MAX=200 };
+// The glyph well sits 6 px inside the prompt pane on three sides; its cut is
+// the parallel inset of the pane's 9 px corner at that gap.
+enum { PROMPT_GAP=6, POCKET_SIZE=32, ENTER_WIDTH=40, ENTER_HEIGHT=18 };
+static const double POCKET_CUT=9-PROMPT_GAP*(2-G_SQRT2);
 struct suggestion {
 	enum slash_kind kind;
 	char *name,*detail,*path,*args[2],*chip;
@@ -61,7 +65,7 @@ struct suggestion {
 // One live window from the WM, joined with its Node by the Shell service.
 // Titles stay in this process and are never logged or saved.
 struct window_row { guint64 id; int key; char *node,*title,*app; GDesktopAppInfo *info; };
-static GtkWidget *root,*entry,*list,*empty,*term_box;
+static GtkWidget *root,*entry,*list,*empty,*term_box,*scope_label,*enter_key;
 static GPtrArray *catalog,*results,*commands;
 // Selected terms are chips. Their values are kept separate from the label
 // when an app or window is addressed by ID.
@@ -588,12 +592,14 @@ static void draw_rows(void) {
 	notify_region();
 }
 
+static void draw_tail(void);
 static void select_row(int delta) {
 	if(!results->len) return;
 	int next=CLAMP(chosen+delta,0,(int)results->len-1);
 	if(next==chosen) return;
 	int previous=chosen;chosen=next;
 	show_help_description();
+	draw_tail();
 	if(chosen<first || chosen>=first+limit) {
 		first=chosen<first?chosen:chosen-limit+1;draw_rows();return;
 	}
@@ -615,7 +621,7 @@ static PangoLayout *term_layout(GtkWidget *widget,const char *text) {
 	PangoFontDescription *font=shell_font_description(NULL,13,PANGO_WEIGHT_SEMIBOLD);
 	pango_layout_set_font_description(layout,font);pango_font_description_free(font);
 	pango_layout_set_single_paragraph_mode(layout,TRUE);
-	pango_layout_set_width(layout,(TERM_MAX-2*TERM_PAD)*PANGO_SCALE);
+	pango_layout_set_width(layout,(TERM_MAX-TERM_SEP)*PANGO_SCALE);
 	pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
 	return layout;
 }
@@ -628,7 +634,7 @@ static void term_draw(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data
 	if(i>=terms->len) return;
 	PangoLayout *layout=term_layout(GTK_WIDGET(area),term_label(i));
 	const gboolean marked=i+1==terms->len && !*gtk_editable_get_text(GTK_EDITABLE(entry));
-	slash_term_draw(cr,layout,w,h,TERM_PAD,i==0,marked);
+	slash_term_draw(cr,layout,w,h,TERM_SEP,i==0,marked);
 	g_object_unref(layout);
 }
 static void draw_terms(void) {
@@ -640,7 +646,7 @@ static void draw_terms(void) {
 		PangoLayout *layout=term_layout(chip,text);
 		int w,h;pango_layout_get_pixel_size(layout,&w,&h);
 		g_object_unref(layout);
-		gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(chip),w+2*TERM_PAD);
+		gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(chip),w+TERM_SEP);
 		gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(chip),TERM_HEIGHT);
 		gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(chip),term_draw,GUINT_TO_POINTER(i),NULL);
 		gtk_widget_set_valign(chip,GTK_ALIGN_CENTER);
@@ -649,6 +655,38 @@ static void draw_terms(void) {
 		gtk_box_append(GTK_BOX(term_box),chip);
 	}
 	gtk_widget_set_visible(term_box,terms->len>0);
+}
+
+// Scope of the view the command runs in, and whether Enter runs it now.
+static gboolean enter_runs(void) {
+	if(node_request) return FALSE;
+	if(confirm_command) return TRUE;
+	if(chosen<0 || (guint)chosen>=results->len) return FALSE;
+	const struct suggestion *row=g_ptr_array_index(results,chosen);
+	return row->command && row->ready && !g_str_equal(row->path,"help");
+}
+static gboolean enter_live;
+static void draw_tail(void) {
+	g_autofree char *scope=g_utf8_strup(current_scope && *current_scope?current_scope:"Home",-1);
+	gtk_label_set_text(GTK_LABEL(scope_label),scope);
+	gboolean live=enter_runs();
+	if(live!=enter_live) {enter_live=live;gtk_widget_queue_draw(enter_key);}
+}
+static void pocket_draw(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
+	(void)h;(void)data;
+	PangoLayout *layout=gtk_widget_create_pango_layout(GTK_WIDGET(area),NULL);
+	PangoFontDescription *font=shell_font_description(NULL,16,PANGO_WEIGHT_BOLD);
+	pango_layout_set_font_description(layout,font);pango_font_description_free(font);
+	slash_pocket_draw(cr,layout,w,POCKET_CUT);
+	g_object_unref(layout);
+}
+static void enter_draw(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data) {
+	(void)data;
+	PangoLayout *layout=gtk_widget_create_pango_layout(GTK_WIDGET(area),NULL);
+	PangoFontDescription *font=shell_font_description(NULL,10,PANGO_WEIGHT_SEMIBOLD);
+	pango_layout_set_font_description(layout,font);pango_font_description_free(font);
+	slash_enter_draw(cr,layout,w,h,enter_live);
+	g_object_unref(layout);
 }
 
 // Build rows from command metadata and the live argument providers. GTK
@@ -715,6 +753,7 @@ static void refresh_typed(const char *typed) {
 	gtk_widget_set_visible(empty,results->len==0);
 	draw_terms();
 	draw_rows();
+	draw_tail();
 }
 
 static void refresh(void) {
@@ -835,8 +874,16 @@ GtkWidget *slash_ui_new(void (*close)(void),void (*layout_changed)(void)) {
 	gtk_widget_add_controller(body,wheel);
 	GtkWidget *prompt=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
 	gtk_widget_add_css_class(prompt,"home-slash");
-	gtk_box_append(GTK_BOX(prompt),gtk_label_new("/"));
-	term_box=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,5);
+	gtk_widget_add_css_class(prompt,"slash-prompt");
+	GtkWidget *pocket=gtk_drawing_area_new();
+	gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(pocket),POCKET_SIZE);
+	gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(pocket),POCKET_SIZE);
+	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(pocket),pocket_draw,NULL,NULL);
+	gtk_widget_set_valign(pocket,GTK_ALIGN_CENTER);
+	gtk_widget_set_can_target(pocket,FALSE);
+	gtk_accessible_update_property(GTK_ACCESSIBLE(pocket),GTK_ACCESSIBLE_PROPERTY_LABEL,"Slash",-1);
+	gtk_box_append(GTK_BOX(prompt),pocket);
+	term_box=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
 	gtk_widget_set_visible(term_box,FALSE);
 	gtk_box_append(GTK_BOX(prompt),term_box);
 	entry=gtk_entry_new();
@@ -847,6 +894,20 @@ GtkWidget *slash_ui_new(void (*close)(void),void (*layout_changed)(void)) {
 	gtk_accessible_update_property(GTK_ACCESSIBLE(entry),GTK_ACCESSIBLE_PROPERTY_LABEL,"Slash command",
 		GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,"Use Up and Down to select, Tab to complete, Backspace in an empty field to remove the last term, Enter to run, or Escape to close.",-1);
 	gtk_box_append(GTK_BOX(prompt),entry);
+	GtkWidget *tail=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+	gtk_widget_add_css_class(tail,"slash-tail");
+	gtk_widget_set_valign(tail,GTK_ALIGN_CENTER);
+	scope_label=gtk_label_new("HOME");
+	gtk_widget_add_css_class(scope_label,"slash-scope");
+	gtk_box_append(GTK_BOX(tail),scope_label);
+	enter_key=gtk_drawing_area_new();
+	gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(enter_key),ENTER_WIDTH);
+	gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(enter_key),ENTER_HEIGHT);
+	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(enter_key),enter_draw,NULL,NULL);
+	gtk_widget_set_valign(enter_key,GTK_ALIGN_CENTER);
+	gtk_widget_set_can_target(enter_key,FALSE);
+	gtk_box_append(GTK_BOX(tail),enter_key);
+	gtk_box_append(GTK_BOX(prompt),tail);
 	gtk_box_append(GTK_BOX(root),pane(prompt,SCENE_GLASS_SLASH_PROMPT));
 	GtkEventController *keys=gtk_event_controller_key_new();
 	gtk_event_controller_set_propagation_phase(keys,GTK_PHASE_CAPTURE);

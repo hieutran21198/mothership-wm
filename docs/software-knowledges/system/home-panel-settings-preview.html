@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home Panel Settings Redesign</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Chakra+Petch:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Concept preview: Home Panel Settings, direction A (indexed plate) chosen
+   2026-12-09. This round explores three bay treatments inside A.
+   Atlas pack palette roles only. Sample data and simulated behavior. */
+:root {
+  --metal: #DED2B9; --ink: #28291F; --well: #1A201F; --glass: #23261C;
+  --text: #F5E3BB; --edge: #A49A81; --focus: #99DBD4; --accent: #FFC766;
+  --primary: #B4480F; --fm: #2C7A76; --rim: #8F8571;
+  --quiet-ink: #5E594A; --engrave: #6B6553;
+  --page: #0E1312; --page-2: #151C1A; --page-line: #2E3A36; --page-ink: #E9E2CF; --page-mute: #9BA39B;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--page-ink); font: 14px/1.4 "Chakra Petch", sans-serif; }
+main { max-width: 1340px; margin: 0 auto; padding: 20px 16px 40px; }
+h1 { font: 400 24px/1.2 "Black Ops One", sans-serif; margin: 0 0 4px; letter-spacing: .02em; }
+.lede { color: var(--page-mute); margin: 0 0 14px; max-width: 86ch; }
+button { font: inherit; }
+
+/* ---------- review toolbar (page chrome, not shell) ---------- */
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin-bottom: 10px; }
+.tgroup { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.tgroup > span { color: var(--page-mute); font-size: 12px; margin-right: 4px; text-transform: uppercase; letter-spacing: .12em; }
+.tb { background: var(--page-2); color: var(--page-ink); border: 1px solid var(--page-line); padding: 6px 10px; cursor: pointer; font-size: 13px; }
+.tb[aria-pressed="true"] { border-color: var(--focus); color: var(--focus); }
+.tb:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.tcheck { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+.log { font-size: 12px; color: var(--page-mute); min-height: 18px; margin: 0 0 10px; }
+.stagewrap { background: #070A09; border: 1px solid var(--page-line); padding: 12px; overflow-x: auto; }
+
+/* ---------- stage: schematic Home context ---------- */
+.stage {
+  position: relative; margin: 0 auto; overflow: hidden; container: stage / size;
+  background:
+    radial-gradient(ellipse 60% 45% at 72% 18%, rgba(255, 214, 160, .35), transparent 70%),
+    radial-gradient(circle at 22% 30%, #6F7A70 0, transparent 38%),
+    linear-gradient(160deg, #3C4A45 0%, #6E6C5E 48%, #2B3734 100%);
+}
+.stage::before { content: "HOME · SCHEMATIC CONTEXT"; position: absolute; top: 8px; left: 12px; font-size: 10px; letter-spacing: .16em; color: rgba(255, 255, 255, .55); }
+.tele {
+  --k: 8px; position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%);
+  width: min(560px, calc(100cqw - 24px)); height: 54px; display: flex; align-items: center; justify-content: space-around; gap: 6px;
+  background: var(--well); color: var(--text); font-size: 13px; box-shadow: inset 0 0 0 1px #3A4440;
+}
+.tele small { color: var(--page-mute); font-size: 10px; letter-spacing: .12em; }
+
+.oct { clip-path: polygon(var(--k) 0, calc(100% - var(--k)) 0, 100% var(--k), 100% calc(100% - var(--k)),
+  calc(100% - var(--k)) 100%, var(--k) 100%, 0 calc(100% - var(--k)), 0 var(--k)); }
+
+/* ---------- plate ---------- */
+.popup {
+  position: absolute; left: 50%; bottom: 94px; width: calc(100cqw - 24px); max-height: calc(100cqh - 106px);
+  display: flex; transform: translateX(-50%); filter: drop-shadow(0 14px 22px rgba(0, 0, 0, .5));
+  transition: transform 250ms ease-in-out, opacity 250ms ease-in-out;
+}
+.popup.closed { transform: translate(-50%, 34px); opacity: 0; pointer-events: none; }
+.reduced .popup, .reduced .popup * { transition: none !important; }
+.plate { --c: 12px; position: relative; flex: 1; min-width: 0; display: flex; }
+.plate > .l { position: absolute; pointer-events: none; }
+.l.o { inset: 0; --k: var(--c); background: var(--rim); }
+.l.f { inset: 1px; --k: calc(var(--c) - .414px); background: linear-gradient(172deg, #F2EADB, #DED2B9 30%, #CFC3A9); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85); }
+.l.s { inset: 5px; --k: calc(var(--c) - 2.071px); background: rgba(58, 54, 40, .34); }
+.l.i { inset: 6px; --k: calc(var(--c) - 2.485px); background: linear-gradient(172deg, #EEE6D5, #DDD1B7 38%, #D0C4AA); }
+.pin { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; padding: 16px 20px 14px; color: var(--ink); }
+.head { display: flex; align-items: center; gap: 6px; padding-bottom: 10px; }
+.head h2 { flex: 1; min-width: 0; margin: 0; font: 400 18px/1.1 "Black Ops One", sans-serif; letter-spacing: .04em;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.groove { height: 2px; flex: none; background: linear-gradient(#A39880 50%, #F6EFE0 50%); }
+.body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 4px 12px 0; scrollbar-width: thin; scrollbar-color: var(--rim) transparent; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; }
+.foot .sp { flex: 1; }
+.draft { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--engrave); text-shadow: 0 1px 0 rgba(255, 255, 255, .5); }
+.err { display: none; padding: 9px 0 0; color: #9B2F12; font-weight: 600; font-size: 12.5px; }
+.err.show { display: block; }
+
+/* ---------- mechanical key ---------- */
+.k {
+  --k: 4px; position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 30px; padding: 0 11px; border: 0; cursor: pointer; white-space: nowrap;
+  font: 600 13px/1 "Chakra Petch", sans-serif; color: var(--ink);
+  background: linear-gradient(180deg, #F3EBDC 0, #DED2B8 55%, #CABEA4 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), inset 0 -2px 0 var(--rim);
+  transition: background 105ms ease-out, box-shadow 105ms ease-out, color 105ms ease-out;
+}
+.k > span { display: inline-block; transition: transform 105ms ease-out; }
+.k:hover { box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 var(--rim); }
+.k:active { background: linear-gradient(180deg, #D3C7AD, #C3B79D); box-shadow: inset 0 2px 2px rgba(40, 41, 31, .3); transition-duration: 60ms; }
+.k:active > span { transform: translateY(1px); transition-duration: 60ms; }
+.k[aria-pressed="true"] { background: var(--well); color: var(--accent); box-shadow: inset 0 2px 3px rgba(0, 0, 0, .8), inset 0 0 0 1px #3E9C95; }
+.k:focus-visible { outline: 2px solid var(--focus); outline-offset: -5px; }
+.k[aria-pressed="true"]:focus-visible { outline-color: #D8F4F1; }
+.k:disabled { cursor: default; color: #8E8672; background: linear-gradient(180deg, #E4DAC6, #D2C6AE); box-shadow: inset 0 -1px 0 var(--rim); }
+.k:disabled > span { transform: none; }
+.k.primary { background: linear-gradient(180deg, #CC5A1C, #A8430E); color: #FFF1DE; box-shadow: inset 0 1px 0 rgba(255, 214, 170, .55), inset 0 -2px 0 #6A2906; }
+.k.primary:active { background: linear-gradient(180deg, #9E3E0C, #8E380B); box-shadow: inset 0 2px 2px rgba(0, 0, 0, .35); }
+.k.sm { min-height: 24px; min-width: 28px; padding: 0 7px; font-size: 15px; }
+.k.cap { min-width: 30px; padding: 0 8px; cursor: default; }
+.k.cap:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), inset 0 -2px 0 var(--rim); }
+
+.pocket { --k: 5px; background: linear-gradient(180deg, #C7BBA1, #D5C9AF); box-shadow: inset 0 2px 3px rgba(40, 41, 31, .35), inset 0 -1px 0 rgba(255, 255, 255, .55); }
+.well { --k: 4px; background: var(--well); color: var(--text); box-shadow: inset 0 2px 3px rgba(0, 0, 0, .6); }
+.eng { font: 600 10.5px/1.2 "Chakra Petch", sans-serif; letter-spacing: .16em; text-transform: uppercase; color: var(--engrave); text-shadow: 0 1px 0 rgba(255, 255, 255, .55); }
+u { text-decoration: none; }
+.alt u { text-decoration: underline; }
+.quiet { font-size: 12px; color: var(--quiet-ink); }
+
+/* ---------- rail (direction A) ---------- */
+.a { display: grid; gap: 12px; }
+.rail { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 4px; align-content: start; }
+.rail .k { justify-content: flex-start; min-height: 32px; padding: 0 9px; font-size: 12.5px; }
+.rail .k > span { display: flex; width: 100%; align-items: center; gap: 6px; }
+.rail .k .ix { margin-left: auto; font-size: 10px; color: var(--engrave); }
+.rail .k[aria-pressed="true"] .ix { color: #B9A36A; }
+.rail-hint { display: none; }
+.bayhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 0 0 10px; }
+.bayhead .quiet { font-size: 11.5px; }
+
+/* ---------- shared value controls ---------- */
+/* readout window: digits and unit live inside one well */
+.win { --k: 4px; display: flex; align-items: baseline; justify-content: flex-end; gap: 4px; min-width: 0; padding: 3px 9px 3px 4px; }
+.win input { width: 100%; min-width: 0; border: 0; background: transparent; text-align: right; color: var(--accent);
+  font: 600 18px/1.1 "Chakra Petch", sans-serif; font-variant-numeric: tabular-nums; caret-color: var(--accent); padding: 2px 0; }
+.win input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.win input:disabled { color: #5D625A; }
+.win em { font-style: normal; font-size: 11px; color: #B9B29C; }
+/* slide switch: the cap covers the inactive word, the chosen word is exposed in the lit well */
+.sw { --k: 4px; position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; width: 92px; height: 30px; padding: 0; border: 0; cursor: pointer; background: var(--well); box-shadow: inset 0 2px 3px rgba(0, 0, 0, .7); flex: none; }
+.sw .w { display: grid; place-items: center; font: 600 11.5px "Chakra Petch", sans-serif; letter-spacing: .12em; color: #6E7269; }
+.sw[aria-checked="true"] .w.on { color: var(--accent); }
+.sw[aria-checked="false"] .w.off { color: #C9C2AE; }
+.sw .knob { --k: 3px; position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px);
+  background: linear-gradient(180deg, #F3EBDC, #D6CAB0 60%, #C4B89E); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .75), inset 0 -2px 0 var(--rim);
+  transition: left 105ms ease-out; }
+.sw .knob::after { content: ""; position: absolute; left: 50%; top: 6px; bottom: 7px; width: 1px; background: rgba(40, 41, 31, .35); box-shadow: 1px 0 0 rgba(255, 255, 255, .6); }
+.sw[aria-checked="false"] .knob { left: 50%; }
+.sw:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* three-position selector */
+.sel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; width: 100%; }
+.sel .k { padding: 0 6px; }
+.thumb { --k: 4px; flex: none; width: 84px; height: 47px; background: radial-gradient(circle at 70% 30%, #FFD9A0 0, transparent 30%), linear-gradient(160deg, #3C4A45, #807B69 55%, #2B3734); }
+.wall { display: flex; gap: 10px; align-items: center; padding: 6px; min-width: 0; }
+.wall .t { min-width: 0; font-size: 12.5px; flex: 1; }
+.wall .t b { display: block; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wall .t small { color: #B9B29C; }
+
+/* ---------- bay 1 · Modules ---------- */
+.mods { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.mod { --k: 6px; display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 9px 10px 10px; }
+.mod.all { grid-column: 1 / -1; }
+.mod .top { display: flex; align-items: center; gap: 6px; min-height: 13px; }
+.mod .top .eng { flex: 1; min-width: 0; }
+.mod .md { font-size: 11.5px; line-height: 1.3; color: var(--quiet-ink); margin: 0; }
+.lamp { --k: 2px; width: 9px; height: 9px; flex: none; background: #9B917A; box-shadow: inset 0 1px 1px rgba(0, 0, 0, .35); }
+.lamp.on { background: var(--accent); box-shadow: 0 0 6px rgba(255, 199, 102, .75); }
+.latch { width: 100%; min-height: 40px; font-size: 14px; letter-spacing: .14em; }
+.ro { display: flex; gap: 3px; align-items: stretch; min-width: 0; }
+.ro .win { flex: 1; }
+.ro .win input { font-size: 21px; }
+.ro .keys { display: grid; gap: 3px; }
+.ro .keys .k { min-height: 19px; min-width: 30px; padding: 0; font-size: 14px; }
+.mods .note { grid-column: 1 / -1; margin: 0; }
+.mod .row2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* ---------- bay 2 · Scales ---------- */
+.scales { display: grid; gap: 4px; }
+.srow { display: grid; gap: 6px; padding: 9px 0 11px; border-bottom: 1px solid rgba(40, 41, 31, .13); }
+.srow:last-child { border-bottom: 0; }
+.shead { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.shead .lbl { flex: 1; min-width: 0; }
+.shead .lbl b { display: block; font-weight: 600; font-size: 14px; }
+.shead .lbl small { display: block; font-size: 11.5px; color: var(--quiet-ink); }
+.shead .win { width: 92px; flex: none; }
+.scale { position: relative; outline: none; touch-action: none; cursor: pointer; padding: 2px 0; }
+.slot { --k: 3px; position: relative; height: 22px; }
+.slot .ticks { position: absolute; inset: 0 12px; background: repeating-linear-gradient(90deg, rgba(245, 227, 187, .28) 0 1px, transparent 1px 10%); background-size: 100% 6px; background-repeat: no-repeat; background-position: 0 100%; }
+.slot .fill { position: absolute; left: 12px; top: 10px; height: 2px; background: var(--accent); box-shadow: 0 0 4px rgba(255, 199, 102, .55); }
+.slot .rest { position: absolute; right: 12px; top: 10px; height: 2px; background: #3C4640; }
+.slot .knob { --k: 3px; position: absolute; top: -4px; width: 22px; height: 30px; margin-left: -11px;
+  background: linear-gradient(180deg, #F3EBDC, #D6CAB0 60%, #C4B89E); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .75), inset 0 -2px 0 var(--rim); transition: left 105ms ease-out; }
+.slot .knob::after { content: ""; position: absolute; left: 10px; top: 7px; bottom: 9px; width: 1px; background: rgba(40, 41, 31, .45); box-shadow: 1px 0 0 rgba(255, 255, 255, .6); }
+.scale.drag .knob { transition: none; }
+.scale:focus-visible .knob { outline: 2px solid var(--focus); outline-offset: -5px; }
+.scale[aria-disabled="true"] { cursor: default; opacity: .45; }
+.ends { display: flex; justify-content: space-between; padding: 0 4px; font-size: 10.5px; letter-spacing: .08em; color: var(--engrave); }
+.brow { display: flex; align-items: center; gap: 12px; padding: 9px 0 11px; border-bottom: 1px solid rgba(40, 41, 31, .13); }
+.brow .lbl { flex: 1; min-width: 0; }
+.brow .lbl b { display: block; font-weight: 600; font-size: 14px; }
+.brow .lbl small { display: block; font-size: 11.5px; color: var(--quiet-ink); }
+
+/* ---------- bay 3 · Schematic ---------- */
+.sch { display: grid; gap: 10px; }
+.insp { --k: 8px; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: #141917; box-shadow: inset 0 0 0 1px #3A4440, inset 0 2px 4px rgba(0, 0, 0, .6); }
+.insp svg { display: block; width: 100%; height: 130px; }
+.insp .capt { display: flex; gap: 8px; align-items: baseline; color: var(--text); font-size: 11.5px; }
+.insp .capt b { color: var(--focus); font-weight: 600; letter-spacing: .1em; text-transform: uppercase; font-size: 10.5px; }
+.crow { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-bottom: 1px solid rgba(40, 41, 31, .13); }
+.crow:last-child { border-bottom: 0; }
+.crow .lbl { flex: 1; min-width: 0; font-weight: 600; font-size: 13.5px; }
+.crow:focus-within { background: rgba(40, 41, 31, .07); box-shadow: inset 3px 0 0 var(--fm); }
+.step { display: inline-flex; align-items: stretch; gap: 3px; padding: 3px; flex: none; }
+.step .win { width: 74px; padding-top: 1px; padding-bottom: 1px; }
+.step .win input { font-size: 15px; }
+.step .k { min-height: 26px; }
+.crow.block { display: grid; gap: 6px; }
+
+/* ---------- sub-page placeholders ---------- */
+.sample { display: grid; gap: 4px; }
+.sample .well { display: flex; justify-content: space-between; gap: 10px; padding: 7px 10px; font-size: 12.5px; }
+.sample .well span:last-child { color: var(--accent); }
+.ph { font-size: 12px; color: var(--quiet-ink); margin: 8px 0 0; }
+
+/* ---------- size classes follow the stage ---------- */
+@container stage (min-width: 600px) {
+  .popup { width: min(680px, calc(100cqw - 48px)); }
+  .a { grid-template-columns: 172px minmax(0, 1fr); align-items: start; }
+  .rail { grid-template-columns: 1fr; }
+  .rail-hint { display: flex; gap: 4px; align-items: center; padding: 6px 4px 2px; }
+  .bay { min-height: 300px; }
+}
+@container stage (min-width: 1024px) {
+  .popup { width: 720px; }
+  .popup.b3 { width: 800px; }
+  .sch { grid-template-columns: minmax(0, 1fr) 230px; align-items: start; }
+  .sch .insp { order: 2; position: sticky; top: 0; }
+  .insp svg { height: 170px; }
+}
+@container stage (max-height: 699px) {
+  .pin { padding-top: 12px; padding-bottom: 10px; }
+  .bay { min-height: 0; }
+  .srow, .brow { padding-top: 6px; padding-bottom: 7px; }
+  .insp svg { height: 100px; }
+}
+
+/* ---------- review sections ---------- */
+.panel { margin-top: 18px; border: 1px solid var(--page-line); padding: 14px 16px; background: rgba(255, 255, 255, .012); }
+.panel h2 { margin: 0 0 8px; font: 400 17px "Black Ops One", sans-serif; letter-spacing: .02em; }
+.panel h4 { margin: 12px 0 4px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--page-mute); }
+.panel p, .panel li { color: #CFC8B6; font-size: 13px; }
+.panel ul { margin: 4px 0; padding-left: 18px; }
+.zoomwrap { overflow-x: auto; background: #070A09; border: 1px solid var(--page-line); padding: 14px; }
+.zoom { zoom: 3; width: max-content; background: #D8CCB2; padding: 8px; color: var(--ink); }
+.cols { display: grid; gap: 16px; }
+@media (min-width: 900px) { .cols { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Home Panel Settings · A · bay treatments</h1>
+  <p class="lede">Direction A (indexed plate) was chosen on 2026-12-09. The rail, header and footer stay. This round redesigns what fills the bay. Each of the three treatments renders every section: Layout, Load bay, Wallpaper and Toasts.
+    Wallpaper, telemetry, Load rows, sub-page bodies and Nodes are sample data; behavior is simulated.</p>
+
+  <div class="toolbar">
+    <div class="tgroup" role="group" aria-label="Bay treatment"><span>Bay</span>
+      <button class="tb" data-style="1" aria-pressed="true">1 · Modules</button>
+      <button class="tb" data-style="2" aria-pressed="false">2 · Scales</button>
+      <button class="tb" data-style="3" aria-pressed="false">3 · Schematic</button>
+    </div>
+    <div class="tgroup" role="group" aria-label="Section"><span>Section</span>
+      <button class="tb" data-goto="layout">Layout</button>
+      <button class="tb" data-goto="load">Load bay</button>
+      <button class="tb" data-goto="wallpaper">Wallpaper</button>
+      <button class="tb" data-goto="toasts">Toasts</button>
+    </div>
+    <div class="tgroup" role="group" aria-label="Size class"><span>Size</span>
+      <button class="tb" data-size="390,844" aria-pressed="false">Mobile</button>
+      <button class="tb" data-size="820,1180" aria-pressed="false">Tablet</button>
+      <button class="tb" data-size="1280,800" aria-pressed="true">Desktop</button>
+      <button class="tb" data-size="820,620" aria-pressed="false">Short</button>
+    </div>
+  </div>
+  <div class="toolbar">
+    <button class="tb" id="toggleOpen">Open / close <kbd>,</kbd></button>
+    <label class="tcheck"><input type="checkbox" id="optNative" checked> Native mode (Display)</label>
+    <label class="tcheck"><input type="checkbox" id="optGap"> Panel gap unavailable</label>
+    <label class="tcheck"><input type="checkbox" id="optErr"> Error note</label>
+    <label class="tcheck"><input type="checkbox" id="optMotion"> Reduced motion</label>
+  </div>
+  <p class="log" id="log" aria-live="polite">Focus the plate, then use Tab, arrows or W A S D. Hold Alt to show mnemonics.</p>
+
+  <div class="stagewrap">
+    <div class="stage" id="stage" style="width:1280px;height:800px">
+      <div class="tele oct" aria-label="Telemetry (context)"><small>CONTEXT</small><span>CPU ▮▮▯▮▯▮▮▯ 8%</span><span>RAM 7.8 / 16 GiB</span><span>NET ↓ 1.2 ↑ 0.1 MB/s</span><span>22:48</span></div>
+      <section class="popup" id="popup" aria-label="Home Panel Settings"></section>
+    </div>
+  </div>
+
+  <section class="panel">
+    <h2 id="detailTitle">3× detail</h2>
+    <p id="detailNote"></p>
+    <div class="zoomwrap"><div id="zoom" class="zoom" inert></div></div>
+  </section>
+  <section class="panel" id="notes"></section>
+  <section class="panel">
+    <h2>What changed from the first A bay</h2>
+    <ul>
+      <li>The bay no longer repeats the rail. The large section title and description are now one engraved caption line.</li>
+      <li>The unit sits inside the value well (<em>24 px</em>), so it no longer floats outside the control. All value controls share one well and one right edge.</li>
+      <li>Off/On key pairs become one control per setting: a latch key with a lamp (1), or a slide switch whose cap covers the unused word (2, 3).</li>
+      <li>Descriptions are shorter and belong to their control instead of being a second line of every row.</li>
+    </ul>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+const NUM = {
+  cpu:    { min: 0,  max: 100,   step: .1, dp: 1, unit: "%",   label: "Quiet below CPU", ends: ["0 off", "100"] },
+  ram:    { min: 0,  max: 65536, step: 10, dp: 0, unit: "MiB", label: "Quiet below RAM", ends: ["0 off", "64 GiB"], log: true },
+  cursor: { min: 16, max: 64,    step: 4,  dp: 0, unit: "px",  label: "Cursor size", ends: ["16", "64"] },
+  gap:    { min: 0,  max: 64,    step: 1,  dp: 0, unit: "px",  label: "Panel gap", ends: ["0", "64"] },
+};
+const DEFAULTS = { guide: true, bay: false, cpu: .5, ram: 100, cursor: 24, gap: 22, video: false, toasts: "current" };
+let saved = { ...DEFAULTS }, draft = { ...DEFAULTS };
+const env = { style: "1", open: true, native: true, gapAvail: true, err: false, sec: "layout", insp: "gap" };
+const SAMPLE_WALL = { name: "Atlas Dusk", mode: "Slideshow · every 15 min · 12 images" };
+const SAMPLE_PROCS = [["firefox", 12.4, 1840], ["code", 3.1, 920], ["mpv", 7.8, 310], ["syncthing", .4, 140], ["pipewire", .6, 48], ["foot", .2, 36], ["keyring", 0, 12]];
+const TOAST_DESC = { current: "Only the Node you are in raises toasts.", all: "Every Node raises toasts.", off: "No toasts are shown." };
+
+/* ---------------- section specs ---------------- */
+const SPEC = {
+  layout: { cap: "Guide, pointer and dock spacing", items: [
+    { t: "bool", n: "guide", l: "Keyboard guide", d: "Key strip above the dock on Home" },
+    { t: "num", n: "cursor", l: "Cursor <u>s</u>ize", d: "Mothership pointer" },
+    { t: "num", n: "gap", l: "Panel <u>g</u>ap", d: "Dock to screen edge · 0 when maximized" } ] },
+  load: { cap: "When the Load bay shows and which rows it hides", items: [
+    { t: "bool", n: "bay", l: "Keep open", d: "Whenever Home has room" },
+    { t: "num", n: "cpu", l: "<u>Q</u>uiet below · CPU", d: "Hide rows under this CPU share" },
+    { t: "num", n: "ram", l: "Quiet below · RAM", d: "…and under this memory use" },
+    { t: "note", d: "A row hides only when it is under both. 0 turns that limit off." } ] },
+  wallpaper: { cap: "The active wallpaper and video playback", items: [
+    { t: "wall" }, { t: "bool", n: "video", l: "Video wallpaper", d: "4K video can increase GPU load" } ] },
+  toasts: { cap: "Notification toasts across Nodes", items: [{ t: "toasts" }] },
+};
+const INSP = { guide: "guide", cursor: "cursor", gap: "gap", bay: "load", cpu: "load", ram: "load", wall: "wallpaper", video: "video", toasts: "toasts" };
+const RAIL = [["layout", "Layout"], ["load", "Load bay"], ["wallpaper", "Wallpaper"], ["toasts", "Toasts"], ["display", "Display", true], ["shortcuts", "Shortcuts"], ["rules", "Window Rules"]];
+const SUBS = {
+  display: { own: "Native mode only. The existing board: identity, Resolution, Refresh rate, Scale, Cancel and Apply.", rows: [["Monitor", "DP-1 · 27″ (sample)"], ["Resolution", "2560 × 1440"], ["Refresh rate", "144 Hz"], ["Scale", "1.25"]] },
+  shortcuts: { own: "Meta bindings by physical key. Placeholder rows. Saves to desktopd through its own path.", rows: [["Close focused window", "Meta + Q"], ["Node Settings", "Meta + ,"], ["Node group", "1–9"]] },
+  rules: { own: "Float rules: app ID, title condition and text. Placeholder rows. Saves window_rules.float through its own path.", rows: [["org.gnome.Calculator", "Any title"], ["firefox", "Starts with “Picture-in-Picture”"]] },
+};
+
+/* ---------------- builders ---------------- */
+const key = (label, attrs = "", cls = "") => `<button type="button" class="k oct ${cls}" ${attrs}><span>${label}</span></button>`;
+const win = n => `<label class="win well oct"><input data-num="${n}" id="in-${n}" aria-label="${NUM[n].label}" inputmode="decimal" autocomplete="off"><em>${NUM[n].unit}</em></label>`;
+const sw = (n, label) => `<button type="button" class="sw oct" role="switch" data-toggle="${n}" aria-label="${label}"><span class="w off">OFF</span><span class="w on">ON</span><i class="knob oct"></i></button>`;
+const plus = n => key("+", `data-step="${n}" data-d="1" aria-label="Increase ${NUM[n].label}"`, "sm");
+const minus = n => key("−", `data-step="${n}" data-d="-1" aria-label="Decrease ${NUM[n].label}"`, "sm");
+const toastSel = () => `<span class="sel pocket oct" role="group" aria-label="Show toasts">${key("Current Node", 'data-pick="toasts" data-val="current"')}${key("All Nodes", 'data-pick="toasts" data-val="all"')}${key("Off", 'data-pick="toasts" data-val="off"')}</span>`;
+const wallCard = () => `<div class="wall well oct"><div class="thumb oct"></div><div class="t"><b>${SAMPLE_WALL.name}</b><small>${SAMPLE_WALL.mode} · sample</small></div></div>`;
+const strip = s => s.replace(/<[^>]+>/g, "");
+
+/* ---------------- bay 1 · modules ---------------- */
+function bay1(sec) {
+  return `<div class="mods">${SPEC[sec].items.map(it => {
+    if (it.t === "bool") return `<div class="mod pocket oct" data-insp="${it.n}"><div class="top"><span class="eng">${it.l}</span><i class="lamp oct" data-lamp="${it.n}"></i></div>
+      ${key("OFF", `data-toggle="${it.n}" aria-label="${strip(it.l)}"`, "latch")}<p class="md">${it.d}</p></div>`;
+    if (it.t === "num") return `<div class="mod pocket oct" data-insp="${it.n}"><div class="top"><span class="eng" ${it.n === "gap" ? "data-gapnote" : ""}>${it.l}</span></div>
+      <div class="ro">${win(it.n)}<span class="keys">${plus(it.n)}${minus(it.n)}</span></div><p class="md">${it.d}</p></div>`;
+    if (it.t === "note") return `<p class="note quiet">${it.d}</p>`;
+    if (it.t === "wall") return `<div class="mod pocket oct all" data-insp="wall"><div class="top"><span class="eng">Current wallpaper</span></div>${wallCard()}
+      <div class="row2">${key("Wallpaper & Slideshow ↗", 'data-open="wallpaper"')}<span class="quiet">Opens the picker board</span></div></div>`;
+    if (it.t === "toasts") return `<div class="mod pocket oct all" data-insp="toasts"><div class="top"><span class="eng">Show toasts</span></div>${toastSel()}<p class="md" data-toastdesc></p></div>`;
+  }).join("")}</div>`;
+}
+
+/* ---------------- bay 2 · scales ---------------- */
+function bay2(sec) {
+  return `<div class="scales">${SPEC[sec].items.map(it => {
+    if (it.t === "bool") return `<div class="brow" data-insp="${it.n}"><div class="lbl"><b>${it.l}</b><small>${it.d}</small></div>${sw(it.n, strip(it.l))}</div>`;
+    if (it.t === "num") { const n = NUM[it.n];
+      return `<div class="srow" data-insp="${it.n}"><div class="shead"><div class="lbl"><b ${it.n === "gap" ? "data-gapnote" : ""}>${it.l}</b><small>${it.d}</small></div>${win(it.n)}</div>
+        <div class="scale" data-scale="${it.n}" role="slider" tabindex="0" aria-label="${n.label}" aria-valuemin="${n.min}" aria-valuemax="${n.max}">
+          <div class="slot well oct"><i class="ticks"></i><i class="rest"></i><i class="fill"></i><i class="knob oct"></i></div></div>
+        <div class="ends"><span>${n.ends[0]}</span><span>${n.ends[1]}</span></div></div>`; }
+    if (it.t === "note") return `<p class="quiet" style="margin:6px 0 0">${it.d}</p>`;
+    if (it.t === "wall") return `<div class="srow" data-insp="wall">${wallCard()}<div>${key("Wallpaper & Slideshow ↗", 'data-open="wallpaper"')}</div></div>`;
+    if (it.t === "toasts") return `<div class="srow" data-insp="toasts">${toastSel()}<p class="quiet" style="margin:0" data-toastdesc></p></div>`;
+  }).join("")}</div>`;
+}
+
+/* ---------------- bay 3 · schematic ---------------- */
+function bay3(sec) {
+  const list = SPEC[sec].items.map(it => {
+    if (it.t === "bool") return `<div class="crow" data-insp="${it.n}"><span class="lbl">${it.l}</span>${sw(it.n, strip(it.l))}</div>`;
+    if (it.t === "num") return `<div class="crow" data-insp="${it.n}"><span class="lbl" ${it.n === "gap" ? "data-gapnote" : ""}>${it.l}</span><span class="step pocket oct">${win(it.n)}${minus(it.n)}${plus(it.n)}</span></div>`;
+    if (it.t === "note") return `<p class="quiet" style="margin:6px 8px 0">${it.d}</p>`;
+    if (it.t === "wall") return `<div class="crow block" data-insp="wall">${wallCard()}<div>${key("Wallpaper & Slideshow ↗", 'data-open="wallpaper"')}</div></div>`;
+    if (it.t === "toasts") return `<div class="crow block" data-insp="toasts">${toastSel()}</div>`;
+  }).join("");
+  const first = SPEC[sec].items.find(i => i.n || i.t === "wall" || i.t === "toasts");
+  if (!INSP_SEC_OK(sec)) env.insp = INSP[first.n || first.t];
+  return `<div class="sch"><div class="insp oct" aria-live="polite"><svg id="diagram" viewBox="0 0 280 170" role="img" aria-label="Live diagram"></svg><div class="capt" id="diagramCap"></div></div><div class="list">${list}</div></div>`;
+}
+const INSP_SEC_OK = sec => SPEC[sec].items.some(i => INSP[i.n || i.t] === env.insp);
+
+/* ---------------- diagrams (analog inset) ---------------- */
+const T = "#F5E3BB", A = "#FFC766", F = "#99DBD4", D = "#3A4440", M = "#8E978F";
+const oct = (x, y, w, h, k) => `${x + k},${y} ${x + w - k},${y} ${x + w},${y + k} ${x + w},${y + h - k} ${x + w - k},${y + h} ${x + k},${y + h} ${x},${y + h - k} ${x},${y + k}`;
+const txt = (x, y, s, c = T, size = 9, anchor = "start") => `<text x="${x}" y="${y}" fill="${c}" font-size="${size}" font-family="Chakra Petch, sans-serif" text-anchor="${anchor}">${s}</text>`;
+const DIAGRAMS = {
+  gap() {
+    const av = env.gapAvail, g = draft.gap * 1.4, base = 158, h = 20, y = base - g - h, ly = Math.min(base - 2, y + h + g / 2 + 4);
+    return `<rect width="280" height="${base}" fill="#1F2925"/><line x1="0" y1="${base}" x2="280" y2="${base}" stroke="${T}"/>` + txt(6, 168, "output edge", M, 8)
+      + `<polygon points="${oct(40, y, 180, h, 5)}" fill="${av ? "#DED2B9" : "none"}" stroke="${av ? "none" : M}" stroke-dasharray="3 3"/>` + txt(130, y + 13, "dock", av ? "#28291F" : M, 9, "middle")
+      + `<line x1="236" y1="${y + h}" x2="236" y2="${base}" stroke="${F}"/><line x1="230" y1="${y + h}" x2="242" y2="${y + h}" stroke="${F}"/><line x1="230" y1="${base}" x2="242" y2="${base}" stroke="${F}"/>`
+      + txt(246, ly, av ? draft.gap : "n/a", A, 11) + txt(246, ly + 10, av ? "px" : "", A, 8) + txt(6, 14, "Maximized window: dock sits at 0 px", M, 8);
+  },
+  cursor() {
+    const s = draft.cursor / 16, pts = [[0, 0], [0, 13], [3.5, 10], [6, 15.5], [8, 14.5], [5.6, 9.2], [10, 9.2]];
+    const p = (sc, ox, oy) => pts.map(([x, y]) => `${ox + x * sc},${oy + y * sc}`).join(" ");
+    let g = ""; for (let x = 0; x <= 280; x += 8) g += `<line x1="${x}" y1="0" x2="${x}" y2="170" stroke="${D}" stroke-width=".5"/>`;
+    for (let y = 0; y <= 170; y += 8) g += `<line x1="0" y1="${y}" x2="280" y2="${y}" stroke="${D}" stroke-width=".5"/>`;
+    return g + `<polygon points="${p(4, 112, 40)}" fill="none" stroke="#5C6660" stroke-dasharray="2 2"/><polygon points="${p(s, 112, 40)}" fill="${T}" stroke="#141917"/>`
+      + txt(8, 160, `${draft.cursor} px · 1:1 at 100% scale`, A, 10) + txt(8, 14, "dashed: 64 px maximum", M, 8);
+  },
+  guide() {
+    const on = draft.guide; let x = 22, s = "";
+    ["/ Slash", "Tab Fleet", "2–9 Connect", "? Keys"].forEach(c => { const w = c.length * 4.6 + 8;
+      s += `<polygon points="${oct(x, 110, w, 14, 3)}" fill="${on ? "#23261C" : "none"}" stroke="#5C6660" ${on ? "" : 'stroke-dasharray="2 2"'}/>` + txt(x + 4, 120, c, on ? T : "#5C6660", 7.5); x += w + 4; });
+    return `<polygon points="${oct(8, 8, 264, 124, 8)}" fill="#1F2925" stroke="${T}" stroke-opacity=".6"/>`
+      + [[70, 50], [150, 38], [200, 78], [110, 84]].map(([a, b]) => `<polygon points="${a},${b - 6} ${a + 6},${b} ${a},${b + 6} ${a - 6},${b}" fill="${T}" fill-opacity=".7"/>`).join("")
+      + s + `<polygon points="${oct(60, 144, 160, 18, 5)}" fill="#DED2B9"/>` + txt(140, 157, "dock", "#28291F", 8, "middle") + txt(264, 24, on ? "guide shown" : "guide hidden", on ? A : M, 9, "end");
+  },
+  load() {
+    const c = draft.cpu, r = draft.ram, quiet = p => (c > 0 || r > 0) && (c <= 0 || p[1] < c) && (!r || p[2] < r); // same test as load-bay.c
+    let y = 30, out = txt(8, 14, draft.bay ? "LOAD · kept open" : "LOAD · opens from CPU / RAM", A, 9), sh = 0, hid = 0;
+    SAMPLE_PROCS.forEach(p => { const q = quiet(p); q ? hid++ : sh++;
+      out += `<g opacity="${q ? .3 : 1}">${txt(8, y, p[0])}<rect x="96" y="${y - 7}" width="${Math.max(1, p[1] * 6)}" height="6" fill="${F}"/>${txt(272, y, `${p[1].toFixed(1)}% · ${p[2]} MiB`, T, 8, "end")}</g>`
+        + (q ? `<line x1="8" y1="${y - 3}" x2="272" y2="${y - 3}" stroke="${M}" stroke-width=".6"/>` : ""); y += 18; });
+    return out + txt(8, 164, `${sh} shown · ${hid} quiet (sample rows)`, M, 8);
+  },
+  toasts() {
+    let out = ""; [["Home", 0], ["2 Code", 1], ["3 Comms", 0], ["4 Media", 0]].forEach(([n, cur], i) => {
+      const x = 10 + i * 66, lit = draft.toasts === "all" || (draft.toasts === "current" && cur);
+      out += `<polygon points="${oct(x, 90, 60, 44, 5)}" fill="#1F2925" stroke="${cur ? F : "#5C6660"}"/>` + txt(x + 30, 116, n, T, 9, "middle") + (cur ? txt(x + 30, 148, "you are here", F, 7.5, "middle") : "")
+        + (lit ? `<polygon points="${oct(x + 4, 52, 52, 28, 4)}" fill="#23261C" stroke="${A}"/>` + txt(x + 30, 69, "toast", A, 8, "middle") : ""); });
+    return out + txt(8, 16, TOAST_DESC[draft.toasts], A, 9);
+  },
+  wallpaper() {
+    return `<defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3C4A45"/><stop offset=".55" stop-color="#807B69"/><stop offset="1" stop-color="#2B3734"/></linearGradient></defs>`
+      + `<polygon points="${oct(40, 16, 200, 112, 6)}" fill="url(#wg)"/><circle cx="190" cy="44" r="10" fill="#FFD9A0" opacity=".8"/>` + txt(140, 146, `${SAMPLE_WALL.name} (sample)`, T, 10, "middle") + txt(140, 160, "Slideshow · every 15 min", M, 8, "middle");
+  },
+  video() {
+    const on = draft.video;
+    return `<polygon points="${oct(40, 16, 200, 112, 6)}" fill="#1F2925" stroke="${on ? A : "#5C6660"}"/>` + (on ? `<polygon points="128,52 128,92 162,72" fill="${A}"/>` : txt(140, 76, "bundled still image", T, 10, "middle"))
+      + txt(140, 146, on ? "MP4 plays · 4K can raise GPU load" : "Off · the selected MP4 path is kept", on ? A : T, 9, "middle");
+  },
+};
+const CAPS = { gap: "Panel gap", cursor: "Cursor size", guide: "Keyboard guide", load: "Load bay", toasts: "Show toasts", wallpaper: "Wallpaper", video: "Video wallpaper" };
+function drawDiagram() {
+  const svg = $("#diagram", $("#popup")); if (!svg) return;
+  svg.innerHTML = DIAGRAMS[env.insp](); $("#diagramCap").innerHTML = `<b>${CAPS[env.insp]}</b><span>follows focus · live with the draft</span>`;
+}
+
+/* ---------------- plate ---------------- */
+function renderBay() {
+  const secs = RAIL.filter(s => !s[2] || env.native);
+  if (!secs.find(s => s[0] === env.sec)) env.sec = "layout";
+  const rail = secs.map((s, i) => key(`${s[1]}<b class="ix">${i + 1}</b>`, `data-sec="${s[0]}" aria-pressed="${s[0] === env.sec}" aria-controls="bay"`)).join("");
+  const name = secs.find(s => s[0] === env.sec)[1];
+  let inner;
+  if (SPEC[env.sec]) inner = `<div class="bayhead"><span class="eng">${name}</span><span class="quiet">${SPEC[env.sec].cap}</span></div>` + (env.style === "1" ? bay1 : env.style === "2" ? bay2 : bay3)(env.sec);
+  else inner = `<div class="bayhead"><span class="eng">${name}</span><span class="quiet">Sub-page · existing contract</span></div><div class="sample">${SUBS[env.sec].rows.map(([a, b]) => `<div class="well oct"><span>${a}</span><span>${b}</span></div>`).join("")}</div><p class="ph">${SUBS[env.sec].own}</p>`;
+  return `<div class="a"><div><nav class="rail pocket oct" aria-label="Settings sections">${rail}</nav>
+    <div class="rail-hint eng">${key("[", 'tabindex="-1" aria-hidden="true"', "cap sm")}${key("]", 'tabindex="-1" aria-hidden="true"', "cap sm")}&nbsp;page</div></div>
+    <div class="bay" id="bay" role="region" aria-label="${name}">${inner}</div></div>`;
+}
+function render(focusSel) {
+  const pop = $("#popup");
+  pop.className = `popup b${env.style}${env.open ? "" : " closed"}`;
+  pop.setAttribute("aria-hidden", String(!env.open));
+  pop.innerHTML = `<div class="plate"><i class="l o oct"></i><i class="l f oct"></i><i class="l s oct"></i><i class="l i oct"></i><div class="pin">
+    <header class="head"><h2>Home Panel Settings</h2>${key(",", 'tabindex="-1" aria-label="Comma opens and closes"', "cap")}${key("Esc", 'data-cancel aria-description="Close without saving"')}</header>
+    <div class="groove"></div><div class="body">${renderBay()}</div>
+    <div class="err" id="err">Sample error: Panel gap could not be applied. Nothing was saved.</div><div class="groove" style="margin-top:4px"></div>
+    <footer class="foot">${key("Fleet Settings ↗", "data-fleet")}<span class="draft" id="draftState"></span><span class="sp"></span>${key("Cancel", "data-cancel")}${key("Save", "data-save", "primary")}</footer></div></div>`;
+  renderZoom(); renderNotes(); sync();
+  $$("[data-goto]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.goto === env.sec)));
+  if (focusSel) $(focusSel, pop)?.focus();
+}
+
+/* ---------------- sync ---------------- */
+const fmt = n => draft[n].toFixed(NUM[n].dp);
+const pos = n => { const c = NUM[n], v = draft[n];
+  if (c.log) return v <= 0 ? 0 : Math.log10(v + 1) / Math.log10(c.max + 1);
+  return (v - c.min) / (c.max - c.min); };
+const fromPos = (n, p) => { const c = NUM[n]; p = Math.min(1, Math.max(0, p));
+  let v = c.log ? Math.pow(10, p * Math.log10(c.max + 1)) - 1 : c.min + p * (c.max - c.min);
+  return Math.round(v / c.step) * c.step; };
+function sync() {
+  $$("[data-toggle]").forEach(b => { const on = !!draft[b.dataset.toggle];
+    if (b.classList.contains("sw")) b.setAttribute("aria-checked", String(on));
+    else { b.setAttribute("aria-pressed", String(on)); b.firstElementChild.textContent = on ? "ON" : "OFF"; } });
+  $$("[data-lamp]").forEach(l => l.classList.toggle("on", !!draft[l.dataset.lamp]));
+  $$("[data-pick]").forEach(b => b.setAttribute("aria-pressed", String(draft[b.dataset.pick] === b.dataset.val)));
+  $$("[data-toastdesc]").forEach(e => e.textContent = TOAST_DESC[draft.toasts]);
+  $$("[data-num]").forEach(i => { if (document.activeElement !== i) i.value = fmt(i.dataset.num); i.disabled = i.dataset.num === "gap" && !env.gapAvail; });
+  $$("[data-step]").forEach(b => { const n = b.dataset.step, d = +b.dataset.d;
+    b.disabled = (n === "gap" && !env.gapAvail) || (d < 0 ? draft[n] <= NUM[n].min : draft[n] >= NUM[n].max); });
+  $$("[data-scale]").forEach(s => { const n = s.dataset.scale, p = pos(n) * 100, off = n === "gap" && !env.gapAvail;
+    s.setAttribute("aria-valuenow", draft[n]); s.setAttribute("aria-valuetext", `${fmt(n)} ${NUM[n].unit}`); s.setAttribute("aria-disabled", String(off)); s.tabIndex = off ? -1 : 0;
+    const k = $(".knob", s), f = $(".fill", s), r = $(".rest", s), inner = `(100% - 24px)`;
+    k.style.left = `calc(12px + ${inner} * ${p / 100})`; f.style.width = `calc(${inner} * ${p / 100})`; r.style.left = `calc(12px + ${inner} * ${p / 100})`; });
+  $$("[data-gapnote]").forEach(e => { e.dataset.orig ??= e.innerHTML; e.innerHTML = env.gapAvail ? e.dataset.orig : "Panel gap · unavailable here"; });
+  $("#err")?.classList.toggle("show", env.err);
+  const ch = Object.keys(draft).filter(k => draft[k] !== saved[k]).length;
+  const ds = $("#draftState"); if (ds) ds.textContent = ch ? `Draft · ${ch} unsaved` : "";
+  drawDiagram();
+}
+
+/* ---------------- detail and notes ---------------- */
+function renderZoom() {
+  const z = $("#zoom");
+  if (env.style === "1") { z.innerHTML = `<div class="mods" style="grid-template-columns:150px 150px">
+      <div class="mod pocket oct"><div class="top"><span class="eng">Keyboard guide</span><i class="lamp oct" data-lamp="guide"></i></div>${key("ON", 'data-toggle="guide"', "latch")}</div>
+      <div class="mod pocket oct"><div class="top"><span class="eng">Panel gap</span></div><div class="ro"><label class="win well oct"><input value="${fmt("gap")}" aria-label="detail"><em>px</em></label><span class="keys">${key("+", "", "sm")}${key("−", "", "sm")}</span></div></div></div>`;
+    $("#detailNote").textContent = "Modules: one latch key with a 9 px lamp, and a readout window that holds both the digits and the unit, beside a stacked step pair. Each pocket holds a single occupant with even clearance."; }
+  else if (env.style === "2") { z.innerHTML = `<div style="width:260px;display:grid;gap:8px"><div class="scale" data-scale="gap"><div class="slot well oct"><i class="ticks"></i><i class="rest"></i><i class="fill"></i><i class="knob oct"></i></div></div><div>${sw("guide", "detail")}</div></div>`;
+    $("#detailNote").textContent = "Scale: a recessed slot with ticks, a lit fill up to a raised cap with a grip line, and a slide switch whose cap covers the unused word. Both caps share the key bevel."; }
+  else { z.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><span class="step pocket oct"><label class="win well oct"><input value="${fmt("gap")}" aria-label="detail"><em>px</em></label>${key("−", "", "sm")}${key("+", "", "sm")}</span>${sw("guide", "detail")}</div>`;
+    $("#detailNote").textContent = "Schematic: a compact stepper (the unit sits inside the well) and a slide switch. The diagram window does the explaining, so the rows stay one line."; }
+  $("#detailTitle").textContent = `3× detail · bay ${env.style}`;
+}
+const NOTES = {
+  "1": `<h2>1 · Modules</h2><div class="cols"><div>
+    <h4>Bay</h4><p>Each setting is a fitted pocket with one occupant: an engraved name, the control, and a one-line explanation. On/off settings are a single latch key with a lamp that lights when on. Numbers are amber readouts with the unit inside the window and stacked + − keys. The modules fill the bay in an auto grid: 3 across on desktop, 2 on tablet and mobile.</p>
+    <h4>Keyboard</h4><p>Tab or arrows / W A S D move through modules in reading order. Space toggles a latch. In a readout, ↑ ↓ step the value and typing edits it.</p></div><div>
+    <h4>Native GTK4</h4><ul><li>A GtkFlowBox or GtkGrid of pockets drawn with the existing shell paint helpers. Readouts are a GtkEntry over a well with two mechanical keys. This replaces GtkSpinButton.</li>
+    <li>Risk: engraved 10.5 px names need a legibility check on Atlas metal at 100% scale.</li></ul>
+    <h4>Simulated / unverified</h4><p>Lamp glow, digit size and pocket spacing are unmeasured natively.</p></div></div>`,
+  "2": `<h2>2 · Scales</h2><div class="cols"><div>
+    <h4>Bay</h4><p>Every number becomes a machined scale: a recessed slot with ticks, a lit amber fill, a raised cap and engraved end values. The exact value stays editable in a readout on the right. On/off settings become slide switches: the cap covers the unused word, and the chosen word shows lit in the well. RAM uses a log scale, so 0–1 GiB stays usable on a 64 GiB range.</p>
+    <h4>Keyboard</h4><p>On a scale, ← → or A D change the value by one step, and Home or End go to min or max. ↑ ↓ or W S move to the next or previous control. Dragging the cap or clicking the slot also works.</p></div><div>
+    <h4>Native GTK4</h4><ul><li>A custom GtkWidget per scale, or GtkScale with a fully drawn slot and cap. The switch is a GtkSwitch-like custom toggle with the cap drawn by shell paint.</li>
+    <li>Deviation to approve: in a scale, left/right adjust instead of navigate. This is the standard slider pattern, but IM-4 says arrows navigate.</li>
+    <li>Risk: tallest rows of the three; Load bay is the longest section and may scroll on short outputs.</li></ul></div></div>`,
+  "3": `<h2>3 · Schematic</h2><div class="cols"><div>
+    <h4>Bay</h4><p>Each row is a single line: name, then control. A small analog window in the bay draws what the focused setting does: the dock gap measured to the output edge, the pointer at 1:1, the Home key strip, the Load rows the limits would hide (using the same test as <code>load-bay.c</code>), toasts per Node and video against still wallpaper. Desktop: window on the right. Tablet and mobile: window above the list.</p>
+    <h4>Keyboard</h4><p>The window follows keyboard focus, not hover, so it is not a tooltip. Otherwise the shared model applies.</p></div><div>
+    <h4>Native GTK4</h4><ul><li>One GtkDrawingArea per bay, redrawn only on focus or draft change. There is no idle cost.</li>
+    <li>Risk: the Load diagram needs a snapshot of live Load rows (sample rows here). At 1:1 the cursor depends on output scale.</li>
+    <li>The plate widens to 800 px on desktop for the window.</li></ul></div></div>`,
+};
+function renderNotes() { $("#notes").innerHTML = NOTES[env.style]; }
+
+/* ---------------- actions ---------------- */
+const log = m => { $("#log").textContent = m; };
+function setNum(n, v, commit) { const c = NUM[n]; if (Number.isNaN(v)) return; if (commit) v = Math.min(c.max, Math.max(c.min, v)); if (v < c.min || v > c.max) return; draft[n] = c.dp ? Math.round(v * 10) / 10 : Math.round(v); }
+function stepNum(n, d) { if (n === "gap" && !env.gapAvail) return; setNum(n, draft[n] + d * NUM[n].step, true); sync(); }
+function closePlate(m) { env.open = false; render(); log(m); }
+function cancel() { draft = { ...saved }; closePlate("Cancelled: the draft rolled back to the saved values."); }
+function save() { if (env.err) { log("Save failed (simulated). The plate stays open with the draft."); return; } saved = { ...draft }; closePlate("Saved the draft."); }
+function openPlate() { env.open = true; render('[aria-pressed="true"][data-sec]'); log("Opened with ,. Settings owns shell input while open."); }
+function gotoSec(s, focus) { env.sec = s; render(focus ?? `[data-sec="${s}"]`); }
+
+/* ---------------- events ---------------- */
+const stage = $("#stage");
+stage.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
+  if (d.toggle) { draft[d.toggle] = !draft[d.toggle]; sync(); }
+  else if (d.step) stepNum(d.step, +d.d);
+  else if (d.pick) { draft[d.pick] = d.val; sync(); }
+  else if (d.sec) gotoSec(d.sec);
+  else if (d.open) log("Wallpaper & Slideshow opens the separate picker board (not drawn).");
+  else if ("cancel" in d) cancel();
+  else if ("save" in d) save();
+  else if ("fleet" in d) log("Fleet Settings opens the frame and ship appearance board (not drawn).");
+});
+stage.addEventListener("input", e => { const i = e.target; if (i.dataset?.num) { setNum(i.dataset.num, parseFloat(i.value.replace(",", ".")), false); sync(); } });
+stage.addEventListener("focusout", e => { const i = e.target; if (i.dataset?.num) { setNum(i.dataset.num, parseFloat(i.value.replace(",", ".")), true); sync(); } });
+stage.addEventListener("focusin", e => { if (env.style !== "3") return; const r = e.target.closest("[data-insp]"); const k = r && INSP[r.dataset.insp]; if (k && k !== env.insp) { env.insp = k; drawDiagram(); } });
+stage.addEventListener("pointerdown", e => {
+  const s = e.target.closest("[data-scale]"); if (!s || s.getAttribute("aria-disabled") === "true") return;
+  e.preventDefault(); s.focus(); s.classList.add("drag"); s.setPointerCapture(e.pointerId);
+  const n = s.dataset.scale, slot = $(".slot", s);
+  const move = ev => { const r = slot.getBoundingClientRect(); draft[n] = +fromPos(n, (ev.clientX - r.left - 12) / (r.width - 24)).toFixed(NUM[n].dp); sync(); };
+  move(e);
+  const up = () => { s.classList.remove("drag"); s.removeEventListener("pointermove", move); s.removeEventListener("pointerup", up); };
+  s.addEventListener("pointermove", move); s.addEventListener("pointerup", up);
+});
+
+const NEXT = ["ArrowRight", "ArrowDown", "s", "d", "S", "D"], PREV = ["ArrowLeft", "ArrowUp", "w", "a", "W", "A"];
+document.addEventListener("keyup", e => { if (e.key === "Alt") document.body.classList.remove("alt"); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Alt") { document.body.classList.add("alt"); return; }
+  const t = e.target, inField = t.matches?.("input[data-num]"), inPop = $("#popup").contains(t);
+  if (e.altKey && ["q", "s", "g"].includes(e.key.toLowerCase()) && env.open) {
+    e.preventDefault(); const n = { q: "cpu", s: "cursor", g: "gap" }[e.key.toLowerCase()];
+    gotoSec(n === "cpu" ? "load" : "layout", `#in-${n}`); $(`#in-${n}`)?.select(); return;
+  }
+  if (inField) {
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); stepNum(t.dataset.num, e.key === "ArrowUp" ? 1 : -1); t.value = fmt(t.dataset.num); }
+    else if (e.key === "Enter") { t.blur(); t.focus(); }
+    if (e.key !== "Escape") return;
+  }
+  if (t.matches?.("input:not([data-num])")) return;
+  if (e.key === ",") { e.preventDefault(); env.open ? cancel() : openPlate(); return; }
+  if (!env.open) return;
+  if (e.key === "Escape") { e.preventDefault(); cancel(); return; }
+  if (e.key === "[" || e.key === "]") { e.preventDefault();
+    const secs = $$("[data-sec]", $("#popup")).map(b => b.dataset.sec), i = secs.indexOf(env.sec);
+    gotoSec(secs[(i + (e.key === "]" ? 1 : -1) + secs.length) % secs.length]); return; }
+  if (!inPop) return;
+  if (t.dataset.scale) {                                  // a scale adjusts on the horizontal keys
+    const n = t.dataset.scale;
+    if (["ArrowLeft", "ArrowRight", "a", "d", "A", "D"].includes(e.key)) { e.preventDefault(); stepNum(n, ["ArrowRight", "d", "D"].includes(e.key) ? 1 : -1); return; }
+    if (e.key === "Home" || e.key === "End") { e.preventDefault(); draft[n] = e.key === "Home" ? NUM[n].min : NUM[n].max; sync(); return; }
+  }
+  const next = NEXT.includes(e.key), prev = PREV.includes(e.key); if (!next && !prev) return;
+  e.preventDefault();
+  if (t.dataset.sec) { const secs = $$("[data-sec]", $("#popup")).map(b => b.dataset.sec), i = secs.indexOf(t.dataset.sec);
+    gotoSec(secs[(i + (next ? 1 : -1) + secs.length) % secs.length]); return; }
+  const all = $$(".pin button:not(:disabled):not([tabindex='-1']), .pin input:not(:disabled), .pin [data-scale][tabindex='0']", $("#popup"));
+  const i = all.indexOf(t); all[(i + (next ? 1 : -1) + all.length) % all.length]?.focus();
+});
+
+/* ---------------- review toolbar ---------------- */
+$$("[data-style]").forEach(b => b.onclick = () => { env.style = b.dataset.style; env.open = true;
+  $$("[data-style]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); render(); log(`Bay ${env.style}.`); });
+$$("[data-goto]").forEach(b => b.onclick = () => { env.open = true; gotoSec(b.dataset.goto, null); });
+$$("[data-size]").forEach(b => b.onclick = () => { const [w, h] = b.dataset.size.split(","); stage.style.width = w + "px"; stage.style.height = h + "px";
+  $$("[data-size]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); sync(); });
+$("#toggleOpen").onclick = () => env.open ? cancel() : openPlate();
+$("#optNative").onchange = e => { env.native = e.target.checked; render(); };
+$("#optGap").onchange = e => { env.gapAvail = !e.target.checked; sync(); };
+$("#optErr").onchange = e => { env.err = e.target.checked; sync(); };
+$("#optMotion").onchange = e => document.body.classList.toggle("reduced", e.target.checked);
+
+/* deep link for review: ?style=2&sec=load&size=390,844 */
+const q = new URLSearchParams(location.search);
+if (q.get("style")) $(`[data-style="${q.get("style")}"]`)?.click();
+if (q.get("sec")) env.sec = q.get("sec");
+if (q.get("size")) $(`[data-size="${q.get("size")}"]`)?.click();
+render();
+</script>
+</body>
+</html>

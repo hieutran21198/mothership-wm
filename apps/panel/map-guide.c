@@ -65,18 +65,53 @@ void slash_guide_draw(cairo_t *cr,int width) {
 	g_object_unref(layout);
 }
 
-// One Slash term chosen from the list. The marked term is the one
-// Backspace removes next.
-void slash_term_draw(cairo_t *cr,PangoLayout *layout,int width,int height,int pad,gboolean module,gboolean marked) {
-	face(cr,width,height,4,.5);
-	ink(cr,marked?shell.header:shell.glass);
-	cairo_fill_preserve(cr);
-	ink(cr,marked?shell.focus:shell.edge);
-	cairo_set_line_width(cr,1);
-	cairo_stroke(cr);
+// One Slash term chosen from the list, read as a path segment: lettering
+// and a trailing chevron, no box. The marked term is the one Backspace
+// removes next; it takes the focus signal and a short underline.
+void slash_term_draw(cairo_t *cr,PangoLayout *layout,int width,int height,int sep,gboolean module,gboolean marked) {
 	int w,h;pango_layout_get_pixel_size(layout,&w,&h);
 	ink(cr,marked?shell.focus:module?shell.accent:shell.text);
-	cairo_move_to(cr,pad,(height-h)*.5);
+	cairo_move_to(cr,0,(height-h)*.5);
+	pango_cairo_show_layout(cr,layout);
+	if(marked) cairo_rectangle(cr,0,height-4,w,2),cairo_fill(cr);
+	// Chevron centred in the separator gap.
+	double cx=width-sep*.5,cy=height*.5;
+	cairo_move_to(cr,cx-1.5,cy-3.5);cairo_line_to(cr,cx+1.5,cy);cairo_line_to(cr,cx-1.5,cy+3.5);
+	shell_ink(cr,shell.edge,.85);
+	cairo_set_line_width(cr,1.2);
+	cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);
+	cairo_stroke(cr);
+}
+
+// The fitted well that holds the Slash glyph at the left of the prompt.
+// cut is already the parallel inset of the pane's corner for this gap.
+void slash_pocket_draw(cairo_t *cr,PangoLayout *layout,int size,double cut) {
+	face(cr,size,size,cut,.5);
+	ink(cr,shell.well);
+	cairo_fill_preserve(cr);
+	shell_ink(cr,shell.edge,.5);
+	cairo_set_line_width(cr,1);
+	cairo_stroke(cr);
+	pango_layout_set_text(layout,"/",-1);
+	int w,h;pango_layout_get_pixel_size(layout,&w,&h);
+	ink(cr,shell.accent);
+	cairo_move_to(cr,(size-w)*.5,(size-h)*.5);
+	pango_cairo_show_layout(cr,layout);
+}
+
+// Enter at the right of the prompt. It lights only when Enter runs a
+// command now; otherwise Enter completes the selected row.
+void slash_enter_draw(cairo_t *cr,PangoLayout *layout,int width,int height,gboolean live) {
+	face(cr,width,height,4,.5);
+	ink(cr,shell.well);
+	cairo_fill_preserve(cr);
+	if(live) ink(cr,shell.focus);else shell_ink(cr,shell.edge,.6);
+	cairo_set_line_width(cr,1);
+	cairo_stroke(cr);
+	pango_layout_set_text(layout,"Enter",-1);
+	int w,h;pango_layout_get_pixel_size(layout,&w,&h);
+	if(live) ink(cr,shell.focus);else shell_ink(cr,shell.text,.7);
+	cairo_move_to(cr,(width-w)*.5,(height-h)*.5);
 	pango_cairo_show_layout(cr,layout);
 }
 

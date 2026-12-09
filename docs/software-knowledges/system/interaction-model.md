@@ -112,6 +112,10 @@ Known exceptions to the rules:
 - **IM-3, arcade.** G starts the arcade and only Esc ends it.
 - **IM-4, Notices.** Backspace deletes one notice at once, and Shift +
   Backspace deletes all in view, without asking.
+- **IM-4, settings scales.** On a focused scale, Left / Right and A / D
+  adjust the value, while Up / Down and W / S move to the previous or next
+  target. On the Home Settings rail every movement key walks the rail and
+  the lit section follows the focus. `[` and `]` page between sections.
 - **IM-2, rebinding.** The shortcut editor still accepts a letter a built-in
   chord owns. A custom key wins over Meta + C, M and S; Meta + N and P win
   over a custom key.

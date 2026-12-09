@@ -100,6 +100,45 @@ button.home-mechanical-button, button.home-mechanical-button:hover, button.home-
 .shell-settings-plate button.home-mechanical-button:disabled label { color: mix(@mht_metal, black, .32); }
 .shell-settings-plate entry, .shell-settings-plate spinbutton text { caret-color: @mht_accent; }
 
+/* Home Settings: index rail, section bay, machined scales and slide switches.
+   settings-controls.c paints the recesses and caps; these rules clear GTK's
+   own boxes so the painted cap and the hit box stay in the same place. */
+.settings-rail { padding: 4px; }
+.shell-settings-content button.settings-rail-key { min-height: 32px; }
+.settings-rail-key .home-mechanical-label { padding: 0 9px; }
+.settings-rail-key label { font-size: 12.5px; }
+.shell-settings-content .settings-rail-key label.settings-rail-index { font-size: 10px; color: @mht_edge; }
+.shell-settings-content .settings-rail-key:checked label.settings-rail-index { color: mix(@mht_accent, @mht_edge, .45); }
+.settings-rail-hint { padding: 0 4px; }
+.shell-settings-content .settings-rail-hint .shell-settings-key { font-size: 11px; font-weight: 700; min-height: 18px; padding: 0 5px; }
+.settings-engraved { font-size: 10.5px; font-weight: 600; letter-spacing: .16em; color: @mht_edge; }
+.shell-settings-plate label.settings-engraved { color: mix(@mht_metal_ink, @mht_metal, .3); text-shadow: 0 1px alpha(white, .5); }
+.settings-bay-head { padding-bottom: 4px; }
+.settings-row { padding: 9px 0 11px; border-bottom: 1px solid alpha(@mht_edge, .35); }
+.shell-settings-plate .settings-row { border-bottom-color: alpha(@mht_metal_ink, .13); }
+.settings-row:last-child { border-bottom: 0; }
+.settings-row-title { font-size: 14px; font-weight: 600; }
+.settings-scale-ends { padding: 0 4px; }
+.settings-scale-ends label { font-size: 10.5px; letter-spacing: .08em; color: @mht_edge; }
+.shell-settings-plate .settings-scale-ends label { color: mix(@mht_metal_ink, @mht_metal, .3); }
+scale.settings-scale, scale.settings-scale:focus-visible { min-height: 30px; margin: 0; padding: 0; outline: none; }
+scale.settings-scale trough, scale.settings-scale highlight, scale.settings-scale fill {
+	min-height: 30px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; }
+scale.settings-scale highlight, scale.settings-scale fill { min-height: 0; }
+scale.settings-scale slider, scale.settings-scale slider:hover, scale.settings-scale slider:active {
+	min-width: 22px; min-height: 30px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; }
+.settings-readout { min-width: 76px; padding: 3px 8px; }
+.shell-settings-content spinbutton.settings-readout-value, .shell-settings-content spinbutton.settings-readout-value text {
+	min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; }
+.shell-settings-content spinbutton.settings-readout-value text { color: @mht_accent; font-size: 20px; font-feature-settings: "tnum"; caret-color: @mht_accent; }
+.shell-settings-content spinbutton.settings-readout-value:disabled text { color: alpha(@mht_text, .4); }
+.shell-settings-content .settings-readout label.settings-readout-unit { font-size: 11px; color: alpha(@mht_text, .7); }
+.shell-settings-content button.settings-switch, .shell-settings-content button.settings-switch:hover,
+.shell-settings-content button.settings-switch:active, .shell-settings-content button.settings-switch:checked {
+	min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline-color: transparent; }
+.shell-settings-content button.settings-switch label { font-size: 11px; font-weight: 600; letter-spacing: .12em; color: alpha(@mht_text, .75); }
+.shell-settings-content button.settings-switch:checked label.settings-switch-on { color: @mht_accent; }
+
 .shell-settings-content .home-mechanical-spin button { box-shadow: inset 0 -2px @mht_glass; }
 .shell-settings-content .home-mechanical-spin button:active { background: @mht_glass; box-shadow: none; }
 .home-dock-button { min-height: 0; min-width: 0; padding: 0; border: 0; border-radius: 0; margin: 0; background: transparent; box-shadow: none; outline-offset: -3px; }
@@ -114,6 +153,11 @@ button.home-mechanical-button, button.home-mechanical-button:hover, button.home-
 .slash-empty { padding: 10px; color: @mht_text; }
 .home-slash entry { color: @mht_text; caret-color: @mht_focus; background: transparent; border: 0; border-radius: 0; box-shadow: none; outline: none; margin: 0; padding: 0 4px; min-height: 25px; }
 .home-slash entry:focus-within { outline: none; box-shadow: none; }
+/* Slash prompt: one glass floor. The entry never paints its own box. */
+.slash-prompt { padding: 6px 8px 6px 6px; min-height: 44px; }
+.slash-prompt entry { background: transparent; caret-color: @mht_accent; font-size: 15px; min-height: 28px; padding: 0 2px; }
+.slash-tail { padding-left: 10px; border-left: 1px solid alpha(@mht_edge, .45); min-height: 26px; }
+.slash-scope { color: alpha(@mht_text, .55); font-size: 10.5px; letter-spacing: 1.2px; }
 .wallpaper-folder, .wallpaper-folder:focus-within { color: @mht_text; caret-color: @mht_focus; background: transparent; border: 0; border-radius: 0; box-shadow: none; outline: none; margin: 0; padding: 0 8px; min-height: 28px; }
 .home-slash.coordinator-composer { min-height: var(--mht-control-height); padding: var(--mht-inset-tight) 0 0; }
 .coordinator-composer entry { border-bottom: 1px solid @mht_edge; padding: 1px var(--mht-inset-control); }

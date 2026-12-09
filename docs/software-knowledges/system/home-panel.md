@@ -74,12 +74,33 @@ The section fills the 51 px display height. Use the Ambient design
 
 Center the double-chamfered popup above the live telemetry with a 16
 logical px gap. Match the readout width. When the readout is narrower
-than the readable popup minimum, keep the
-form at that minimum, capped by the logical viewport. The contents may
-scroll on a short output while the footer remains available.
-The English form groups Keyboard guide, **Load bay**, **Quiet below**,
-Cursor size and **Panel gap** under Layout, and the active wallpaper summary, **Wallpaper & Slideshow ↗**
-and video playback under Wallpaper. Panel gap sets the space
+than the plate minimum, keep the form at that minimum, capped by the
+logical viewport: 720 logical px on desktop, 680 on tablet and 312 on
+mobile. The contents may scroll on a short output while the footer
+remains available. The approved [concept preview](home-panel-settings-preview.html?style=2&sec=load)
+shows the layout (direction A with the Scales bay, approved 2026-12-09).
+
+The plate is an indexed plate. A recessed rail of section keys sits
+beside one section bay: Layout, Load bay, Wallpaper and Toasts, each
+numbered, then **Shortcuts ↗**, **Window Rules ↗** and **Display ↗**.
+Display is last so that its absence outside native mode leaves no gap.
+On mobile the rail becomes a 3-column key grid above the bay. Only the lit
+section shows in the bay, under one engraved caption line. Settings opens
+on Layout. The link keys open their own pages, as below.
+
+- **Layout:** Keyboard guide, **Cursor size** and **Panel gap**.
+- **Load bay:** Keep open, then **Quiet below** CPU and RAM. A row hides
+  only when it is under both limits; 0 turns that limit off.
+- **Wallpaper:** the active wallpaper summary, **Wallpaper & Slideshow ↗**
+  and Video wallpaper.
+- **Toasts:** Current Node, All Nodes or Off, with one line that says what
+  the choice does.
+
+Each on/off setting is a slide switch. Each number is a machined scale
+with engraved end values and an editable readout. CPU and RAM scales are
+logarithmic, so small limits stay usable on the wide range. The
+[shell design](shell-design.md#settings-scales-and-switches) owns how
+they look and the keys they take. Panel gap sets the space
 between the dock and the bottom of the output in Home and in Nodes. It
 accepts 0–64 logical px and defaults to 22. Save applies
 `home_panel.dock_gap` immediately. When the active window or a group member
@@ -95,13 +116,13 @@ Slide up on every open and down on every close, with a 250 ms ease-in-out.
 Skip motion when GTK animations are disabled. The tray and dock stay put.
 Save applies the draft; Cancel or Escape rolls back unsaved changes. The
 Show toasts choices are inline controls and do not open a separate menu.
-The **Display** link appears only in native mode. It opens a compact board
+The **Display ↗** rail key appears only in native mode. It opens a compact board
 above the same telemetry tray with monitor identity, Resolution, Refresh
 rate, Scale, Cancel and Apply. See the [native Display flow](../flows/use-native-dev-session.md#change-one-native-display).
 
 ### Keyboard Shortcuts
 
-Open **Keyboard Shortcuts** next to **Display**. The editor changes the
+Open **Shortcuts ↗** from the Settings rail. The editor changes the
 Meta key bindings for Close focused window and Node Settings, and switches the Node group between 1–9 and F1–F9. These use
 physical key positions. Single-key Home controls, Alt+Tab, and
 session recovery keys do not change. Defaults only edits the draft.
@@ -114,8 +135,8 @@ guide reads the saved Node Settings binding.
 
 ### Window Rules
 
-**Window Rules ↗** sits under Display and Keyboard Shortcuts in Home Panel
-Settings and in Node Panel Settings. It replaces the Settings body with a
+**Window Rules ↗** is a rail key in Home Panel Settings and a link in
+Node Panel Settings. It replaces the Settings body with a
 list of [float rules](../flows/float-windows-by-rule.md): app ID, a title
 condition latch (Any, Contains, Starts with, Is) and title text. **Pick
 window** works only in a Node; it hides the plate while the WM picks.
@@ -402,8 +423,8 @@ The compositor owns preview pixels. It uses only the active Node's mapped
 windows and their existing top-level buffers, without requesting new sizes
 or repainting hidden apps for the strip. A missing buffer uses a neutral
 placeholder. Thumbnails start at the left inset of the preview area and use stable
-horizontal cells with visible clearance above the rim and below the focus
-underline. Unused space stays on the right. Growing gaps extend to the
+horizontal cells with visible clearance above the rim and below the
+baseline. Unused space stays on the right. Growing gaps extend to the
 right without recentering the row.
 When the fixed-size row exceeds its lane, clip it at the lane edges.
 Wheel or trackpad scroll over the preview lane moves only that row
@@ -416,7 +437,8 @@ clearance from the bay rim. At higher zoom the card rises from the same
 baseline, stays in front of its neighbors, and the gaps widen with it. Hover is
 still tracked only over the lane. The visible gaps
 expand in proportion to the lift on either side, with one easing curve for
-size and spacing. Feet stay on the same baseline. Hover uses stable cells; clicks follow
+size and spacing: rise over 350 ms with an ease-out, settle back over
+500 ms with an ease-in-out. Feet stay on the same baseline. Hover uses stable cells; clicks follow
 the clipped, painted preview, not empty gaps.
 The rail never moves, and the compositor stops scheduling
 extra frames when the transition settles. Click focuses that window using
@@ -431,7 +453,7 @@ cells as focus changes. Apply the usual clipping and `+N` rules.
 During a [Flow reorder](../flows/view-node-layouts.md#f-view-6), slide the
 desktop frames and tray cards on the same compositor frames, easing over
 about 190 ms. The tray stays horizontal in both Flow orientations. Keep the
-focus corners and underline attached to the moving card. Within a group,
+focus corners and lit baseline attached to the moving card. Within a group,
 swap the member previews inside the shared outline. Keep the rail fixed
 and scroll the tray only enough to keep the focused card visible.
 Use the clipped, painted card positions for clicks and overflow throughout
@@ -458,8 +480,12 @@ a small analog menu centered over the card, 16 logical px above the dock:
 [analog item highlight](shell-design.md#analog-item-highlights) and a
 W/S, Enter and Esc key guide. The card stays lifted while its menu is open.
 A pinned card shows a small cyan 45° diamond in its lower-left corner.
-When a window leaves the Node, the remaining cards slide on the reorder
-ease; with reduced motion they move at once.
+When a window leaves the Node, its card sinks 4 px and fades over 300 ms
+(ease-in) from its last thumbnail, then the remaining cards close the gap
+over 475 ms. When a window joins, the cards open its gap over 475 ms; from
+300 ms the new card fades in and rises 6 px to the baseline over 400 ms
+(ease-out). The first window of an empty Node appears at once. With reduced
+motion, cards appear, leave and move at once.
 
 A window that [asks for attention](../flows/mark-window-attention.md)
 without receiving focus shows a solid amber 45° corner in its card's
@@ -485,12 +511,22 @@ Save it under `node_panel.preview_zoom_percent`. At 100% leave only the
 selection marker. With system motion off, place the preview immediately.
 Ending the gesture clears all projection paint before focus changes.
 Escape or loss of parent focus restores the prior carousel offset.
-Mark the focused preview with four thin corners and a short underline in the
-active pack’s focus color. Use its well and member edge for the preview
-backing and outline.
-Crossfade the markers between previews in 150 ms without changing their
-size or spacing. Clip markers to the same horizontal bounds as previews.
-If animations are disabled, the same state change is immediate.
+Use the **Baseline shelf** (owner-approved 2026-12-09, from the
+[tray concept](node-preview-tray-preview.html), at 2.5× its proposed
+durations). Cards stand on one faint 1 px baseline that runs the length
+of the lane at the member edge color, 2 px below their feet. Each card has
+the well as backing and a dark 1 px edge instead of an outline; a lifted card
+at Hover zoom above 100% brightens that edge toward the member edge. A group
+tile has a faint shared member-edge outline. Mark the focused preview in the
+active pack’s focus color with four short corners (5 px legs) and a lit
+2 px stretch of the baseline as wide as the card; the stretch widens with a
+hovered card. On a focus change the marker travels from where it is drawn
+to the new card over 450 ms with `cubic-bezier(.2,.7,.2,1)`, interpolating
+position and width; new input retargets from the drawn position. When the
+jump is more than three cards or the source card is clipped, crossfade the
+markers on the cards over 375 ms instead. Clip markers to the same horizontal
+bounds as previews. If animations are disabled, the same state change is
+immediate.
 
 The left wing's fourth control, **Silent running**, latches with the
 toggled cyan edge while the current Node runs silent. Node Panel Settings

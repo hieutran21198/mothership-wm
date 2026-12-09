@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slash Prompt Redesign</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Palette roles only. Atlas is the default; Classic is a toggle. */
+:root, [data-pack="atlas"] {
+  --metal:#DED2B9; --metal-ink:#28291F; --well:#1A201F; --glass:#23261C; --text:#F5E3BB;
+  --edge:#A49A81; --header:#46524F; --focus:#99DBD4; --accent:#FFC766;
+}
+[data-pack="classic"] {
+  --metal:#132532; --metal-ink:#D9F0F4; --well:#071119; --glass:#102331; --text:#D8EDF8;
+  --edge:#7895A5; --header:#152B37; --focus:#82E6EB; --accent:#F7B057;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-variant-ligatures: none; background: #0b0d0c; color: #ddd; font: 14px/1.4 "Chakra Petch", sans-serif; }
+.bar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 12px 16px; border-bottom: 1px solid #222; }
+.bar .group { display: flex; gap: 4px; align-items: center; }
+.bar .group > span { color: #8a8f88; font-size: 12px; margin-right: 4px; }
+.bar button { font: inherit; font-size: 12.5px; color: #cfd2c8; background: #1b1e1b; border: 1px solid #333; padding: 4px 10px; cursor: pointer; }
+.bar button[aria-pressed="true"] { border-color: #99DBD4; color: #fff; background: #23302e; }
+.notes { padding: 10px 16px 0; max-width: 900px; color: #a7ab9f; font-size: 13px; }
+.notes b { color: #eee; font-weight: 600; }
+.notes ul { margin: 6px 0; padding-left: 18px; }
+
+.viewport { margin: 12px auto 0; max-width: 100%; transition: width .2s; overflow: hidden; }
+.scene {
+  position: relative; height: 470px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+  /* Sample wallpaper: content, not chrome. */
+  background: radial-gradient(70% 60% at 75% 20%, #b9726a 0%, transparent 60%), radial-gradient(60% 70% at 10% 80%, #3d4e5a 0%, transparent 65%), linear-gradient(160deg, #6c5a63, #2b2d33);
+}
+.rail { width: min(620px, calc(100% - 24px)); height: 54px; margin: 10px 0 12px; position: relative;
+  background: linear-gradient(var(--metal), color-mix(in srgb, var(--metal) 78%, #000));
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%, 0 10px); }
+.rail::after { content: "Home rail (placeholder)"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 11px; color: color-mix(in srgb, var(--metal-ink) 60%, transparent); }
+
+/* ---------- Slash stack ---------- */
+.slash { width: min(520px, calc(100% - 24px)); display: flex; flex-direction: column; gap: 8px; }
+.pane { --cut: 7px; --arm: 16px; position: relative; isolation: isolate; }
+/* Glass floor: one fill, chamfered. No second box inside. */
+.pane::before { content: ""; position: absolute; inset: 0; z-index: -1; backdrop-filter: blur(16px);
+  background: color-mix(in srgb, var(--glass) 88%, transparent);
+  clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut)); }
+.pane > svg.marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+
+.results { padding: 10px 12px; }
+.row { height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 10px; position: relative; color: var(--text); cursor: pointer; }
+.row .kind { width: 58px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: color-mix(in srgb, var(--text) 62%, transparent); }
+.row .detail { margin-left: auto; font-size: 12px; color: color-mix(in srgb, var(--text) 62%, transparent); }
+.row .name mark { background: none; color: var(--focus); }
+.row.sel { background: color-mix(in srgb, var(--well) 60%, transparent); }
+.row.sel::after { content: ""; position: absolute; inset: 0; pointer-events: none; --c: var(--focus);
+  background:
+    linear-gradient(var(--c),var(--c)) 0 0/6px 1px no-repeat, linear-gradient(var(--c),var(--c)) 0 0/1px 6px no-repeat,
+    linear-gradient(var(--c),var(--c)) 100% 0/6px 1px no-repeat, linear-gradient(var(--c),var(--c)) 100% 0/1px 6px no-repeat,
+    linear-gradient(var(--c),var(--c)) 0 100%/6px 1px no-repeat, linear-gradient(var(--c),var(--c)) 0 100%/1px 6px no-repeat,
+    linear-gradient(var(--c),var(--c)) 100% 100%/6px 1px no-repeat, linear-gradient(var(--c),var(--c)) 100% 100%/1px 6px no-repeat; }
+.empty { padding: 8px 10px; color: color-mix(in srgb, var(--text) 70%, transparent); font-size: 13px; }
+
+/* Prompt */
+.prompt { display: flex; align-items: center; min-height: 44px; cursor: text; color: var(--text); }
+.line { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; position: relative; }
+.field { position: relative; flex: 1; min-width: 80px; display: flex; align-items: center; }
+input { width: 100%; background: transparent; border: 0; outline: 0; color: var(--text); caret-color: var(--accent);
+  font: inherit; font-size: 15px; font-variant-ligatures: none; height: 28px; padding: 0; }
+input::placeholder { color: color-mix(in srgb, var(--text) 42%, transparent); }
+.ghost { position: absolute; left: 0; top: 0; height: 28px; line-height: 28px; font-size: 15px; white-space: pre; pointer-events: none; color: transparent; }
+.ghost i { font-style: normal; color: color-mix(in srgb, var(--text) 38%, transparent); }
+
+.key { height: 18px; min-width: 22px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600;
+  color: color-mix(in srgb, var(--text) 80%, transparent); position: relative; isolation: isolate; white-space: nowrap;
+  background: color-mix(in srgb, var(--edge) 60%, transparent);
+  clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px); }
+.key::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: var(--well);
+  clip-path: polygon(3.6px 0, calc(100% - 3.6px) 0, 100% 3.6px, 100% calc(100% - 3.6px), calc(100% - 3.6px) 100%, 3.6px 100%, 0 calc(100% - 3.6px), 0 3.6px); }
+.key.live { background: var(--focus); color: var(--focus); }
+
+.scope { font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: color-mix(in srgb, var(--text) 55%, transparent); white-space: nowrap; }
+
+/* ---- Direction A: One glass, flat term tags ---- */
+[data-dir="a"] .prompt { padding: 6px 14px 6px 12px; gap: 10px; }
+[data-dir="a"] .glyph { font-size: 17px; font-weight: 600; color: var(--accent); width: 12px; text-align: center; }
+[data-dir="a"] .term { height: 24px; padding: 0 8px; display: inline-flex; align-items: center; font-size: 13.5px; font-weight: 600; color: var(--text); position: relative; isolation: isolate;
+  background: color-mix(in srgb, var(--edge) 55%, transparent);
+  clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px); }
+[data-dir="a"] .term::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: var(--glass);
+  clip-path: polygon(3.6px 0, calc(100% - 3.6px) 0, 100% 3.6px, 100% calc(100% - 3.6px), calc(100% - 3.6px) 100%, 3.6px 100%, 0 calc(100% - 3.6px), 0 3.6px); }
+[data-dir="a"] .term.module { color: var(--accent); }
+[data-dir="a"] .term.marked { background: var(--focus); color: var(--focus); }
+[data-dir="a"] .term.marked::before { background: color-mix(in srgb, var(--focus) 16%, var(--glass)); }
+[data-dir="a"] .tail { display: flex; gap: 8px; align-items: center; }
+
+/* ---- Direction B: Path readout with a fitted glyph pocket ---- */
+[data-dir="b"] .prompt { padding: 6px 8px 6px 6px; gap: 10px; }
+[data-dir="b"] .pocket { --pc: 3.5px; width: 32px; height: 32px; flex: none; display: grid; place-items: center; position: relative; isolation: isolate;
+  font-size: 16px; font-weight: 700; color: var(--accent);
+  background: color-mix(in srgb, var(--edge) 50%, transparent);
+  clip-path: polygon(var(--pc) 0, calc(100% - var(--pc)) 0, 100% var(--pc), 100% calc(100% - var(--pc)), calc(100% - var(--pc)) 100%, var(--pc) 100%, 0 calc(100% - var(--pc)), 0 var(--pc)); }
+[data-dir="b"] .pocket::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: var(--well);
+  clip-path: polygon(3.6px 0, calc(100% - 3.6px) 0, 100% 3.6px, 100% calc(100% - 3.6px), calc(100% - 3.6px) 100%, 3.6px 100%, 0 calc(100% - 3.6px), 0 3.6px); }
+[data-dir="b"] .term { display: inline-flex; align-items: center; height: 26px; font-size: 14.5px; font-weight: 600; color: var(--text); position: relative; }
+[data-dir="b"] .term.module { color: var(--accent); }
+[data-dir="b"] .term + .sep, [data-dir="b"] .sep { color: color-mix(in srgb, var(--edge) 85%, transparent); font-size: 13px; margin: 0 1px; }
+[data-dir="b"] .term.marked::after { content: ""; position: absolute; left: 0; right: 0; bottom: 2px; height: 2px; background: var(--focus); }
+[data-dir="b"] .term.marked { color: var(--focus); }
+[data-dir="b"] .tail { display: flex; gap: 8px; align-items: center; padding-left: 10px; border-left: 1px solid color-mix(in srgb, var(--edge) 45%, transparent); height: 26px; }
+
+/* ---- Direction C: A + inline ghost completion ---- */
+[data-dir="c"] .prompt { padding: 6px 14px 6px 12px; gap: 10px; }
+[data-dir="c"] .glyph { font-size: 17px; font-weight: 600; color: var(--accent); width: 12px; text-align: center; }
+[data-dir="c"] .term { height: 24px; padding: 0 8px; display: inline-flex; align-items: center; font-size: 13.5px; font-weight: 600; color: var(--text);
+  border-bottom: 1px solid color-mix(in srgb, var(--edge) 70%, transparent); background: color-mix(in srgb, var(--well) 55%, transparent); }
+[data-dir="c"] .term.module { color: var(--accent); }
+[data-dir="c"] .term.marked { color: var(--focus); border-bottom-color: var(--focus); }
+[data-dir="c"] .tail { display: flex; gap: 8px; align-items: center; }
+
+.leaving { animation: leave 120ms ease-in forwards; }
+@keyframes leave { to { opacity: 0; transform: translateX(-4px); } }
+@media (prefers-reduced-motion: reduce) { .leaving { animation: none; } }
+
+.status { min-height: 18px; margin-bottom: 6px; font-size: 12.5px; color: var(--focus); text-shadow: 0 1px 2px #000; }
+
+.closeup { margin: 16px auto 24px; display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; padding: 0 16px; }
+.closeup figure { margin: 0; }
+.closeup figcaption { font-size: 12px; color: #8a8f88; margin-bottom: 6px; }
+.closeup .frame { background: linear-gradient(160deg, #6c5a63, #2b2d33); padding: 14px; overflow: hidden; }
+.closeup .z2 { zoom: 2; }
+</style>
+</head>
+<body data-pack="atlas" data-dir="b">
+<div class="bar">
+  <div class="group" id="dirs"><span>Direction</span>
+    <button data-v="a">A · One glass</button><button data-v="b">B · Path readout (đã chọn)</button><button data-v="c">C · Ghost complete</button></div>
+  <div class="group" id="packs"><span>Pack</span><button data-v="atlas">Atlas</button><button data-v="classic">Classic</button></div>
+  <div class="group" id="sizes"><span>Width</span><button data-v="390">Mobile 390</button><button data-v="800">Tablet 800</button><button data-v="1280">Desktop 1280</button></div>
+  <div class="group" id="states"><span>State</span><button data-v="empty">Empty</button><button data-v="apps">apps ›</button><button data-v="rename">nodes › rename › alpha</button></div>
+</div>
+<div class="notes">
+  <b>Concept: Slash prompt redesign. B approved 2026-12-09.</b> What the current Atlas capture gets wrong: the entry paints its own dark box inside the pane, so the prompt reads as a box in a box with a ragged right strip; the <b>/</b> floats small and unrelated; the chip, caret and pane each use a different signal.
+  All three directions keep one glass floor with separated 45° corner marks (analog display rule), no raised frame, and the same keyboard model: <b>↑↓</b> select, <b>Tab</b> complete, <b>Enter</b> run, <b>⌫</b> in an empty field removes the last term (outlined first), <b>Esc</b> clears.
+  <ul>
+    <li><b>A · One glass</b> — minimal fix. Amber <b>/</b>, flat chamfered term tags, scope label at the right. Closest to native today.</li>
+    <li><b>B · Path readout</b> — the <b>/</b> sits in a fitted well (its named occupant). Terms read as a path, <i>nodes › rename › alpha</i>, with no boxes; the term Backspace removes is underlined in focus. The right compartment shows scope and an <b>Enter</b> key that lights when the command can run.</li>
+    <li><b>C · Ghost complete</b> — A with the top match drawn as ghost text after the caret and a <b>Tab</b> key beside it.</li>
+  </ul>
+  Sample Nodes, apps and windows; actions are simulated. Click the prompt and type.
+</div>
+
+<div class="viewport" id="viewport">
+  <div class="scene">
+    <div class="status" id="status" role="status"></div>
+    <div class="slash" id="slash">
+      <div class="pane results" id="resultsPane"><svg class="marks"></svg><div id="rows"></div><div class="empty" id="empty" hidden></div></div>
+      <div class="pane" id="promptPane"><svg class="marks"></svg><div class="prompt" id="prompt"></div></div>
+    </div>
+    <div class="rail"></div>
+  </div>
+</div>
+
+<div class="closeup">
+  <figure><figcaption>Prompt close-up · 1×</figcaption><div class="frame"><div id="c1" style="width:460px"></div></div></figure>
+  <figure><figcaption>Prompt close-up · 2× (geometry and chamfers)</figcaption><div class="frame"><div class="z2"><div id="c2" style="width:300px"></div></div></div></figure>
+</div>
+
+<script>
+const NODES = ["alpha", "bravo-7", "research_lab", "music"];
+const APPS = ["Firefox", "Files", "Visual Studio Code", "Terminal", "Thunderbird"];
+const WINDOWS = [["Inbox — Thunderbird", "Thunderbird"], ["Mothership — Code", "Visual Studio Code"], ["Downloads", "Files"]];
+const MODULES = ["apps", "nodes", "windows", "missions", "systems", "notifications", "settings", "screenshot"];
+const COMMANDS = { nodes: ["connect", "new", "rename", "delete", "force-delete", "launch"], settings: ["display", "shortcuts"], systems: ["sound", "bluetooth", "network", "mute"] };
+const NODE_ARG = ["connect", "rename", "delete", "force-delete", "launch"];
+const $ = id => document.getElementById(id);
+let terms = [], chosen = 0, results = [], query = "";
+const dir = () => document.body.dataset.dir;
+
+function stage() {
+  const [m, c, n] = terms;
+  if (!m) return { list: MODULES.map(t => ({ text: t, kind: "module" })), hint: "No matching command." };
+  if (m === "apps" && terms.length === 1) return { list: APPS.map(t => ({ text: t, kind: "app" })), hint: "No matching apps.", run: () => results[chosen] && `Would launch ${results[chosen].text}.` };
+  if (m === "windows" && terms.length === 1) return { list: WINDOWS.map(([t, a]) => ({ text: t, kind: "window", detail: a })), hint: "No matching windows." };
+  if (COMMANDS[m] && terms.length === 1) {
+    const list = COMMANDS[m].map(t => ({ text: t, kind: "command" }));
+    if (m === "nodes") NODES.forEach(t => list.push({ text: t, kind: "node", detail: "Connect" }));
+    return { list, hint: "No matching command." };
+  }
+  if (m === "nodes" && NODE_ARG.includes(c) && terms.length === 2) return { list: NODES.map(t => ({ text: t, kind: "node" })), hint: "No matching Nodes." };
+  if (m === "nodes" && c === "new") return { list: [], free: "Type a name for the new Node.", run: v => v && `Would create Node “${v}”.` };
+  if (m === "nodes" && c === "rename" && n) return { list: [], free: "Type the new Node name, then Enter.", run: v => v && `Would rename “${n}” to “${v}”.` };
+  return { list: [], free: "Press Enter to run.", run: () => `Would run: ${terms.join(" ")}` };
+}
+function filtered() {
+  const s = stage(), q = query.trim().toLowerCase();
+  return { ...s, list: s.list.filter(r => r.text.toLowerCase().includes(q)) };
+}
+function runnable(s) {
+  if (s.list.length) return true;
+  return !!(s.run && s.run(query.trim()));
+}
+
+// Separated 45° corner marks, drawn as vector so they stay sharp at any scale.
+function marks(pane) {
+  const svg = pane.querySelector("svg.marks"), w = pane.clientWidth, h = pane.clientHeight, c = 7, arm = Math.min(16, (Math.min(w, h) - 4) / 2), i = .5;
+  const corner = (x, y, sx, sy) => `M${x + sx * arm} ${y} L${x + sx * c} ${y} L${x} ${y + sy * c} L${x} ${y + sy * arm}`;
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  svg.innerHTML = `<path d="${corner(i, i, 1, 1)} ${corner(w - i, i, -1, 1)} ${corner(w - i, h - i, -1, -1)} ${corner(i, h - i, 1, -1)}" fill="none" stroke="var(--edge)" stroke-opacity=".88" stroke-width="1"/>`;
+}
+
+function esc(s) { return s.replace(/[&<>]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]); }
+function hl(text) {
+  const q = query.trim(); if (!q) return esc(text);
+  const i = text.toLowerCase().indexOf(q.toLowerCase()); if (i < 0) return esc(text);
+  return esc(text.slice(0, i)) + "<mark>" + esc(text.slice(i, i + q.length)) + "</mark>" + esc(text.slice(i + q.length));
+}
+
+function promptHTML(s, interactive) {
+  const d = dir(), marked = !query && terms.length;
+  let h = d === "b" ? `<span class="pocket" aria-hidden="true">/</span>` : `<span class="glyph" aria-hidden="true">/</span>`;
+  h += `<div class="line">`;
+  terms.forEach((t, i) => {
+    const cls = "term" + (i === 0 ? " module" : "") + (marked && i === terms.length - 1 ? " marked" : "");
+    h += `<span class="${cls}">${esc(t)}</span>`;
+    if (d === "b") h += `<span class="sep" aria-hidden="true">›</span>`;
+  });
+  const top = s.list[chosen];
+  let ghost = "";
+  if (d === "c" && top && top.text.toLowerCase().startsWith(query.toLowerCase()) && top.text.length > query.length)
+    ghost = `<span class="ghost">${esc(query)}<i>${esc(top.text.slice(query.length))}</i></span>`;
+  const ph = terms.length ? "" : "Type a command";
+  h += `<div class="field">${ghost}<input ${interactive ? 'id="input"' : 'tabindex="-1" readonly'} value="${esc(query)}" placeholder="${ph}" aria-label="Slash command" autocomplete="off" spellcheck="false"></div></div>`;
+  const live = runnable(s);
+  if (d === "a") h += `<div class="tail"><span class="scope">Home</span></div>`;
+  if (d === "b") h += `<div class="tail"><span class="scope">Home</span><span class="key${live ? " live" : ""}">Enter</span></div>`;
+  if (d === "c") h += `<div class="tail">${ghost ? `<span class="key live">Tab</span>` : ""}<span class="scope">Home</span></div>`;
+  return h;
+}
+
+function render(keepFocus = true) {
+  const s = filtered();
+  results = s.list;
+  if (chosen >= results.length) chosen = Math.max(0, results.length - 1);
+  const rows = $("rows"); rows.innerHTML = "";
+  results.slice(0, 5).forEach((r, i) => {
+    const el = document.createElement("div");
+    el.className = "row" + (i === chosen ? " sel" : "");
+    el.innerHTML = `<span class="kind">${r.kind}</span><span class="name">${hl(r.text)}</span><span class="detail">${esc(r.detail || "")}</span>`;
+    el.onmousedown = e => { e.preventDefault(); chosen = i; take(); };
+    rows.appendChild(el);
+  });
+  $("empty").hidden = results.length > 0;
+  $("empty").textContent = s.free || s.hint;
+  $("prompt").innerHTML = promptHTML(s, true);
+  $("c1").innerHTML = `<div class="pane"><svg class="marks"></svg><div class="prompt">${promptHTML(s, false)}</div></div>`;
+  $("c2").innerHTML = `<div class="pane"><svg class="marks"></svg><div class="prompt">${promptHTML(s, false)}</div></div>`;
+  const input = $("input");
+  input.addEventListener("keydown", onKey);
+  input.addEventListener("input", onInput);
+  if (keepFocus) { input.focus(); input.setSelectionRange(query.length, query.length); }
+  requestAnimationFrame(() => document.querySelectorAll(".pane").forEach(marks));
+}
+
+function take() {
+  const r = results[chosen]; if (!r) return false;
+  terms.push(r.text); query = ""; chosen = 0; render(); return true;
+}
+function onKey(e) {
+  const s = filtered();
+  if (e.key === "Backspace" && !query && terms.length) {
+    e.preventDefault();
+    const els = $("prompt").querySelectorAll(".term"), last = els[els.length - 1];
+    terms.pop();
+    if (last && !matchMedia("(prefers-reduced-motion: reduce)").matches) { last.classList.add("leaving"); setTimeout(render, 120); } else render();
+    return;
+  }
+  if (e.key === "Tab") { e.preventDefault(); take(); return; }
+  if (e.key === "ArrowDown") { e.preventDefault(); chosen = Math.min(chosen + 1, Math.min(results.length, 5) - 1); render(); return; }
+  if (e.key === "ArrowUp") { e.preventDefault(); chosen = Math.max(chosen - 1, 0); render(); return; }
+  if (e.key === "Escape") { terms = []; query = ""; $("status").textContent = ""; render(); return; }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (s.run && (!s.list.length || terms[0] === "apps")) { const m = s.run(query.trim()); if (m) $("status").textContent = m; return; }
+    take();
+  }
+}
+function onInput(e) {
+  let v = e.target.value;
+  if (v.endsWith(" ")) {
+    const t = v.trim().toLowerCase(), hit = stage().list.find(r => r.text.toLowerCase() === t);
+    if (hit) { terms.push(hit.text); v = ""; }
+  }
+  query = v; chosen = 0; render();
+}
+$("prompt").addEventListener("mousedown", e => { if (e.target.tagName !== "INPUT") { e.preventDefault(); $("input").focus(); } });
+
+function toggle(groupId, apply, initial) {
+  const g = $(groupId), btns = [...g.querySelectorAll("button")];
+  const set = v => { btns.forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v)); apply(v); };
+  btns.forEach(b => b.onclick = () => set(b.dataset.v));
+  set(initial);
+}
+toggle("dirs", v => { document.body.dataset.dir = v; render(); }, "b");
+toggle("packs", v => { document.body.dataset.pack = v; render(); }, "atlas");
+toggle("sizes", v => { $("viewport").style.width = v + "px"; render(); }, "800");
+toggle("states", v => {
+  $("status").textContent = "";
+  if (v === "empty") { terms = []; query = ""; }
+  if (v === "apps") { terms = ["apps"]; query = "fi"; }
+  if (v === "rename") { terms = ["nodes", "rename", "alpha"]; query = ""; }
+  chosen = 0; render();
+}, "apps");
+addEventListener("resize", () => document.querySelectorAll(".pane").forEach(marks));
+</script>
+</body>
+</html>

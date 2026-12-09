@@ -52,6 +52,7 @@
 #include "nested-layout.h"
 #include "flow-group.h"
 #include "flow-order.h"
+#include "strip-motion.h"
 #include "group-chrome.h"
 
 enum { WINDOW_CHROME_GROUP_MINIMIZE=100,
@@ -213,7 +214,22 @@ struct nested {
 		double focus_ink,focus_from,focus_to;
 		double attention_ink,attention_from,attention_to;
 		int64_t lift_start_ms,focus_start_ms,attention_start_ms;
+		bool lift_rise;
+		// A new window's card fades in; a closed window's card is kept
+		// as a fading copy until it has sunk out of the tray.
+		int64_t enter_start_ms,leave_start_ms;
+		int leave_image_y;
 	} preview[NODE_WINDOWS];
+	// The Baseline shelf and the focus marker while it travels between cards.
+	struct wlr_scene_rect *strip_baseline,*strip_marker[9];
+	struct wlr_scene_tree *strip_marker_tree;
+	struct {
+		uint64_t to;
+		enum strip_marker_mode mode;
+		int64_t start;
+		struct strip_box from,drawn;
+		bool drawn_valid;
+	} strip_focus;
 	uint64_t strip_hover;
 	// The shell's open card menu keeps its card lifted; a card press waits
 	// for its release over the same card.
@@ -304,6 +320,8 @@ struct nested {
 	struct {
 		bool active, strip_only;
 		int64_t start;
+		// Tray-only arrivals and departures set their own pace; 0 uses 190 ms.
+		int delay, duration;
 		double remaining, flow_from, strip_from;
 	} reorder;
 	uint64_t next_layout_order;
@@ -364,7 +382,7 @@ struct nested {
 		struct rect from;
 	} group_join;
 	struct wlr_scene_buffer *group_ghost;
-	struct wlr_scene_rect *group_marks[9],*group_tray_ring[NODE_WINDOWS];
+	struct wlr_scene_rect *group_marks[9],*group_tray_ring[NODE_WINDOWS][4];
 	struct {
 		struct group_chrome *chrome;
 		struct scene_glass *glass;
@@ -1208,9 +1226,11 @@ static void strip_clear(struct nested *wm) {
 	wm->strip_hover=0;
 	for(int i=0;i<NODE_WINDOWS;i++) {
 		wm->preview[i].id=0;wm->preview[i].lift=0;
+		wm->preview[i].enter_start_ms=wm->preview[i].leave_start_ms=0;
 		if(wm->preview[i].image && wm->preview[i].image->buffer)
 			wlr_scene_buffer_set_buffer(wm->preview[i].image,NULL);
 	}
+	wm->strip_focus=(__typeof__(wm->strip_focus)){0};
 	if(wm->node_strip_tree)wlr_scene_node_set_enabled(&wm->node_strip_tree->node,false);
 }
 
@@ -1240,6 +1260,52 @@ static void strip_focus_marks(struct wlr_scene_rect *marks[9],const struct wlr_b
 		wlr_scene_rect_set_color(marks[i],ink);
 		strip_rect(marks[i],lane,pieces[i].x,pieces[i].y,pieces[i].width,pieces[i].height);
 	}
+}
+
+// Baseline shelf focus: four short corners and a lit stretch of the
+// baseline as wide as the card.
+static void strip_marker_paint(struct wlr_scene_rect *marks[9],const struct wlr_box *lane,
+		int x,int y,int w,int h,int baseline,double opacity) {
+	const int short_edge=w<h?w:h;
+	const int leg=clamp_int(short_edge/3,2,STRIP_MARKER_LEG);
+	float ink[4];
+	shell_premultiplied_rgba(ink,shell.focus,opacity);
+	const struct wlr_box pieces[]={
+		{x-1,y-1,leg,1},{x-1,y,1,leg-1},
+		{x+w+1-leg,y-1,leg,1},{x+w,y,1,leg-1},
+		{x-1,y+h,leg,1},{x-1,y+h-leg+1,1,leg-1},
+		{x+w+1-leg,y+h,leg,1},{x+w,y+h-leg+1,1,leg-1},
+		{x,baseline+1,w,2},
+	};
+	for(int i=0;i<9;i++) {
+		if(opacity<=0 || w<=0 || h<=0) {wlr_scene_node_set_enabled(&marks[i]->node,false);continue;}
+		wlr_scene_rect_set_color(marks[i],ink);
+		strip_rect(marks[i],lane,pieces[i].x,pieces[i].y,pieces[i].width,pieces[i].height);
+	}
+}
+
+// One-pixel outline from four rects, clipped to the lane.
+static void strip_outline(struct wlr_scene_rect *edge[4],const struct wlr_box *lane,
+		int x,int y,int w,int h,const float ink[4]) {
+	const struct wlr_box pieces[]={{x,y,w,1},{x,y+h-1,w,1},{x,y+1,1,h-2},{x+w-1,y+1,1,h-2}};
+	for(int i=0;i<4;i++) {
+		wlr_scene_rect_set_color(edge[i],ink);
+		strip_rect(edge[i],lane,pieces[i].x,pieces[i].y,pieces[i].width,pieces[i].height);
+	}
+}
+static void strip_outline_hide(struct wlr_scene_rect *edge[4]) {
+	for(int i=0;i<4;i++) wlr_scene_node_set_enabled(&edge[i]->node,false);
+}
+
+// The card's dark edge, brightened toward the member edge while a zoomed
+// card is lifted so it separates from its neighbours.
+static void strip_card_edge(float ink[4],double lift,double alpha) {
+	float dark[4],light[4];
+	shell_premultiplied_rgba(dark,shell.well,alpha);
+	for(int i=0;i<3;i++) dark[i]*=.35f;
+	shell_premultiplied_rgba(light,shell.member_edge,alpha);
+	const float k=(float)(.45*lift);
+	for(int i=0;i<4;i++) ink[i]=dark[i]+(light[i]-dark[i])*k;
 }
 
 static bool strip_image(struct wlr_scene_buffer *image,struct xdg_view *view,
@@ -1446,6 +1512,26 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 	bool moving=false;
 	double spread[NODE_WINDOWS]={0};
 	const double zoom=strip_hover_scale(wm),lift_spread=strip_hover_spread(wm);
+	// The focus marker travels from where it is drawn to the new card; a far
+	// or clipped source crossfades on the cards instead.
+	uint64_t mark=wm->picker_keyboard?wm->picker_mark_id:(wm->focused?wm->focused->id:0);
+	int mark_slot=-1,from_slot=-1;
+	for(int i=0;i<count;i++) if(wm->slots[i]->id==mark) {mark_slot=i;break;}
+	if(mark_slot<0) mark=0;
+	__typeof__(wm->strip_focus) *marker=&wm->strip_focus;
+	if(marker->to!=mark) {
+		for(int i=0;i<count;i++) if(wm->slots[i]->id==marker->to) {from_slot=i;break;}
+		const struct wlr_box *strip_lane=&wm->node_strip;
+		bool seen=marker->drawn_valid && marker->drawn.x+marker->drawn.width>strip_lane->x &&
+			marker->drawn.x<strip_lane->x+strip_lane->width;
+		marker->mode=strip_marker_mode(wm->strip_motion && !wm->stage_flight_count,
+			marker->drawn_valid,from_slot,mark_slot,seen);
+		marker->from=marker->drawn;
+		marker->start=ms;
+		marker->to=mark;
+	}
+	const bool travel=marker->mode==STRIP_MARKER_TRAVEL && ms<marker->start+STRIP_FOCUS_TRAVEL_MS;
+	if(marker->mode==STRIP_MARKER_TRAVEL && !travel) marker->mode=STRIP_MARKER_STEADY;
 	for(int i=0;i<count;i++){
 		__typeof__(wm->preview[0]) *p=&wm->preview[i];
 		uint64_t id=wm->slots[i]->id;
@@ -1461,6 +1547,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			// Entering a Node shows existing marks steady, without fading in.
 			p->attention_ink=p->attention_from=p->attention_to=wm->slots[i]->attention!=0;
 			p->attention_start_ms=ms;
+			p->enter_start_ms=p->leave_start_ms=0;
 		}
 		bool hovered=hot==i;
 		if(compact && hot>=0 && wm->slots[i]->group_id &&
@@ -1472,21 +1559,25 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 				p->lift_from=p->lift;
 				p->lift_to=goal;
 				p->lift_start_ms=ms;
+				p->lift_rise=goal>p->lift;
 			}
-			double t=fmin(1,(ms-p->lift_start_ms)/165.);
-			double eased=t*t*(3-2*t);
+			// Rise quickly and settle slowly, so sweeping across the row
+			// does not drop each neighbour before it lifts again.
+			double t=strip_progress(ms,p->lift_start_ms,p->lift_rise?STRIP_HOVER_RISE_MS:STRIP_HOVER_SETTLE_MS);
+			double eased=p->lift_rise?strip_ease_out(t):strip_ease_in_out(t);
 			p->lift=p->lift_from+(p->lift_to-p->lift_from)*eased;
 			moving|=t<1 && p->lift_from!=p->lift_to;
 		}
-		if(!wm->strip_motion) p->focus_ink=p->focus_from=p->focus_to=focus;
+		if(!wm->strip_motion || marker->mode!=STRIP_MARKER_FADE)
+			p->focus_ink=p->focus_from=p->focus_to=travel?0:focus;
 		else {
 			if(p->focus_to!=focus) {
 				p->focus_from=p->focus_ink;
 				p->focus_to=focus;
 				p->focus_start_ms=ms;
 			}
-			double t=fmin(1,(ms-p->focus_start_ms)/150.);
-			double eased=t*t*(3-2*t);
+			double t=strip_progress(ms,p->focus_start_ms,STRIP_FOCUS_FADE_MS);
+			double eased=strip_ease_in_out(t);
 			p->focus_ink=p->focus_from+(p->focus_to-p->focus_from)*eased;
 			moving|=t<1 && p->focus_from!=p->focus_to;
 		}
@@ -1530,19 +1621,53 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 	}
 	start+=lead;
 	wlr_scene_node_set_enabled(&wm->node_strip_tree->node,true);
-	const float outline[4]=SHELL_RGBA_F(shell.member_edge,1);
+	const struct wlr_box *lane=&wm->node_strip;
+	// Cards stand on one faint shelf line; the focus lights part of it.
+	const int baseline=lane->y+lane->height-SHELL_PREVIEW_BOTTOM;
+	struct strip_box target={0};
+	bool target_found=false,shelf=false;
 	for(int i=0;i<NODE_WINDOWS;i++) {
 		__typeof__(wm->preview[0]) *p=&wm->preview[i];
 		if(!p->image) continue;
-		wlr_scene_node_set_enabled(&wm->group_tray_ring[i]->node,false);
+		strip_outline_hide(wm->group_tray_ring[i]);
 		struct xdg_view *v=i<count?wm->slots[i]:NULL;
 		if(!v) {
+			// A closed window's card sinks and fades from its last drawn box.
+			double e=p->leave_start_ms && wm->strip_motion && p->painted.width>0?
+				strip_leave_progress(ms,p->leave_start_ms):1;
+			if(e<1) {
+				const struct wlr_box b=p->painted;
+				const int sink=(int)round(STRIP_LEAVE_SINK*e);
+				const double alpha=1-e;
+				float ink[4];
+				strip_card_edge(ink,0,alpha);
+				wlr_scene_rect_set_color(p->ring,ink);
+				strip_rect(p->ring,lane,b.x-1,b.y-1+sink,b.width+2,b.height+2);
+				shell_premultiplied_rgba(ink,shell.well,alpha);
+				wlr_scene_rect_set_color(p->background,ink);
+				strip_rect(p->background,lane,b.x,b.y+sink,b.width,b.height);
+				if(p->image->buffer) {
+					wlr_scene_node_set_position(&p->image->node,p->image->node.x,p->leave_image_y+sink);
+					wlr_scene_buffer_set_opacity(p->image,(float)alpha);
+				}
+				wlr_scene_node_set_enabled(&p->placeholder->node,false);
+				strip_marker_paint(p->focus_marks,lane,0,0,0,0,baseline,0);
+				strip_pin_mark(p->pin_mark,lane,0,0,0,0,false);
+				attention_corner_paint(p->attention,lane,0,0,0,0,0);
+				wlr_scene_node_set_enabled(&p->attention_sweep->node,false);
+				wlr_scene_node_set_enabled(&p->ring->node.parent->node,true);
+				p->painted_left=p->painted_right=0;
+				shelf=moving=true;
+				continue;
+			}
 			p->id=0;p->lift=0;p->painted_left=p->painted_right=0;
 			p->painted=(struct wlr_box){0};
+			p->enter_start_ms=p->leave_start_ms=0;
 			wlr_scene_node_set_enabled(&p->ring->node.parent->node,false);
 			if(p->image->buffer) wlr_scene_buffer_set_buffer(p->image,NULL);
 			continue;
 		}
+		shelf=true;
 		struct wlr_surface *s=v->toplevel->base->surface;
 		struct wlr_buffer *buffer=s->buffer?&s->buffer->base:NULL;
 		// The outside card is stable regardless of app aspect ratio.
@@ -1557,7 +1682,6 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 		double position=compact?strip_group_slot(wm,i,&part,&members):strip_slot(wm,i);
 		int x=start+(int)round(position*pitch+(compact?0:spread[i]))+(pitch-w)/2;
 		int y=wm->node_strip.y+wm->node_strip.height-SHELL_PREVIEW_BOTTOM-h;
-		const struct wlr_box *lane=&wm->node_strip;
 		if(members>=2) {
 			// Fly the shared outline as one tile: all four member hit boxes
 			// use exactly the same lift, split and spacing.
@@ -1573,7 +1697,9 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 				(int)round(GROUP_PITCH*pitch)-10+grow,h};
 			if(part==0) {
 				int shift=wm->reorder.active?(int)round((wm->strip_offset-wm->reorder.strip_from)*wm->reorder.remaining):0;
-				strip_rect(wm->group_tray_ring[i],lane,box.x-2+shift,box.y-2,box.width+4,box.height+4);
+				float ink[4];
+				shell_premultiplied_rgba(ink,shell.member_edge,.35);
+				strip_outline(wm->group_tray_ring[i],lane,box.x-2+shift,box.y-2,box.width+4,box.height+4,ink);
 			}
 			struct rect slots[FLOW_GROUP_MAX];
 			flow_group_tiles(box,members,v->group_sx,v->group_sy,3,16,11,slots);
@@ -1585,19 +1711,38 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			x=preview_mix(from.x,x,t);y=preview_mix(from.y,y,t);
 			w=preview_mix(from.width,w,t);h=preview_mix(from.height,h,t);
 		}
+		// A new window's card waits for its gap, then fades in and rises
+		// to the baseline.
+		double alpha=1;
+		if(p->enter_start_ms) {
+			if(!wm->strip_motion || !strip_entering(ms,p->enter_start_ms)) p->enter_start_ms=0;
+			else {
+				alpha=strip_enter_progress(ms,p->enter_start_ms);
+				y+=(int)round(STRIP_ENTER_RISE*(1-alpha));
+				moving=true;
+			}
+		}
 		p->painted=(struct wlr_box){x,y,w,h};
 		p->painted_top=y;p->painted_height=h;
 		p->painted_left=x>lane->x?x:lane->x;
 		p->painted_right=x+w<lane->x+lane->width?x+w:lane->x+lane->width;
-		bool visible=x-1<lane->x+lane->width && x+w+1>lane->x;
+		if(v->id==mark) {target=(struct strip_box){x,y,w,h};target_found=true;}
+		bool visible=x-1<lane->x+lane->width && x+w+1>lane->x && alpha>0;
 		wlr_scene_node_set_enabled(&p->ring->node.parent->node,visible);
 		if(!visible)continue;
 		// A zoomed card may overlap its neighbors; keep it in front.
 		if(i==hot && zoom>1) wlr_scene_node_raise_to_top(&p->ring->node.parent->node);
+		float ink[4];
+		strip_card_edge(ink,zoom>1?p->lift:0,alpha);
 		strip_rect(p->ring,lane,x-1,y-1,w+2,h+2);
-		wlr_scene_rect_set_color(p->ring,outline);
-		strip_focus_marks(p->focus_marks,lane,x,y,w,h,p->focus_ink);
+		wlr_scene_rect_set_color(p->ring,ink);
+		strip_marker_paint(p->focus_marks,lane,x,y,w,h,baseline,p->focus_ink);
+		shell_premultiplied_rgba(ink,shell.well,alpha);
+		wlr_scene_rect_set_color(p->background,ink);
 		strip_rect(p->background,lane,x,y,w,h);
+		shell_premultiplied_rgba(ink,shell.member_edge,alpha);
+		wlr_scene_rect_set_color(p->placeholder,ink);
+		wlr_scene_buffer_set_opacity(p->image,(float)alpha);
 		if(buffer) {
 			wlr_scene_node_set_enabled(&p->placeholder->node,false);
 			int image_w=(int)fmax(1,fmin(w,h*ratio));
@@ -1609,8 +1754,28 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			if(p->image->buffer)wlr_scene_buffer_set_buffer(p->image,NULL);
 			strip_rect(p->placeholder,lane,x+w/2-3,y+h/2-2,6,4);
 		}
-		strip_pin_mark(p->pin_mark,lane,x,y,w,h,!wl_list_empty(&v->pin_link));
+		strip_pin_mark(p->pin_mark,lane,x,y,w,h,alpha>=1 && !wl_list_empty(&v->pin_link));
 		moving|=strip_attention(wm,i,v,ms,x,y,w,h);
+	}
+	if(shelf) {
+		float ink[4];
+		shell_premultiplied_rgba(ink,shell.member_edge,.22);
+		wlr_scene_rect_set_color(wm->strip_baseline,ink);
+		strip_rect(wm->strip_baseline,lane,lane->x,baseline+2,lane->width,1);
+	} else wlr_scene_node_set_enabled(&wm->strip_baseline->node,false);
+	if(travel && target_found) {
+		double t=strip_ease_out(strip_progress(ms,marker->start,STRIP_FOCUS_TRAVEL_MS));
+		struct strip_box b=strip_box_mix(marker->from,target,t);
+		wlr_scene_node_raise_to_top(&wm->strip_marker_tree->node);
+		strip_marker_paint(wm->strip_marker,lane,(int)round(b.x),(int)round(b.y),
+			(int)round(b.width),(int)round(b.height),baseline,1);
+		marker->drawn=b;
+		marker->drawn_valid=true;
+		moving=true;
+	} else {
+		strip_marker_paint(wm->strip_marker,lane,0,0,0,0,baseline,0);
+		marker->drawn=target;
+		marker->drawn_valid=target_found;
 	}
 	notify_window_overflow(wm);
 	if(moving) wlr_output_schedule_frame(wm->output);
@@ -3502,7 +3667,7 @@ static void map_pointer_set_shell_theme(struct wl_client *client,struct wl_resou
 		for(int i=0;i<NODE_WINDOWS;i++) {
 			wlr_scene_rect_set_color(wm->preview[i].background,well);
 			wlr_scene_rect_set_color(wm->preview[i].placeholder,edge);
-			wlr_scene_rect_set_color(wm->group_tray_ring[i],edge);
+			for(int j=0;j<4;j++) wlr_scene_rect_set_color(wm->group_tray_ring[i][j],edge);
 			for(int j=0;j<4;j++) wlr_scene_rect_set_color(wm->preview[i].pin_mark[j],focus);
 		}
 		if(wm->output) wlr_output_schedule_frame(wm->output);
@@ -4632,8 +4797,8 @@ static void flow_reorder_finish(struct nested *wm) {
 static void flow_reorder_frame(struct nested *wm,struct timespec now) {
 	if(!wm->reorder.active) return;
 	int64_t ms=monotonic_us(now)/1000;
-	if(wm->reorder.start<0) wm->reorder.start=ms;
-	double t=fmin(1,(ms-wm->reorder.start)/190.);
+	if(wm->reorder.start<0) wm->reorder.start=ms+wm->reorder.delay;
+	double t=strip_progress(ms,wm->reorder.start,wm->reorder.duration?wm->reorder.duration:190);
 	flow_reorder_position(wm,1-stage_ease(t));
 	wm->reorder.active=t<1;
 	if(wm->reorder.active) wlr_output_schedule_frame(wm->output);
@@ -4811,38 +4976,87 @@ static void project_ordered_view(struct xdg_view *slots[NODE_WINDOWS],int *count
 	slots[i]=view;
 }
 
-// When windows leave the active Node, the remaining lane cards slide into
-// place on the reorder ease instead of jumping. Each preview tile keeps the
-// state of its own window, as in a swap.
+// When windows leave or join the active Node, the tray keeps each card
+// with its window. A closed window's card sinks and fades, then the gap
+// closes; a new window's gap opens before its card fades in.
 struct strip_departure { uint64_t ids[NODE_WINDOWS]; int count; };
 static struct strip_departure strip_departure_begin(struct nested *wm) {
 	struct strip_departure d={0};
-	if(!wm->strip_motion || !node_strip_active(wm) || wm->reorder.active) return d;
+	// A tray-only slide can restart from the drawn cards; a Flow reorder
+	// that also moves desktop frames finishes first.
+	if(!wm->strip_motion || !node_strip_active(wm) || (wm->reorder.active && !wm->reorder.strip_only)) return d;
 	for(int i=0;i<wm->visible_count;i++) d.ids[i]=wm->preview[i].id;
 	d.count=wm->visible_count;
 	return d;
 }
+static int64_t strip_now_ms(void) {
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC,&now);
+	return now.tv_sec*1000LL+now.tv_nsec/1000000;
+}
+static bool strip_id_listed(const uint64_t *ids,int count,uint64_t id) {
+	for(int i=0;i<count;i++) if(ids[i]==id) return true;
+	return false;
+}
 static void strip_departure_finish(struct nested *wm,const struct strip_departure *d) {
+	if(!d->count || !node_strip_active(wm)) return;
 	int count=wm->visible_count,from[NODE_WINDOWS];
 	uint64_t ids[NODE_WINDOWS];
 	for(int i=0;i<count;i++) ids[i]=wm->slots[i]->id;
-	if(!node_strip_active(wm) || !flow_order_departure(d->ids,d->count,ids,count,from)) return;
+	bool leaving=count==0 || flow_order_departure(d->ids,d->count,ids,count,from);
+	bool arriving=!leaving && flow_order_arrival(d->ids,d->count,ids,count,from);
+	if(!leaving && !arriving) return;
+	const int64_t ms=strip_now_ms();
 	__typeof__(wm->preview[0]) next[NODE_WINDOWS];
 	bool used[NODE_WINDOWS]={0};
-	for(int i=0;i<count;i++) {
+	for(int i=0;i<count;i++) if(from[i]>=0) {
 		next[i]=wm->preview[from[i]];
 		used[from[i]]=true;
 	}
-	for(int i=0,k=count;i<NODE_WINDOWS;i++) if(!used[i]) next[k++]=wm->preview[i];
+	// A new window takes a free tile, preferring one that is not fading out.
+	for(int i=0;i<count;i++) if(arriving && from[i]<0) {
+		int k=-1;
+		for(int pass=0;pass<2 && k<0;pass++)
+			for(int j=0;j<NODE_WINDOWS;j++)
+				if(!used[j] && (pass || !wm->preview[j].leave_start_ms)) {k=j;break;}
+		if(k<0) return;
+		used[k]=true;
+		__typeof__(wm->preview[0]) *p=&wm->preview[k];
+		p->id=ids[i];
+		p->reorder_from=(struct wlr_box){0};
+		p->lift=p->lift_from=p->lift_to=0;
+		p->lift_start_ms=ms;
+		p->focus_ink=p->focus_from=p->focus_to=0;
+		p->focus_start_ms=ms;
+		p->attention_ink=p->attention_from=p->attention_to=wm->slots[i]->attention!=0;
+		p->attention_start_ms=ms;
+		p->enter_start_ms=ms;
+		p->leave_start_ms=0;
+		next[i]=*p;
+	}
+	for(int i=0,k=count;i<NODE_WINDOWS;i++) if(!used[i]) {
+		next[k]=wm->preview[i];
+		// Keep a departed window's last thumbnail until its card has left.
+		if(leaving && next[k].id && strip_id_listed(d->ids,d->count,next[k].id) &&
+				!strip_id_listed(ids,count,next[k].id) && next[k].painted.width>0) {
+			next[k].leave_start_ms=ms;
+			next[k].enter_start_ms=0;
+			next[k].leave_image_y=next[k].image->node.y;
+		}
+		k++;
+	}
 	memcpy(wm->preview,next,sizeof(next));
 	for(int i=0;i<NODE_WINDOWS;i++)
 		wlr_scene_node_raise_to_top(&wm->preview[i].ring->node.parent->node);
+	wlr_scene_node_raise_to_top(&wm->strip_marker_tree->node);
 	for(int i=0;i<count;i++) {
-		wm->preview[i].reorder_from=wm->preview[i].painted;
+		if(!wm->preview[i].enter_start_ms || wm->preview[i].enter_start_ms!=ms)
+			wm->preview[i].reorder_from=wm->preview[i].painted;
 		wm->slots[i]->reorder_x=wm->slots[i]->reorder_y=0;
 	}
-	wm->reorder=(__typeof__(wm->reorder)){
+	if(count>0) wm->reorder=(__typeof__(wm->reorder)){
 		.active=true,.strip_only=true,.start=-1,.remaining=1,.flow_from=wm->flow_offset,.strip_from=wm->strip_offset,
+		.delay=leaving?STRIP_LEAVE_MS:0,.duration=leaving?STRIP_CLOSE_MS:STRIP_ENTER_OPEN_MS,
 	};
 	if(wm->output) wlr_output_schedule_frame(wm->output);
 }
@@ -7425,10 +7639,13 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 	const float preview_mark[4]=SHELL_RGBA_F(shell.member_edge,1);
 	const float pin_ink[4]=SHELL_RGBA_F(shell.focus,1);
 	const float warning_ink[4]=SHELL_RGBA_F(shell.warn,1);
-	for(int i=0;i<NODE_WINDOWS;i++) {
-		wm.group_tray_ring[i]=wlr_scene_rect_create(wm.node_strip_tree,1,1,preview_mark);
-		if(!wm.group_tray_ring[i])goto done;
-		wlr_scene_node_set_enabled(&wm.group_tray_ring[i]->node,false);
+	wm.strip_baseline=wlr_scene_rect_create(wm.node_strip_tree,1,1,preview_mark);
+	if(!wm.strip_baseline)goto done;
+	wlr_scene_node_set_enabled(&wm.strip_baseline->node,false);
+	for(int i=0;i<NODE_WINDOWS;i++) for(int j=0;j<4;j++) {
+		wm.group_tray_ring[i][j]=wlr_scene_rect_create(wm.node_strip_tree,1,1,preview_mark);
+		if(!wm.group_tray_ring[i][j])goto done;
+		wlr_scene_node_set_enabled(&wm.group_tray_ring[i][j]->node,false);
 	}
 	for(int i=0;i<NODE_WINDOWS;i++) {
 		struct wlr_scene_tree *tile=wlr_scene_tree_create(wm.node_strip_tree);
@@ -7456,6 +7673,13 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 			if(!wm.preview[i].attention[j])goto done;
 			wlr_scene_node_set_enabled(&wm.preview[i].attention[j]->node,false);
 		}
+	}
+	wm.strip_marker_tree=wlr_scene_tree_create(wm.node_strip_tree);
+	if(!wm.strip_marker_tree)goto done;
+	for(int j=0;j<9;j++) {
+		wm.strip_marker[j]=wlr_scene_rect_create(wm.strip_marker_tree,1,1,preview_mark);
+		if(!wm.strip_marker[j])goto done;
+		wlr_scene_node_set_enabled(&wm.strip_marker[j]->node,false);
 	}
 	wlr_scene_node_set_enabled(&wm.node_strip_tree->node,false);
 	wm.stage_overlay=wlr_scene_tree_create(&wm.scene->tree);

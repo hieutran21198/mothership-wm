@@ -74,8 +74,27 @@ static void strip_departures(void) {
 	assert(!flow_order_departure(before, 4, middle, 0, from));
 }
 
+static void strip_arrivals(void) {
+	const uint64_t before[] = {11, 12, 13};
+	int from[NODE_WINDOWS];
+	const uint64_t inserted[] = {11, 15, 12, 13};
+	assert(flow_order_arrival(before, 3, inserted, 4, from));
+	assert(from[0] == 0 && from[1] == -1 && from[2] == 1 && from[3] == 2);
+	const uint64_t appended[] = {11, 12, 13, 16, 17};
+	assert(flow_order_arrival(before, 3, appended, 5, from));
+	assert(from[3] == -1 && from[4] == -1);
+	const uint64_t reordered[] = {12, 11, 13, 15};
+	assert(!flow_order_arrival(before, 3, reordered, 4, from));
+	const uint64_t replaced[] = {11, 15, 13, 16};
+	assert(!flow_order_arrival(before, 3, replaced, 4, from));
+	assert(!flow_order_arrival(before, 3, before, 3, from));
+	assert(!flow_order_arrival(before, 0, inserted, 4, from));
+	assert(!flow_order_arrival(before, 3, (const uint64_t[]){11, 0, 12, 13}, 4, from));
+}
+
 int main(void) {
 	strip_departures();
+	strip_arrivals();
 	strip_neighbors();
 	group_neighbors();
 	neighbor_distance();

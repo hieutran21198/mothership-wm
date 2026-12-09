@@ -70,4 +70,22 @@ static inline bool flow_order_departure(const uint64_t *before, int before_count
 	return true;
 }
 
+// True when the strip after a change is the strip before it with only
+// some windows added, keeping the earlier order. from[i] is each window's
+// earlier slot, or -1 for a new window.
+static inline bool flow_order_arrival(const uint64_t *before, int before_count,
+		const uint64_t *after, int after_count, int *from) {
+	if (before_count <= 0 || after_count <= before_count || after_count > NODE_WINDOWS) return false;
+	int j = 0;
+	for (int i = 0; i < after_count; i++) {
+		if (!after[i]) return false;
+		if (j < before_count && after[i] == before[j]) from[i] = j++;
+		else {
+			for (int k = 0; k < before_count; k++) if (before[k] == after[i]) return false;
+			from[i] = -1;
+		}
+	}
+	return j == before_count;
+}
+
 #endif
