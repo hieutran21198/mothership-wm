@@ -141,6 +141,7 @@ var Registry = []Spec{
 	{Name: "windows reorder", Description: "Reorder the focused window within Flow", Arguments: "left|right|up|down", Scope: Node, Route: Window, Access: ViewAccess},
 	{Name: "settings display", Description: "Open display settings", Scope: Home, Route: Shell},
 	{Name: "settings shortcuts", Description: "Open the shortcut editor", Scope: Home, Route: Shell},
+	{Name: "settings rules", Description: "Open Window Rules to float chosen windows", Scope: CurrentView, Route: Shell},
 	{Name: "settings fleet", Description: "Open Fleet Settings", Scope: Home, Route: Shell},
 	{Name: "settings reload", Description: "Reload the saved Panel configuration", Scope: Home, Route: Shell},
 	{Name: "systems sound", Description: "Open the Sound board", Scope: Home, Route: Shell},

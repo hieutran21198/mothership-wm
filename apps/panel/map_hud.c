@@ -84,7 +84,7 @@ static gboolean on_home, showing_map;
 static int map_background=MAP_BACKGROUND_BLUR, map_ship_mode=MAP_SHIPS_FREELY;
 static int fleet_size_percent=130,animation_max_fps;
 static GdkRGBA map_background_color;
-static int view_w,view_h,guide_height,guide_x,guide_width,comms_right,goal_bottom;
+static int view_w,view_h,guide_height,guide_x,guide_width,comms_right,bay_left,goal_bottom;
 static PangoFontDescription *label_font;
 static GdkRGBA text_color, border_color;
 static void clear_marker_labels(void);
@@ -598,6 +598,7 @@ static struct plane node_plane(int w,int h) {
 		p.width=MAX(1,p.width-(comms_right-p.x));
 		p.x=comms_right;
 	}
+	if(bay_left>0 && bay_left<p.x+p.width) p.width=MAX(1,bay_left-p.x);
 	p.height-=MIN(guide_height,p.height*.33);
 	p.y+=tray_top_space();
 	p.height=MAX(1,p.height-tray_top_space()-tray_bottom_space());
@@ -671,15 +672,15 @@ void map_hud_tray_corner(enum map_tray_corner corner) {
 	if(canvas) gtk_widget_queue_draw(canvas);
 }
 
-void map_hud_viewport(int width,int height,int guide,int guide_left,int guide_w,int comms,int board_bottom) {
+void map_hud_viewport(int width,int height,int guide,int guide_left,int guide_w,int comms,int bay,int board_bottom) {
 	static int last_gap=SHELL_DOCK_GAP_DEFAULT;
 	int gap=panel_home_gap();
 	gboolean gap_changed=gap!=last_gap;
 	last_gap=gap;
 	if(gap_changed) wallpaper_update_frost(showing_map && map_background==MAP_BACKGROUND_BLUR,outer_margin);
 	if (!gap_changed && view_w==width && view_h==height && guide_height==guide &&
-			guide_x==guide_left && guide_width==guide_w && comms_right==comms && goal_bottom==board_bottom) return;
-	gboolean fleet_changed=gap_changed || view_w!=width || view_h!=height || guide_height!=guide || comms_right!=comms || goal_bottom!=board_bottom;
+			guide_x==guide_left && guide_width==guide_w && comms_right==comms && bay_left==bay && goal_bottom==board_bottom) return;
+	gboolean fleet_changed=gap_changed || view_w!=width || view_h!=height || guide_height!=guide || comms_right!=comms || bay_left!=bay || goal_bottom!=board_bottom;
 	view_w=width;
 	view_h=height;
 	guide_height=guide;
@@ -687,6 +688,7 @@ void map_hud_viewport(int width,int height,int guide,int guide_left,int guide_w,
 	guide_width=guide_w;
 	gboolean changed_projection=(comms_right!=0)!=(comms!=0);
 	comms_right=comms;
+	bay_left=bay;
 	goal_bottom=board_bottom;
 	if(!fleet_changed) {
 		if(wifi_layer) gtk_widget_queue_draw(wifi_layer);
@@ -2253,6 +2255,11 @@ static void select_contact(const char *name,gboolean with_detail) {
 
 void map_hud_select_contact(const char *name) {
 	select_contact(name,TRUE);
+}
+
+// Selects a ship and draws its route without opening Detail.
+void map_hud_mark_contact(const char *name) {
+	select_contact(name,FALSE);
 }
 
 static gboolean toggle_detail(void) {

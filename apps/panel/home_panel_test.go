@@ -25,7 +25,7 @@ func TestHomePanelFirstSaveMigratesLegacyMap(t *testing.T) {
 		t.Fatalf("missing legacy Map preferences: %+v", p)
 	}
 	off := false
-	if err := p.saveHomePreferences(path, nil, &off, nil, nil, nil); err != nil {
+	if err := p.saveHomePreferences(path, nil, &off, nil, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	next := loadPanelPreferences(paths, strictPreferenceWarnings(t))
@@ -56,7 +56,7 @@ func TestHomeKeyboardGuideDefaultAndSave(t *testing.T) {
 		t.Fatal("missing guide preference must default to on")
 	}
 	off := false
-	if err := p.saveHomePreferences(path, nil, &off, nil, nil, nil); err != nil {
+	if err := p.saveHomePreferences(path, nil, &off, nil, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	p = loadPanelPreferences(paths, warn)
@@ -72,7 +72,7 @@ func TestHomeKeyboardGuideDefaultAndSave(t *testing.T) {
 		t.Fatal("guide save overwrote a retired or unknown key")
 	}
 	on := true
-	if err := p.saveHomePreferences(path, nil, &on, nil, nil, nil); err != nil {
+	if err := p.saveHomePreferences(path, nil, &on, nil, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !loadPanelPreferences(paths, warn).homeGuide {
@@ -163,10 +163,10 @@ func TestHomeCursorSizeSave(t *testing.T) {
 		t.Fatalf("default cursor size %d", p.cursorSize)
 	}
 	invalid, selected := 65, 48
-	if err := p.saveHomePreferences(path, nil, nil, nil, &invalid, nil); err == nil {
+	if err := p.saveHomePreferences(path, nil, nil, nil, &invalid, nil, nil); err == nil {
 		t.Fatal("invalid cursor size accepted")
 	}
-	if err := p.saveHomePreferences(path, nil, nil, nil, &selected, nil); err != nil {
+	if err := p.saveHomePreferences(path, nil, nil, nil, &selected, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	next := loadPanelPreferences(panelConfigPaths{user: path}, func(string, ...any) {})
@@ -188,7 +188,7 @@ func TestHomePanelGap(t *testing.T) {
 		t.Fatalf("default panel gap = %d", p.dockGap)
 	}
 	for _, gap := range []int{0, maxDockGap} {
-		if err := p.saveHomePreferences(path, nil, nil, nil, nil, &gap); err != nil {
+		if err := p.saveHomePreferences(path, nil, nil, nil, nil, &gap, nil); err != nil {
 			t.Fatal(err)
 		}
 		if next := loadPanelPreferences(paths, warn); next.dockGap != gap {
@@ -196,7 +196,7 @@ func TestHomePanelGap(t *testing.T) {
 		}
 	}
 	invalid := maxDockGap + 1
-	if err := p.saveHomePreferences(path, nil, nil, nil, nil, &invalid); err == nil {
+	if err := p.saveHomePreferences(path, nil, nil, nil, nil, &invalid, nil); err == nil {
 		t.Fatal("invalid panel gap accepted")
 	}
 	if next := loadPanelPreferences(paths, warn); next.dockGap != maxDockGap {
@@ -209,5 +209,28 @@ func TestHomePanelGap(t *testing.T) {
 	next := loadPanelPreferences(paths, func(string, ...any) { warnings++ })
 	if next.dockGap != defaultDockGap || warnings != 1 {
 		t.Fatalf("invalid config gave gap %d with %d warnings", next.dockGap, warnings)
+	}
+}
+
+func TestPinnedLoadBay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	paths := panelConfigPaths{user: path}
+	p := loadPanelPreferences(paths, strictPreferenceWarnings(t))
+	if p.pinLoadBay {
+		t.Fatal("Load bay is pinned by default")
+	}
+	on := true
+	if err := p.saveHomePreferences(path, nil, nil, nil, nil, nil, &on); err != nil {
+		t.Fatal(err)
+	}
+	if next := loadPanelPreferences(paths, strictPreferenceWarnings(t)); !next.pinLoadBay || !next.homeGuide {
+		t.Fatalf("reloaded pin = %v, guide = %v", next.pinLoadBay, next.homeGuide)
+	}
+	if err := os.WriteFile(path, []byte(`{"home_panel":{"pin_load_bay":"yes"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	warnings := 0
+	if next := loadPanelPreferences(paths, func(string, ...any) { warnings++ }); next.pinLoadBay || warnings != 1 {
+		t.Fatalf("invalid pin gave %v with %d warnings", next.pinLoadBay, warnings)
 	}
 }

@@ -21,25 +21,34 @@ import (
 )
 
 func loadHomeGuide(doc userconfig.Object, warn func(string, ...any)) bool {
+	return loadHomeBool(doc, "show_keyboard_guide", true, warn)
+}
+
+// pin_load_bay keeps the Load bay open whenever Home has room for it.
+func loadPinnedLoadBay(doc userconfig.Object, warn func(string, ...any)) bool {
+	return loadHomeBool(doc, "pin_load_bay", false, warn)
+}
+
+func loadHomeBool(doc userconfig.Object, key string, fallback bool, warn func(string, ...any)) bool {
 	obj, err := doc.Child("home_panel")
 	if err != nil {
 		warn("home_panel: %v", err)
-		return true
+		return fallback
 	}
-	if obj["show_keyboard_guide"] == nil {
-		return true
+	if obj[key] == nil {
+		return fallback
 	}
 	var value *bool
-	if err := json.Unmarshal(obj["show_keyboard_guide"], &value); err != nil || value == nil {
-		warn("home_panel.show_keyboard_guide must be true or false")
-		return true
+	if err := json.Unmarshal(obj[key], &value); err != nil || value == nil {
+		warn("home_panel.%s must be true or false", key)
+		return fallback
 	}
 	return *value
 }
 
 // A first save also migrates existing legacy Map preferences
 // so that creating the canonical file does not discard the current Map.
-func (p *panelPreferences) saveHomePreferences(path string, video, guide *bool, mode, cursor, gap *int) error {
+func (p *panelPreferences) saveHomePreferences(path string, video, guide *bool, mode, cursor, gap *int, loadBay *bool) error {
 	if cursor != nil && !userconfig.ValidCursorSize(*cursor) {
 		return fmt.Errorf("invalid cursor size")
 	}
@@ -71,6 +80,12 @@ func (p *panelPreferences) saveHomePreferences(path string, video, guide *bool, 
 	homeChanged := false
 	if guide != nil && *guide != p.homeGuide {
 		if err := obj.Set("show_keyboard_guide", *guide); err != nil {
+			return err
+		}
+		homeChanged = true
+	}
+	if loadBay != nil && *loadBay != p.pinLoadBay {
+		if err := obj.Set("pin_load_bay", *loadBay); err != nil {
 			return err
 		}
 		homeChanged = true
@@ -128,6 +143,9 @@ func (p *panelPreferences) saveHomePreferences(path string, video, guide *bool, 
 	}
 	if guide != nil {
 		p.homeGuide = *guide
+	}
+	if loadBay != nil {
+		p.pinLoadBay = *loadBay
 	}
 	if video != nil && *video != p.wallpaper.allowsVideo() {
 		p.wallpaper.VideoEnabled = video

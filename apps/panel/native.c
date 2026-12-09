@@ -32,6 +32,7 @@
 #include "systems-bluetooth.h"
 #include "systems-wifi.h"
 #include "readout-board.h"
+#include "load-bay.h"
 #include "notification-ui.h"
 #include "screenshot.h"
 #include "system-tray.h"
@@ -39,6 +40,7 @@
 #include "card-menu.h"
 #include "theme-switcher.h"
 #include "wallpaper-picker.h"
+#include "window-rules.h"
 
 /* Stable GTK Layer Shell 1.3 runtime ABI; only the calls used by this
  * shell overlay. https://github.com/wmww/gtk4-layer-shell/blob/v1.3.0/include/gtk4-layer-shell.h */
@@ -66,7 +68,7 @@ extern void panelCommsWatch(int);
 extern void panelPinNotice(uint64_t,char *,char *);
 extern void panelPinActivate(uint64_t);
 extern int panelReloadConfig(void);
-extern char *panelSaveHomeSettings(int,int,int,int,int);
+extern char *panelSaveHomeSettings(int,int,int,int,int,int);
 extern void panelShellNotification(char *);
 extern void panelNodeNotFound(unsigned int);
 extern void panelNodeSwitchStep(int direction,int allowed,int include_default);
@@ -82,8 +84,9 @@ static GtkWidget *title, *status, *entry, *nodes, *windows;
 static GtkWidget *create, *move, *fly, *home, *terminal, *files;
 static GtkWidget *form, *normal, *entry_button;
 static GtkWidget *home_settings_body,*display_settings_body,*shortcuts_body;
+static GtkWidget *home_rules_body,*home_rules_link,*node_settings_main,*node_rules_body,*node_rules_link;
 static GtkWidget *wallpaper_summary;
-static GtkWidget *dock, *home_settings, *cursor_size_input, *dock_gap_input, *home_settings_note, *video_off, *video_on, *home_guide_off, *home_guide_on;
+static GtkWidget *dock, *home_settings, *cursor_size_input, *dock_gap_input, *home_settings_note, *video_off, *video_on, *home_guide_off, *home_guide_on, *load_bay_off, *load_bay_on;
 static GtkWidget *home_guide;
 static guint theme_held_key;
 // The Meta chord whose press is held, so its auto-repeat cannot toggle again.
@@ -359,6 +362,7 @@ static gboolean set_input_region(gpointer data) {
 		coordinator_preview_detail_widget(),coordinator_preview_opener_widget(),goal_map_widget(),
 		mission_log_visible()?mission_log_widget():NULL,systems_board_visible()?systems_board_widget():NULL,
 		readout_board_shown()?readout_board_widget():NULL,
+		load_bay_visible()?load_bay_widget():NULL,
 		notice_toast_target(),notice_close_target(),node_volume_widget(),
 		media_player_visible()?media_player_widget():NULL,card_menu_visible()?card_menu_widget():NULL,
 		transmit_picker_visible()?transmit_picker_widget():NULL,
@@ -1135,6 +1139,7 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
 	}
 	if (key==GDK_KEY_Escape && !(mods & commands)) {
 		if (settings_escape_held) return TRUE;
+		if (window_rules_escape()) {settings_escape_held=TRUE;return TRUE;}
 		if (map_settings_active || dock_settings_open) {
 			settings_escape_held=TRUE;
 			if(map_settings_active) cancel_map_settings(NULL,NULL); else dock_cancel(NULL,NULL);
@@ -1936,14 +1941,25 @@ static void update_dock(void) {
 	const struct map_frame_box map=map_frame_opening(frame,map_frame_bands(shell.machined,active_corner));
 	int comms_top=map.y+18;
 	if(active_corner==MAP_TRAY_TOP_LEFT && !shell.machined) comms_top+=MAP_TRAY_DEPTH;
+	// The Load bay mirrors Comms in the right bay; it is Home scope and needs the split layout.
+	int bay_top=map.y+18+(active_corner==MAP_TRAY_TOP_RIGHT && !shell.machined?MAP_TRAY_DEPTH:0);
+	int bay_w=split?MIN(MAX(0,map.width-36-160),CLAMP((int)(output_width*.32),330,445)):0;
+	load_bay_layout(map.x+map.width-18-bay_w,bay_top,bay_w,map.y+map.height-15-bay_top);
+	const gboolean bay_room=split && visible && !in_node && !expanded && !relay_target && home_visible;
+	if(load_bay_visible() && !bay_room) load_bay_close();
+	// A pinned bay opens whenever Home has room, without taking the keys.
+	else if(load_bay_pinned() && !load_bay_visible() && bay_room && bay_w>0) load_bay_open(FALSE);
+	const int bay_left=load_bay_reserved_left();
+	const int map_right=bay_left?bay_left:map.x+map.width-18;
+	home_dock_readout_open(HOME_READOUT_LOAD,readout_board_shown()==READOUT_BOARD_LOAD || load_bay_visible());
 	coordinator_preview_layout(output_width,output_height,map.x+18,comms_top,
-		map.x+map.width-18,map.y+map.height-15,split);
+		map_right,map.y+map.height-15,split);
 	muster_board_layout(map.x+18,comms_top,map.width-36,map.y+map.height-15-comms_top);
 	// The roll is Home scope: leaving Home answers Later.
 	if(muster_board_visible() && (!visible || in_node)) muster_board_close();
 	coordinator_preview_opener(home_visible && visible && !expanded && !slash_open && !relay_target &&
 		!coordinator_preview_visible() && !notice_log_visible() && !map_hud_arcade_active());
-	map_pointer_comms_map(split && coordinator_preview_visible());
+	map_pointer_comms_map(split && (coordinator_preview_visible() || load_bay_visible()));
 	systems_board_layout(output_width,output_height,home_dock_systems_center(),
 		HOME_HEIGHT+panel_gap()+16);
 	// Systems is Mothership scope: it never stays open inside a Node.
@@ -1978,7 +1994,8 @@ static void update_dock(void) {
 		gtk_widget_set_margin_end(form,12);
 		gtk_widget_set_margin_top(form,8);
 		gtk_widget_set_margin_bottom(form,HOME_HEIGHT+panel_gap()+16);
-		int height=gtk_widget_get_visible(display_settings_body)?300:gtk_widget_get_visible(shortcuts_body)?325:422;
+		int height=gtk_widget_get_visible(display_settings_body)?300:gtk_widget_get_visible(shortcuts_body)?325:
+			gtk_widget_get_visible(home_rules_body)?480:422;
 		gtk_widget_set_size_request(form,width,MIN(height,MAX(1,output_height-HOME_HEIGHT-panel_gap()-24)));
 	} else {
 		gtk_widget_set_margin_start(form,12);
@@ -2015,10 +2032,10 @@ static void update_dock(void) {
 			!mission_log_visible() && !notice_log_visible() && !systems_board_visible() && !readout_board_shown() &&
 			!screenshot_visible() && !media_keys && !tray_keys && (!coordinator_preview_visible() || split) &&
 			!muster_board_visible(),
-			board_x,board_y,map.x+map.width-18,map.y+map.height-15);
+			board_x,board_y,map_right,map.y+map.height-15);
 		// Ships keep clear of the Muster roll as they do of Comms.
 		map_hud_viewport(output_width,output_height,comms?0:guide_space,left,
-			comms?0:guide_space?width:0,MAX(comms,muster_board_right()),board_bottom);
+			comms?0:guide_space?width:0,MAX(comms,muster_board_right()),bay_left,board_bottom);
 		if(comms) coordinator_preview_position_detail(map_hud_selected());
 		gtk_widget_set_visible(home_guide,show && !map_hud_arcade_active());
 		gtk_widget_set_margin_bottom(home_guide,HOME_HEIGHT+panel_gap()+16+MAP_PANEL_GAP+lift);
@@ -2069,6 +2086,15 @@ void panel_set_node_preferences(int enabled,int telemetry,int zoom,int hover) {
 	saved_node_hover_zoom=CLAMP(hover,NODE_HOVER_ZOOM_MIN,NODE_HOVER_ZOOM_MAX);
 	panel_set_strip_hover_scale(saved_node_hover_zoom);
 	node_panel_update();
+}
+
+void panel_set_load_bay_pinned(int enabled) {
+	const gboolean unpinned=load_bay_pinned() && !enabled;
+	load_bay_set_pinned(enabled!=0);
+	if(unpinned) load_bay_close();
+	if(load_bay_on && !dock_settings_open)
+		gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(enabled?load_bay_on:load_bay_off),TRUE);
+	update_dock();
 }
 
 void panel_set_home_guide(int enabled) {
@@ -2246,7 +2272,7 @@ static void close_slash(void) {
 }
 static void close_coordinator(void) {
 	if(!coordinator_preview_hide()) return;
-	return_keys();
+	if(load_bay_visible() && !load_bay_pinned()) load_bay_focus(); else return_keys();
 	update_dock();
 }
 static gboolean open_coordinator(const char *prefill) {
@@ -2297,11 +2323,32 @@ static void open_shortcuts(GtkButton *button,gpointer data) {
 	gtk_widget_grab_focus(form);
 	update_dock();
 }
+// Window Rules replaces the Settings body. Cancel returns to Settings;
+// Save closes Settings.
+static void home_rules_close(gboolean saved) {
+	if(!dock_settings_open || !gtk_widget_get_visible(home_rules_body)) return;
+	if(saved) {dock_cancel(NULL,NULL);return;}
+	gtk_widget_set_visible(home_rules_body,FALSE);
+	gtk_widget_set_visible(home_settings_body,TRUE);
+	gtk_widget_grab_focus(home_rules_link);
+	update_dock();
+}
+static void home_rules_conceal(gboolean hidden) {(void)hidden;}
+static void open_home_rules(void) {
+	if(!dock_settings_open || settings_close_id)return;
+	gtk_widget_set_visible(home_settings_body,FALSE);
+	gtk_widget_set_visible(display_settings_body,FALSE);
+	gtk_widget_set_visible(shortcuts_body,FALSE);
+	gtk_widget_set_visible(home_rules_body,TRUE);
+	update_dock();
+	window_rules_open(home_rules_body);
+}
 static void close_dock_settings(void) {
 	if(!dock_settings_open) return;
 	dock_settings_open=FALSE;
 	gtk_widget_set_visible(display_settings_body,FALSE);
 	gtk_widget_set_visible(shortcuts_body,FALSE);
+	gtk_widget_set_visible(home_rules_body,FALSE);
 	gtk_widget_set_visible(home_settings_body,TRUE);
 	settings_motion_reset(home_settings);
 	gtk_widget_set_visible(home_settings, FALSE);
@@ -2324,7 +2371,8 @@ static void dock_save(GtkButton *b,gpointer data) {
 		gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(dock_gap_input)):-1;
 	char *error=panelSaveHomeSettings(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(video_on)),
 		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(home_guide_on)),
-		selected_toast_setting(),gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(cursor_size_input)),gap);
+		selected_toast_setting(),gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(cursor_size_input)),gap,
+		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(load_bay_on)));
 	if(error) {
 		gtk_label_set_text(GTK_LABEL(home_settings_note),error);
 		gtk_widget_set_visible(home_settings_note,TRUE);
@@ -2340,6 +2388,7 @@ static void open_dock_settings(void) {
 	gtk_spin_button_set_value(GTK_SPIN_BUTTON(dock_gap_input),saved_dock_gap);
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(saved_video_enabled?video_on:video_off),TRUE);
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(saved_home_guide?home_guide_on:home_guide_off),TRUE);
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(load_bay_pinned()?load_bay_on:load_bay_off),TRUE);
 	gtk_widget_set_visible(home_settings_note,FALSE);
 	char *summary=panelWallpaperSummary();
 	gtk_label_set_text(GTK_LABEL(wallpaper_summary),summary);
@@ -2415,10 +2464,37 @@ static void open_node_settings(void) {
 		gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(panelLaunchOnEntry(current_node)?loadout_entry_on:loadout_entry_off),TRUE);
 	loadout_sync();
 	node_stage_settings_sync();
+	gtk_widget_set_visible(node_rules_body,FALSE);
+	gtk_widget_set_visible(node_settings_main,TRUE);
 	gtk_widget_set_visible(node_settings,TRUE);
 	gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
 	gtk_widget_grab_focus(guide);
 	update_dock();
+}
+static void node_rules_close(gboolean saved) {
+	if(!node_rules_body || !gtk_widget_get_visible(node_rules_body)) return;
+	gtk_widget_set_visible(node_rules_body,FALSE);
+	gtk_widget_set_visible(node_settings_main,TRUE);
+	if(saved) node_settings_close();
+	else gtk_widget_grab_focus(node_rules_link);
+	update_dock();
+}
+// The WM picks with its own pointer and key grab; the plate steps aside.
+static void node_rules_conceal(gboolean hidden) {
+	if(hidden) gtk_widget_set_visible(node_settings,FALSE);
+	else if(node_dock_shown() && gtk_widget_get_visible(node_rules_body)) {
+		gtk_widget_set_visible(node_settings,TRUE);
+		gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
+	} else return_keys();
+	update_dock();
+}
+static void open_node_rules(void) {
+	if(!gtk_widget_get_visible(node_settings)) open_node_settings();
+	if(!gtk_widget_get_visible(node_settings)) return;
+	gtk_widget_set_visible(node_settings_main,FALSE);
+	gtk_widget_set_visible(node_rules_body,TRUE);
+	update_dock();
+	window_rules_open(node_rules_body);
 }
 
 void panel_open_node_settings(void) {
@@ -2777,7 +2853,7 @@ static void open_systems(enum systems_module module) {
 }
 static void readout_region_changed(void) {
 	enum readout_board_kind shown=readout_board_shown();
-	home_dock_readout_open(HOME_READOUT_LOAD,shown==READOUT_BOARD_LOAD);
+	home_dock_readout_open(HOME_READOUT_LOAD,shown==READOUT_BOARD_LOAD || load_bay_visible());
 	home_dock_readout_open(HOME_READOUT_CLOCK,shown==READOUT_BOARD_CALENDAR);
 	if(readout_keys && !shown) {
 		readout_keys=FALSE;
@@ -2787,8 +2863,52 @@ static void readout_region_changed(void) {
 }
 // Home readout boards replace the other Home boards. NET is the
 // `systems network` opener; a second activation closes its board.
+static void toggle_load_bay(void) {
+	// A pinned bay stays open; its readout moves the keys into it.
+	if(load_bay_pinned() && load_bay_visible()) {
+		gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
+		load_bay_focus();
+		return;
+	}
+	if(load_bay_close()) return;
+	media_player_close();
+	notice_log_close();
+	mission_log_dismiss();
+	system_tray_close();
+	node_volume_close();
+	systems_board_close();
+	readout_board_close();
+	dismiss_window_picker(0);
+	gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
+	if(load_bay_open(TRUE)) update_dock();
+}
+static gboolean load_bay_relayout(gpointer unused) {
+	(void)unused;
+	update_dock();
+	return G_SOURCE_REMOVE;
+}
+// Leaving the bay gives the keys to Comms if it is open, else to the fleet.
+static void load_bay_release_keys(void) {
+	if(coordinator_preview_visible() && home_split_comms()) {
+		GtkWidget *comms=coordinator_preview_widget();
+		if(comms) gtk_widget_child_focus(comms,GTK_DIR_TAB_FORWARD);
+	} else if(!readout_keys && !systems_keys) return_keys();
+}
+// Closing the bay restores the fleet's frame.
+static void load_bay_closed(void) {
+	load_bay_release_keys();
+	g_idle_add(load_bay_relayout,NULL);
+}
+static void load_bay_keys(gboolean want) {
+	if(want) gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
+	else load_bay_release_keys();
+}
 static void open_readout_board(enum readout_board_kind kind) {
 	if(node_dock_shown() || expanded || slash_open || relay_target) return;
+	if(kind==READOUT_BOARD_LOAD && dock && home_dock_shown && home_split_comms()) {
+		toggle_load_bay();
+		return;
+	}
 	if(!dock || !home_dock_shown || readout_board_shown()==kind) return;
 	media_player_close();
 	notice_log_close();
@@ -3009,7 +3129,8 @@ static void node_panel_update(void) {
 	gboolean guide=previews && saved_node_guide && g.width>=NODE_GUIDE_WIDTH+24 && output_height>=200;
 	gtk_widget_set_visible(node_keys,guide && !log_open && !slash_open);
 	gtk_widget_set_margin_start(node_keys,node_left);
-	gtk_widget_set_size_request(node_settings,MIN(MAX(1,output_width-24),330),-1);
+	gtk_widget_set_size_request(node_settings,MIN(MAX(1,output_width-24),
+		node_rules_body && gtk_widget_get_visible(node_rules_body)?600:330),-1);
 }
 static void node_stage_settings_sync(void) {
 	if(!node_layout_row)return;
@@ -3388,6 +3509,17 @@ const char *panel_native_command(const char *name,const char *arg) {
 		open_node_settings();
 		return NULL;
 	}
+	if(strcmp(name,"settings rules")==0) {
+		if(settings_close_id) return "Settings are closing. Try again in a moment.";
+		close_slash();
+		if(node_dock_shown()) {
+			open_node_rules();
+			return NULL;
+		}
+		if(!dock_settings_open) open_dock_settings();
+		open_home_rules();
+		return NULL;
+	}
 	if(strcmp(name,"settings")==0 ||
 			strcmp(name,"settings fleet")==0 || strcmp(name,"settings display")==0 ||
 			strcmp(name,"settings shortcuts")==0) {
@@ -3646,6 +3778,7 @@ static void node_panel_init(GtkOverlay *overlay) {
 	if(shell.machined)gtk_widget_add_css_class(body,"shell-settings-plate");
 	gtk_overlay_add_overlay(GTK_OVERLAY(node_settings),body);
 	gtk_overlay_set_measure_overlay(GTK_OVERLAY(node_settings),body,TRUE);
+	node_settings_main=body;
 	GtkWidget *head=gtk_label_new("Node Panel Settings");
 	gtk_widget_add_css_class(head,"shell-settings-title");
 	gtk_label_set_xalign(GTK_LABEL(head),0);
@@ -3753,6 +3886,17 @@ static void node_panel_init(GtkOverlay *overlay) {
 	gtk_label_set_wrap(GTK_LABEL(node_guide_error),TRUE);
 	gtk_widget_set_visible(node_guide_error,FALSE);
 	gtk_box_append(GTK_BOX(body),node_guide_error);
+	row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+	node_rules_link=gtk_button_new_with_label("Window Rules ↗");
+	home_mechanical_button(node_rules_link,FALSE);
+	g_signal_connect(node_rules_link,"clicked",G_CALLBACK(command_clicked),"settings rules");
+	gtk_box_append(GTK_BOX(row),node_rules_link);
+	label=gtk_label_new("Float chosen windows when they open");
+	gtk_widget_add_css_class(label,"shell-settings-hint");
+	gtk_label_set_xalign(GTK_LABEL(label),0);
+	gtk_label_set_ellipsize(GTK_LABEL(label),PANGO_ELLIPSIZE_END);
+	gtk_box_append(GTK_BOX(row),label);
+	gtk_box_append(GTK_BOX(body),row);
 	gtk_box_append(GTK_BOX(body),gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
 	row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
 	gtk_widget_set_halign(row,GTK_ALIGN_END);
@@ -3764,6 +3908,11 @@ static void node_panel_init(GtkOverlay *overlay) {
 		gtk_box_append(GTK_BOX(row),b);
 	}
 	gtk_box_append(GTK_BOX(body),row);
+	node_rules_body=window_rules_new(TRUE,node_rules_close,node_rules_conceal);
+	if(shell.machined)gtk_widget_add_css_class(node_rules_body,"shell-settings-plate");
+	gtk_overlay_add_overlay(GTK_OVERLAY(node_settings),node_rules_body);
+	gtk_overlay_set_measure_overlay(GTK_OVERLAY(node_settings),node_rules_body,TRUE);
+	gtk_widget_set_visible(node_rules_body,FALSE);
 	gtk_widget_set_visible(node_settings,FALSE);
 	gtk_overlay_add_overlay(overlay,node_settings);
 }
@@ -3795,6 +3944,7 @@ static void init_home_controls(GtkOverlay *overlay) {
 	systems_board_set_opener(open_systems);
 	power_watch(power_changed);
 	readout_board_init(overlay,readout_region_changed);
+	load_bay_init(overlay,load_bay_closed,load_bay_keys,schedule_region);
 	home_dock_readout_handler(readout_activated);
 	home_dock_status_handlers(status_activated,status_changed);
 	system_tray_init(overlay,tray_region_changed,show_system_tray);
@@ -3848,12 +3998,14 @@ static void init_home_controls(GtkOverlay *overlay) {
 	settings_section(grid,0,"LAYOUT");
 	GtkWidget *guide_switch=mechanical_on_off(&home_guide_off,&home_guide_on,"Home keyboard guide");
 	settings_insert(grid,1,"Keyboard guide",guide_switch);
+	GtkWidget *bay_switch=mechanical_on_off(&load_bay_off,&load_bay_on,"Load bay always shown");
+	settings_insert(grid,2,"Load bay",bay_switch);
 	cursor_size_input=gtk_spin_button_new_with_range(CURSOR_SIZE_MIN,CURSOR_SIZE_MAX,4);
 	gtk_widget_add_css_class(cursor_size_input,"home-mechanical-spin");
 	gtk_widget_add_css_class(cursor_size_input,"cursor-size-input");
 	gtk_spin_button_set_numeric(GTK_SPIN_BUTTON(cursor_size_input),TRUE);
 	gtk_editable_set_width_chars(GTK_EDITABLE(cursor_size_input),4);
-	settings_insert(grid,2,"Cursor _size",cursor_size_input);
+	settings_insert(grid,3,"Cursor _size",cursor_size_input);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(cursor_size_input),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,"Pointer size in logical pixels", -1);
 	dock_gap_input=gtk_spin_button_new_with_range(0,SHELL_DOCK_GAP_MAX,1);
 	gtk_widget_add_css_class(dock_gap_input,"home-mechanical-spin");
@@ -3861,14 +4013,14 @@ static void init_home_controls(GtkOverlay *overlay) {
 	gtk_spin_button_set_numeric(GTK_SPIN_BUTTON(dock_gap_input),TRUE);
 	gtk_editable_set_width_chars(GTK_EDITABLE(dock_gap_input),4);
 	gtk_widget_set_sensitive(dock_gap_input,map_pointer_dock_gap_available());
-	settings_insert(grid,3,"Panel _gap",dock_gap_input);
+	settings_insert(grid,4,"Panel _gap",dock_gap_input);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(dock_gap_input),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
 		"Space below the panel in logical pixels", -1);
 	GtkWidget *display_link=gtk_button_new_with_label("Display ↗");
 	home_mechanical_button(display_link,FALSE);
 	gtk_widget_set_halign(display_link,GTK_ALIGN_START);
 	GtkWidget *links=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
-	gtk_grid_attach(grid,links,0,4,2,1);
+	gtk_grid_attach(grid,links,0,5,2,1);
 	gtk_box_append(GTK_BOX(links),display_link);
 	GtkWidget *shortcut_link=gtk_button_new_with_label("Keyboard Shortcuts ↗");
 	home_mechanical_button(shortcut_link,FALSE);
@@ -3876,27 +4028,27 @@ static void init_home_controls(GtkOverlay *overlay) {
 	g_signal_connect(shortcut_link,"clicked",G_CALLBACK(command_clicked),"settings shortcuts");
 	display_settings_bind_link(display_link);
 	g_signal_connect(display_link,"clicked",G_CALLBACK(command_clicked),"settings display");
-	gtk_grid_attach(grid,gtk_separator_new(GTK_ORIENTATION_HORIZONTAL),0,5,2,1);
+	gtk_grid_attach(grid,gtk_separator_new(GTK_ORIENTATION_HORIZONTAL),0,6,2,1);
 
-	settings_section(grid,6,"WALLPAPER");
+	settings_section(grid,7,"WALLPAPER");
 	wallpaper_summary=gtk_label_new("");
 	gtk_widget_add_css_class(wallpaper_summary,"shell-settings-hint");
 	gtk_label_set_xalign(GTK_LABEL(wallpaper_summary),0);
 	gtk_label_set_ellipsize(GTK_LABEL(wallpaper_summary),PANGO_ELLIPSIZE_MIDDLE);
-	gtk_grid_attach(grid,wallpaper_summary,0,7,2,1);
+	gtk_grid_attach(grid,wallpaper_summary,0,8,2,1);
 	GtkWidget *wallpaper_link=gtk_button_new_with_label("Wallpaper & Slideshow ↗");
 	home_mechanical_button(wallpaper_link,FALSE);
 	gtk_widget_set_halign(wallpaper_link,GTK_ALIGN_START);
 	g_signal_connect(wallpaper_link,"clicked",G_CALLBACK(command_clicked),"wallpaper");
-	gtk_grid_attach(grid,wallpaper_link,0,8,2,1);
+	gtk_grid_attach(grid,wallpaper_link,0,9,2,1);
 	GtkWidget *video=mechanical_on_off(&video_off,&video_on,"Video wallpaper");
-	settings_insert(grid,9,"Video wallpaper",video);
+	settings_insert(grid,10,"Video wallpaper",video);
 	GtkWidget *hint=gtk_label_new("4K video can increase GPU load.");
 	gtk_widget_add_css_class(hint,"shell-settings-hint");
 	gtk_label_set_xalign(GTK_LABEL(hint),0);
 	gtk_label_set_wrap(GTK_LABEL(hint),TRUE);
-	gtk_grid_attach(grid,hint,0,10,2,1);
-	settings_section(grid,11,"Show toasts");
+	gtk_grid_attach(grid,hint,0,11,2,1);
+	settings_section(grid,12,"Show toasts");
 	GtkWidget *toast_modes=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
 	const char *toast_labels[]={"Current Node","All Nodes","Off"};
 	for(int i=0;i<3;i++) {
@@ -3906,7 +4058,14 @@ static void init_home_controls(GtkOverlay *overlay) {
 		gtk_box_append(GTK_BOX(toast_modes),toast_mode_input[i]);
 	}
 	gtk_accessible_update_property(GTK_ACCESSIBLE(toast_modes),GTK_ACCESSIBLE_PROPERTY_LABEL,"Show toasts",-1);
-	gtk_grid_attach(grid,toast_modes,0,12,2,1);
+	gtk_grid_attach(grid,toast_modes,0,13,2,1);
+	// Window Rules takes its own row under the Display and Shortcuts links.
+	gtk_grid_insert_row(grid,6);
+	home_rules_link=gtk_button_new_with_label("Window Rules ↗");
+	home_mechanical_button(home_rules_link,FALSE);
+	gtk_widget_set_halign(home_rules_link,GTK_ALIGN_START);
+	g_signal_connect(home_rules_link,"clicked",G_CALLBACK(command_clicked),"settings rules");
+	gtk_grid_attach(grid,home_rules_link,0,6,2,1);
 	home_settings_note=gtk_label_new("");
 	gtk_label_set_wrap(GTK_LABEL(home_settings_note),TRUE);
 	gtk_widget_add_css_class(home_settings_note,"shell-settings-hint");
@@ -3940,6 +4099,11 @@ static void init_home_controls(GtkOverlay *overlay) {
 	gtk_overlay_add_overlay(GTK_OVERLAY(home_settings),shortcuts_body);
 	gtk_overlay_set_measure_overlay(GTK_OVERLAY(home_settings),shortcuts_body,TRUE);
 	gtk_widget_set_visible(shortcuts_body,FALSE);
+	home_rules_body=window_rules_new(FALSE,home_rules_close,home_rules_conceal);
+	if(shell.machined)gtk_widget_add_css_class(home_rules_body,"shell-settings-plate");
+	gtk_overlay_add_overlay(GTK_OVERLAY(home_settings),home_rules_body);
+	gtk_overlay_set_measure_overlay(GTK_OVERLAY(home_settings),home_rules_body,TRUE);
+	gtk_widget_set_visible(home_rules_body,FALSE);
 }
 
 static void empty_input(GtkWidget *widget, gpointer data) {

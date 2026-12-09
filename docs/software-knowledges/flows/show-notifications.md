@@ -40,9 +40,13 @@ window ID in memory for toast activation. A replacement keeps that target.
   toast until space is available or it expires. Recompute the position
   when the dialog resizes or the dock moves the bell. Keep the same
   expiry when a dialog opens, resizes, or closes.
-  The toast uses local wallpaper blur and thin analog corner marks, and
-  shows **Node · App** or **Home · System** above the title. It does not
-  acquire keyboard focus when it appears. Its dismiss control joins the
+  The toast uses local wallpaper blur and thin analog corner marks. A
+  darker 28 logical px header band across the top shows the bell glyph,
+  **NODE · APP** or **HOME · SYSTEM** in capitals with the source in the
+  accent color, the arrival time and the dismiss control. One seam under
+  the band stops 12 px short of each side. The title and up to two lines
+  of body text sit below the band ([reviewed concept](../system/notification-toast-preview.html)).
+  It does not acquire keyboard focus when it appears. Its dismiss control joins the
   input region while visible. The body joins it for toasts backed by a
   log record. The Silent running digest has only the dismiss action.
   Its footprint is 336 × 104 logical px, reduced in width only to fit
@@ -50,7 +54,8 @@ window ID in memory for toast activation. A replacement keeps that target.
   at most two. End-ellipsize long text. Open the log to read the full
   stored description.
 - Approval notices keep that width and add a command strip and an action
-  row. The toast offers **Approve** and **Reject** without taking keyboard
+  row; the toast grows in height to fit them, and the actions keep 16
+  logical px from the right and bottom edges, clear of the corner marks. The toast offers **Approve** and **Reject** without taking keyboard
   focus. Use the Notices board for keyboard decisions or to read a
   request that exceeds the toast's space. Dismissing the toast leaves the
   request open. The dock bell goes to the newest pending approval across

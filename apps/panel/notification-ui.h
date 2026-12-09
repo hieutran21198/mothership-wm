@@ -25,7 +25,7 @@ void notice_log_app(const char *name);
 void notice_log_row(guint id,const char *title,const char *body,const char *time,int unread);
 void notice_log_end(void);
 void notice_context(const char *node,int mode);
-void notice_show(guint id,const char *node,const char *source,const char *app,const char *title,const char *body);
+void notice_show(guint id,const char *node,const char *source,const char *app,const char *stamp,const char *title,const char *body);
 void notice_approval_details(guint id,gboolean in_toast,const char *command,const char *state,const char *stamp,gboolean actionable,gboolean pending);
 void notice_refresh_toast_approval(void);
 void notice_pending_approvals(int count);

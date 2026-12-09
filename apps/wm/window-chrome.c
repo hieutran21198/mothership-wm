@@ -550,6 +550,137 @@ bool window_chrome_pin_tile(struct wlr_scene_buffer *scene,int width,int height,
 	return true;
 }
 
+enum { PICK_ARM=28, PICK_LINE=2, PICK_GAP=3, PICK_TAG_H=22, PICK_TAG_MAX=420, PICK_GUIDE_H=30 };
+
+static PangoLayout *pick_layout(cairo_t *cr,int size) {
+	PangoLayout *layout=pango_cairo_create_layout(cr);
+	PangoFontDescription *font=pango_font_description_new();
+	pango_font_description_set_family(font,shell_ui_font);
+	pango_font_description_set_weight(font,PANGO_WEIGHT_SEMIBOLD);
+	pango_font_description_set_absolute_size(font,size*PANGO_SCALE);
+	pango_layout_set_font_description(layout,font);
+	pango_layout_set_single_paragraph_mode(layout,TRUE);
+	pango_font_description_free(font);
+	return layout;
+}
+
+static void pick_guide(cairo_t *cr,int width,int bottom) {
+	static const char *const items[][2]={{"Click","Pick"},{"Tab","Next window"},{"Esc","Cancel"}};
+	PangoLayout *title=pick_layout(cr,12),*keys=pick_layout(cr,10);
+	const char *heading="Pick a window to float";
+	int th,kh,tw=text_width(title,heading);
+	pango_layout_get_pixel_size(title,NULL,&th);
+	pango_layout_set_text(keys,"Ag",-1);
+	pango_layout_get_pixel_size(keys,NULL,&kh);
+	int total=12+tw;
+	int key_w[3],label_w[3];
+	for(int i=0;i<3;i++) {
+		key_w[i]=MAX(KEYCAP_MIN,text_width(keys,items[i][0])+KEYCAP_PAD);
+		label_w[i]=text_width(title,items[i][1]);
+		total+=KEYCAP_ITEM_GAP+key_w[i]+KEYCAP_LABEL_GAP+label_w[i];
+	}
+	total+=12;
+	if(total>width-24) {g_object_unref(title);g_object_unref(keys);return;}
+	const double x0=floor((width-total)*.5),y0=bottom-PICK_GUIDE_H,c=6;
+	const struct point p[]={{x0+c,y0},{x0+total-c,y0},{x0+total,y0+c},{x0+total,y0+PICK_GUIDE_H-c},
+		{x0+total-c,y0+PICK_GUIDE_H},{x0+c,y0+PICK_GUIDE_H},{x0,y0+PICK_GUIDE_H-c},{x0,y0+c}};
+	path(cr,p,8);
+	shell_ink(cr,shell.glass,.94);
+	cairo_fill_preserve(cr);
+	shell_ink(cr,shell.edge,.8);
+	cairo_set_line_width(cr,1);
+	cairo_stroke(cr);
+	double x=x0+12;
+	const double mid=y0+PICK_GUIDE_H*.5;
+	shell_ink(cr,shell.text,1);
+	pango_layout_set_text(title,heading,-1);
+	cairo_move_to(cr,x,mid-th*.5);
+	pango_cairo_show_layout(cr,title);
+	x+=tw;
+	for(int i=0;i<3;i++) {
+		x+=KEYCAP_ITEM_GAP;
+		keycap(cr,x,mid-KEYCAP_H*.5,key_w[i]);
+		ink(cr,shell.metal_ink);
+		pango_layout_set_text(keys,items[i][0],-1);
+		cairo_move_to(cr,x+(key_w[i]-text_width(keys,items[i][0]))*.5,mid-kh*.5);
+		pango_cairo_show_layout(cr,keys);
+		x+=key_w[i]+KEYCAP_LABEL_GAP;
+		shell_ink(cr,shell.text,1);
+		pango_layout_set_text(title,items[i][1],-1);
+		cairo_move_to(cr,x,mid-th*.5);
+		pango_cairo_show_layout(cr,title);
+		x+=label_w[i];
+	}
+	g_object_unref(title);
+	g_object_unref(keys);
+}
+
+bool window_chrome_pick_overlay(struct wlr_scene_buffer *scene,int width,int height,double scale,
+		struct wlr_box target,const char *label,int guide_bottom) {
+	if(width<1 || height<1) return false;
+	int w=(int)ceil(width*scale),h=(int)ceil(height*scale);
+	cairo_surface_t *image=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,w,h);
+	cairo_t *cr=cairo_create(image);
+	cairo_scale(cr,(double)w/width,(double)h/height);
+	const bool has=target.width>0 && target.height>0;
+	// Dim the scene around the target; the target keeps its own pixels.
+	cairo_rectangle(cr,0,0,width,height);
+	if(has) cairo_rectangle(cr,target.x,target.y,target.width,target.height);
+	cairo_set_fill_rule(cr,CAIRO_FILL_RULE_EVEN_ODD);
+	cairo_set_source_rgba(cr,0,0,0,.45);
+	cairo_fill(cr);
+	cairo_set_fill_rule(cr,CAIRO_FILL_RULE_WINDING);
+	if(has) {
+		cairo_rectangle(cr,target.x,target.y,target.width,target.height);
+		shell_ink(cr,shell.focus,.09);
+		cairo_fill(cr);
+		// Square lock-on brackets sit just outside the frame, unlike the 45°
+		// focus corners and the pin stripes drawn on the frame itself.
+		const double l=target.x-PICK_GAP+PICK_LINE*.5,t=target.y-PICK_GAP+PICK_LINE*.5;
+		const double r=target.x+target.width+PICK_GAP-PICK_LINE*.5,b=target.y+target.height+PICK_GAP-PICK_LINE*.5;
+		const double arm=MIN(PICK_ARM,MIN(target.width,target.height)*.4);
+		cairo_move_to(cr,l,t+arm);cairo_line_to(cr,l,t);cairo_line_to(cr,l+arm,t);
+		cairo_move_to(cr,r-arm,t);cairo_line_to(cr,r,t);cairo_line_to(cr,r,t+arm);
+		cairo_move_to(cr,r,b-arm);cairo_line_to(cr,r,b);cairo_line_to(cr,r-arm,b);
+		cairo_move_to(cr,l+arm,b);cairo_line_to(cr,l,b);cairo_line_to(cr,l,b-arm);
+		shell_ink(cr,shell.focus,1);
+		cairo_set_line_width(cr,PICK_LINE);
+		cairo_set_line_cap(cr,CAIRO_LINE_CAP_SQUARE);
+		cairo_stroke(cr);
+		if(label && *label) {
+			gchar *valid=g_utf8_make_valid(label,-1);
+			for(char *cursor=valid;*cursor;cursor++) if(*cursor=='\n'||*cursor=='\r'||*cursor=='\t') *cursor=' ';
+			PangoLayout *layout=pick_layout(cr,12);
+			const int max_text=MAX(40,MIN(PICK_TAG_MAX,target.width+2*PICK_GAP)-30);
+			pango_layout_set_width(layout,max_text*PANGO_SCALE);
+			pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
+			gchar *text=g_strconcat("⌖  ",valid,NULL);
+			pango_layout_set_text(layout,text,-1);
+			int tw,th;
+			pango_layout_get_pixel_size(layout,&tw,&th);
+			const double tag_w=tw+16,x0=target.x-PICK_GAP;
+			const double y0=target.y-PICK_GAP-PICK_TAG_H>=4?target.y-PICK_GAP-PICK_TAG_H:target.y+4;
+			const struct point p[]={{x0,y0},{x0+tag_w-6,y0},{x0+tag_w,y0+6},{x0+tag_w,y0+PICK_TAG_H},{x0,y0+PICK_TAG_H}};
+			path(cr,p,5);
+			shell_ink(cr,shell.focus,1);
+			cairo_fill(cr);
+			shell_ink(cr,shell.well,1);
+			cairo_move_to(cr,x0+8,y0+(PICK_TAG_H-th)*.5);
+			pango_cairo_show_layout(cr,layout);
+			g_free(text);
+			g_free(valid);
+			g_object_unref(layout);
+		}
+	}
+	pick_guide(cr,width,guide_bottom);
+	struct chrome_pixels *pixels=finish_pixels(cr,image,w,h);
+	if(!pixels) return false;
+	wlr_scene_buffer_set_buffer(scene,&pixels->buffer);
+	wlr_buffer_drop(&pixels->buffer);
+	wlr_scene_buffer_set_dest_size(scene,width,height);
+	return true;
+}
+
 enum { RETURN_CUT=8 };
 
 struct window_return_preview {

@@ -179,6 +179,17 @@ button.home-mechanical-button, button.home-mechanical-button:hover, button.home-
 .notification-approval-state { font-size: 12px; }
 .notification-approval-pending { color: @mht_accent; }
 button.notification-approve.analog-button { color: @mht_focus; }
+/* Toast: printed header band (source, time, dismiss) over title and body. */
+.notification-toast-content { padding: 0; color: @mht_text; }
+.notification-toast-band { padding-left: 16px; font-size: 10.5px; font-weight: 600; color: mix(@mht_text, @mht_glass, .36); }
+.notification-toast-glyph { color: @mht_accent; }
+.notification-toast-stamp { letter-spacing: .6px; color: mix(@mht_text, @mht_glass, .55); }
+.notification-toast-main { padding: 8px 16px 12px; }
+.notification-toast .notification-title { font-weight: 600; }
+.notification-toast-body { font-size: 13px; color: mix(@mht_text, @mht_glass, .36); }
+.notification-toast-approval { margin-top: 8px; margin-bottom: 4px; }
+.notification-toast-approval > box { margin-top: 6px; }
+.notification-toast-approval .notification-approval-command { border-left: 1px solid alpha(@mht_accent, .45); }
 .notification-empty { color: @mht_header_ink; padding: 14px 12px; }
 .notification-group { font-weight: bold; }
 .notification-unread { color: @mht_focus; }
@@ -313,3 +324,13 @@ button.screenshot-primary.analog-button:disabled { color: @mht_edge; }
 .goal-map { padding: 5px 10px; color: @mht_text; }
 .goal-map-status { color: @mht_header_ink; }
 .goal-map-status.goal-attention { color: @mht_warn; }
+
+/* Window Rules plate: rule rows in a darker well, picked rows edged in focus. */
+.window-rule-row { padding: 7px 9px; background: alpha(@mht_well, .45); }
+.window-rule-row:focus-visible { outline: 2px solid @mht_focus; outline-offset: 1px; }
+.window-rule-row.window-rule-picked { box-shadow: inset 3px 0 @mht_focus; }
+.shell-settings-content label.window-rule-caption { font-size: 10px; letter-spacing: 1px; opacity: .7; }
+.shell-settings-content label.window-rule-flag { font-size: 10px; color: @mht_focus; }
+.shell-settings-content label.window-rules-error { color: @mht_warn; font-weight: bold; }
+.window-rule-row entry.error { border-color: @mht_warn; box-shadow: inset 0 0 0 1px @mht_warn; }
+.window-rules-empty { padding: 12px 8px; background: alpha(@mht_well, .3); }

@@ -55,6 +55,12 @@ void window_resize_preview_place(struct window_resize_preview *,
 	const struct wlr_box *original,const struct wlr_box *proposed,int width,int height);
 void window_resize_preview_band(struct window_resize_preview *,struct wlr_box band,int width,int height);
 bool window_chrome_pin_tile(struct wlr_scene_buffer *,int width,int height,double scale,bool pinned);
+// Window Rules pick overlay over the whole output: dims everything except the
+// target frame, draws lock-on brackets and its "app · title" tag, and the pick
+// guide centred with its bottom at guide_bottom. A zero-width target draws the
+// dim and the guide only.
+bool window_chrome_pick_overlay(struct wlr_scene_buffer *,int width,int height,double scale,
+	struct wlr_box target,const char *label,int guide_bottom);
 struct window_return_preview *window_return_preview_create(struct wlr_scene_tree *);
 void window_return_preview_destroy(struct window_return_preview *);
 void window_return_preview_hide(struct window_return_preview *);

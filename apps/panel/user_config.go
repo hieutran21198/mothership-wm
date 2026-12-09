@@ -34,6 +34,7 @@ type panelPreferences struct {
 	cursorSize      int
 	dockGap         int
 	homeGuide       bool
+	pinLoadBay      bool
 	nodeGuide       bool
 	nodeTelemetry   bool
 	nodePreviewZoom int
@@ -43,6 +44,7 @@ type panelPreferences struct {
 	silent          map[string]int // Silent running by Node name or noticeDefault.
 	launchOnEntry   map[string]bool
 	nightWatch      nightWatchConfig
+	windowRules     []windowRule
 	musterMode      int
 }
 
@@ -78,6 +80,7 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 
 	p.cursorSize = userconfig.CursorSize(doc)
 	p.homeGuide = loadHomeGuide(doc, warn)
+	p.pinLoadBay = loadPinnedLoadBay(doc, warn)
 	if home, err := doc.Child("home_panel"); err == nil {
 		if raw, ok := home["dock_gap"]; ok {
 			var gap *int
@@ -124,6 +127,7 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 	p.silent = loadSilentRunning(doc, warn)
 	p.launchOnEntry = loadLaunchOnEntry(doc, warn)
 	p.nightWatch = loadNightWatch(doc, warn)
+	p.windowRules = loadWindowRules(doc, warn)
 	p.musterMode = loadMusterMode(doc, warn)
 	if home, err := doc.Child("home"); err != nil {
 		warn("home: %v", err)

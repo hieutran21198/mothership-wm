@@ -46,11 +46,13 @@ step.
 | G-HOME-READOUT-2 | **Calendar.** Activating the time or date opens a read-only month calendar on the current month with today marked. A / D step months. | [F-READOUT-2](../flows/open-readout-boards.md#f-readout-2) |
 | G-HOME-READOUT-3 | **History.** Activating CPU or RAM opens a still history of the last 60 seconds of whole-host CPU and RAM, with now, peak and average written out. Nothing depends on hover. | [F-READOUT-3](../flows/open-readout-boards.md#f-readout-3) |
 | G-HOME-READOUT-4 | **Reachable.** Each opener works with the pointer and the keyboard, and has an accessible name and its current reading. The readouts look unchanged at rest. | [F-READOUT-4](../flows/open-readout-boards.md#f-readout-4) |
-| G-HOME-READOUT-5 | **Home only.** In a Node the readouts stay paint-only and no readout board opens; entering a Node closes one that is open. | [F-READOUT-5](../flows/open-readout-boards.md#f-readout-5) |
-| G-HOME-LOAD-1 | **Who.** The Load board lists what uses CPU and memory now, grouped by app with each app's Node or Inbox, and Mothership and system processes apart. | [F-PROC-1](../flows/watch-machine-load.md#f-proc-1) |
+| G-HOME-READOUT-5 | **Home only.** In a Node the readouts stay paint-only and no readout board or Load bay opens; entering a Node closes one that is open. | [F-READOUT-5](../flows/open-readout-boards.md#f-readout-5), [F-PROC-6](../flows/watch-machine-load.md#f-proc-6) |
+| G-HOME-LOAD-1 | **Who.** The Load bay lists what uses CPU and memory now, grouped by app with each app's Node or Inbox, and Mothership and system processes apart. | [F-PROC-1](../flows/watch-machine-load.md#f-proc-1) |
 | G-HOME-LOAD-2 | **Sort.** The user sorts by CPU or RAM and switches between apps and single processes from the pointer or the keyboard; selection stays on the same row. | [F-PROC-2](../flows/watch-machine-load.md#f-proc-2) |
-| G-HOME-LOAD-3 | **Live and calm.** Values update every second without rows swapping on noise, honour Motion Off, and process data is read only while the board is open. | [F-PROC-3](../flows/watch-machine-load.md#f-proc-3) |
-| G-HOME-LOAD-4 | **Terminal.** One button or key opens a terminal process monitor from the board. | [F-PROC-4](../flows/watch-machine-load.md#f-proc-4) |
+| G-HOME-LOAD-3 | **Live and calm.** Values update every second without rows swapping on noise, honour Motion Off, and process data is read only while the bay is open. | [F-PROC-3](../flows/watch-machine-load.md#f-proc-3) |
+| G-HOME-LOAD-4 | **Terminal.** One key opens a terminal process monitor from the bay. | [F-PROC-4](../flows/watch-machine-load.md#f-proc-4) |
+| G-HOME-LOAD-5 | **Beside the fleet.** The load view opens in Home's bay like Comms; the fleet stays usable beside it, and an app row can point at its ship. | [F-PROC-5](../flows/watch-machine-load.md#f-proc-5) |
+| G-HOME-LOAD-6 | **Always shown.** The user can keep the Load bay open in Home from Home Panel Settings without it taking the keyboard. | [F-PROC-7](../flows/watch-machine-load.md#f-proc-7) |
 
 ## Flows
 
@@ -62,7 +64,7 @@ step.
 - [Focus a Domain](../flows/focus-domain.md).
 - [Show ship status on Home](../flows/show-ship-status.md).
 - [Open boards from the Home readouts](../flows/open-readout-boards.md).
-- [Watch what loads the machine from the Load board](../flows/watch-machine-load.md) (proposed).
+- [Watch what loads the machine from the Load bay](../flows/watch-machine-load.md).
 
 ## See and use the fleet on Home
 
@@ -117,11 +119,12 @@ single-key Home shortcuts.
 
 ## See what loads the machine
 
-**Proposed** 2026-12-09, not approved. Design: [Load board processes
+**Approved** 2026-12-09; implemented, awaiting native acceptance. Design: [Load bay processes
 preview](../system/load-board-processes-preview.html).
 
 The desktop user needs to see which app is loading the machine when the CPU
 or RAM readout climbs, and to reach a full process monitor in one step,
 because the 60 s history shows that load rose but not who caused it. It
-extends the Load board of the readout slice and keeps its Home-only scope:
-the machine is Mothership's, not a Node's.
+replaces the floating Load board of the readout slice with a bay built like
+Comms, so the fleet stays in view, and keeps the Home-only scope: the
+machine is Mothership's, not a Node's.

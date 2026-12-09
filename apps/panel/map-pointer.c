@@ -12,6 +12,7 @@
 #include "slash-ui.h"
 #include "systems-power.h"
 #include "theme-switcher.h"
+#include "window-rules.h"
 
 extern void panel_refresh_theme_availability(void);
 extern void panel_refresh_dock_gap_availability(void);
@@ -277,6 +278,40 @@ static void window_action_result(void *d,struct mothership_map_pointer_v1 *p,uin
 	(void)d;(void)p;panelWindowActionResult(serial,status);
 }
 
+// Window Rules: the table and the picker stay on this private Panel–WM path.
+gboolean map_pointer_float_rules_available(void) {
+	return pointer && panel_authenticated && mothership_map_pointer_v1_get_version(pointer)>=
+		MOTHERSHIP_MAP_POINTER_V1_FLOAT_RULES_BEGIN_SINCE_VERSION;
+}
+void map_pointer_float_rules_begin(void) {
+	if(map_pointer_float_rules_available()) mothership_map_pointer_v1_float_rules_begin(pointer);
+}
+void map_pointer_float_rule(const char *app,uint32_t condition,const char *text) {
+	if(map_pointer_float_rules_available()) mothership_map_pointer_v1_float_rule(pointer,app,condition,text);
+}
+void map_pointer_float_rules_commit(void) {
+	if(map_pointer_float_rules_available()) mothership_map_pointer_v1_float_rules_commit(pointer);
+}
+gboolean map_pointer_window_rule_pick(uint32_t serial) {
+	if(!serial || !map_pointer_float_rules_available()) return FALSE;
+	mothership_map_pointer_v1_window_rule_pick(pointer,serial);
+	return TRUE;
+}
+void map_pointer_window_rule_pick_cancel(void) {
+	if(map_pointer_float_rules_available()) mothership_map_pointer_v1_window_rule_pick_cancel(pointer);
+}
+gboolean map_pointer_float_window(uint32_t serial,uint64_t id) {
+	if(!serial || !id || !map_pointer_float_rules_available() || !panel_window_actions_available()) return FALSE;
+	mothership_map_pointer_v1_window_action(pointer,serial,id>>32,(uint32_t)id,
+		MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_FLOAT);
+	return TRUE;
+}
+static void window_rule_pick_result(void *d,struct mothership_map_pointer_v1 *p,uint32_t serial,uint32_t status,
+		uint32_t hi,uint32_t lo,const char *app,const char *title) {
+	(void)d;(void)p;
+	window_rules_pick_result(serial,status,((uint64_t)hi<<32)|lo,app,title);
+}
+
 static void node_switch_step(void *d,struct mothership_map_pointer_v1 *p,int32_t direction) {
 	(void)d;(void)p;panel_node_switch_step(direction);
 }
@@ -453,6 +488,7 @@ static void screenshot_available(void *d,struct mothership_map_pointer_v1 *p,uin
 	panel_screenshot_available(panel_authenticated);
 	panel_refresh_dock_gap_availability();
 	panel_refresh_theme_availability();
+	window_rules_push();
 }
 
 static void screenshot_open(void *d,struct mothership_map_pointer_v1 *p) {
@@ -509,6 +545,7 @@ static const struct mothership_map_pointer_v1_listener events={
 	.strip_card_menu=strip_card_menu,
 	.window_attention=window_attention,.window_overflow_attention=window_overflow_attention,
 	.window_action_result=window_action_result,
+	.window_rule_pick_result=window_rule_pick_result,
 	.shell_theme_result=shell_theme_result,
 	.dock_gap=dock_gap,
 	.night_watch_available=night_watch_available,.brightness_key=brightness_key,
@@ -637,6 +674,7 @@ static void removed(void *data,struct wl_registry *r,uint32_t name) {
 		panel_node_switch_finish(0);
 		panel_window_count(0);
 		panel_window_attention_reset();
+		window_rules_disconnected();
 		sent_tile_count=0;
 		map_hud_pin_reset();
 	}

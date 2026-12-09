@@ -106,6 +106,14 @@ defaults in code. For example:
 `night_watch.start` and `night_watch.end` (default `"20:00"` and `"07:00"`)
 set the Watch period.
 
+[Window Rules](../../docs/software-knowledges/flows/float-windows-by-rule.md)
+are stored as `window_rules.float`, a list of at most 32 rules such as
+`{"app_id": "brave-browser", "title": {"starts_with": "Meet –"}}`. The
+title condition is one of `contains`, `starts_with` or `is`; omit `title`
+to match any title. App IDs match exactly and titles case-sensitively.
+Warnings name the rule number, never its text. An empty list removes the
+key.
+
 `muster.at_login` (`ask`, `always` or `off`; default `ask`, not written)
 decides what the first Home of a session does with the
 [muster roll](../../docs/software-knowledges/flows/muster-fleet-at-login.md).

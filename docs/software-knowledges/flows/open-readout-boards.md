@@ -1,5 +1,7 @@
 # Open boards from the Home readouts
 
+**Superseded in part 2026-12-09:** where Comms can split the frame, CPU / RAM and `telemetry` open the [Load bay](watch-machine-load.md) instead of the History board below; the board remains for narrow outputs.
+
 **Status:** Design approved by the owner 2026-11-30 ([Panel additions preview](../system/panel-additions-preview.html)); implemented in the working tree the same day (readout openers in `apps/panel/home-panel.c`, the Load and calendar boards in `apps/panel/readout-board.c`, the 60-sample ring and month pages in `apps/panel/readout_boards.go`, Slash `calendar` and `telemetry`). It passes `task mothership:candidate` and the headless native smoke; awaiting native acceptance.
 Supports [Open boards from the Home readouts](../goals/use-home-fleet.md#open-boards-from-the-home-readouts).
 Readouts: [Home Panel](../system/home-panel.md#actions-and-readouts).

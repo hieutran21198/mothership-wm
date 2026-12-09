@@ -72,4 +72,11 @@ gboolean map_pointer_set_shell_theme(uint32_t serial,const char *selection);
 void map_pointer_screenshot_begin(void);
 void map_pointer_screenshot_cancel(void);
 void map_pointer_screenshot_window(uint32_t hi,uint32_t lo);
+gboolean map_pointer_float_rules_available(void);
+void map_pointer_float_rules_begin(void);
+void map_pointer_float_rule(const char *app,uint32_t condition,const char *text);
+void map_pointer_float_rules_commit(void);
+gboolean map_pointer_window_rule_pick(uint32_t serial);
+void map_pointer_window_rule_pick_cancel(void);
+gboolean map_pointer_float_window(uint32_t serial,uint64_t id);
 #endif

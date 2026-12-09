@@ -111,6 +111,27 @@ void readout_board_guide_draw(cairo_t *cr,int width,gboolean calendar) {
 	g_object_unref(layout);
 }
 
+// Load bay: W/S row, A/D sort, Space switches apps and processes, T terminal.
+void load_bay_guide_draw(cairo_t *cr,int width,gboolean apps) {
+	if(width<120) return;
+	PangoLayout *layout=pango_cairo_create_layout(cr);
+	PangoFontDescription *font=shell_font_description(NULL,10,PANGO_WEIGHT_SEMIBOLD);
+	pango_layout_set_font_description(layout,font);pango_font_description_free(font);
+	key(cr,layout,0,1,19,"W",FALSE);
+	key(cr,layout,22,1,19,"S",FALSE);
+	legend(cr,layout,47,1,"Row");
+	if(width>=190) {
+		key(cr,layout,80,1,19,"A",FALSE);
+		key(cr,layout,102,1,19,"D",FALSE);
+		legend(cr,layout,127,1,"Sort");
+	}
+	if(width>=300) {
+		key(cr,layout,162,1,40,"Space",FALSE);
+		legend(cr,layout,208,1,apps?"Processes":"Apps");
+	}
+	g_object_unref(layout);
+}
+
 void notification_log_guide_draw(cairo_t *cr,int width) {
 	if(width<180) return;
 	PangoLayout *layout=pango_cairo_create_layout(cr);

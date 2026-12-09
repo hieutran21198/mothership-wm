@@ -36,6 +36,7 @@
 /* Comms case: the title rides the plate, the rest sits in the display. The
    paddings clear the grip flange, the right edge and the foot of the case. */
 .coordinator-content.comms-case { padding: 9px 30px 30px 48px; }
+.coordinator-content.comms-case.load-case { padding: 9px 48px 30px 30px; }
 .comms-case .case-head { min-height: 34px; }
 .comms-case .case-head label.coordinator-title {
   color: @mht_metal_ink;

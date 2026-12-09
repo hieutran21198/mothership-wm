@@ -3,6 +3,7 @@
 #include "readout-board.h"
 #include "analog-glass.h"
 #include "home-panel.h"
+#include "load-bay.h"
 #include "map-guide.h"
 #include "overlay-unfold.h"
 #include "shell-type.h"
@@ -359,6 +360,7 @@ static gboolean apply_post(gpointer data) {
 	gboolean new_day=strcmp(day_text,p->day)!=0;
 	g_strlcpy(day_text,p->day,sizeof day_text);
 	home_dock_readout_day(day_text);
+	load_bay_history(cpu_history,ram_history,cpu_text,ram_text);
 	if(!pane) return G_SOURCE_REMOVE;
 	// Only the open board repaints, once per sample: the line steps once.
 	if(open && kind==READOUT_BOARD_LOAD) {describe();gtk_widget_queue_draw(canvas);}

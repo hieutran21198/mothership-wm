@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="45">
+  <interface name="mothership_map_pointer_v1" version="46">
     <description summary="nested Home fleet and shell input">
       Route primary-button sequences inside the focused Home frame to the
       shell. Coordinates are logical and local to the viewport. Arcade can
@@ -498,6 +498,7 @@
       <entry name="reorder_down" value="9"/>
       <entry name="restore" value="10"/>
       <entry name="minimize_group" value="11"/>
+      <entry name="float" value="12" since="46" summary="float a Flow window; no_change when it already floats"/>
     </enum>
     <enum name="window_action_status" since="38">
       <entry name="applied" value="0" summary="action applied, or normal app close requested"/>
@@ -651,6 +652,57 @@
         carries every such chord, so a new chord needs no new event.
       </description>
       <arg name="shortcut" type="uint" enum="node_shortcut"/>
+    </event>
+    <enum name="float_rule_condition" since="46">
+      <entry name="any" value="0"/>
+      <entry name="contains" value="1"/>
+      <entry name="starts_with" value="2"/>
+      <entry name="is" value="3"/>
+    </enum>
+    <request name="float_rules_begin" since="46">
+      <description summary="start replacing the Window Rules float table">
+        The authenticated Panel sends float_rules_begin, up to 32 float_rule
+        requests and float_rules_commit. The compositor replaces its table
+        only at commit; a new begin discards an uncommitted table. A window
+        that maps afterwards and matches the first rule in order opens as a
+        Float in Flow. Rule text stays in the compositor and is never logged.
+      </description>
+    </request>
+    <request name="float_rule" since="46">
+      <description summary="one rule: exact app ID and a case-sensitive title condition">
+        Text is ignored for any. An empty app ID or, except for any, empty
+        text drops the rule.
+      </description>
+      <arg name="app_id" type="string"/>
+      <arg name="condition" type="uint" enum="float_rule_condition"/>
+      <arg name="text" type="string"/>
+    </request>
+    <request name="float_rules_commit" since="46"/>
+    <enum name="window_rule_pick_status" since="46">
+      <entry name="picked" value="0"/>
+      <entry name="cancelled" value="1"/>
+      <entry name="unavailable" value="2" summary="no Node with visible app windows, or another modal owns input"/>
+    </enum>
+    <request name="window_rule_pick" since="46">
+      <description summary="let the person point at one app window in the active Node">
+        The compositor takes the pointer and keyboard, dims the scene and
+        outlines the window under the pointer. A primary click, or Tab to
+        choose and Enter, picks it. Escape, another button, a click outside
+        an app window or leaving the Node cancels. The compositor sends one
+        window_rule_pick_result with the same nonzero serial.
+      </description>
+      <arg name="serial" type="uint"/>
+    </request>
+    <request name="window_rule_pick_cancel" since="46">
+      <description summary="end an active pick; the result reports cancelled"/>
+    </request>
+    <event name="window_rule_pick_result" since="46">
+      <description summary="picked window identity, or empty strings and zero ID"/>
+      <arg name="serial" type="uint"/>
+      <arg name="status" type="uint" enum="window_rule_pick_status"/>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="app_id" type="string"/>
+      <arg name="title" type="string"/>
     </event>
   </interface>
 </protocol>

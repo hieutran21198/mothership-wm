@@ -102,6 +102,7 @@ func main() {
 	C.panel_set_saved_cursor_size(C.int(preferences.cursorSize))
 	C.panel_set_saved_dock_gap(C.int(preferences.dockGap))
 	C.panel_set_home_guide(cBool(preferences.homeGuide))
+	C.panel_set_load_bay_pinned(cBool(preferences.pinLoadBay))
 	C.panel_set_node_preferences(cBool(preferences.nodeGuide), cBool(preferences.nodeTelemetry), C.int(preferences.nodePreviewZoom), C.int(preferences.nodeHoverZoom))
 	C.panel_set_toast_mode(C.int(preferences.toastMode))
 	panelNotices = openNotificationLog()
@@ -116,6 +117,7 @@ func main() {
 	silentMarker = filepath.Join(filepath.Dir(path), "mothership-silent-audio")
 	pushSilentState()
 	pushNightWatch(preferences.nightWatch)
+	pushWindowRules(preferences.windowRules)
 	// SIGTERM stops the Panel and the apps it launched. SIGUSR1 is the
 	// launcher's handoff stop for a Panel replacement: release the Panel
 	// and leave the apps running; the launcher adopts them.
@@ -446,6 +448,7 @@ func panelReloadConfig() C.int {
 	C.panel_set_saved_cursor_size(C.int(next.cursorSize))
 	C.panel_set_saved_dock_gap(C.int(next.dockGap))
 	C.panel_set_home_guide(cBool(next.homeGuide))
+	C.panel_set_load_bay_pinned(cBool(next.pinLoadBay))
 	C.panel_set_node_preferences(cBool(next.nodeGuide), cBool(next.nodeTelemetry), C.int(next.nodePreviewZoom), C.int(next.nodeHoverZoom))
 	C.panel_set_toast_mode(C.int(next.toastMode))
 	C.panel_set_video_enabled(cBool(next.wallpaper.allowsVideo()))
@@ -453,6 +456,7 @@ func panelReloadConfig() C.int {
 
 	refreshSilentRunning()
 	pushNightWatch(next.nightWatch)
+	pushWindowRules(next.windowRules)
 	configWarning("reloaded user configuration")
 	return 1
 }
@@ -674,6 +678,9 @@ func sampleHome(ctx context.Context) {
 		C.free(unsafe.Pointer(clock))
 		C.free(unsafe.Pointer(date))
 		postReadout(&history, out.now)
+		if loadBaySampling() {
+			sampleLoadBay()
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -683,8 +690,8 @@ func sampleHome(ctx context.Context) {
 }
 
 //export panelSaveHomeSettings
-func panelSaveHomeSettings(video, guide, toast, cursor, gap C.int) *C.char {
-	enabled, showGuide := video != 0, guide != 0
+func panelSaveHomeSettings(video, guide, toast, cursor, gap, loadBay C.int) *C.char {
+	enabled, showGuide, pinBay := video != 0, guide != 0, loadBay != 0
 	next := preferences.wallpaper
 	next.VideoEnabled = &enabled
 	// A running slideshow rebuilds its deck instead of swapping one path.
@@ -704,7 +711,7 @@ func panelSaveHomeSettings(video, guide, toast, cursor, gap C.int) *C.char {
 		value := int(gap)
 		dockGap = &value
 	}
-	if err := preferences.saveHomePreferences(preferencePaths.user, &enabled, &showGuide, &mode, &size, dockGap); err != nil {
+	if err := preferences.saveHomePreferences(preferencePaths.user, &enabled, &showGuide, &mode, &size, dockGap, &pinBay); err != nil {
 		if prepared != nil {
 			C.wallpaper_discard_prepared(prepared, cBool(mp4))
 		}
@@ -718,6 +725,7 @@ func panelSaveHomeSettings(video, guide, toast, cursor, gap C.int) *C.char {
 	}
 	C.panel_set_video_enabled(video)
 	C.panel_set_home_guide(guide)
+	C.panel_set_load_bay_pinned(loadBay)
 	C.panel_set_toast_mode(toast)
 	C.panel_set_saved_cursor_size(cursor)
 	if dockGap != nil {

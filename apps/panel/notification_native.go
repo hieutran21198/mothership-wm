@@ -189,8 +189,8 @@ func deliverNotification(n notification, state domainipc.Snapshot, everywhere bo
 	if !silent.hold() && (showToast(preferences.toastMode, n.Source, notificationSelectionSource(state)) ||
 		everywhere && preferences.toastMode != toastOff) && !transmitHolding() {
 		displayedBusNotice = n.BusID
-		cNoticeStrings([]string{n.Source, sourceLabel(n.Source), n.App, n.Title, n.Body}, func(s []*C.char) {
-			C.notice_show(C.guint(n.id), s[0], s[1], s[2], s[3], s[4])
+		cNoticeStrings([]string{n.Source, sourceLabel(n.Source), n.App, n.Received.Local().Format("15:04"), n.Title, n.Body}, func(s []*C.char) {
+			C.notice_show(C.guint(n.id), s[0], s[1], s[2], s[3], s[4], s[5])
 		})
 	}
 }

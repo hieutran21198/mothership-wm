@@ -20,4 +20,5 @@ void notification_log_guide_draw(cairo_t *,int);
 void notification_log_close_guide_draw(cairo_t *,int);
 void mission_log_guide_draw(cairo_t *,int);
 void readout_board_guide_draw(cairo_t *,int,gboolean calendar);
+void load_bay_guide_draw(cairo_t *,int width,gboolean apps);
 #endif

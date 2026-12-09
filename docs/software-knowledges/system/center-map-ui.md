@@ -143,6 +143,12 @@ to restore the fleet's full frame. The draft stays in the composer.
 On narrow outputs, Comms uses its compact layout. See
 [Home Comms](../flows/work-with-agents.md#home-comms).
 
+The CPU / RAM readout or `telemetry` opens **Load** in the right bay, a
+mirrored Comms case with the grip flange on the outer edge. The fleet fits
+between the bays and stays usable; both bays can be open. Selecting an app
+row marks its ship and route without Detail. See
+[Watch what loads the machine](../flows/watch-machine-load.md).
+
 ### Goals on the fleet
 
 A goal appears above the fleet when desktopd has recorded work. Its title

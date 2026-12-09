@@ -195,7 +195,7 @@ func TestToastModeSavesWithHomeOptions(t *testing.T) {
 		t.Fatal(p.toastMode)
 	}
 	mode := toastOff
-	if err := p.saveHomePreferences(path, nil, nil, &mode, nil, nil); err != nil {
+	if err := p.saveHomePreferences(path, nil, nil, &mode, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := loadPanelPreferences(panelConfigPaths{user: path}, strictPreferenceWarnings(t)).toastMode; got != toastOff {

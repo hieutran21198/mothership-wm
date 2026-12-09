@@ -77,6 +77,8 @@ struct nested_seat {
 	bool (*screenshot_open)(void *);
 	void (*screenshot_abort)(void *);
 	void *screenshot_data;
+	void (*pick)(void *,enum nested_pick_event,double,double);
+	bool picking;
 	uint32_t home_tap_key;
 	uint32_t close_key,settings_key,node_first_key;
 	int cycle_steps;
@@ -108,6 +110,7 @@ struct nested_seat {
 static const struct wlr_keyboard_impl keyboard_impl = { .name = "nested-wayland" };
 
 static struct wlr_surface *keyboard_target(struct nested_seat *seat) {
+	if (seat->picking) return NULL;
 	if (seat->screenshot_panel) return seat->screenshot_panel;
 	if (seat->panel_focus) return seat->panel_focus;
 	if (seat->selected && seat->dialog_target)
@@ -116,7 +119,7 @@ static struct wlr_surface *keyboard_target(struct nested_seat *seat) {
 }
 
 static struct wlr_surface *map_panel(struct nested_seat *seat) {
-	if (!seat->keyboard_inside || seat->screenshot_panel) return NULL;
+	if (!seat->keyboard_inside || seat->screenshot_panel || seat->picking) return NULL;
 	return seat->panel_focus ? seat->panel_focus : (seat->selected ? NULL : seat->blank_shell);
 }
 
@@ -161,7 +164,7 @@ static void keyboard_focus(struct nested_seat *seat) {
 
 static struct nested_hit pointer_focus(struct nested_seat *seat) {
 	struct nested_hit hit = {0};
-	if (seat->pointer_inside) {
+	if (seat->pointer_inside && !seat->picking) {
 		if (seat->screenshot_panel) {
 			hit = (struct nested_hit){.surface=seat->screenshot_panel,.x=seat->x,.y=seat->y};
 		} else {
@@ -257,6 +260,41 @@ void nested_seat_screenshot_modal(struct nested_seat *seat,struct wlr_surface *p
 		keyboard_focus(seat);
 	}
 	pointer_focus(seat);
+}
+
+void nested_seat_pick_bind(struct nested_seat *seat,
+		void (*pick)(void *,enum nested_pick_event,double,double)) {
+	if (seat) seat->pick=pick;
+}
+
+bool nested_seat_picking(const struct nested_seat *seat) {
+	return seat && seat->picking;
+}
+
+void nested_seat_pick_modal(struct nested_seat *seat,bool active) {
+	if (!seat || !seat->pick || seat->picking==active) return;
+	if (active) {
+		if (seat->moving) {
+			seat->update_move(seat->data,MOVE_CANCEL,seat->x,seat->y);
+			seat->moving=false;
+		}
+		nested_seat_cancel_map_pointer(seat);
+		cancel_cycle(seat);
+		nested_seat_cancel_node_switch(seat);
+	}
+	seat->picking=active;
+	// Neither the press that started picking nor the one that ended it
+	// may finish as a client click.
+	memcpy(seat->buttons_blocked,seat->buttons_held,sizeof(seat->buttons_held));
+	wlr_seat_pointer_end_grab(seat->child);
+	wlr_seat_pointer_clear_focus(seat->child);
+	seat->child->pointer_state.button_count=0;
+	seat->child->pointer_state.grab_serial=0;
+	seat->home_tap_key=0;
+	isolate_keys(seat);
+	keyboard_focus(seat);
+	pointer_focus(seat);
+	if (active && seat->pointer_inside) seat->pick(seat->data,PICK_MOTION,seat->x,seat->y);
 }
 
 void nested_seat_blank_shell(struct nested_seat *seat,struct wlr_surface *panel) {
@@ -365,6 +403,7 @@ static void pointer_leave(void *data, struct wl_pointer *pointer, uint32_t seria
 	if (surface == seat->output) {
 		seat->pointer_inside = false;
 		seat->card_pressed = 0;
+		if (seat->picking) seat->pick(seat->data,PICK_LEAVE,seat->x,seat->y);
 		nested_seat_cancel_map_pointer(seat);
 		if (seat->moving) {
 			seat->update_move(seat->data, MOVE_CANCEL, seat->x, seat->y);
@@ -386,6 +425,10 @@ static void pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time
 	seat->x = wl_fixed_to_double(x);
 	seat->y = wl_fixed_to_double(y);
 	seat->move_cursor(seat->data, true, seat->x, seat->y);
+	if (seat->picking) {
+		seat->pick(seat->data,PICK_MOTION,seat->x,seat->y);
+		return;
+	}
 	if (seat->moving) {
 		seat->update_move(seat->data, MOVE_UPDATE, seat->x, seat->y);
 		return;
@@ -437,6 +480,14 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
 	}
 	if (seat->buttons_blocked[button]) {
 		seat->buttons_blocked[button] = seat->buttons_held[button];
+		return;
+	}
+	if (seat->picking) {
+		// The pick owns the whole press; its release never reaches a client.
+		if (seat->buttons_held[button] && !was_held) {
+			seat->buttons_blocked[button]=true;
+			seat->pick(seat->data,button==BTN_LEFT?PICK_CLICK:PICK_CANCEL,seat->x,seat->y);
+		}
 		return;
 	}
 	if (seat->domain_mode && !was_held && !seat->buttons_held[button]) {
@@ -899,6 +950,17 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 			seat->keys_blocked[key] = false;
 			seat->blocked_count--;
 		}
+		return;
+	}
+	if (seat->picking) {
+		if (!seat->keys_held[key] || was_held) return;
+		seat->keys_blocked[key]=true;
+		seat->blocked_count++;
+		bool shift=seat->keys_held[KEY_LEFTSHIFT] || seat->keys_held[KEY_RIGHTSHIFT];
+		if (key==KEY_ESC) seat->pick(seat->data,PICK_CANCEL,seat->x,seat->y);
+		else if (key==KEY_TAB) seat->pick(seat->data,shift?PICK_PREVIOUS:PICK_NEXT,seat->x,seat->y);
+		else if (key==KEY_ENTER || key==KEY_KPENTER || key==KEY_SPACE)
+			seat->pick(seat->data,PICK_COMMIT,seat->x,seat->y);
 		return;
 	}
 	if (seat->domain_mode && !was_held && !seat->keys_held[key]) {

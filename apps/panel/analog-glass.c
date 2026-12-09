@@ -9,7 +9,7 @@ typedef struct {
 	GtkWidget parent;
 	GdkFrameClock *clock;
 	gulong after_paint;
-	int slot;
+	int slot,band;
 	gboolean detail,inherit_backdrop;
 } AnalogGlass;
 typedef struct { GtkWidgetClass parent; } AnalogGlassClass;
@@ -32,11 +32,35 @@ static GskPath *outline(int w,int h,int c) {
 	return gsk_path_builder_free_to_path(b);
 }
 
-static void corner(cairo_t *cr,int x,int y,int sx,int sy,int arm,int cut) {
-	cairo_move_to(cr,x+sx*arm,y);
-	cairo_line_to(cr,x+sx*cut,y);
-	cairo_line_to(cr,x,y+sy*cut);
-	cairo_line_to(cr,x,y+sy*arm);
+// Offset the glass outline by the same perpendicular distance on every edge,
+// so the 45° segment of the mark stays parallel to the cut at the same gap.
+static void corner(cairo_t *cr,double x,double y,int sx,int sy,int arm,int cut,double inset) {
+	double diag=cut+inset*(G_SQRT2-1);
+	cairo_move_to(cr,x+sx*(arm-inset),y);
+	cairo_line_to(cr,x+sx*(diag-inset),y);
+	cairo_line_to(cr,x,y+sy*(diag-inset));
+	cairo_line_to(cr,x,y+sy*(arm-inset));
+}
+
+// A printed header band: a darker strip inside the cut and one seam that
+// stops short of both side edges.
+static void band(GtkSnapshot *s,int w,int h,int c,int band) {
+	band=MIN(band,h-c);
+	if(band<=c) return;
+	GskPathBuilder *b=gsk_path_builder_new();
+	gsk_path_builder_move_to(b,c,0);
+	gsk_path_builder_line_to(b,w-c,0);
+	gsk_path_builder_line_to(b,w,c);
+	gsk_path_builder_line_to(b,w,band);
+	gsk_path_builder_line_to(b,0,band);
+	gsk_path_builder_line_to(b,0,c);
+	gsk_path_builder_close(b);
+	GskPath *strip=gsk_path_builder_free_to_path(b);
+	const GdkRGBA shade={((shell.well>>16)&255)/255.,((shell.well>>8)&255)/255.,(shell.well&255)/255.,.4};
+	gtk_snapshot_append_fill(s,strip,GSK_FILL_RULE_WINDING,&shade);
+	gsk_path_unref(strip);
+	const GdkRGBA seam={((shell.edge>>16)&255)/255.,((shell.edge>>8)&255)/255.,(shell.edge&255)/255.,.45};
+	gtk_snapshot_append_color(s,&seam,&GRAPHENE_RECT_INIT(12,band-1,MAX(0,w-24),1));
 }
 
 static void analog_glass_snapshot(GtkWidget *self,GtkSnapshot *s) {
@@ -54,9 +78,12 @@ static void analog_glass_snapshot(GtkWidget *self,GtkSnapshot *s) {
 	const GdkRGBA tint={((shell.glass>>16)&255)/255.,((shell.glass>>8)&255)/255.,(shell.glass&255)/255.,shell.machined?.9:detail?.92:.78};
 	gtk_snapshot_append_fill(s,cut,GSK_FILL_RULE_WINDING,&tint);
 	gsk_path_unref(cut);
+	if(((AnalogGlass *)self)->band) band(s,w,h,chamfer,((AnalogGlass *)self)->band);
 	cairo_t *cr=gtk_snapshot_append_cairo(s,&bounds);
-	corner(cr,1,1,1,1,arm,chamfer);corner(cr,w-1,1,-1,1,arm,chamfer);
-	corner(cr,w-1,h-1,-1,-1,arm,chamfer);corner(cr,1,h-1,1,-1,arm,chamfer);
+	// Center the hairline on the pixel row inside each edge.
+	const double in=.5;
+	corner(cr,in,in,1,1,arm,chamfer,in);corner(cr,w-in,in,-1,1,arm,chamfer,in);
+	corner(cr,w-in,h-in,-1,-1,arm,chamfer,in);corner(cr,in,h-in,1,-1,arm,chamfer,in);
 	shell_ink(cr,shell.edge,.88);
 	cairo_set_line_width(cr,detail?.85:1);cairo_stroke(cr);
 	cairo_destroy(cr);
@@ -119,6 +146,13 @@ static void analog_glass_init(AnalogGlass *g) {
 
 GtkWidget *analog_glass_new(void) {
 	return g_object_new(analog_glass_get_type(),NULL);
+}
+
+void analog_glass_set_band(GtkWidget *self,int height) {
+	AnalogGlass *g=(AnalogGlass *)self;
+	if(g->band==height) return;
+	g->band=MAX(0,height);
+	gtk_widget_queue_draw(self);
 }
 
 void analog_glass_set_scene_backdrop(GtkWidget *self,int slot) {

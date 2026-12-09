@@ -26,6 +26,7 @@ void panel_set_saved_cursor_size(int);
 void panel_set_saved_dock_gap(int);
 void panel_dock_gap_changed(int preferred,int effective);
 void panel_set_home_guide(int);
+void panel_set_load_bay_pinned(int);
 void panel_set_node_preferences(int,int,int,int);
 void panel_set_video_enabled(int);
 void panel_set_default_node_enabled(int);

@@ -77,8 +77,8 @@ logical px gap. Match the readout width. When the readout is narrower
 than the readable popup minimum, keep the
 form at that minimum, capped by the logical viewport. The contents may
 scroll on a short output while the footer remains available.
-The English form groups Keyboard guide, Cursor size and **Panel gap**
-under Layout, and the active wallpaper summary, **Wallpaper & Slideshow ↗**
+The English form groups Keyboard guide, **Load bay**, Cursor size and
+**Panel gap** under Layout, and the active wallpaper summary, **Wallpaper & Slideshow ↗**
 and video playback under Wallpaper. Panel gap sets the space
 between the dock and the bottom of the output in Home and in Nodes. It
 accepts 0–64 logical px and defaults to 22. Save applies
@@ -111,6 +111,17 @@ WM to apply the entire table, and then writes `shortcuts` in the shared
 configuration. It restores the prior table if saving fails. No logout
 is needed between edits. Cancel discards the unsaved draft. The Node key
 guide reads the saved Node Settings binding.
+
+### Window Rules
+
+**Window Rules ↗** sits under Display and Keyboard Shortcuts in Home Panel
+Settings and in Node Panel Settings. It replaces the Settings body with a
+list of [float rules](../flows/float-windows-by-rule.md): app ID, a title
+condition latch (Any, Contains, Starts with, Is) and title text. **Pick
+window** works only in a Node; it hides the plate while the WM picks.
+Delete removes the focused rule. Cancel or Escape returns to Settings
+without saving; Save writes `window_rules.float`, sends the table to the
+WM and closes Settings. Rules never pass through desktopd.
 
 ### Node Volume
 
@@ -174,6 +185,9 @@ narrow widths, and hide it when arcade, Settings, Slash, the Mission
 Log, Command Center, the theme switcher or the wallpaper picker is open. The guide is on by default. Save **Keyboard guide** under
 `home_panel.show_keyboard_guide`; Cancel leaves the old value. This setting
 never changes the actual shortcuts or the guides in other views.
+Save **Load bay** On under `home_panel.pin_load_bay` (default false) to keep
+the [Load bay](../flows/watch-machine-load.md#steps) open whenever Home has
+room for it.
 
 ## Actions and readouts
 
@@ -191,7 +205,7 @@ never changes the actual shortcuts or the guides in other views.
 | `/` | Open the Slash palette on focused Home. It is not a terminal. |
 | `?` | Open Slash on `help`: every command of this view with its key. |
 | Meta + `/`, `?`, `N`, `,`, `C` | The same actions with Meta held. They also work while a shell field is being typed in, and the chord that opened a surface closes it. In a Node the same chords work over an app. See the [key map](interaction-model.md#keys). |
-| Readouts | On Home, CPU / RAM opens the Load history, NET the Systems board on Network (as `systems network`), PWR (only with a system battery, at full telemetry width) the Systems board on [Power](../flows/control-power.md) (as `systems power`) and the time a read-only calendar. Flat analog openers over the unchanged readings, with Open Corners on hover, focus, press and on; Tab reaches them before the dock buttons. See [Open boards from the Home readouts](../flows/open-readout-boards.md). |
+| Readouts | On Home, CPU / RAM opens the [Load bay](../flows/watch-machine-load.md) at normal widths (the Load history board on narrow outputs), NET the Systems board on Network (as `systems network`), PWR (only with a system battery, at full telemetry width) the Systems board on [Power](../flows/control-power.md) (as `systems power`) and the time a read-only calendar. Flat analog openers over the unchanged readings, with Open Corners on hover, focus, press and on; Tab reaches them before the dock buttons. See [Open boards from the Home readouts](../flows/open-readout-boards.md). |
 
 ## Slash palette
 
@@ -238,14 +252,14 @@ sampling the display.
   `stop` and `resume` steer it; `agents attach <id> <node>`, `detach`
   and `disconnect` manage its place. They work in every view. Agent rows
   read **Name · Node · state · activity** with the ID at the right.
-- On Home, `calendar` and `telemetry` open the [readout boards](../flows/open-readout-boards.md).
+- On Home, `calendar` and `telemetry` open the [readout boards](../flows/open-readout-boards.md); `telemetry` toggles the [Load bay](../flows/watch-machine-load.md) where Comms can split the frame.
 - Use `notices` to open the Notices board, `screenshot` to open the capture
   tool, `comms` to open Comms and, on Home, `theme` to open the theme
   switcher or `wallpaper` to open the wallpaper picker (`wallpaper next`,
   `previous`, `pause` and `resume` steer an active folder slideshow in any
   view). In a Node, `layout <mode>` changes the layout, `volume` opens
-  Node Volume and `windows next` focuses the next window. `settings`, `settings display` and
-  `settings shortcuts` open the same panes as their Home controls without
+  Node Volume and `windows next` focuses the next window. `settings`, `settings display`,
+  `settings shortcuts` and `settings rules` open the same panes as their Home controls without
   changing or saving a setting. Display controls require a native session;
   nested Display shows this restriction and keeps controls disabled.
 - A command's row shows the key that runs it in this view, and `help`

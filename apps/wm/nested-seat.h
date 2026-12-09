@@ -83,6 +83,13 @@ struct wlr_seat *nested_seat_wlr_seat(struct nested_seat *);
 struct wlr_keyboard *nested_seat_keyboard(struct nested_seat *);
 void nested_seat_shortcut_panel(struct nested_seat *,struct wlr_surface *);
 void nested_seat_screenshot_bind(struct nested_seat *,bool (*open)(void *),void (*abort)(void *),void *);
+// Window Rules pick: while active the compositor owns the pointer and the
+// keyboard. No client receives input. Motion, a primary press, Tab
+// (Shift+Tab), Enter and Escape reach the callback; other input is dropped.
+enum nested_pick_event { PICK_MOTION, PICK_LEAVE, PICK_CLICK, PICK_NEXT, PICK_PREVIOUS, PICK_COMMIT, PICK_CANCEL };
+void nested_seat_pick_bind(struct nested_seat *,void (*pick)(void *,enum nested_pick_event,double,double));
+void nested_seat_pick_modal(struct nested_seat *,bool active);
+bool nested_seat_picking(const struct nested_seat *);
 void nested_seat_screenshot_modal(struct nested_seat *,struct wlr_surface *);
 // The selected app remains available while a shell overlay owns the keyboard.
 struct wlr_surface *nested_seat_selected_surface(const struct nested_seat *seat);

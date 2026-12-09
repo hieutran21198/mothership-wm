@@ -131,6 +131,13 @@ struct domain_member {
 };
 
 enum { PIN_MAP_MAX = 96, PIN_CLICK_SLOP = 6 };
+// Window Rules: at most 32 float rules, compared when a toplevel maps.
+enum { FLOAT_RULES_MAX = 32, FLOAT_RULE_APP_MAX = 256, FLOAT_RULE_TEXT_MAX = 512 };
+struct float_rule {
+	char app[FLOAT_RULE_APP_MAX];
+	uint32_t condition;
+	char text[FLOAT_RULE_TEXT_MAX];
+};
 
 struct pin_tile {
 	struct wlr_scene_tree *tree;
@@ -176,6 +183,19 @@ struct nested {
 	struct wlr_scene *scene;
 	struct wlr_scene_tree *wallpaper_tree, *app_tree, *hud_tree, *shell_tree, *node_strip_tree;
 	struct wlr_scene_tree *dialog_tree;
+	// The committed Window Rules float table and the one being received.
+	struct float_rule float_rules[FLOAT_RULES_MAX], float_pending[FLOAT_RULES_MAX];
+	int float_rule_count, float_pending_count;
+	bool float_pending_open;
+	// A Window Rules pick: the compositor owns input until it ends.
+	struct {
+		bool active, drawn_valid;
+		uint32_t serial;
+		uint64_t hover;
+		struct wlr_box drawn;
+		int drawn_w, drawn_h, drawn_scale;
+		struct wlr_scene_buffer *overlay;
+	} rule_pick;
 	struct pip_shell *pip;
 	struct wlr_box pip_home_area;
 	bool pip_home_covered;
@@ -410,6 +430,10 @@ struct xdg_view {
 	// A recorded Flow size from Muster, applied when the Node next lays it out.
 	int muster_width, muster_height;
 	bool flowed_out, maximized, configured_maximized, configured_stage;
+	// Matched a Window Rules float rule when it mapped. It keeps the Float
+	// through its first Node membership and opens at its mapped size.
+	bool rule_float;
+	int rule_w, rule_h;
 	int configure_w, configure_h;
 	uint64_t id;
 	uint64_t epoch, focused_at, home_focused_at;
@@ -1731,6 +1755,7 @@ static void display_commit(struct nested *,struct wl_resource *,int,int,int,int)
 static bool screenshot_frame(struct nested *, const struct wlr_scene_output_state_options *);
 static void screenshot_window_frame(struct nested *);
 static bool place_dialogs(struct nested *);
+static void rule_pick_frame(struct nested *);
 
 static void pip_home_event(struct nested *wm) {
 	if(!wm->map_pointer || wl_resource_get_version(wm->map_pointer)<
@@ -1918,6 +1943,7 @@ static void on_frame(struct wl_listener *listener, void *data) {
 	struct nested *wm = wl_container_of(listener, wm, frame);
 	if(wm->hw_session && !wm->hw_session->active) return;
 	send_dock_gap(wm);
+	rule_pick_frame(wm);
 	if(wm->display_request.pending && wm->map_pointer && !wm->output->frame_pending) {
 		wm->display_request.pending=false;
 		display_commit(wm,wm->map_pointer,wm->display_request.w,wm->display_request.h,
@@ -2261,7 +2287,17 @@ static void place_view(struct xdg_view *view) {
 			if (view->stage_height && view->stage_height<r.height) r.height=view->stage_height;
 		}
 	} else if (floating) {
-		if (view->floating.width == 0) {
+		if (view->floating.width == 0 && view->rule_w > 0 && view->rule_h > 0) {
+			// A rule float opens at the size the app mapped with, centred
+			// in the work area above the rail.
+			int work = node_dock_top(wm);
+			if (work <= 0 || work > height) work = height;
+			int fw = view->rule_w + 2*WINDOW_CONTENT_EDGE;
+			int fh = view->rule_h + WINDOW_CONTENT_TOP + WINDOW_CONTENT_BOTTOM;
+			if (fw > width) fw = width;
+			if (fh > work) fh = work;
+			view->floating = (struct rect){(width - fw)/2, (work - fh)/2, fw, fh};
+		} else if (view->floating.width == 0) {
 			view->floating = float_start(view->slot, width, height);
 		}
 		r = view->floating = float_rect(view->floating, width, height);
@@ -3476,6 +3512,13 @@ static void map_pointer_set_shell_theme(struct wl_client *client,struct wl_resou
 	free(error);
 }
 
+static void map_pointer_float_rules_begin(struct wl_client *,struct wl_resource *);
+static void map_pointer_float_rule(struct wl_client *,struct wl_resource *,const char *,uint32_t,const char *);
+static void map_pointer_float_rules_commit(struct wl_client *,struct wl_resource *);
+static void map_pointer_window_rule_pick(struct wl_client *,struct wl_resource *,uint32_t);
+static void map_pointer_window_rule_pick_cancel(struct wl_client *,struct wl_resource *);
+static void rule_pick_finish(struct nested *,uint32_t,struct xdg_view *);
+
 static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.destroy=map_pointer_destroy,
 	.display_query=display_query,.display_apply=display_apply,
@@ -3510,11 +3553,17 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.set_night_watch=map_pointer_set_night_watch,
 	.stop_transmit=map_pointer_stop_transmit,
 	.layout_query=map_pointer_layout_query,.set_window_size=map_pointer_set_window_size,
+	.float_rules_begin=map_pointer_float_rules_begin,.float_rule=map_pointer_float_rule,
+	.float_rules_commit=map_pointer_float_rules_commit,
+	.window_rule_pick=map_pointer_window_rule_pick,
+	.window_rule_pick_cancel=map_pointer_window_rule_pick_cancel,
 };
 
 // Reset the Panel-only state the map pointer carried. A replacement Panel
 // gets pins, attention marks and counts again from map_pointer_watch.
 static void map_pointer_detach(struct nested *wm) {
+	rule_pick_finish(wm,MOTHERSHIP_MAP_POINTER_V1_WINDOW_RULE_PICK_STATUS_CANCELLED,NULL);
+	wm->float_pending_open=false;
 	wm->pip_home_covered=false;
 	wm->home_close_id=0;
 	wm->card_menu_id=0;
@@ -4928,6 +4977,9 @@ static void reset_node_geometry(struct xdg_view *view) {
 	group_detach(view);
 	view->floating=(struct rect){0};
 	view->flowed_out=view->maximized=false;
+	// The first membership of a rule-matched window starts as a Float.
+	view->flowed_out=view->rule_float;
+	view->rule_float=false;
 	view->flow_width=view->flow_height=0;
 	view->stage_width=view->stage_height=0;
 }
@@ -5765,6 +5817,7 @@ static bool toggle_view_float(struct nested *wm,struct xdg_view *view) {
 	if(group_members(wm,view,group,true)>=2) return false;
 	struct rect previous=view->placement;
 	mode_slide_finish(wm);
+	view->rule_float=false;
 	view->flowed_out=!view->flowed_out;
 	if(view->flowed_out && !view->floating.width)
 		view->floating=float_rect(view->placement,wm->parent_window.width,wm->parent_window.height);
@@ -5775,6 +5828,225 @@ static bool toggle_view_float(struct nested *wm,struct xdg_view *view) {
 	mode_slide_begin(wm,view,previous);
 	nested_seat_switch(wm->seat,surface);
 	return true;
+}
+
+// Window Rules. Matching uses the exact app ID and a case-sensitive title
+// condition. Rule text is never logged.
+static bool float_rule_match(struct nested *wm,const char *app,const char *title) {
+	if(!app || !*app) return false;
+	for(int i=0;i<wm->float_rule_count;i++) {
+		const struct float_rule *r=&wm->float_rules[i];
+		if(strcmp(app,r->app)) continue;
+		if(r->condition==MOTHERSHIP_MAP_POINTER_V1_FLOAT_RULE_CONDITION_ANY) return true;
+		if(!title) continue;
+		switch(r->condition) {
+		case MOTHERSHIP_MAP_POINTER_V1_FLOAT_RULE_CONDITION_CONTAINS:
+			if(strstr(title,r->text)) return true;
+			break;
+		case MOTHERSHIP_MAP_POINTER_V1_FLOAT_RULE_CONDITION_STARTS_WITH:
+			if(!strncmp(title,r->text,strlen(r->text))) return true;
+			break;
+		case MOTHERSHIP_MAP_POINTER_V1_FLOAT_RULE_CONDITION_IS:
+			if(!strcmp(title,r->text)) return true;
+			break;
+		}
+	}
+	return false;
+}
+
+static void map_pointer_float_rules_begin(struct wl_client *client,struct wl_resource *resource) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!authenticated_panel(wm,resource)) return;
+	wm->float_pending_open=true;
+	wm->float_pending_count=0;
+}
+
+static void map_pointer_float_rule(struct wl_client *client,struct wl_resource *resource,
+		const char *app,uint32_t condition,const char *text) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!wm->float_pending_open || resource!=wm->map_pointer || wm->float_pending_count>=FLOAT_RULES_MAX ||
+			condition>MOTHERSHIP_MAP_POINTER_V1_FLOAT_RULE_CONDITION_IS) return;
+	bool any=condition==MOTHERSHIP_MAP_POINTER_V1_FLOAT_RULE_CONDITION_ANY;
+	if(!app || !*app || strlen(app)>=FLOAT_RULE_APP_MAX) return;
+	if(!any && (!text || !*text || strlen(text)>=FLOAT_RULE_TEXT_MAX)) return;
+	struct float_rule *r=&wm->float_pending[wm->float_pending_count++];
+	snprintf(r->app,sizeof(r->app),"%s",app);
+	r->condition=condition;
+	snprintf(r->text,sizeof(r->text),"%s",any?"":text);
+}
+
+static void map_pointer_float_rules_commit(struct wl_client *client,struct wl_resource *resource) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!wm->float_pending_open || resource!=wm->map_pointer) return;
+	memcpy(wm->float_rules,wm->float_pending,sizeof(wm->float_rules[0])*wm->float_pending_count);
+	wm->float_rule_count=wm->float_pending_count;
+	wm->float_pending_open=false;
+}
+
+static bool rule_pick_eligible(const struct xdg_view *v) {
+	return v && v->mapped && !v->dialog && v->slot>=0 && !v->minimized && v->tree &&
+		v->frame && v->frame->node.enabled;
+}
+
+static struct xdg_view *rule_pick_view_at(struct nested *wm,double x,double y) {
+	double sx,sy;
+	struct wlr_scene_node *node=wlr_scene_node_at(&wm->app_tree->node,x,y,&sx,&sy);
+	for(; node; node=node->parent?&node->parent->node:NULL) {
+		if(node==&wm->app_tree->node || node==&wm->dialog_tree->node) return NULL;
+		for(int i=0;i<wm->visible_count;i++) {
+			struct xdg_view *v=wm->slots[i];
+			if(rule_pick_eligible(v) && node==&v->frame->node) return v;
+		}
+	}
+	return NULL;
+}
+
+static bool rule_pick_available(struct nested *wm) {
+	if(wm->cleaning || !wm->output || !wm->rule_pick.overlay || !picker_scope(wm) || !node_view(wm) ||
+			wm->screenshot.opening || wm->screenshot.pending || wm->screenshot.active ||
+			wm->drag || wm->resize.view || wm->group_grab.source || wm->pin.grabbed_id)
+		return false;
+	for(int i=0;i<wm->visible_count;i++) if(rule_pick_eligible(wm->slots[i])) return true;
+	return false;
+}
+
+static void rule_pick_cursor(struct nested *wm,bool cross) {
+	if(!wm->cursor_theme || !wm->cursor) return;
+	struct wlr_xcursor *cursor=wlr_xcursor_theme_get_cursor(wm->cursor_theme,cross?"crosshair":"left_ptr");
+	if((!cursor || !cursor->image_count) && cross) cursor=wlr_xcursor_theme_get_cursor(wm->cursor_theme,"cross");
+	if(!cursor || !cursor->image_count) return;
+	struct wlr_xcursor_image *image=cursor->images[0];
+	if(image==wm->cursor_image) return;
+	wm->cursor_image=image;
+	if(wm->cursor_visible) {
+		struct wlr_buffer *buffer=wlr_xcursor_image_get_buffer(image);
+		if(buffer) wlr_output_cursor_set_buffer(wm->cursor,buffer,image->hotspot_x,image->hotspot_y);
+	}
+}
+
+static void rule_pick_draw(struct nested *wm) {
+	if(!wm->rule_pick.active) return;
+	struct xdg_view *v=wm->rule_pick.hover?find_view(wm,wm->rule_pick.hover):NULL;
+	if(!rule_pick_eligible(v)) {v=NULL;wm->rule_pick.hover=0;}
+	struct wlr_box box=v?(struct wlr_box){v->placement.x,v->placement.y,v->placement.width,v->placement.height}:
+		(struct wlr_box){0};
+	int w=wm->parent_window.width,h=wm->parent_window.height,scale=wm->parent_window.scale_120;
+	if(wm->rule_pick.drawn_valid && wlr_box_equal(&box,&wm->rule_pick.drawn) && w==wm->rule_pick.drawn_w &&
+			h==wm->rule_pick.drawn_h && scale==wm->rule_pick.drawn_scale) return;
+	char label[FLOAT_RULE_APP_MAX+FLOAT_RULE_TEXT_MAX+8]="";
+	if(v) snprintf(label,sizeof(label),"%s · %s",v->toplevel->app_id?v->toplevel->app_id:"",
+		v->toplevel->title?v->toplevel->title:"");
+	int dock=node_dock_top(wm);
+	if(!window_chrome_pick_overlay(wm->rule_pick.overlay,w,h,(double)scale/120,box,label,
+			(dock>0 && dock<=h?dock:h)-16)) return;
+	wm->rule_pick.drawn=box;
+	wm->rule_pick.drawn_w=w;wm->rule_pick.drawn_h=h;wm->rule_pick.drawn_scale=scale;
+	wm->rule_pick.drawn_valid=true;
+	wlr_scene_node_set_position(&wm->rule_pick.overlay->node,0,0);
+	wlr_scene_node_raise_to_top(&wm->rule_pick.overlay->node);
+	wlr_scene_node_set_enabled(&wm->rule_pick.overlay->node,true);
+	wlr_output_schedule_frame(wm->output);
+}
+
+static void rule_pick_finish(struct nested *wm,uint32_t status,struct xdg_view *picked) {
+	if(!wm->rule_pick.active) return;
+	uint32_t serial=wm->rule_pick.serial;
+	wm->rule_pick.active=wm->rule_pick.drawn_valid=false;
+	wm->rule_pick.hover=0;
+	if(wm->rule_pick.overlay) wlr_scene_node_set_enabled(&wm->rule_pick.overlay->node,false);
+	rule_pick_cursor(wm,false);
+	nested_seat_pick_modal(wm->seat,false);
+	if(wm->map_pointer && wl_resource_get_version(wm->map_pointer)>=
+			MOTHERSHIP_MAP_POINTER_V1_WINDOW_RULE_PICK_RESULT_SINCE_VERSION) {
+		uint64_t id=picked?picked->id:0;
+		mothership_map_pointer_v1_send_window_rule_pick_result(wm->map_pointer,serial,status,
+			(uint32_t)(id>>32),(uint32_t)id,
+			picked && picked->toplevel->app_id?picked->toplevel->app_id:"",
+			picked && picked->toplevel->title?picked->toplevel->title:"");
+	}
+	if(wm->output) wlr_output_schedule_frame(wm->output);
+}
+
+static void rule_pick_step(struct nested *wm,int direction) {
+	int n=wm->visible_count,current=-1;
+	for(int i=0;i<n;i++) if(wm->slots[i] && wm->slots[i]->id==wm->rule_pick.hover) current=i;
+	for(int step=1;step<=n;step++) {
+		int i=current<0?(direction>0?step-1:n-step):((current+direction*step)%n+n)%n;
+		if(rule_pick_eligible(wm->slots[i])) {
+			wm->rule_pick.hover=wm->slots[i]->id;
+			return;
+		}
+	}
+}
+
+static void rule_pick_event(void *data,enum nested_pick_event event,double x,double y) {
+	struct nested *wm=data;
+	if(!wm->rule_pick.active) return;
+	struct xdg_view *v;
+	switch(event) {
+	case PICK_MOTION:
+		v=rule_pick_view_at(wm,x,y);
+		wm->rule_pick.hover=v?v->id:0;
+		break;
+	case PICK_LEAVE:
+		wm->rule_pick.hover=0;
+		break;
+	case PICK_CLICK:
+		v=rule_pick_view_at(wm,x,y);
+		rule_pick_finish(wm,v?MOTHERSHIP_MAP_POINTER_V1_WINDOW_RULE_PICK_STATUS_PICKED:
+			MOTHERSHIP_MAP_POINTER_V1_WINDOW_RULE_PICK_STATUS_CANCELLED,v);
+		return;
+	case PICK_NEXT:
+	case PICK_PREVIOUS:
+		rule_pick_step(wm,event==PICK_NEXT?1:-1);
+		break;
+	case PICK_COMMIT:
+		v=wm->rule_pick.hover?find_view(wm,wm->rule_pick.hover):NULL;
+		if(rule_pick_eligible(v))
+			rule_pick_finish(wm,MOTHERSHIP_MAP_POINTER_V1_WINDOW_RULE_PICK_STATUS_PICKED,v);
+		return;
+	case PICK_CANCEL:
+		rule_pick_finish(wm,MOTHERSHIP_MAP_POINTER_V1_WINDOW_RULE_PICK_STATUS_CANCELLED,NULL);
+		return;
+	}
+	rule_pick_draw(wm);
+}
+
+// Leaving the Node, a screenshot or a reveal ends the pick; a moved or
+// closed target redraws.
+static void rule_pick_frame(struct nested *wm) {
+	if(!wm->rule_pick.active) return;
+	if(!picker_scope(wm) || !node_view(wm) || wm->screenshot.active || wm->screenshot.opening)
+		rule_pick_finish(wm,MOTHERSHIP_MAP_POINTER_V1_WINDOW_RULE_PICK_STATUS_CANCELLED,NULL);
+	else rule_pick_draw(wm);
+}
+
+static void map_pointer_window_rule_pick(struct wl_client *client,struct wl_resource *resource,uint32_t serial) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!serial) return;
+	if(!authenticated_panel(wm,resource) || wm->rule_pick.active || !rule_pick_available(wm)) {
+		mothership_map_pointer_v1_send_window_rule_pick_result(resource,serial,
+			MOTHERSHIP_MAP_POINTER_V1_WINDOW_RULE_PICK_STATUS_UNAVAILABLE,0,0,"","");
+		return;
+	}
+	wm->rule_pick.active=true;
+	wm->rule_pick.drawn_valid=false;
+	wm->rule_pick.serial=serial;
+	wm->rule_pick.hover=0;
+	rule_pick_cursor(wm,true);
+	nested_seat_pick_modal(wm->seat,true);
+	rule_pick_draw(wm);
+}
+
+static void map_pointer_window_rule_pick_cancel(struct wl_client *client,struct wl_resource *resource) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(resource==wm->map_pointer)
+		rule_pick_finish(wm,MOTHERSHIP_MAP_POINTER_V1_WINDOW_RULE_PICK_STATUS_CANCELLED,NULL);
 }
 
 static void activate_chrome(void *data,struct nested_hit hit) {
@@ -5833,6 +6105,11 @@ static enum mothership_map_pointer_v1_window_action_status apply_window_action(
 			return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_UNAVAILABLE;
 		break;
 	case MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_TOGGLE_FLOAT:
+		if(view->minimized || !view->frame->node.enabled || !toggle_view_float(wm,view))
+			return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_UNAVAILABLE;
+		break;
+	case MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_KIND_FLOAT:
+		if(view_floats(view)) return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_NO_CHANGE;
 		if(view->minimized || !view->frame->node.enabled || !toggle_view_float(wm,view))
 			return MOTHERSHIP_MAP_POINTER_V1_WINDOW_ACTION_STATUS_UNAVAILABLE;
 		break;
@@ -6468,6 +6745,12 @@ static void on_view_map(struct wl_listener *listener, void *data) {
 	struct xdg_view *parent=view_dialog_parent(view);
 	if (parent) attach_dialog(view,parent);
 	else {
+		if (float_rule_match(wm,view->toplevel->app_id,view->toplevel->title)) {
+			struct wlr_box geometry=view->toplevel->base->geometry;
+			view->rule_float=view->flowed_out=true;
+			view->rule_w=geometry.width;
+			view->rule_h=geometry.height;
+		}
 		view->opening_pending=window_motion_allowed(wm);
 		project_new_view(view);
 	}
@@ -6816,6 +7099,7 @@ static bool create_input_seat(struct nested *wm,struct wl_display *parent) {
 	nested_seat_move_bind(wm->seat, move_focused_window);
 	nested_seat_activity_bind(wm->seat, seat_activity);
 	nested_seat_pin_bind(wm->seat,pin_toggle);
+	nested_seat_pick_bind(wm->seat,rule_pick_event);
 	nested_seat_brightness_bind(wm->seat,brightness_key);
 	nested_seat_card_bind(wm->seat,card_button);
 	nested_seat_focus_bind(wm->seat,attention_focus);
@@ -7209,6 +7493,9 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 		wm.picker_focus_marks[i]=wlr_scene_rect_create(wm.picker_focus_tree,1,1,preview_mark);
 		if(!wm.picker_focus_marks[i]) goto done;
 	}
+	wm.rule_pick.overlay=wlr_scene_buffer_create(&wm.scene->tree,NULL);
+	if(!wm.rule_pick.overlay) goto done;
+	wlr_scene_node_set_enabled(&wm.rule_pick.overlay->node,false);
 	wm.group_ghost=wlr_scene_buffer_create(&wm.scene->tree,NULL);
 	if(!wm.group_ghost)goto done;
 	wlr_scene_node_set_enabled(&wm.group_ghost->node,false);

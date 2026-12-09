@@ -16,7 +16,7 @@ and displays without losing their place.
 | G-WIN-SCAN-1 | **Search.** `windows <query>` in Slash lists live mapped windows from every Node and Inbox whose title, app name or app ID matches, labelled with the Node. | [F-SCAN-1](../flows/search-windows.md#f-scan-1) |
 | G-WIN-SCAN-2 | **Go.** Enter connects to that window's Node and gives that exact window keyboard focus. | [F-SCAN-2](../flows/search-windows.md#f-scan-2) |
 | G-WIN-SCAN-3 | **Stale.** A window that closes or moves after the list was taken produces a clear error or the new Node, never focus on a different window. | [F-SCAN-3](../flows/search-windows.md#f-scan-3) |
-| G-WIN-SCAN-4 | **Private.** Window titles stay on the WM–Panel Wayland path. They are not sent to desktopd, logged or saved. | [F-SCAN-1](../flows/search-windows.md#f-scan-1) |
+| G-WIN-SCAN-4 | **Private.** Window titles stay on the WM–Panel Wayland path. They are not sent to desktopd or logged, and are saved only as title text the user keeps in a [float rule](#float-chosen-windows-automatically). | [F-SCAN-1](../flows/search-windows.md#f-scan-1) |
 | G-WIN-BEAM-1 | **Drag.** Dragging a preview card up out of the Node Panel shows the Node targets. Dropping on one moves that exact window there without changing the current view. | [F-BEAM-1](../flows/tractor-beam-window.md#f-beam-1) |
 | G-WIN-BEAM-2 | **Keys.** **Meta + Shift + 1–9** moves the focused window to the matching numbered Node. **1** returns it to Inbox. | [F-BEAM-2](../flows/tractor-beam-window.md#f-beam-2) |
 | G-WIN-BEAM-3 | **Safe.** Cancel, a full Node or a failed assign leaves the window where it was, focused as before. | [F-BEAM-3](../flows/tractor-beam-window.md#f-beam-3) |
@@ -37,6 +37,11 @@ and displays without losing their place.
 | G-WIN-STN-6 | **Arrange.** A **Displays** module on the Systems board arranges stations, sets scale and mode, chooses the Bridge and keeps the result per set of displays. A change that loses the picture reverts after 15 s unless confirmed. **Identify** shows each station's name large on its own display for 3 s. | [F-STN-6](../flows/use-bridge-stations.md#f-stn-6) |
 | G-WIN-DROP-1 | **Drag.** Dragging data from one visible app window and releasing over another delivers it as the target app expects. Escape or a release over shell space cancels without a drop. | [F-DROP-1](../flows/drop-onto-preview-card.md#f-drop-1) |
 | G-WIN-DROP-2 | **Reveal.** Holding the drag over a preview card for about 600 ms shows and focuses that window as a click would, while the drag continues. Moving on earlier does nothing. | [F-DROP-2](../flows/drop-onto-preview-card.md#f-drop-2) |
+| G-WIN-RULE-1 | **Pick.** In a Node, **Pick window** in Window Rules lets the user click one app window. The draft rule fills in that window's app ID and title. Escape or a click outside an app window cancels and changes nothing. | [F-RULE-1](../flows/float-windows-by-rule.md#f-rule-1) |
+| G-WIN-RULE-2 | **Edit.** The user can add, change and remove rules by hand: an app ID and a title condition (Any, Contains, Starts with or Is). Save keeps the rules for the next session; Cancel or Escape discards the draft. | [F-RULE-2](../flows/float-windows-by-rule.md#f-rule-2) |
+| G-WIN-RULE-3 | **Float on open.** A window whose app ID and title match a saved rule when it opens floats in Flow at its requested size. Windows open before the save keep their placement, except the picked window, which floats on Save. | [F-RULE-1](../flows/float-windows-by-rule.md#f-rule-1), [F-RULE-3](../flows/float-windows-by-rule.md#f-rule-3) |
+| G-WIN-RULE-4 | **Still yours.** A rule only chooses the starting placement. Return, Maximize and Close work as for any Float, and a later title change never floats or returns a window. | [F-RULE-3](../flows/float-windows-by-rule.md#f-rule-3) |
+| G-WIN-RULE-5 | **Private.** Rules travel only between the Panel and the WM. desktopd, logs and notices never receive a rule's title text. | [F-RULE-2](../flows/float-windows-by-rule.md#f-rule-2) |
 | G-WIN-DROP-3 | **Safe.** The Panel never receives the drop. Cancelling after a reveal leaves the revealed window focused with no data delivered and no app resized. | [F-DROP-3](../flows/drop-onto-preview-card.md#f-drop-3) |
 
 ## Flows
@@ -49,6 +54,7 @@ and displays without losing their place.
 - [Use bridge stations](../flows/use-bridge-stations.md).
 - [Drop onto a window through its preview card](../flows/drop-onto-preview-card.md).
 - [Act on a window from its preview card](../flows/use-preview-card-actions.md).
+- [Float windows by rule](../flows/float-windows-by-rule.md).
 
 ## Organize open windows from Slash
 
@@ -103,6 +109,22 @@ output is a **station** that shows one Node or stands dark.
 Not in scope: mirroring, a Home map spanning several outputs, per-station
 wallpapers, and multiple outputs in the nested session (the parent desktop
 owns its own displays).
+
+## Float chosen windows automatically
+
+**Approved** 2026-12-09 by the owner, implemented 2026-12-09; native
+acceptance pending. The owner chose matching by app ID plus title text,
+and a Window Rules pane with a pointer picker. Design:
+[Window Rules preview](../system/window-rules-preview.html).
+
+The desktop user needs some windows, such as the Meet popup in Brave, to
+open floating, because Flow tiles every new window and Float is a manual
+action that is lost when the window closes.
+
+Rules only float. They do not pin, move to another Node, maximize or set a
+size. A rule applies when the window opens. Stage ignores it until the
+Node returns to Flow, as it ignores any Float. The title text a user saves
+is the one exception to [G-WIN-SCAN-4](#success-criteria).
 
 ## Drop dragged data into any window in the Node
 

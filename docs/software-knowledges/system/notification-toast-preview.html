@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notification Toast Restyle</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Chakra+Petch:wght@400;500;600;700&display=swap">
+<style>
+/* Concept preview only. Colors are the Atlas pack palette roles
+   (themes/atlas/pack.json). Sample data and dock are simulated. */
+:root {
+  --glass: #23261C;
+  --glass-rgb: 35, 38, 28;
+  --text: #F5E3BB;
+  --edge: #A49A81;
+  --accent: #FFC766;
+  --focus: #99DBD4;
+  --ok: #8FD18A;
+  --danger: #E5634F;
+  --metal: #DED2B9;
+  --metal-ink: #28291F;
+  --well: #1A201F;
+  --meta: color-mix(in srgb, var(--accent) 66%, var(--glass));
+  --muted: color-mix(in srgb, var(--text) 64%, var(--glass));
+  --page: #121410;
+  --page-ink: #d8d2c2;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--page);
+  color: var(--page-ink);
+  font: 14px/1.4 "Chakra Petch", system-ui, sans-serif;
+  padding: 20px 16px 60px;
+}
+h1 { font: 22px "Black Ops One", sans-serif; letter-spacing: .02em; margin: 0 0 4px; color: var(--text); }
+h2 { font: 15px "Black Ops One", sans-serif; letter-spacing: .03em; margin: 28px 0 10px; color: var(--text); }
+p.note { margin: 0 0 14px; max-width: 760px; color: #a9a392; }
+.controls { display: flex; flex-wrap: wrap; gap: 14px 22px; margin: 16px 0 6px; }
+.controls fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.controls legend { float: left; margin-right: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: #8e8878; }
+.controls button {
+  font: 500 13px "Chakra Petch", sans-serif; color: var(--page-ink);
+  background: #1d201a; border: 1px solid #383b31; padding: 5px 10px; cursor: pointer;
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+}
+.controls button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- stage: wallpaper patch behind the toasts ---------- */
+.wall {
+  position: relative; overflow: hidden;
+  background:
+    radial-gradient(120% 80% at 80% 10%, #4b62b8 0%, transparent 55%),
+    radial-gradient(90% 70% at 10% 90%, #2a3d8f 0%, transparent 60%),
+    linear-gradient(160deg, #1b2a66 0%, #2f47a6 45%, #1a2458 100%);
+}
+.wall::before {
+  /* a window edge behind the toast, so the blur is visible */
+  content: ""; position: absolute; left: -20px; top: 18%; width: 34%; height: 70%;
+  background: linear-gradient(#f0ead8, #d9d0b8); border: 3px solid #bdb398;
+}
+.wall::after {
+  content: ""; position: absolute; right: 8%; top: -10%; width: 2px; height: 140%;
+  background: rgba(255,255,255,.35); transform: rotate(18deg); box-shadow: 40px 0 0 rgba(255,255,255,.18);
+}
+.compare { display: grid; gap: 14px; grid-template-columns: 1fr; }
+@media (min-width: 900px) { .compare { grid-template-columns: 1fr 1fr; } }
+.cell { border: 1px solid #2a2d25; }
+.cell .wall { overflow-x: auto; display: grid; place-items: center; padding: 28px 12px; min-height: 230px; }
+.cell .cap { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; font-size: 12.5px; color: #a9a392; background: #171913; }
+.cell .cap b { color: var(--text); font-weight: 600; }
+.scaled { position: relative; z-index: 1; }
+.states { display: grid; gap: 14px; grid-template-columns: 1fr; }
+@media (min-width: 900px) { .states { grid-template-columns: 1fr 1fr; } }
+
+/* ---------- toast shared: analog glass ---------- */
+.toast {
+  --w: 336px;
+  display: flow-root;
+  position: relative; width: var(--w); min-height: 104px;
+  color: var(--text); cursor: pointer; user-select: none;
+  font-family: "Chakra Petch", sans-serif;
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+.toast.gone { opacity: 0; transform: translateY(6px); pointer-events: none; }
+.toast .glass {
+  position: absolute; inset: 0;
+  background: rgba(var(--glass-rgb), .9);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  clip-path: polygon(9px 0, calc(100% - 9px) 0, 100% 9px, 100% calc(100% - 9px), calc(100% - 9px) 100%, 9px 100%, 0 calc(100% - 9px), 0 9px);
+}
+.toast .mark { position: absolute; width: 22px; height: 22px; pointer-events: none; overflow: visible; z-index: 2; }
+.toast .mark path { fill: none; stroke: var(--edge); stroke-opacity: .88; stroke-width: 1; }
+.toast .mark.tl { left: 0; top: 0; }
+.toast .mark.tr { right: 0; top: 0; transform: scaleX(-1); }
+.toast .mark.br { right: 0; bottom: 0; transform: scale(-1,-1); }
+.toast .mark.bl { left: 0; bottom: 0; transform: scaleY(-1); }
+.toast .body { position: relative; }
+.line1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.src > span { white-space: nowrap; flex: none; }
+.src > span.node { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
+.src > span.line1 { flex: 0 1 auto; min-width: 0; }
+.band > span { white-space: nowrap; flex: none; }
+.band > span.node { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+.band > span.line1 { flex: 0 1 auto; min-width: 0; }
+.v-a .body, .v-b .main, .v-c .copy { grid-template-columns: minmax(0, 1fr); }
+.v-a .src, .v-c .src, .v-b .band { min-width: 0; overflow: hidden; }
+.line2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Open Corners dismiss: flat tint at rest, four 45° marks on hover */
+.oc {
+  position: absolute; z-index: 3; width: 26px; height: 26px; display: grid; place-items: center;
+  background: rgba(20, 24, 30, .35); border: 0; padding: 0; cursor: pointer; color: var(--text);
+}
+.oc svg.x { width: 11px; height: 11px; stroke: currentColor; stroke-width: 1.7; }
+.oc .c { position: absolute; width: 6px; height: 6px; opacity: 0; transition: opacity 150ms ease; }
+.oc .c path { fill: none; stroke: var(--text); stroke-width: 1; }
+.oc .c.tl { left: 0; top: 0; } .oc .c.tr { right: 0; top: 0; transform: scaleX(-1); }
+.oc .c.br { right: 0; bottom: 0; transform: scale(-1,-1); } .oc .c.bl { left: 0; bottom: 0; transform: scaleY(-1); }
+.oc:hover .c { opacity: .9; }
+.oc:active { color: var(--accent); }
+
+/* approval strip and actions (shared) */
+.cmd {
+  margin-top: 8px; padding: 5px 8px; font: 12px/1.35 ui-monospace, "JetBrains Mono", monospace;
+  background: rgba(10, 12, 9, .55); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border-left: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.acts { display: flex; gap: 8px; margin-top: 8px; justify-content: flex-end; }
+.act {
+  position: relative; font: 600 12.5px "Chakra Petch", sans-serif; color: var(--text);
+  background: rgba(20, 24, 30, .35); border: 0; padding: 5px 14px; cursor: pointer;
+}
+.act.go { color: var(--ok); }
+.act.no { color: var(--danger); }
+.act .c { position: absolute; width: 6px; height: 6px; opacity: 0; transition: opacity 150ms ease; }
+.act .c path { fill: none; stroke: currentColor; stroke-width: 1; }
+.act .c.tl { left: 0; top: 0; } .act .c.tr { right: 0; top: 0; transform: scaleX(-1); }
+.act .c.br { right: 0; bottom: 0; transform: scale(-1,-1); } .act .c.bl { left: 0; bottom: 0; transform: scaleY(-1); }
+.act:hover .c { opacity: .9; }
+
+/* ---------- Current (as shipped) ---------- */
+.v-cur .body { display: flex; gap: 9px; align-items: center; padding: 14px 16px; min-height: 104px; }
+.v-cur .bell { width: 21px; height: 21px; flex: none; color: var(--text); }
+.v-cur .copy { flex: 1; min-width: 0; margin-right: 43px; display: grid; gap: 3px; }
+.v-cur .src, .v-cur .txt { color: var(--meta); font-size: 13px; }
+.v-cur .ttl { font-weight: 700; font-size: 16px; color: var(--text); }
+.v-cur .oc { right: 14px; top: 14px; width: 28px; height: 28px; background: rgba(60, 62, 50, .6); }
+.v-cur .approval { margin: 0 16px 14px 46px; }
+
+/* ---------- A: Source line ---------- */
+/* Hierarchy by type alone: quiet caps source, bright title, soft body.
+   The bell shrinks into the source line; the title gets the full row. */
+.v-a .body { padding: 13px 16px 14px 18px; min-height: 104px; display: grid; align-content: center; gap: 2px; }
+.v-a .src {
+  display: flex; align-items: center; gap: 6px; padding-right: 30px;
+  font: 600 10.5px "Chakra Petch", sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
+}
+.v-a .src .node { color: var(--accent); }
+.v-a .src svg { width: 11px; height: 11px; flex: none; color: var(--accent); }
+.v-a .ttl { font-weight: 600; font-size: 16px; color: var(--text); padding-right: 28px; margin-top: 2px; }
+.v-a .txt { font-size: 13px; color: var(--muted); line-height: 1.35; }
+.v-a .oc { right: 10px; top: 10px; }
+
+/* ---------- B: Header band ---------- */
+/* The source becomes a printed band across the top of the glass. A hairline
+   seam separates it and stops short of both chamfers. × lives in the band. */
+.v-b .band {
+  position: relative; height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 34px 0 16px;
+  font: 600 10.5px "Chakra Petch", sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
+}
+.v-b .band::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 1px;
+  background: color-mix(in srgb, var(--edge) 45%, transparent);
+}
+.v-b .band::before {
+  content: ""; position: absolute; inset: 0 0 0 0;
+  background: rgba(0,0,0,.22);
+  clip-path: polygon(9px 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%, 0 9px);
+}
+.v-b .band > * { position: relative; }
+.v-b .band svg { width: 11px; height: 11px; color: var(--accent); flex: none; }
+.v-b .band .node { color: var(--accent); }
+.v-b .band .stamp { margin-left: auto; letter-spacing: .06em; color: color-mix(in srgb, var(--text) 45%, var(--glass)); }
+.v-b .main { padding: 8px 16px 12px; display: grid; gap: 1px; }
+.v-b .approval { padding-bottom: 4px; }
+.v-b .approval .acts { margin-top: 10px; }
+.v-b .ttl { font-weight: 600; font-size: 16px; }
+.v-b .txt { font-size: 13px; color: var(--muted); line-height: 1.35; }
+.v-b .oc { right: 5px; top: 3px; width: 22px; height: 22px; background: transparent; }
+.v-b .oc svg.x { width: 9px; height: 9px; }
+
+/* ---------- C: Glyph column ---------- */
+/* A fixed 46 px column holds the source glyph, split from the copy by one
+   vertical seam that stops inside the corner arms. */
+.v-c .body { display: grid; grid-template-columns: 46px 1fr; min-height: 104px; }
+.v-c .col { position: relative; display: grid; place-items: center; color: var(--accent); }
+.v-c .col::after {
+  content: ""; position: absolute; right: 0; top: 24px; bottom: 24px; width: 1px;
+  background: color-mix(in srgb, var(--edge) 45%, transparent);
+}
+.v-c .col svg { width: 18px; height: 18px; }
+.v-c .copy { padding: 13px 16px 13px 13px; display: grid; align-content: center; gap: 1px; min-width: 0; }
+.v-c .src { display: flex; gap: 6px; font: 600 10.5px "Chakra Petch", sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); padding-right: 26px; }
+.v-c .src .node { color: var(--accent); }
+.v-c .ttl { font-weight: 600; font-size: 16px; padding-right: 26px; margin-top: 2px; }
+.v-c .txt { font-size: 13px; color: var(--muted); line-height: 1.35; }
+.v-c .oc { right: 10px; top: 10px; }
+.v-c .approval { grid-column: 2; padding: 0 16px 12px 13px; }
+
+/* ---------- viewport classes ---------- */
+.vps { display: grid; gap: 16px; grid-template-columns: 1fr; align-items: start; }
+@media (min-width: 1100px) { .vps { grid-template-columns: auto auto 1fr; } }
+.vp { border: 1px solid #2a2d25; background: #171913; }
+.vp .cap { padding: 6px 10px; font-size: 12.5px; color: #a9a392; }
+.vp .cap b { color: var(--text); font-weight: 600; }
+.vp .frame { overflow: hidden; position: relative; }
+.vp .screen { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.dock {
+  position: absolute; bottom: 10px; height: 52px; background: linear-gradient(#e6dbc4, #cfc2a6);
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%, 0 10px);
+  border-top: 2px solid #f4ecd9;
+}
+.dock .key { position: absolute; top: 9px; width: 34px; height: 34px; background: #d4c8ad; border: 1px solid #a79c83; display: grid; place-items: center; color: var(--metal-ink); }
+.dock .key svg { width: 16px; height: 16px; }
+.screen .toast { position: absolute; }
+footer.notes { margin-top: 28px; max-width: 820px; color: #a9a392; font-size: 13px; }
+footer.notes li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<h1>Notification toast restyle</h1>
+<p class="note">Concept preview. Atlas palette, analog glass (local blur, thin 45° corner marks, no metal frame), 336 × 104 logical px footprint, one-line source and title, two-line body. Sample notices, the dock and the wallpaper are simulated. Hover <b>×</b> for Open Corners; click it to replay the arrival.</p>
+
+<div class="controls">
+  <fieldset id="f-state"><legend>Notice</legend></fieldset>
+  <fieldset id="f-scale"><legend>Scale</legend></fieldset>
+  <fieldset id="f-pick"><legend>Viewports show</legend></fieldset>
+</div>
+
+<h2>Side by side</h2>
+<div class="compare" id="compare"></div>
+
+<h2>Every notice in the chosen direction</h2>
+<p class="note">Uses the <b>Viewports show</b> choice, at the chosen scale.</p>
+<div class="states" id="states"></div>
+
+<h2>Size classes</h2>
+<p class="note">Toast centered over the dock bell with a 16 px gap, clamped to the viewport with a 12 px gutter. Mobile 390 × 844, tablet 820 × 1180, desktop 1280 × 800, all drawn at the same reduction.</p>
+<div class="vps" id="vps"></div>
+
+<footer class="notes">
+  <p><b>Chosen 2026-12-09: B · Header band.</b> Review fixes: corner marks follow the glass cut at a constant 0.5 px inset and draw above the band; the approval actions keep 16 px from the right and bottom edges, clear of both corner arms.</p>
+  <ul>
+    <li><b>Current:</b> every line is gold; the source and body share one tint, the 21 px bell floats in its own column and the filled × box reads as a mechanical key.</li>
+    <li><b>A · Source line:</b> smallest change. Type does the work: caps source with the Node in accent, bright title, soft body. The bell shrinks into the source line, so the title gains 30 px.</li>
+    <li><b>B · Header band:</b> the source prints on a darker band with a seam that stops short of the chamfers; × sits in the band, so the title and body use the full width. Adds an arrival time on the right.</li>
+    <li><b>C · Glyph column:</b> keeps a leading glyph but seats it in a fixed column split by one vertical seam, so long titles never push the icon around.</li>
+    <li>None of these add urgency colors: notices carry no urgency today, so a tint per level would need a contract change first.</li>
+  </ul>
+</footer>
+
+<script>
+const BELL = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M4 11V7a4 4 0 0 1 8 0v4l1.2 1.5H2.8z"/><path d="M6.5 14h3"/></svg>';
+// Glass cut is x+y=9. The mark is that outline shifted 0.5 px along each
+// edge's perpendicular, so the diagonal sits at x+y=9+0.5*sqrt(2).
+const MARK = '<svg viewBox="0 0 22 22"><path d="M21 .5H9.207L.5 9.207V21"/></svg>';
+const OCC = '<svg viewBox="0 0 6 6"><path d="M6 .5H2.5L.5 2.5V6"/></svg>';
+const X = '<svg class="x" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8"/></svg>';
+const corners = c => ['tl','tr','br','bl'].map(k => `<span class="c ${k}">${OCC}</span>`).join('');
+
+const STATES = {
+  node:   { label: 'Node app',     node: 'development', app: 'Firefox', title: 'Download complete', body: 'mothership-wm-0.9.4-x86_64.tar.zst finished downloading.', stamp: '14:02' },
+  system: { label: 'Home · System', node: 'development', app: 'System', title: 'Node not found', body: 'No Node is assigned to Win+3.', stamp: '14:02' },
+  long:   { label: 'Long text',     node: 'research-and-experiments', app: 'Thunderbird Mail', title: 'Re: Quarterly planning notes and the follow-up agenda for Thursday', body: 'Thanks for sending these over. I have added comments to the second and third sections, and there is one open question about the rollout order that we should settle before Thursday.', stamp: '09:41' },
+  approval: { label: 'Approval',   node: 'agents', app: 'Claude', title: 'Run command?', body: 'Wants to run a shell command in ~/Workspaces/personal.', cmd: 'task test -- ./apps/panel/...', stamp: '14:05', approval: true },
+  digest: { label: 'Silent digest', node: 'Home', app: 'System', title: 'Silent running ended', body: '7 notices held across 3 Nodes. Open the Notices board to read them.', stamp: '15:30', digest: true },
+};
+const VARIANTS = [
+  { id: 'cur', name: 'Current', sub: 'as shipped' },
+  { id: 'a', name: 'A · Source line', sub: 'type hierarchy' },
+  { id: 'b', name: 'B · Header band', sub: 'printed band' },
+  { id: 'c', name: 'C · Glyph column', sub: 'fixed column' },
+];
+let state = 'approval', scale = 2, pick = 'b';
+
+function esc(s) { return s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+function approvalHTML(n) {
+  if (!n.approval) return '';
+  return `<div class="approval"><div class="cmd">$ ${esc(n.cmd)}</div><div class="acts">
+    <button class="act no">${corners()}Reject</button><button class="act go">${corners()}Approve</button></div></div>`;
+}
+function sourceHTML(n) {
+  const where = n.node === 'Home' ? 'Home' : n.node;
+  return `<span class="node">${esc(where)}</span><span>·</span><span class="line1">${esc(n.app)}</span>`;
+}
+function toastHTML(v, n) {
+  let inner = '';
+  if (v === 'cur') {
+    inner = `<div class="body"><span class="bell">${BELL}</span><div class="copy">
+      <div class="src line1">${esc(n.node)} · ${esc(n.app)}</div><div class="ttl line1">${esc(n.title)}</div>
+      <div class="txt line2">${esc(n.body)}</div></div></div>${approvalHTML(n)}`;
+  } else if (v === 'a') {
+    inner = `<div class="body"><div class="src">${BELL}${sourceHTML(n)}</div>
+      <div class="ttl line1">${esc(n.title)}</div><div class="txt line2">${esc(n.body)}</div>${approvalHTML(n)}</div>`;
+  } else if (v === 'b') {
+    inner = `<div class="body"><div class="band">${BELL}${sourceHTML(n)}<span class="stamp">${n.stamp}</span></div>
+      <div class="main"><div class="ttl line1">${esc(n.title)}</div><div class="txt line2">${esc(n.body)}</div>${approvalHTML(n)}</div></div>`;
+  } else {
+    inner = `<div class="body"><div class="col">${BELL}</div><div class="copy"><div class="src line1">${sourceHTML(n)}</div>
+      <div class="ttl line1">${esc(n.title)}</div><div class="txt line2">${esc(n.body)}</div></div>${approvalHTML(n)}</div>`;
+  }
+  return `<div class="toast v-${v}" role="status"><div class="glass"></div>
+    ${['tl','tr','br','bl'].map(k => `<span class="mark ${k}">${MARK}</span>`).join('')}
+    ${inner}<button class="oc" aria-label="Dismiss">${corners()}${X}</button></div>`;
+}
+function wire(root) {
+  root.querySelectorAll('.toast').forEach(t => {
+    t.querySelector('.oc').addEventListener('click', e => {
+      e.stopPropagation(); t.classList.add('gone'); setTimeout(() => t.classList.remove('gone'), 900);
+    });
+  });
+}
+function renderCompare() {
+  const n = STATES[state], el = document.getElementById('compare');
+  el.innerHTML = VARIANTS.map(v => `<div class="cell"><div class="wall"><div class="scaled" style="zoom:${scale}">${toastHTML(v.id, n)}</div></div>
+    <div class="cap"><span><b>${v.name}</b> — ${v.sub}</span><span>${scale}×</span></div></div>`).join('');
+  wire(el);
+}
+const VPS = [
+  { name: 'Mobile', w: 390, h: 844 },
+  { name: 'Tablet', w: 820, h: 1180 },
+  { name: 'Desktop', w: 1280, h: 800 },
+];
+function renderVPs() {
+  const n = STATES[state], el = document.getElementById('vps');
+  const avail = Math.min(window.innerWidth, 1600) - 40;
+  const k = avail >= 1060 ? Math.min(.5, (avail - 40) / (390 + 820 + 1280)) : Math.min(.5, avail / 1280);
+  el.innerHTML = VPS.map(vp => {
+    const dockW = Math.min(vp.w - 24, 760), dockX = (vp.w - dockW) / 2;
+    const bellX = dockX + dockW - 34;
+    const tw = Math.min(336, vp.w - 24);
+    const tx = Math.max(12, Math.min(vp.w - 12 - tw, bellX - tw / 2));
+    const th = n.approval ? 160 : 104;
+    const ty = vp.h - 10 - 52 - 16 - th;
+    const keys = [0,1,2,3].map(i => `<span class="key" style="left:${12 + i*42}px"></span>`).join('');
+    return `<div class="vp"><div class="cap"><b>${vp.name}</b> ${vp.w} × ${vp.h}</div>
+      <div class="frame" style="width:${vp.w*k}px;height:${vp.h*k}px">
+        <div class="screen wall" style="width:${vp.w}px;height:${vp.h}px;transform:scale(${k})">
+          <div class="dock" style="left:${dockX}px;width:${dockW}px">${keys}<span class="key" style="right:16px">${BELL}</span></div>
+          <div style="position:absolute;left:${tx}px;top:${ty}px">${toastHTML(pick, n).replace('class="toast', `style="--w:${tw}px" class="toast`)}</div>
+        </div></div></div>`;
+  }).join('');
+  wire(el);
+}
+function seg(id, items, get, set) {
+  const f = document.getElementById(id);
+  items.forEach(([v, label]) => {
+    const b = document.createElement('button'); b.textContent = label;
+    b.setAttribute('aria-pressed', String(get() === v));
+    b.onclick = () => { set(v); f.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); render(); };
+    f.appendChild(b);
+  });
+}
+function renderStates() {
+  const el = document.getElementById('states');
+  el.innerHTML = Object.entries(STATES).map(([k, n]) => `<div class="cell"><div class="wall"><div class="scaled" style="zoom:${scale}">${toastHTML(pick, n)}</div></div>
+    <div class="cap"><span><b>${n.label}</b></span><span>${VARIANTS.find(v => v.id === pick).name}</span></div></div>`).join('');
+  wire(el);
+}
+function render() {
+  const cols = `repeat(auto-fill, minmax(min(100%, ${Math.round(336 * scale + 40)}px), 1fr))`;
+  document.getElementById('compare').style.gridTemplateColumns = cols;
+  document.getElementById('states').style.gridTemplateColumns = cols;
+  renderCompare(); renderStates(); renderVPs();
+}
+seg('f-state', Object.entries(STATES).map(([k, s]) => [k, s.label]), () => state, v => state = v);
+seg('f-scale', [[1, '1×'], [1.5, '1.5×'], [2, '2×']], () => scale, v => scale = v);
+seg('f-pick', VARIANTS.map(v => [v.id, v.name.split(' ·')[0]]), () => pick, v => pick = v);
+window.addEventListener('resize', renderVPs);
+render();
+</script>
+</body>
+</html>

@@ -87,7 +87,11 @@ func appCommand(ctx context.Context, action appAction, display string, env []str
 	case openBtop:
 		tool, err := exec.LookPath("btop")
 		if err != nil {
-			return nil, name, fmt.Errorf("btop needs btop on PATH")
+			// The Load bay's Terminal falls back to top.
+			if tool, err = exec.LookPath("top"); err != nil {
+				return nil, name, fmt.Errorf("btop needs btop or top on PATH")
+			}
+			name = "top"
 		}
 		args = []string{"--gtk-single-instance=false", "-e", tool}
 	}

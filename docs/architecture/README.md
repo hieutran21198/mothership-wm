@@ -109,6 +109,16 @@ with `node.layout`. [Night watch](../software-knowledges/flows/control-power.md)
 when the authenticated Panel sends `set_night_watch`; the Panel owns the
 schedule and the WM owns the ramp. Brightness keys reach the Panel as
 `brightness_key`; the Panel sets the backlight through logind.
+[Window Rules](../software-knowledges/flows/float-windows-by-rule.md)
+(implemented 2026-12-09) are Panel-owned user configuration. The
+authenticated Panel replaces the WM's table with `float_rules_begin`,
+`float_rule` and `float_rules_commit` (map-pointer v46) after each
+authentication and Save. The WM matches only at map time and marks a match
+as a one-shot Float that survives the first Node assignment.
+`window_rule_pick` makes the WM own pointer and keys until a click, Enter,
+Escape or a scope change, and `window_rule_pick_result` returns the window
+ID, app ID and title to the Panel only. `window_action` kind `float` floats
+without toggling. Rule text never reaches desktopd or logs.
 
 ### Home Comms
 

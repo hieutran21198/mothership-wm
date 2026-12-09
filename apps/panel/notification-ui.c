@@ -26,7 +26,7 @@ static GtkWidget *group_list,*combo,*log_header,*last_group,*last_app,*empty,*ma
 static GtkWidget *clear_log,*clear_status,*log_keys,*log_shortcuts,*log_list;
 static GtkWidget *reader,*reader_back,*reader_source,*reader_stamp,*reader_title,*reader_body,*reader_scroll,*reader_mark,*reader_delete;
 static GtkWidget *active_row;
-static GtkWidget *toast_source,*toast_title,*toast_body;
+static GtkWidget *toast_content,*toast_source,*toast_stamp,*toast_title,*toast_body;
 typedef struct {
 	GtkWidget *box,*stamp,*command,*state,*buttons,*reject,*approve;
 	guint id;
@@ -49,8 +49,10 @@ static guint active_id,restore_id,next_focus_id;
 static gboolean restore_row_focus;
 static gboolean compact_log,reading;
 static unsigned held_actions;
-enum { TOAST_INSET=24, TOAST_WIDTH=336, TOAST_HEIGHT=104, TOAST_APPROVAL_HEIGHT=166, TOAST_CLOSE_RIGHT=17, TOAST_CLOSE_TOP=14,
-	TOAST_TOP_INSET=8, TOAST_DIALOG_GAP=8 };
+// The header band carries the source, arrival time and the 22 px dismiss
+// control, centered in the band 5 px from the right edge.
+enum { TOAST_INSET=24, TOAST_WIDTH=336, TOAST_HEIGHT=104, TOAST_BAND=28, TOAST_CLOSE=22,
+	TOAST_CLOSE_RIGHT=5, TOAST_CLOSE_TOP=(TOAST_BAND-TOAST_CLOSE)/2, TOAST_TOP_INSET=8, TOAST_DIALOG_GAP=8 };
 static int toast_bell,toast_dock_gap;
 static GdkRectangle toast_bounds;
 static GtkWidget *(*toast_dialog)(void);
@@ -119,6 +121,24 @@ static void toast_text(GtkWidget *w,const char *value) {
 	gtk_label_set_text(GTK_LABEL(w),plain);
 }
 
+// The band caption is one label, "NODE · APP" in tracked capitals with the
+// source in the accent color. It expands into the band's free space: GTK
+// measures tracked text slightly narrower than it draws, so a label sized
+// to its own measurement would ellipsize text that fits.
+static void toast_source_text(const char *source,const char *app) {
+	g_autofree char *where=g_utf8_strup(source,-1),*by=g_utf8_strup(app,-1);
+	g_autofree char *text=g_strdup_printf("%s · %s",where,by);
+	toast_text(toast_source,text);
+	PangoAttrList *attrs=pango_attr_list_new();
+	pango_attr_list_insert(attrs,pango_attr_letter_spacing_new(3*PANGO_SCALE/2));
+	PangoAttribute *lit=pango_attr_foreground_new(((shell.accent>>16)&255)*257,((shell.accent>>8)&255)*257,(shell.accent&255)*257);
+	lit->start_index=0;
+	lit->end_index=strlen(where);
+	pango_attr_list_insert(attrs,lit);
+	gtk_label_set_attributes(GTK_LABEL(toast_source),attrs);
+	pango_attr_list_unref(attrs);
+}
+
 static GtkWidget *overlay_content(GtkWidget **content) {
 	GtkWidget *w=gtk_overlay_new();
 	gtk_overlay_set_child(GTK_OVERLAY(w),analog_glass_new());
@@ -129,9 +149,9 @@ static GtkWidget *overlay_content(GtkWidget **content) {
 	gtk_widget_set_visible(w,FALSE);
 	return w;
 }
-static GtkWidget *cross(void) {
+static GtkWidget *cross(int pad_x,int pad_y) {
 	GtkWidget *b=gtk_button_new_from_icon_name("window-close-symbolic");
-	analog_button_style(b,8,5);
+	analog_button_style(b,pad_x,pad_y);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(b),GTK_ACCESSIBLE_PROPERTY_LABEL,"Dismiss",-1);
 	gtk_widget_set_focus_on_click(b,FALSE);
 	return b;
@@ -170,13 +190,19 @@ static void approval_init(NoticeApproval *a,GtkWidget *parent,gboolean keys) {
 	gtk_widget_add_css_class(a->box,"notification-approval");
 	a->stamp=label("","notification-reader-meta");
 	gtk_box_append(GTK_BOX(a->box),a->stamp);
+	// The toast band already shows the source and time; keep the request
+	// number and the divider for the reader.
+	gtk_widget_set_visible(a->stamp,keys);
+	if(!keys) gtk_widget_add_css_class(a->box,"notification-toast-approval");
 	a->command=toast_line("notification-approval-command",2);
 	if(keys) {
 		gtk_label_set_lines(GTK_LABEL(a->command),-1);
 		gtk_label_set_ellipsize(GTK_LABEL(a->command),PANGO_ELLIPSIZE_NONE);
 	}
 	gtk_box_append(GTK_BOX(a->box),a->command);
-	gtk_box_append(GTK_BOX(a->box),gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+	GtkWidget *divider=gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+	gtk_widget_set_visible(divider,keys);
+	gtk_box_append(GTK_BOX(a->box),divider);
 	GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,5);
 	gtk_box_append(GTK_BOX(a->box),row);
 	a->state=label("","notification-approval-state");
@@ -640,7 +666,7 @@ void notice_init(GtkOverlay *root,void (*region)(void)) {
 	analog_button_style(clear_log,10,6);
 	g_signal_connect(clear_log,"clicked",G_CALLBACK(clear_selected),NULL);
 	gtk_box_append(GTK_BOX(row),clear_log);
-	GtkWidget *b=cross();
+	GtkWidget *b=cross(8,5);
 	gtk_widget_set_valign(b,GTK_ALIGN_START);
 	g_signal_connect(b,"clicked",G_CALLBACK(close_log_clicked),NULL);
 	gtk_box_append(GTK_BOX(header),b);
@@ -708,7 +734,12 @@ static gboolean position_toast(GtkOverlay *root,GtkWidget *child,GdkRectangle *a
 	int h=gtk_widget_get_height(GTK_WIDGET(root));
 	int inset=MIN(TOAST_INSET,MAX(0,(w-1)/2));
 	int width=MIN(TOAST_WIDTH,MAX(1,w-2*inset));
-	int height=gtk_widget_get_visible(toast_approval.box)?TOAST_APPROVAL_HEIGHT:TOAST_HEIGHT;
+	int height=TOAST_HEIGHT;
+	if(gtk_widget_get_visible(toast_approval.box)) {
+		int natural;
+		gtk_widget_measure(toast_content,GTK_ORIENTATION_VERTICAL,width,NULL,&natural,NULL,NULL);
+		height=MAX(height,natural);
+	}
 	int max_left=MAX(inset,w-inset-width);
 	int left=CLAMP(toast_bell-width/2,inset,max_left);
 	int top=MAX(0,h-toast_dock_gap-height);
@@ -761,20 +792,39 @@ void notice_toast_init(GtkOverlay *root,GtkWidget *(*dialog)(void),void (*moved)
 	gtk_widget_add_controller(toast,GTK_EVENT_CONTROLLER(click));
 	gtk_overlay_add_overlay(root,toast);
 	gtk_overlay_set_clip_overlay(root,toast,TRUE);
-	GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,9);
-	gtk_box_append(GTK_BOX(body),row);
+	toast_content=body;
+	gtk_widget_remove_css_class(body,"notification-content");
+	gtk_widget_add_css_class(body,"notification-toast-content");
+	gtk_box_set_spacing(GTK_BOX(body),0);
+	analog_glass_set_band(gtk_overlay_get_child(GTK_OVERLAY(toast)),TOAST_BAND);
+	// Header band: source glyph, Node or Home, app, arrival time. Dismiss is a
+	// separate overlay seated at the band's right end.
+	GtkWidget *band=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
+	gtk_widget_add_css_class(band,"notification-toast-band");
+	gtk_widget_set_size_request(band,-1,TOAST_BAND);
+	gtk_widget_set_margin_end(band,TOAST_CLOSE_RIGHT+TOAST_CLOSE+7);
+	gtk_widget_set_can_target(band,FALSE);
+	gtk_box_append(GTK_BOX(body),band);
 	GtkWidget *icon=gtk_image_new_from_icon_name("preferences-system-notifications-symbolic");
-	gtk_image_set_pixel_size(GTK_IMAGE(icon),21);
-	gtk_box_append(GTK_BOX(row),icon);
-	GtkWidget *copy=gtk_box_new(GTK_ORIENTATION_VERTICAL,3);
-	gtk_widget_set_hexpand(copy,TRUE);gtk_widget_set_can_target(copy,FALSE);
-	gtk_widget_set_margin_end(copy,43);
-	gtk_box_append(GTK_BOX(row),copy);
-	toast_source=toast_line("notification-meta",1);gtk_box_append(GTK_BOX(copy),toast_source);
-	toast_title=toast_line("notification-title",1);gtk_box_append(GTK_BOX(copy),toast_title);
-	toast_body=toast_line("notification-meta",2);gtk_box_append(GTK_BOX(copy),toast_body);
-	approval_init(&toast_approval,body,FALSE);
-	dismiss_toast=cross();
+	gtk_image_set_pixel_size(GTK_IMAGE(icon),12);
+	gtk_widget_add_css_class(icon,"notification-toast-glyph");
+	gtk_widget_set_valign(icon,GTK_ALIGN_CENTER);
+	gtk_box_append(GTK_BOX(band),icon);
+	toast_source=toast_line("notification-toast-source",1);
+	gtk_widget_set_hexpand(toast_source,TRUE);
+	gtk_box_append(GTK_BOX(band),toast_source);
+	toast_stamp=label("","notification-toast-stamp");
+	gtk_label_set_ellipsize(GTK_LABEL(toast_stamp),PANGO_ELLIPSIZE_NONE);
+	gtk_box_append(GTK_BOX(band),toast_stamp);
+	GtkWidget *copy=gtk_box_new(GTK_ORIENTATION_VERTICAL,1);
+	gtk_widget_add_css_class(copy,"notification-toast-main");
+	gtk_box_append(GTK_BOX(body),copy);
+	toast_title=toast_line("notification-title",1);gtk_widget_set_can_target(toast_title,FALSE);
+	gtk_box_append(GTK_BOX(copy),toast_title);
+	toast_body=toast_line("notification-toast-body",2);gtk_widget_set_can_target(toast_body,FALSE);
+	gtk_box_append(GTK_BOX(copy),toast_body);
+	approval_init(&toast_approval,copy,FALSE);
+	dismiss_toast=cross((TOAST_CLOSE-16)/2,(TOAST_CLOSE-16)/2);
 	gtk_widget_add_css_class(dismiss_toast,"notification-toast-dismiss");
 	gtk_widget_set_focusable(dismiss_toast,FALSE);
 	g_signal_connect(dismiss_toast,"clicked",G_CALLBACK(close_toast_clicked),NULL);
@@ -1146,12 +1196,12 @@ static gboolean toast_expire(gpointer unused) {(void)unused;toast_timer=0;notice
 void notice_context(const char *node,int mode) {
 	if(toast_node && (mode==2 || (mode==0 && !g_str_equal(toast_node,node)))) notice_toast_close();
 }
-void notice_show(guint id,const char *node,const char *source,const char *app,const char *title,const char *body) {
+void notice_show(guint id,const char *node,const char *source,const char *app,const char *stamp,const char *title,const char *body) {
 	toast_id=id;
 	gtk_widget_set_can_target(toast,id!=0);
 	g_free(toast_node);toast_node=g_strdup(node);
-	g_autofree char *by=g_strdup_printf("%s · %s",source,app);
-	toast_text(toast_source,by);
+	toast_source_text(source,app);
+	gtk_label_set_text(GTK_LABEL(toast_stamp),stamp);
 	toast_text(toast_title,title);
 	toast_text(toast_body,body);
 	gtk_widget_set_visible(toast_body,*body!=0);
