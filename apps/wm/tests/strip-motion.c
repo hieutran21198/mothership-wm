@@ -45,10 +45,48 @@ static void enter_leave(void) {
 	assert(near(m.x, 39) && near(m.width, 69.5) && near(m.height, 31));
 }
 
+static void spring(void) {
+	assert(strip_spring(0) == 0 && strip_spring(1) == 1);
+	// Starts from rest, lands most of the travel by half time, never overshoots.
+	assert(strip_spring(.02) < .02);
+	assert(strip_spring(.5) > .9);
+	for (double t = 0; t < 1; t += .02) {
+		assert(strip_spring(t + .02) >= strip_spring(t));
+		assert(strip_spring(t) <= 1);
+	}
+}
+
+static void flight(void) {
+	assert(strip_flight_duration(true, 0) == STRIP_RESTORE_MS);
+	assert(strip_flight_duration(false, 1) == STRIP_MINIMIZE_MS);
+	assert(strip_flight_duration(false, .5) == STRIP_MINIMIZE_MS / 2);
+	assert(strip_flight_duration(true, 1) == 0);
+	assert(strip_flight_amount(true, .4, 0) == .4);
+	assert(strip_flight_amount(true, .4, 1) == 1);
+	assert(strip_flight_amount(false, .4, 1) == 0);
+	// Both land most of the way early, then settle.
+	assert(strip_flight_amount(true, 0, .3) > .6);
+	assert(strip_flight_amount(false, 1, .3) < .4);
+}
+
+static void stage_switch(void) {
+	assert(stage_switch_duration(false, 1) == STAGE_SWITCH_OUT_MS);
+	assert(stage_switch_duration(true, 0) == STAGE_SWITCH_IN_MS);
+	assert(stage_switch_duration(true, .5) == STAGE_SWITCH_IN_MS / 2);
+	assert(stage_switch_amount(false, 1, 0) == 1 && stage_switch_amount(false, 1, 1) == 0);
+	assert(stage_switch_amount(true, .3, 0) == .3 && stage_switch_amount(true, .3, 1) == 1);
+	// Out starts slowly and ends fast; in starts fast and settles.
+	assert(stage_switch_amount(false, 1, .3) > .7);
+	assert(stage_switch_amount(true, 0, .3) > .5);
+}
+
 int main(void) {
 	easing();
 	progress();
 	marker_mode();
 	enter_leave();
+	spring();
+	flight();
+	stage_switch();
 	return 0;
 }

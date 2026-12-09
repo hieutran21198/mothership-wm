@@ -1129,6 +1129,9 @@ void notice_log_row(guint id,const char *title,const char *body,const char *stam
 	analog_item_set_inherit_backdrop(entry);
 	gtk_widget_set_focusable(entry,TRUE);
 	gtk_widget_set_margin_start(entry,31);
+	GtkWidget *previous=gtk_widget_get_last_child(last_app);
+	if(previous && !gtk_widget_has_css_class(previous,"notification-app-heading"))
+		gtk_widget_set_margin_top(entry,8);
 	g_object_set_data(G_OBJECT(entry),"notice-id",GUINT_TO_POINTER(id));
 	g_object_set_data(G_OBJECT(entry),"notice-group",last_group);
 	NoticeText *text=g_new(NoticeText,1);

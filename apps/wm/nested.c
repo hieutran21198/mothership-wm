@@ -322,6 +322,8 @@ struct nested {
 		int64_t start;
 		// Tray-only arrivals and departures set their own pace; 0 uses 190 ms.
 		int delay, duration;
+		// Minimize and restore slide the other windows on the window spring.
+		bool spring;
 		double remaining, flow_from, strip_from;
 	} reorder;
 	uint64_t next_layout_order;
@@ -350,12 +352,18 @@ struct nested {
 		uint64_t id;
 		int64_t started;
 		bool opening;
+		// Scale between card (0) and frame (1): where it began and is drawn.
+		double from,amount;
 	} tray_flight[FLOW_GROUP_MAX];
-	double stage_amount, stage_rail_from, stage_rail_to;
+	// Stage switch: drawn scale, where this phase began, and its direction.
+	double stage_amount, stage_from, stage_rail_from, stage_rail_to;
 	int64_t stage_tick;
+	bool stage_incoming;
 	struct xdg_view *mode_slide_view;
 	int mode_slide_x,mode_slide_y,mode_slide_from_x,mode_slide_from_y;
 	int64_t mode_slide_start;
+	// A Stage window gliding back to the center after a resize.
+	bool mode_slide_stage;
 	struct rect drag_rect;
 	int drag_x, drag_y;
 	bool drag_resize;
@@ -1910,6 +1918,7 @@ static void flow_slide_frame(struct nested *,struct timespec);
 static void flow_reorder_frame(struct nested *,struct timespec);
 static void mode_slide_frame(struct nested *,struct timespec);
 static void mode_slide_finish(struct nested *);
+static void mode_slide_begin(struct nested *,struct xdg_view *,struct rect);
 static void maximize_finish(struct nested *);
 static void maximize_frame(struct nested *,struct timespec);
 static void stage_scale_frame(struct nested *,struct timespec);
@@ -2446,10 +2455,7 @@ static void place_view(struct xdg_view *view) {
 			struct rect tiles[FLOW_GROUP_MAX];
 			group_window_tiles(r,count,view->group_sx,view->group_sy,tiles);
 			for(int i=0;i<count;i++) if(layout_group[i]==view) {r=tiles[i];break;}
-		} else {
-			if (view->stage_width && view->stage_width<r.width) r.width=view->stage_width;
-			if (view->stage_height && view->stage_height<r.height) r.height=view->stage_height;
-		}
+		} else r=stage_window_rect(r,view->stage_width,view->stage_height);
 	} else if (floating) {
 		if (view->floating.width == 0 && view->rule_w > 0 && view->rule_h > 0) {
 			// A rule float opens at the size the app mapped with, centred
@@ -2931,6 +2937,11 @@ static void resize_update(struct nested *wm,enum nested_move_phase phase,double 
 		min_height,client->max_height,WINDOW_CONTENT_TOP+WINDOW_CONTENT_BOTTOM);
 	bool width_changed=proposed.width!=start.width;
 	bool height_changed=proposed.height!=start.height;
+	if (stage) {
+		// Grow from the current corner; give way inward at the work-area edge.
+		proposed.x=clamp_int(start.x,limit.x,limit.x+limit.width-proposed.width);
+		proposed.y=clamp_int(start.y,limit.y,limit.y+limit.height-proposed.height);
+	}
 	if (phase==MOVE_UPDATE) {
 		if (width_changed || height_changed) {
 			if (!stage) proposed=layout_flow(wm,NULL,view,proposed);
@@ -2947,7 +2958,10 @@ static void resize_update(struct nested *wm,enum nested_move_phase phase,double 
 	if (stage) {
 		if (width_changed) view->stage_width=proposed.width;
 		if (height_changed) view->stage_height=proposed.height;
+		// Apply the size, then glide from the released bounds to the center.
+		mode_slide_finish(wm);
 		place_view(view);
+		mode_slide_begin(wm,view,proposed);
 	} else {
 		if (width_changed) view->flow_width=proposed.width;
 		if (height_changed) view->flow_height=proposed.height;
@@ -4482,11 +4496,18 @@ static struct wlr_box tray_flight_anchor(struct nested *wm,struct xdg_view *v) {
 	tile.x=clamp_int(tile.x,wm->node_strip.x,wm->node_strip.x+(remaining>0?remaining:0));
 	return tile;
 }
-static void tray_flight_start(struct nested *wm,struct xdg_view *v,int index,bool opening,struct wlr_box anchor) {
+// Where a window's running flight is drawn, so a toggle reverses from there.
+static double tray_flight_amount(struct nested *wm,struct xdg_view *v,double rest) {
+	for(int i=0;i<FLOW_GROUP_MAX;i++)
+		if(wm->tray_flight[i].id==v->id) return wm->tray_flight[i].amount;
+	return rest;
+}
+static void tray_flight_start(struct nested *wm,struct xdg_view *v,int index,bool opening,struct wlr_box anchor,double from) {
 	if(!wm->strip_motion || !node_strip_active(wm) || v->slot<0 || !v->frame->node.enabled)return;
 	__typeof__(wm->tray_flight[0]) *f=&wm->tray_flight[index];
 	if(!flight_capture(wm,&f->sprite,v,wm->stage_overlay))return;
 	f->id=v->id;f->started=-1;f->opening=opening;f->anchor=anchor;
+	f->from=f->amount=from;
 	if(opening)wlr_scene_node_set_enabled(&v->frame->node,false);
 	wlr_output_schedule_frame(wm->output);
 }
@@ -4499,7 +4520,7 @@ static void tray_flights_frame(struct nested *wm,struct timespec now) {
 		if(!f->id)continue;
 		struct xdg_view *v=find_view(wm,f->id);
 		if(f->started<0)f->started=ms;
-		double t=fmin(1.,(ms-f->started)/215.);
+		double t=strip_progress(ms,f->started,strip_flight_duration(f->opening,f->from));
 		if(t>=1 || !v || v->slot<0 || !v->mapped || !wm->strip_motion ||
 				!node_strip_active(wm) || (f->opening && !tray_flight_enabled(wm,v))) {
 			if(v && f->opening)wlr_scene_node_set_enabled(&v->frame->node,tray_flight_enabled(wm,v));
@@ -4509,7 +4530,7 @@ static void tray_flights_frame(struct nested *wm,struct timespec now) {
 		if(!f->opening)f->anchor=tray_flight_anchor(wm,v);
 		else wlr_scene_node_set_enabled(&v->frame->node,false);
 		if(f->anchor.width>0 && f->anchor.height>0)
-			stage_scale_draw(&f->sprite,f->anchor,stage_ease(f->opening?t:1.-t));
+			stage_scale_draw(&f->sprite,f->anchor,f->amount=strip_flight_amount(f->opening,f->from,t));
 		wlr_output_schedule_frame(wm->output);
 	}
 	if(stage_closing && !tray_closing(wm))present_stage(wm);
@@ -4555,13 +4576,17 @@ static void stage_scale_frame(struct nested *wm,struct timespec now) {
 		return;
 	}
 	int64_t ms=now.tv_sec*1000LL+now.tv_nsec/1000000;
-	double elapsed=wm->stage_tick?ms-wm->stage_tick:0;
-	wm->stage_tick=ms;
-	if(!stage_same_unit(wm,wm->stage_painted,wm->focused)) {
-		wm->stage_amount=fmax(0,wm->stage_amount-elapsed/200.);
-		if(wm->stage_amount<=0) {
+	const bool incoming=stage_same_unit(wm,wm->stage_painted,wm->focused);
+	if(!wm->stage_tick || incoming!=wm->stage_incoming) {
+		wm->stage_incoming=incoming;
+		wm->stage_from=wm->stage_amount;
+		wm->stage_tick=ms;
+	}
+	const double t=strip_progress(ms,wm->stage_tick,stage_switch_duration(incoming,wm->stage_from));
+	wm->stage_amount=stage_switch_amount(incoming,wm->stage_from,t);
+	if(!incoming) {
+		if(t>=1) {
 			stage_flights_clear(wm);
-			wm->stage_tick=ms;
 			if(!wm->picker_keyboard) wm->strip_offset=wm->stage_rail_to;
 			wm->stage_painted=wm->focused;
 			stage_show_unit(wm,wm->focused);
@@ -4572,16 +4597,18 @@ static void stage_scale_frame(struct nested *wm,struct timespec now) {
 			}
 			if(!wm->picker_keyboard) wm->strip_offset=wm->stage_rail_to;
 			wm->stage_rail_from=wm->stage_rail_to;
+			wm->stage_amount=wm->stage_from=0;
+			wm->stage_incoming=true;
+			wm->stage_tick=ms;
 		}
 	} else {
-		wm->stage_amount=fmin(1,wm->stage_amount+elapsed/240.);
-		if(wm->stage_amount>=1) {
+		if(t>=1) {
 			present_stage(wm);
 			nested_seat_refresh(wm->seat);
 			return;
 		}
 	}
-	const double eased=stage_ease(wm->stage_amount);
+	const double eased=wm->stage_amount;
 	if(!wm->picker_keyboard)
 		wm->strip_offset=wm->stage_rail_to+(wm->stage_rail_from-wm->stage_rail_to)*eased;
 	for(int i=0;i<wm->stage_flight_count;i++)
@@ -4800,10 +4827,60 @@ static void flow_reorder_frame(struct nested *wm,struct timespec now) {
 	int64_t ms=monotonic_us(now)/1000;
 	if(wm->reorder.start<0) wm->reorder.start=ms+wm->reorder.delay;
 	double t=strip_progress(ms,wm->reorder.start,wm->reorder.duration?wm->reorder.duration:190);
-	flow_reorder_position(wm,1-stage_ease(t));
+	flow_reorder_position(wm,1-(wm->reorder.spring?strip_spring(t):stage_ease(t)));
 	wm->reorder.active=t<1;
 	if(wm->reorder.active) wlr_output_schedule_frame(wm->output);
 	else nested_seat_refresh(wm->seat);
+}
+
+// Minimize and restore change the Flow layout. Record where each shown
+// window is drawn first, then slide it from there to its new place.
+struct flow_shift {
+	struct xdg_view *views[NODE_WINDOWS];
+	struct rect from[NODE_WINDOWS];
+	int count;
+	double flow_from;
+	bool on;
+};
+static struct flow_shift flow_shift_begin(struct nested *wm) {
+	struct flow_shift shift={0};
+	if(!is_flow(wm) || !wm->output || !wm->strip_motion || !node_strip_active(wm)) return shift;
+	shift.on=true;
+	shift.flow_from=wm->flow_offset;
+	if(wm->reorder.active && !wm->reorder.strip_only)
+		shift.flow_from+=(wm->reorder.flow_from-shift.flow_from)*wm->reorder.remaining;
+	for(int i=0;i<wm->visible_count;i++) {
+		struct xdg_view *v=wm->slots[i];
+		if(v->minimized || v->flowed_out || view_maximized(v) || !v->frame->node.enabled || !group_visible(v)) continue;
+		shift.views[shift.count]=v;
+		shift.from[shift.count++]=v->placement;
+	}
+	return shift;
+}
+// Call after the new layout is arranged; present the Flow afterwards.
+static bool flow_shift_finish(struct nested *wm,const struct flow_shift *shift) {
+	if(!shift->on || !is_flow(wm)) return false;
+	bool vertical=flow_vertical(wm->layout,wm->parent_window.width,wm->parent_window.height);
+	bool moved=false;
+	for(int i=0;i<wm->visible_count;i++) wm->slots[i]->reorder_x=wm->slots[i]->reorder_y=0;
+	for(int k=0;k<shift->count;k++) {
+		struct xdg_view *v=shift->views[k];
+		if(v->slot<0 || v->minimized || v->flowed_out || view_maximized(v) || !group_visible(v)) continue;
+		struct rect to=v->flow_base,from=shift->from[k];
+		if(vertical) to.y+=wm->flow_offset;
+		else to.x+=wm->flow_offset;
+		v->reorder_x=from.x-to.x+(from.width-to.width)/2;
+		v->reorder_y=from.y-to.y+(from.height-to.height)/2;
+		moved|=v->reorder_x || v->reorder_y;
+	}
+	if(!moved) return false;
+	for(int i=0;i<NODE_WINDOWS;i++) wm->preview[i].reorder_from=(struct wlr_box){0};
+	wm->reorder=(__typeof__(wm->reorder)){
+		.active=true,.start=-1,.remaining=1,.flow_from=shift->flow_from,.strip_from=wm->strip_offset,
+		.duration=FLOW_SHIFT_MS,.spring=true,
+	};
+	wlr_output_schedule_frame(wm->output);
+	return true;
 }
 
 static void strip_reveal_window(struct nested *wm,struct xdg_view *view) {
@@ -5293,12 +5370,16 @@ static void strip_focus_view(struct nested *wm,struct xdg_view *v) {
 	struct wlr_surface *surface=v->toplevel->base->surface;
 	struct xdg_view *restoring[FLOW_GROUP_MAX]={0};
 	struct wlr_box anchors[FLOW_GROUP_MAX]={0};
+	double from[FLOW_GROUP_MAX]={0};
 	bool expand_stage=false;
 	int n=0;
+	struct flow_shift shift={0};
 	if(v->minimized) {
+		shift=flow_shift_begin(wm);
 		expand_stage=is_stage(wm) && stage_same_unit(wm,wm->focused,v);
 		n=group_members(wm,v,restoring,false);
 		if(n<2) {restoring[0]=v;n=1;}
+		for(int j=0;j<n;j++) from[j]=tray_flight_amount(wm,restoring[j],0);
 		tray_flights_clear(wm);
 		for(int j=0;j<n;j++) {
 			if(!restoring[j]->minimized)continue;
@@ -5318,10 +5399,11 @@ static void strip_focus_view(struct nested *wm,struct xdg_view *v) {
 	if(named_view(wm) && wm->layout==STACK) project_named(wm,wm->members,false);
 	else wm->focused=v;
 	if(expand_stage) present_stage(wm);
+	if(flow_shift_finish(wm,&shift)) present_flow(wm);
 	nested_seat_switch(wm->seat,surface);
 	if((is_flow(wm) || is_stage(wm)) && !wm->stage_flight_count)
 		for(int j=0;j<n;j++) if(anchors[j].width>0)
-			tray_flight_start(wm,restoring[j],j,true,anchors[j]);
+			tray_flight_start(wm,restoring[j],j,true,anchors[j],from[j]);
 	wlr_output_schedule_frame(wm->output);
 }
 
@@ -5710,18 +5792,26 @@ static void mode_slide_begin(struct nested *wm,struct xdg_view *v,struct rect fr
 	wm->mode_slide_x=wm->mode_slide_y=0;
 	wm->mode_slide_from_x=x;wm->mode_slide_from_y=y;
 	wm->mode_slide_start=-1;
+	wm->mode_slide_stage=is_stage(wm);
 	mode_slide_position(wm,x,y);
 	wlr_output_schedule_frame(wm->output);
 }
 static void mode_slide_frame(struct nested *wm,struct timespec now) {
 	if(!wm->mode_slide_view)return;
-	if(!is_flow(wm) || wm->revealing || !wm->mode_slide_view->frame->node.enabled) {
+	if(!(wm->mode_slide_stage?is_stage(wm):is_flow(wm)) || wm->revealing ||
+			!wm->mode_slide_view->frame->node.enabled) {
 		mode_slide_finish(wm);return;
 	}
 	int64_t ms=now.tv_sec*1000LL+now.tv_nsec/1000000;
 	if(wm->mode_slide_start<0)wm->mode_slide_start=ms;
-	double t=fmin(1,(ms-wm->mode_slide_start)/190.);
-	double delay=1-t*t*(3-2*t);
+	double t,delay;
+	if(wm->mode_slide_stage) {
+		t=strip_progress(ms,wm->mode_slide_start,STAGE_RECENTER_MS);
+		delay=1-strip_spring(t);
+	} else {
+		t=fmin(1,(ms-wm->mode_slide_start)/190.);
+		delay=1-t*t*(3-2*t);
+	}
 	mode_slide_position(wm,(int)round(wm->mode_slide_from_x*delay),
 		(int)round(wm->mode_slide_from_y*delay));
 	if(t<1)wlr_output_schedule_frame(wm->output);
@@ -6751,12 +6841,15 @@ static bool request_view_minimize(struct xdg_view *view,bool whole_group) {
 	if((n>=2)!=whole_group)return false;
 	if(wm->maximize.view==view)maximize_finish(wm);
 	if(n<2) {group[0]=view;n=1;}
+	struct flow_shift shift=view->slot>=0?flow_shift_begin(wm):(struct flow_shift){0};
 	struct xdg_view *previous=wm->focused;
+	double from[FLOW_GROUP_MAX];
+	for(int i=0;i<n;i++) from[i]=tray_flight_amount(wm,group[i],1);
 	tray_flights_clear(wm);
 	if(view->slot>=0 && (is_flow(wm) || is_stage(wm))) {
 		wm->strip_offset=strip_goal(wm,view,wm->strip_offset);
 		wm->strip_hover=0;
-		for(int i=0;i<n;i++)tray_flight_start(wm,group[i],i,false,(struct wlr_box){0});
+		for(int i=0;i<n;i++)tray_flight_start(wm,group[i],i,false,(struct wlr_box){0},from[i]);
 	}
 	for(int i=0;i<n;i++) {
 		struct xdg_view *part=group[i];
@@ -6770,6 +6863,7 @@ static bool request_view_minimize(struct xdg_view *view,bool whole_group) {
 	bool had_focus=previous && previous->minimized;
 	if(had_focus || (is_stage(wm) && stage_same_unit(wm,wm->stage_painted,view)) || !is_stage(wm))
 		present_node(wm,had_focus,0);
+	if(flow_shift_finish(wm,&shift)) present_flow(wm);
 	if(had_focus && wm->focused && is_stage(wm)) stage_prime(wm->focused);
 	struct wlr_surface *fallback=view_target(wm);
 	// A newly mapped neighbour may not have a focus rank yet.

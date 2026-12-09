@@ -1,6 +1,7 @@
 #ifndef MOTHERSHIP_STRIP_MOTION_H
 #define MOTHERSHIP_STRIP_MOTION_H
 
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -22,6 +23,19 @@ enum {
 	STRIP_LEAVE_SINK = 4,
 	STRIP_CLOSE_MS = 475,
 	STRIP_MARKER_LEG = 5,
+	// Window motion follows a macOS-like critically damped spring: most of
+	// the travel lands early and the rest settles without overshoot.
+	// Minimize shrinks the window into its card; restore grows it back.
+	STRIP_MINIMIZE_MS = 350,
+	STRIP_RESTORE_MS = 350,
+	// In Flow the other windows slide to their new places meanwhile.
+	FLOW_SHIFT_MS = 350,
+	// A resized Stage window glides back to the center of the work area.
+	STAGE_RECENTER_MS = 350,
+	// Stage switch: the outgoing window gets out of the way quickly, then
+	// the incoming one springs up from its card.
+	STAGE_SWITCH_OUT_MS = 160,
+	STAGE_SWITCH_IN_MS = 350,
 };
 
 // CSS-style cubic-bezier(x1, y1, x2, y2) evaluated at progress t.
@@ -40,6 +54,13 @@ static inline double strip_bezier(double x1, double y1, double x2, double y2, do
 static inline double strip_ease_out(double t) { return strip_bezier(.2, .7, .2, 1, t); }
 static inline double strip_ease_in_out(double t) { return strip_bezier(.45, 0, .55, 1, t); }
 static inline double strip_ease_in(double t) { return strip_bezier(.4, 0, 1, 1, t); }
+// Critically damped spring from rest, scaled to settle exactly at t = 1.
+static inline double strip_spring(double t) {
+	if (t <= 0) return 0;
+	if (t >= 1) return 1;
+	const double w = 8, end = 1 - (1 + w) * exp(-w);
+	return (1 - (1 + w * t) * exp(-w * t)) / end;
+}
 
 // Progress of a transition, clamped to 0..1; before start it is 0.
 static inline double strip_progress(int64_t now, int64_t start, int duration) {
@@ -85,6 +106,30 @@ static inline bool strip_entering(int64_t now, int64_t start) {
 // A closed window's card sinks and fades before the gap closes.
 static inline double strip_leave_progress(int64_t now, int64_t start) {
 	return strip_ease_in(strip_progress(now, start, STRIP_LEAVE_MS));
+}
+
+// Window scale between its card (0) and its frame (1) while it minimizes
+// or restores. A toggle mid-flight reverses from the drawn amount, over the
+// share of the full duration that remains.
+static inline int strip_flight_duration(bool restoring, double from) {
+	const double target = restoring ? 1 : 0;
+	const double reach = from > target ? from - target : target - from;
+	return (int)(reach * (restoring ? STRIP_RESTORE_MS : STRIP_MINIMIZE_MS) + .5);
+}
+static inline double strip_flight_amount(bool restoring, double from, double t) {
+	const double target = restoring ? 1 : 0;
+	return from + (target - from) * strip_spring(t);
+}
+
+// Stage switch scale between card (0) and frame (1). A redirect mid-phase
+// continues from the drawn amount over the share of the phase that remains.
+static inline int stage_switch_duration(bool incoming, double from) {
+	const double reach = incoming ? 1 - from : from;
+	return (int)(reach * (incoming ? STAGE_SWITCH_IN_MS : STAGE_SWITCH_OUT_MS) + .5);
+}
+static inline double stage_switch_amount(bool incoming, double from, double t) {
+	if (incoming) return from + (1 - from) * strip_spring(t);
+	return from * (1 - strip_ease_in(t));
 }
 
 #endif

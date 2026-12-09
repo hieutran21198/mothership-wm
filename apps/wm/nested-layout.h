@@ -33,6 +33,16 @@ static inline int clamp_int(int v, int lo, int hi) {
 	return v < lo ? lo : v > hi ? hi : v;
 }
 
+// A standalone Stage window at its saved size, centered in the work area.
+static inline struct rect stage_window_rect(struct rect bounds,int width,int height) {
+	struct rect r=bounds;
+	if (width>0 && width<r.width) r.width=width;
+	if (height>0 && height<r.height) r.height=height;
+	r.x+=(bounds.width-r.width)/2;
+	r.y+=(bounds.height-r.height)/2;
+	return r;
+}
+
 static inline struct rect tile_rect(int i, int n, int width, int height) {
 	int cols = n == 1 ? 1 : n <= 4 ? 2 : 3;
 	int rows = (n + cols - 1) / cols;

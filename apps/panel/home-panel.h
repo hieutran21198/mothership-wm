@@ -46,6 +46,8 @@ void home_dock_systems_mute(gboolean output,gboolean input);
 void home_dock_notice_open(gboolean);
 void home_dock_notice_count(int);
 int home_dock_telemetry_width(void);
+// Settled Home leaves CPU and RAM to a pinned Load bay; NET takes their width.
+void home_dock_hide_load(gboolean hide);
 // Home readout openers over the painted telemetry. A Node has none.
 enum home_readout { HOME_READOUT_LOAD, HOME_READOUT_NET, HOME_READOUT_POWER, HOME_READOUT_CLOCK, HOME_READOUTS };
 // The PWR column: only while the machine has a system battery. charge is

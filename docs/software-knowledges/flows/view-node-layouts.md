@@ -297,7 +297,11 @@ size to the app. Press **Esc** to discard the preview and keep the current size.
 
 Flow keeps the window in its slot and reflows the strip in the same order
 when the drag commits, then centers the viewport on the focused window.
-Stage keeps the window in its work area. Each window keeps its Flow and
+Stage keeps the window in its work area. The proposed bounds grow from the
+window's current top-left corner and give way inward at the work-area edge.
+On release the window glides from those bounds back to the center over
+350 ms on the same window spring as minimize and restore; with motion off
+it re-centers at once. Each window keeps its Flow and
 Stage sizes separately for the session.
 
 At 100% and 150% scale, capture a real Wayland app before, during and after

@@ -22,7 +22,7 @@ insets equally. Keep every control reachable.
 | --- | --- |
 | Rail | The Node Panel silhouette: one opaque graphite outline with paired, parallel thin strokes that climbs from each wing into the raised center display with one 45° shoulder. Each cut has equal horizontal and vertical runs. Keep the positive end and seam gaps from the [shell design system](shell-design.md). |
 | Actions | Reload sits on the left. Systems, Lock and Notices sit on the right. Each button face is 44 × 36 logical px at full size. Leave 13 px at both ends of each wing and 8 px between its buttons. |
-| Readout | 51 px high, painted directly in the recessed display with no box of its own, at the same vertical offset as the Node telemetry. Quiet ink. Separate Health, CPU, RAM, NET, and time/date. On Home, CPU / RAM, NET and the time are [readout openers](#actions-and-readouts); the Health lamp and Node telemetry stay paint-only and never take focus. |
+| Readout | 51 px high, painted directly in the recessed display with no box of its own, at the same vertical offset as the Node telemetry. Quiet ink. Separate Health, CPU, RAM, NET, and time/date. On Home, CPU / RAM (absent while the Load bay is kept open), NET and the time are [readout openers](#actions-and-readouts); the Health lamp and Node telemetry stay paint-only and never take focus. |
 | Frame gap | The Home fleet frame ends 16 logical px above the painted top of the panel at every supported width. The frame follows the saved Panel gap. |
 
 ### Shared dock motion
@@ -208,7 +208,8 @@ Log, Command Center, the theme switcher or the wallpaper picker is open. The gui
 never changes the actual shortcuts or the guides in other views.
 Save **Load bay** On under `home_panel.pin_load_bay` (default false) to keep
 the [Load bay](../flows/watch-machine-load.md#steps) open whenever Home has
-room for it. **Quiet below** sets the CPU % and RAM MiB under which a Load
+room for it. While it is, the Home readout drops CPU / RAM and NET takes
+their width; a Node and narrow outputs keep them. **Quiet below** sets the CPU % and RAM MiB under which a Load
 row is hidden (`home_panel.load_bay_min_cpu_percent`, default 0.5, and
 `home_panel.load_bay_min_ram_mib`, default 100; 0 turns one off).
 
@@ -444,7 +445,12 @@ The rail never moves, and the compositor stops scheduling
 extra frames when the transition settles. Click focuses that window using
 the Node's normal focus policy. Clicking the already focused window's card
 minimizes it, or its whole group when it is a group member; the card stays
-in the tray and a later click restores it. Hover alone does not acquire keyboard focus. On focus change, scroll only
+in the tray and a later click restores it. Minimize shrinks the window into
+its card and restore grows it from the card, each over 350 ms on a
+macOS-like critically damped spring (most of the travel early, settling
+without overshoot). In Flow the other windows slide from where they are
+drawn to their new places on the same spring instead of jumping. A toggle
+mid-flight reverses from the drawn size. With motion off, both are immediate. Hover alone does not acquire keyboard focus. On focus change, scroll only
 enough to reveal the selected preview; leave its position in the order
 unchanged.
 

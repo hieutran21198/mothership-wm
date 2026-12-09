@@ -1971,6 +1971,8 @@ static void update_dock(void) {
 	if(load_bay_visible() && !bay_room) load_bay_close();
 	// A pinned bay opens whenever Home has room, without taking the keys.
 	else if(load_bay_pinned() && !load_bay_visible() && bay_room && bay_w>0) load_bay_open(FALSE);
+	// The pinned bay owns CPU and RAM wherever Home has room for it, so they do not flash on return.
+	home_dock_hide_load(load_bay_pinned() && split && bay_w>0);
 	const int bay_left=load_bay_reserved_left();
 	const int map_right=bay_left?bay_left:map.x+map.width-18;
 	home_dock_readout_open(HOME_READOUT_LOAD,readout_board_shown()==READOUT_BOARD_LOAD || load_bay_visible());

@@ -31,6 +31,8 @@ static double home_ram_used,ram_total,down,up;
 // Inside a Node the telemetry shows that Node's reactor instead of the host
 // CPU and RAM (node-reactors.md#readings); network, power and clock stay host.
 static gboolean node_reactor;
+// A pinned Load bay owns the Home CPU and RAM readings; NET takes their width.
+static gboolean load_hidden;
 static double node_cpu=-1,node_ram;
 static double rx_history[20],tx_history[20];
 static int nnet;
@@ -291,7 +293,8 @@ static void update_health_tick(GtkWidget *w,gpointer unused) {
 // Full-width columns in telemetry px. Every column keeps the same gutter on
 // both sides of its divider; the paint and the readout openers share them.
 struct telemetry_columns { double health,cpu,cw,ram,rw,net,nw,pwr,ime,clock,right,gutter; };
-static struct telemetry_columns telemetry_columns(int w) {
+// Without CPU and RAM (load false) NET starts at the first column.
+static struct telemetry_columns telemetry_columns(int w,gboolean load) {
 	const double edge=14,clock=58;
 	// With the input method column present, tighten gaps before crowding the readings.
 	const double gutter=*ime_label?CLAMP(12.-(NODE_TELEMETRY_PREFERRED_WIDTH-w)/16.,6.,12.):12.;
@@ -303,10 +306,14 @@ static struct telemetry_columns telemetry_columns(int w) {
 	c.health=health_span?edge+health_span-9:0;
 	c.cpu=health_span?c.health+1+gutter:edge;
 	c.right=w-edge;
-	double space=MAX(30.,c.right-c.cpu-clock-3*column-ime-pwr);
-	c.cw=floor(space*.29);c.rw=floor(space*.30);c.nw=space-c.cw-c.rw;
-	c.ram=c.cpu+c.cw+column;
-	c.net=c.ram+c.rw+column;
+	double space=MAX(30.,c.right-c.cpu-clock-(load?3:1)*column-ime-pwr);
+	if(load) {
+		c.cw=floor(space*.29);c.rw=floor(space*.30);c.nw=space-c.cw-c.rw;
+		c.ram=c.cpu+c.cw+column;
+		c.net=c.ram+c.rw+column;
+	} else {
+		c.ram=c.net=c.cpu;c.nw=space;
+	}
 	c.pwr=pwr?c.net+c.nw+column:0;
 	c.ime=ime?c.net+c.nw+column+pwr:0;
 	c.clock=c.net+c.nw+column+pwr+ime;
@@ -337,15 +344,17 @@ static gboolean readout_target(int w,enum home_readout r,int *x,int *y,int *tw,i
 		*x=(w-44)/2;*y=5;*tw=44;*th=38;
 		return TRUE;
 	}
+	if(r==HOME_READOUT_LOAD && load_hidden) return FALSE;
 	if(w<304) {
 		const int left=6+(w>=HEALTH_MIN_WIDTH?HEALTH_SPAN:0),span=MIN(70,w-50-left);
 		if(r==HOME_READOUT_CLOCK) {*x=w-48;*y=5;*tw=44;*th=38;return TRUE;}
 		*x=left;*tw=span;
+		if(load_hidden) {*y=3;*th=15;return span>=20;}
 		if(r==HOME_READOUT_LOAD) {*y=3;*th=29;return span>=20;}
 		*y=32;*th=15;
 		return w>=165 && span>=20;
 	}
-	const struct telemetry_columns c=telemetry_columns(w);
+	const struct telemetry_columns c=telemetry_columns(w,!load_hidden);
 	const double pad=6;
 	double a=r==HOME_READOUT_LOAD?c.cpu:r==HOME_READOUT_NET?c.net:r==HOME_READOUT_POWER?c.pwr:c.clock;
 	double b=r==HOME_READOUT_LOAD?c.ram+c.rw:r==HOME_READOUT_NET?c.net+c.nw:r==HOME_READOUT_POWER?c.pwr+POWER_COLUMN:c.right;
@@ -417,6 +426,8 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 	const gboolean node=node_reactor && (user!=NULL || mode_target>0);
 	const int cpu=node?(node_cpu>=0?(int)lround(node_cpu):-1):home_cpu;
 	const double ram_used=node?node_ram:home_ram_used;
+	// The Node layer and the morph keep CPU and RAM; only settled Home gives them to the bay.
+	const gboolean load=user!=NULL || mode_target>0 || !load_hidden;
 	PangoLayout *l=pango_cairo_create_layout(cr);
 	char buf[80];
 	unsigned label=shell.machined?shell.accent:shell.text,value=label,signal=shell.accent;
@@ -427,45 +438,49 @@ static void paint_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer u
 	}
 	int health_span=w>=HEALTH_MIN_WIDTH?HEALTH_SPAN:0;
 	if(w<304) {
-		if(cpu>=0) g_snprintf(buf,sizeof buf,"CPU %d%%",cpu); else g_strlcpy(buf,"CPU —",sizeof buf);
-		text_at(cr,l,11+health_span,6,buf,9,PANGO_WEIGHT_SEMIBOLD,value);
-		if(ram_total>0) g_snprintf(buf,sizeof buf,"RAM %.0f%%",100*ram_used/ram_total);else g_strlcpy(buf,"RAM —",sizeof buf);
-		text_at(cr,l,11+health_span,20,buf,9,PANGO_WEIGHT_MEDIUM,label);
-		if(w>=165) text_at(cr,l,11+health_span,34,network_known?"NET active":"NET —",9,PANGO_WEIGHT_MEDIUM,label);
+		if(load) {
+			if(cpu>=0) g_snprintf(buf,sizeof buf,"CPU %d%%",cpu); else g_strlcpy(buf,"CPU —",sizeof buf);
+			text_at(cr,l,11+health_span,6,buf,9,PANGO_WEIGHT_SEMIBOLD,value);
+			if(ram_total>0) g_snprintf(buf,sizeof buf,"RAM %.0f%%",100*ram_used/ram_total);else g_strlcpy(buf,"RAM —",sizeof buf);
+			text_at(cr,l,11+health_span,20,buf,9,PANGO_WEIGHT_MEDIUM,label);
+		}
+		if(!load || w>=165) text_at(cr,l,11+health_span,load?34:6,network_known?"NET active":"NET —",9,PANGO_WEIGHT_MEDIUM,label);
 		text_at(cr,l,w-43,9,clock_label,12,PANGO_WEIGHT_BOLD,value);
 		text_at(cr,l,w-40,28,date_label,9,PANGO_WEIGHT_MEDIUM,label);
 		g_object_unref(l);return;
 	}
 	// Columns fill their content width, so the readouts sit on one even rhythm.
-	const struct telemetry_columns c=telemetry_columns(w);
+	const struct telemetry_columns c=telemetry_columns(w,load);
 	const double gutter=c.gutter,y=6;
 	if(health_span) fill(cr,c.health,9,1,32,shell.edge);
 	double x=c.cpu,right=c.right,cw=c.cw,rw=c.rw,nw=c.nw;
-	text_at(cr,l,x,y,"CPU",9,PANGO_WEIGHT_SEMIBOLD,label);
-	if(cpu>=0) g_snprintf(buf,sizeof buf,"%d%%",cpu);else g_strlcpy(buf,"—",sizeof buf);
-	text_right(cr,l,x+cw,y,buf,9,PANGO_WEIGHT_MEDIUM,value);
-	if((shell.machined || node) && cpu>=0) {
-		int segments=MAX(1,(int)(cw/5.));
-		for(int i=0;i<segments;i++)
-			fill(cr,x+i*cw/segments,24,MAX(1.,cw/segments-1),12,
-				i*100<cpu*segments?signal:mix_ink(shell.well,shell.accent,.22));
-	}
-	double pitch=ncpu?(cw+2)/ncpu:0;
-	if(!shell.machined && !node && pitch>=3.) for(int i=0;i<ncpu;i++) {
-		double bx=x+i*pitch,bw=pitch-2,by=23;
-		fill(cr,bx,by,bw,16,shell.header);
-		if(cores[i]>=0) {
-			double amount=16*cores[i]/100.;
-			fill(cr,bx,by+16-amount,bw,amount,signal);
+	if(load) {
+		text_at(cr,l,x,y,"CPU",9,PANGO_WEIGHT_SEMIBOLD,label);
+		if(cpu>=0) g_snprintf(buf,sizeof buf,"%d%%",cpu);else g_strlcpy(buf,"—",sizeof buf);
+		text_right(cr,l,x+cw,y,buf,9,PANGO_WEIGHT_MEDIUM,value);
+		if((shell.machined || node) && cpu>=0) {
+			int segments=MAX(1,(int)(cw/5.));
+			for(int i=0;i<segments;i++)
+				fill(cr,x+i*cw/segments,24,MAX(1.,cw/segments-1),12,
+					i*100<cpu*segments?signal:mix_ink(shell.well,shell.accent,.22));
 		}
+		double pitch=ncpu?(cw+2)/ncpu:0;
+		if(!shell.machined && !node && pitch>=3.) for(int i=0;i<ncpu;i++) {
+			double bx=x+i*pitch,bw=pitch-2,by=23;
+			fill(cr,bx,by,bw,16,shell.header);
+			if(cores[i]>=0) {
+				double amount=16*cores[i]/100.;
+				fill(cr,bx,by+16-amount,bw,amount,signal);
+			}
+		}
+		x+=cw+gutter;fill(cr,x,9,1,32,shell.edge);x+=1+gutter;
+		text_at(cr,l,x,y,"RAM",9,PANGO_WEIGHT_SEMIBOLD,label);
+		if(ram_total>0) g_snprintf(buf,sizeof buf,"%.1f / %.0f GiB",ram_used,ram_total);else g_strlcpy(buf,"—",sizeof buf);
+		text_at(cr,l,x,18,buf,10,PANGO_WEIGHT_SEMIBOLD,value);
+		fill(cr,x,35,rw,4,shell.header);
+		if(ram_total>0) fill(cr,x,35,rw*ram_used/ram_total,4,signal);
+		x+=rw+gutter;fill(cr,x,9,1,32,shell.edge);x+=1+gutter;
 	}
-	x+=cw+gutter;fill(cr,x,9,1,32,shell.edge);x+=1+gutter;
-	text_at(cr,l,x,y,"RAM",9,PANGO_WEIGHT_SEMIBOLD,label);
-	if(ram_total>0) g_snprintf(buf,sizeof buf,"%.1f / %.0f GiB",ram_used,ram_total);else g_strlcpy(buf,"—",sizeof buf);
-	text_at(cr,l,x,18,buf,10,PANGO_WEIGHT_SEMIBOLD,value);
-	fill(cr,x,35,rw,4,shell.header);
-	if(ram_total>0) fill(cr,x,35,rw*ram_used/ram_total,4,signal);
-	x+=rw+gutter;fill(cr,x,9,1,32,shell.edge);x+=1+gutter;
 	text_at(cr,l,x,y,"NET",9,PANGO_WEIGHT_SEMIBOLD,label);
 	if(network_known) {
 		double peak=.1;
@@ -1022,7 +1037,7 @@ static void apply_shape(void) {
 	// Node telemetry paints on its own layer at the same offsets; its
 	// keycap opener stays on this surface, under that paint.
 	gboolean node_readout_full=home_dock_node_settled() && drawn.tel_a>.5 && tel_w>=NODE_TELEMETRY_FULL_WIDTH;
-	const struct telemetry_columns ime_c=telemetry_columns(tel_w);
+	const struct telemetry_columns ime_c=telemetry_columns(tel_w,node_readout_full || !load_hidden);
 	gboolean ime_live=*ime_label && ime_c.ime>0 && tel_w>=304 && (readouts || node_readout_full);
 	gtk_widget_set_visible(ime_opener,ime_live);
 	if(ime_live) place(ime_opener,tel_x+(int)ime_c.ime-3,HOME_DISPLAY_TOP+IME_KEY_TOP-3,
@@ -1196,6 +1211,13 @@ void home_dock_notice_count(int unread) {
 	if(buttons[HOME_NOTIFICATIONS]) gtk_widget_queue_draw(gtk_button_get_child(GTK_BUTTON(buttons[HOME_NOTIFICATIONS])));
 }
 int home_dock_telemetry_width(void) {return (int)home_shape.tel_w;}
+void home_dock_hide_load(gboolean hide) {
+	if(load_hidden==hide) return;
+	load_hidden=hide;
+	if(!dock) return;
+	apply_shape();
+	gtk_widget_queue_draw(telemetry);
+}
 
 void home_dock_readout_handler(void (*activate_readout)(enum home_readout)) {on_readout=activate_readout;}
 GtkWidget *home_dock_readout_opener(enum home_readout r) {return r<HOME_READOUTS?readout_openers[r]:NULL;}

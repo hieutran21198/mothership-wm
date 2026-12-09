@@ -202,7 +202,7 @@ scale.settings-scale slider, scale.settings-scale slider:hover, scale.settings-s
 /* notification-ui */
 .notification-content { padding: var(--mht-inset-panel); color: @mht_text; }
 .notification-log-content { padding: 14px; }
-.notification-log-entry { padding: 10px 8px; min-height: 28px; border-bottom: 1px solid alpha(@mht_edge,.24); }
+.notification-log-entry { padding: 5px 8px; min-height: 28px; border-bottom: 1px solid alpha(@mht_edge,.24); }
 .notification-group-heading { padding: 2px 8px 2px 34px; min-height: 20px; }
 .notification-app-heading { padding: 3px 8px 3px 51px; min-height: 20px; font-weight: bold; }
 .notification-group, .notification-app-heading { color: mix(@mht_text, @mht_edge, .36); }
