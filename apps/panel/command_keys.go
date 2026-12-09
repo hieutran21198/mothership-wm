@@ -63,6 +63,8 @@ func commandKey(name string, inNode bool, s domainipc.Shortcuts) string {
 		return "L"
 	case "theme":
 		return "T"
+	case "wallpaper":
+		return "B"
 	case "settings reload":
 		return "R"
 	case "arcade":

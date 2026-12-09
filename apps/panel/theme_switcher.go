@@ -111,7 +111,7 @@ func (theme *panelShellTheme) show() {
 	setShellPalette(theme.pack)
 	C.panel_theme_install(theme.styles)
 	configureMapAppearance(theme.mapAppearance)
-	if theme.image != nil && preferences.wallpaper.playable().Path == "" {
+	if theme.image != nil && preferences.wallpaper.playable().Path == "" && !slideshowRunning() {
 		replaceWallpaper(C.wallpaper_ref_prepared(theme.image), false, preferences.wallpaper.Mode)
 	}
 	C.panel_theme_redraw()

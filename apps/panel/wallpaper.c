@@ -12,6 +12,7 @@
 #include "wallpaper-video.h"
 #include "map-pointer.h"
 #include "analog-glass.h"
+#include "native.h"
 
 static cairo_surface_t *wallpaper;
 static GtkWidget *wallpaper_canvas, *wallpaper_accelerated, *video_picture, *wallpaper_overlay;
@@ -63,6 +64,22 @@ void *wallpaper_prepare(const unsigned char *data,size_t size) {
 		cairo_surface_destroy(image);
 		return NULL;
 	}
+	return image;
+}
+
+// Premultiplied B, G, R, A rows decoded by Go (JPEG and WebP).
+void *wallpaper_prepare_pixels(const unsigned char *bgra,int w,int h) {
+	if(w<1 || h<1) return NULL;
+	cairo_surface_t *image=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,w,h);
+	if(cairo_surface_status(image)!=CAIRO_STATUS_SUCCESS) {
+		cairo_surface_destroy(image);
+		return NULL;
+	}
+	cairo_surface_flush(image);
+	unsigned char *dst=cairo_image_surface_get_data(image);
+	int stride=cairo_image_surface_get_stride(image);
+	for(int y=0;y<h;y++) memcpy(dst+(size_t)y*stride,bgra+(size_t)y*w*4,(size_t)w*4);
+	cairo_surface_mark_dirty(image);
 	return image;
 }
 
@@ -132,6 +149,44 @@ void wallpaper_replace(void *prepared,int contain) {
 	g_clear_object(&glass_texture);
 	analog_glass_wallpaper_changed();
 	contain_image=contain!=0;
+	retained_wallpaper_source(wallpaper_accelerated,wallpaper,contain_image);
+	if (wallpaper_canvas) gtk_widget_queue_draw(wallpaper_canvas);
+}
+
+// A static slide dissolves into the next one when Motion allows it; video
+// and a reduced-motion setting swap instantly.
+void wallpaper_replace_animated(void *prepared,int contain) {
+	int ms=panel_wallpaper_fade_ms();
+	if(video || !wallpaper || !wallpaper_accelerated || ms<=0) {
+		wallpaper_replace(prepared,contain);
+		return;
+	}
+	g_clear_pointer(&wallpaper,cairo_surface_destroy);
+	wallpaper=prepared;
+	g_clear_object(&glass_texture);
+	analog_glass_wallpaper_changed();
+	contain_image=contain!=0;
+	retained_wallpaper_crossfade(wallpaper_accelerated,wallpaper,contain_image,ms);
+	if (wallpaper_canvas) gtk_widget_queue_draw(wallpaper_canvas);
+}
+
+// The static image now drawn, for a board to restore without decoding it
+// again; NULL while a video plays.
+void *wallpaper_hold(void) {
+	return !video && wallpaper?cairo_surface_reference(wallpaper):NULL;
+}
+
+void wallpaper_set_contain(int contain) {
+	if(video) {
+		video_contain=contain!=0;
+		if(video_picture) gtk_picture_set_content_fit(GTK_PICTURE(video_picture),
+			video_contain?GTK_CONTENT_FIT_CONTAIN:GTK_CONTENT_FIT_COVER);
+		analog_glass_wallpaper_changed();
+		return;
+	}
+	if(contain_image==(contain!=0) || !wallpaper) return;
+	contain_image=contain!=0;
+	analog_glass_wallpaper_changed();
 	retained_wallpaper_source(wallpaper_accelerated,wallpaper,contain_image);
 	if (wallpaper_canvas) gtk_widget_queue_draw(wallpaper_canvas);
 }

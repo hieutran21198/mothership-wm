@@ -180,6 +180,21 @@ tasks:
       # login session without the devenv environment still finds it.
       - if [ -n "${MOTHERSHIP_XDPW:-}" ]; then ln -sfn "$MOTHERSHIP_XDPW" "${MOTHERSHIP_BUILD_DIR:-bin}/xdg-desktop-portal-wlr"; fi
 
+  knowledge:map:
+    desc: Draw Goals, criteria and Flow scenarios as one HTML page in bin/
+    cmds:
+      - go run ./cmd/knowledge-map -o bin/knowledge-map.html
+
+  knowledge:check:
+    desc: Fail when a criterion, scenario or Goal link in the product knowledge is broken
+    cmds:
+      - go run ./cmd/knowledge-map -check
+
+  knowledge:test:
+    desc: Test the knowledge map parser and check the repository's Goals and Flows
+    cmds:
+      - go test ./cmd/knowledge-map
+
   theme:build:
     desc: Bundle the standalone theme tool and supplied packs with a native build
     cmds:

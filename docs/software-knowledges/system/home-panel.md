@@ -78,7 +78,8 @@ than the readable popup minimum, keep the
 form at that minimum, capped by the logical viewport. The contents may
 scroll on a short output while the footer remains available.
 The English form groups Keyboard guide, Cursor size and **Panel gap**
-under Layout, and video playback under Wallpaper. Panel gap sets the space
+under Layout, and the active wallpaper summary, **Wallpaper & Slideshow ↗**
+and video playback under Wallpaper. Panel gap sets the space
 between the dock and the bottom of the output in Home and in Nodes. It
 accepts 0–64 logical px and defaults to 22. Save applies
 `home_panel.dock_gap` immediately. When the active window or a group member
@@ -141,6 +142,21 @@ installed packs. Keep both actions reachable at narrow widths. The
 The [theme flow](../flows/use-gtk-application-theme.md#switch-the-shell-theme-from-home)
 owns preview, persistence and recovery.
 
+## Wallpaper picker
+
+Open with **B** on focused Home, `wallpaper` in Slash, or **Wallpaper &
+Slideshow ↗** in Home Panel Settings. Center the analog glass board at least
+16 logical px above the dock with 8 px clearance inside the fleet frame, using
+the active pack's glass, well, ink, edge and focus roles, one thin 12 px 45°
+contour, and Open Corners on the mode controls, folder actions and 16:9 cards.
+Browse thumbnails with **W / A / S / D**, arrow keys or click while live-previewing
+on Home; while the Folder path field has focus, **B** and **W / A / S / D**
+enter literal text and arrows move the caret. Keep **✓ Current** and
+**Previewing** distinct. The [design preview](wallpaper-picker-preview.html)
+shows the board and Home Panel Settings summary in context, and the
+[wallpaper flow](../flows/choose-wallpaper-and-slideshow.md) owns folder
+scanning, sparse persistence, 240 ms static slide transitions and rotation.
+
 ## Home keyboard guide
 
 Show a small, noninteractive key strip inside the fleet frame above the
@@ -150,12 +166,12 @@ the [interaction model](interaction-model.md); the strip itself was approved
 With nothing selected: **/** Slash, **Tab** Fleet, **2–9** Connect, **C**
 Comms (only where Comms exists) and **?** Keys. With a ship selected:
 **↵** Connect, **Space** Detail, **/** Slash and **Esc** Clear. **,**, **N**,
-**D**, **L**, **T**, **R** and **G** keep working; Slash and **?** list them
+**D**, **L**, **T**, **B**, **R** and **G** keep working; Slash and **?** list them
 beside their commands. Use one glass strip in the map tag shape, 26
 logical px tall, with 18 px keycaps that widen to fit a longer legend and
 12 px shell-font captions. Wrap at
 narrow widths, and hide it when arcade, Settings, Slash, the Mission
-Log, Command Center or the theme switcher is open. The guide is on by default. Save **Keyboard guide** under
+Log, Command Center, the theme switcher or the wallpaper picker is open. The guide is on by default. Save **Keyboard guide** under
 `home_panel.show_keyboard_guide`; Cancel leaves the old value. This setting
 never changes the actual shortcuts or the guides in other views.
 
@@ -171,6 +187,7 @@ never changes the actual shortcuts or the guides in other views.
 | `N` | Toggle the Notices board on focused Home. Retain normal typing in Slash. |
 | `L` | Toggle the [Mission Log](../flows/review-mission-log.md) on focused Home. It and the Notices board replace each other. |
 | `T` | Open the [theme switcher](#theme-switcher) on focused Home. |
+| `B` | Open the [wallpaper picker](#wallpaper-picker) on focused Home. |
 | `/` | Open the Slash palette on focused Home. It is not a terminal. |
 | `?` | Open Slash on `help`: every command of this view with its key. |
 | Meta + `/`, `?`, `N`, `,`, `C` | The same actions with Meta held. They also work while a shell field is being typed in, and the chord that opened a surface closes it. In a Node the same chords work over an app. See the [key map](interaction-model.md#keys). |
@@ -224,7 +241,9 @@ sampling the display.
 - On Home, `calendar` and `telemetry` open the [readout boards](../flows/open-readout-boards.md).
 - Use `notices` to open the Notices board, `screenshot` to open the capture
   tool, `comms` to open Comms and, on Home, `theme` to open the theme
-  switcher. In a Node, `layout <mode>` changes the layout, `volume` opens
+  switcher or `wallpaper` to open the wallpaper picker (`wallpaper next`,
+  `previous`, `pause` and `resume` steer an active folder slideshow in any
+  view). In a Node, `layout <mode>` changes the layout, `volume` opens
   Node Volume and `windows next` focuses the next window. `settings`, `settings display` and
   `settings shortcuts` open the same panes as their Home controls without
   changing or saving a setting. Display controls require a native session;

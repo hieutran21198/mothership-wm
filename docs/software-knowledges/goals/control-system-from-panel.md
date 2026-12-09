@@ -10,7 +10,7 @@ settings app.
 | --- | --- | --- |
 | G-PANEL-NOTICE-1 | **Source.** A toast names the Node and app. Ambiguous senders do not borrow the selected Node or Home. | [Ingress](../flows/show-notifications.md#ingress) |
 | G-PANEL-NOTICE-2 | **History.** The Home bell exposes one history grouped by Node and then by application. Dismissing a toast or turning toasts off does not delete history. | [Reading](../flows/show-notifications.md#reading) |
-| G-PANEL-NOTICE-3 | **Map feedback.** New Node activity has a short, distinct signal and an unread badge without moving the camera. | [Map feedback](../flows/show-notifications.md#map-feedback) |
+| G-PANEL-NOTICE-3 | **Map feedback.** New Node activity has a short, distinct signal and an unread badge without moving the camera. | [Map feedback](../flows/show-notifications.md#home-fleet-feedback) |
 | G-PANEL-PRIV-1 | **Lit while capturing.** An amber lamp shows in the Panel display on Home and in a Node while at least one app captures. It goes out when the last capture ends. | [F-PRIV-1](../flows/show-privacy-lamp.md#scenarios), [F-PRIV-2](../flows/show-privacy-lamp.md#scenarios) |
 | G-PANEL-PRIV-2 | **Named.** Without hover, the user can read which kind is captured (MIC, CAM, SCR) and which app captures it. Assistive technology reads the same. | [F-PRIV-1](../flows/show-privacy-lamp.md#scenarios), [F-PRIV-3](../flows/show-privacy-lamp.md#scenarios) |
 | G-PANEL-PRIV-3 | **Scope.** On Home, clicking the lamp opens the Systems board on Sound. In a Node the lamp is read-only and never opens Systems. | [F-PRIV-3](../flows/show-privacy-lamp.md#scenarios), [F-PRIV-4](../flows/show-privacy-lamp.md#scenarios) |

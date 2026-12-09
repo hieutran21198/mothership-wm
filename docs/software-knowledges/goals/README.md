@@ -22,7 +22,6 @@ Parts not yet approved:
 - [Stream Domain state to local clients](run-mothership-session.md#stream-domain-state-to-local-clients): draft.
 - [Carry a Node's working context](work-in-nodes.md#carry-a-nodes-working-context): proposed.
 - [Work across several displays as bridge stations](manage-windows.md#work-across-several-displays-as-bridge-stations): proposed.
-- [Choose a wallpaper or run a folder slideshow](use-apps-and-input.md#choose-a-wallpaper-or-run-a-folder-slideshow): proposed.
 - [Drop dragged data into any window in the Node](manage-windows.md#drop-dragged-data-into-any-window-in-the-node): parked.
 
 ## Template

@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knowledge map</title>
+<style>
+:root {
+  --bg: #f6f6f3; --panel: #ffffff; --ink: #1d2024; --muted: #636a73; --line: #dcdcd6;
+  --soft: #eeeee9; --accent: #2457c5; --edge: #9aa3ae; --hot: #d2691e;
+  --done: #2f8a57; --built: #2d6bd0; --approved: #17858a; --proposed: #b57412;
+  --draft: #7b68b5; --parked: #8b9098; --unstated: #b3b7bd;
+  --error: #c0392b; --warn: #b57412; --info: #5b6b7c;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15171a; --panel: #1d2024; --ink: #e8e9ea; --muted: #9aa1a9; --line: #33373d;
+    --soft: #262a2f; --accent: #7ea6ff; --edge: #5d6670; --hot: #f0a050;
+    --done: #5cc08a; --built: #74a6ff; --approved: #4fc4c8; --proposed: #e3a64a;
+    --draft: #a998e6; --parked: #8d939b; --unstated: #6c727a;
+    --error: #ff7a6b; --warn: #e3a64a; --info: #9aa9b8;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15171a; --panel: #1d2024; --ink: #e8e9ea; --muted: #9aa1a9; --line: #33373d;
+  --soft: #262a2f; --accent: #7ea6ff; --edge: #5d6670; --hot: #f0a050;
+  --done: #5cc08a; --built: #74a6ff; --approved: #4fc4c8; --proposed: #e3a64a;
+  --draft: #a998e6; --parked: #8d939b; --unstated: #6c727a;
+  --error: #ff7a6b; --warn: #e3a64a; --info: #9aa9b8;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+code, .mono { font-family: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, monospace; font-size: 12px; }
+header { padding: 20px 24px 0; max-width: 1400px; margin: 0 auto; }
+h1 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
+.sub { color: var(--muted); margin: 2px 0 14px; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.stat b { font-size: 16px; margin-right: 4px; }
+.stat.err b { color: var(--error); } .stat.warn b { color: var(--warn); }
+nav { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+nav button { border: 0; background: none; color: var(--muted); font: inherit; padding: 8px 12px;
+  border-bottom: 2px solid transparent; cursor: pointer; border-radius: 6px 6px 0 0; }
+nav button:hover { color: var(--ink); background: var(--soft); }
+nav button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+nav .count { font-size: 11px; color: var(--muted); margin-left: 4px; }
+main { max-width: 1400px; margin: 0 auto; padding: 18px 24px 60px; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 12px; margin-bottom: 14px; align-items: center; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c, var(--unstated)); flex: none; }
+.dot.unstated { background: transparent; box-shadow: inset 0 0 0 1.5px var(--unstated); }
+.ov-row-gap { grid-column: 1 / -1; height: 14px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; padding: 1px 7px; border-radius: 99px;
+  border: 1px solid var(--line); color: var(--muted); background: var(--panel); white-space: nowrap; }
+.chip.status { color: var(--c); border-color: color-mix(in srgb, var(--c) 45%, transparent); }
+.toolbar { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+.toolbar input { font: inherit; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); width: 220px; }
+.toolbar button, .filters button { font: inherit; font-size: 12px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
+.filters button[aria-pressed="false"] { opacity: .5; }
+
+/* Diagram */
+.diagram { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 120px minmax(0, 1fr); align-items: start; }
+.diagram svg.edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.col h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+.group { margin-bottom: 18px; }
+.group-title { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 0 0 6px; font-weight: 600; }
+.group-title .code { color: var(--muted); font-weight: 500; }
+.node { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 10px; margin-bottom: 6px; cursor: pointer; transition: opacity .15s, border-color .15s; outline: none; }
+.node:hover, .node:focus-visible { border-color: var(--accent); }
+.node.pinned { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.node .id { color: var(--muted); }
+.node .label { font-weight: 600; }
+.node .text { margin-top: 2px; }
+.proofs { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 4px; }
+.proofs .chip.bad { color: var(--error); border-color: var(--error); }
+.flow { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 8px; margin-bottom: 12px; }
+.flow-head { padding: 8px 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--line); cursor: pointer; }
+.flow-head .title { font-weight: 600; }
+.flow-head .foreign { font-size: 11px; color: var(--muted); }
+.flow .status-text { padding: 6px 10px; color: var(--muted); font-size: 12px; line-height: 17px; border-bottom: 1px solid var(--line);
+  max-height: calc(34px + 12px); overflow: hidden; cursor: pointer; }
+.flow .status-text.open { max-height: none; }
+.scen { border: 0; border-radius: 0; margin: 0; border-bottom: 1px solid var(--soft); }
+.scen:last-child { border-bottom: 0; border-radius: 0 0 8px 8px; }
+.scen .text { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.scen.pinned .text { display: block; }
+.scen.uncited { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--soft) 6px 7px); }
+.scen.uncited .id::after { content: " · not cited"; }
+.dim { opacity: .28; }
+path.edge { fill: none; stroke: var(--edge); stroke-width: 1.2; opacity: .55; transition: opacity .15s, stroke .15s; }
+path.edge.section { stroke-dasharray: 4 3; }
+path.edge.hot { stroke: var(--hot); stroke-width: 2; opacity: 1; }
+path.edge.cold { opacity: .08; }
+.goal-head { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; margin-bottom: 16px; }
+.goal-head h2 { margin: 0; font-size: 18px; }
+.goal-head p { margin: 4px 0 0; color: var(--muted); max-width: 760px; }
+
+/* Overview */
+.ov-goal { padding: 10px 12px; }
+.ov-goal .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 8px; background: var(--soft); }
+.bar span { background: var(--c); }
+.ov-flow { display: flex; gap: 8px; align-items: center; padding: 6px 10px; }
+.ov-flow .n { margin-left: auto; color: var(--muted); font-size: 12px; }
+
+/* Issues */
+.issue { display: grid; grid-template-columns: 60px 150px minmax(0, 1fr); gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.issue:first-child { border-radius: 8px 8px 0 0; } .issue:last-child { border-radius: 0 0 8px 8px; border-bottom: 0; }
+.issues { border: 1px solid var(--line); border-radius: 8px; }
+.lvl { font-weight: 600; text-transform: uppercase; font-size: 11px; }
+.lvl.error { color: var(--error); } .lvl.warn { color: var(--warn); } .lvl.info { color: var(--info); }
+.issue .where { color: var(--muted); }
+.issue .chip { justify-self: start; align-self: start; }
+.empty { color: var(--muted); padding: 20px; text-align: center; }
+footer { color: var(--muted); font-size: 12px; max-width: 1400px; margin: 0 auto; padding: 0 24px 30px; }
+
+@media (max-width: 820px) {
+  header, main, footer { padding-left: 16px; padding-right: 16px; }
+  .diagram { grid-template-columns: minmax(0, 1fr); }
+  .diagram .gutter, .diagram svg.edges { display: none; }
+  .issue { grid-template-columns: 1fr; gap: 2px; }
+  .toolbar { margin-left: 0; width: 100%; }
+  .toolbar input { flex: 1; width: auto; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Knowledge map</h1>
+  <p class="sub">Goals, their criteria and the Flow scenarios that prove them, from <code>docs/software-knowledges</code>.</p>
+  <div class="stats" id="stats"></div>
+  <nav id="tabs" role="tablist"></nav>
+</header>
+<main id="view"></main>
+<footer>Regenerate with <code>task knowledge:map</code>. Status comes from each Flow's own status line; “not stated” means the Flow has none.</footer>
+<script>
+const DATA = /*DATA*/null;
+const STATUS = ["done", "built", "approved", "proposed", "draft", "parked", "unstated"];
+const STATUS_LABEL = {done: "done", built: "built", approved: "approved", proposed: "proposed", draft: "draft", parked: "parked", unstated: "not stated"};
+const flows = Object.fromEntries(DATA.flows.map(f => [f.id, f]));
+const goals = Object.fromEntries(DATA.goals.map(g => [g.id, g]));
+const scenFlow = {};
+DATA.flows.forEach(f => f.scenarios.forEach(s => { if (!scenFlow[s.id]) scenFlow[s.id] = f.id; }));
+const $ = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") el.className = v;
+    else if (k === "style") el.setAttribute("style", v);
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) el.append(k.nodeType ? k : document.createTextNode(k));
+  return el;
+};
+const sc = s => `--c: var(--${s})`;
+const dot = s => $("span", {class: "dot " + s, style: sc(s)});
+const statusChip = s => $("span", {class: "chip status", style: sc(s)}, dot(s), STATUS_LABEL[s]);
+const store = {
+  get(k) { try { return localStorage.getItem("km:" + k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem("km:" + k, v); } catch {} },
+};
+
+function renderStats() {
+  const s = DATA.stats;
+  const pct = s.Scenarios ? Math.round(100 * s.CitedScenarios / s.Scenarios) : 0;
+  const box = document.getElementById("stats");
+  const stat = (n, label, cls = "") => $("div", {class: "stat " + cls}, $("b", {}, String(n)), label);
+  box.append(stat(s.Goals, "Goals"), stat(s.Criteria, "criteria"), stat(s.Flows, "Flows"),
+    stat(`${s.CitedScenarios}/${s.Scenarios}`, `scenarios cited (${pct}%)`),
+    stat(s.Errors, "errors", s.Errors ? "err" : ""), stat(s.Warnings, "warnings", s.Warnings ? "warn" : ""));
+}
+
+let current = null;
+function tabs() {
+  const nav = document.getElementById("tabs");
+  const items = [["overview", "Overview"], ...DATA.goals.map(g => [g.id, g.title]), ["issues", "Issues"]];
+  for (const [id, label] of items) {
+    const count = id === "issues" ? DATA.issues.filter(i => i.level !== "info").length
+      : goals[id] ? goals[id].criteria.length : null;
+    nav.append($("button", {role: "tab", "data-id": id, onclick: () => show(id)}, label,
+      count !== null ? $("span", {class: "count"}, String(count)) : null));
+  }
+}
+function show(id, focusFlow) {
+  current = id;
+  location.hash = id;
+  store.set("tab", id);
+  document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.id === id));
+  const view = document.getElementById("view");
+  view.replaceChildren();
+  if (id === "overview") overview(view);
+  else if (id === "issues") issues(view);
+  else goalView(view, goals[id], focusFlow);
+}
+
+function legend() {
+  return $("div", {class: "legend"}, "Flow status:",
+    STATUS.map(s => $("span", {style: "display:inline-flex;gap:5px;align-items:center"}, dot(s), STATUS_LABEL[s])));
+}
+
+/* ---------- Overview: each Goal beside the Flows it owns ---------- */
+function overview(view) {
+  view.append(legend());
+  const d = $("div", {class: "diagram"});
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add("edges");
+  d.append($("div", {class: "col"}, $("h2", {}, "Goals")), $("div", {class: "gutter"}),
+    $("div", {class: "col"}, $("h2", {}, "Flows by owning Goal")));
+  const links = [];
+  const flowRow = f => $("div", {class: "node ov-flow", tabindex: 0, "data-key": "f:" + f.id,
+      onclick: () => show(f.owner || current, f.id)},
+    dot(f.status), f.title, $("span", {class: "n"}, `${f.scenarios.length} scen.`));
+  for (const g of DATA.goals) {
+    const weight = {};
+    g.criteria.forEach(c => new Set(c.proofs.map(p => p.flow)).forEach(f => weight[f] = (weight[f] || 0) + 1));
+    const owned = DATA.flows.filter(f => f.owner === g.id)
+      .sort((a, b) => STATUS.indexOf(a.status) - STATUS.indexOf(b.status));
+    const counts = {};
+    owned.forEach(f => counts[f.status] = (counts[f.status] || 0) + 1);
+    const card = $("div", {class: "node ov-goal", tabindex: 0, "data-key": "g:" + g.id, onclick: () => show(g.id)},
+      $("div", {class: "label"}, g.title),
+      $("div", {class: "meta"}, $("span", {class: "mono"}, "G-" + g.prefix), ` · ${g.criteria.length} criteria · ${owned.length} Flows`),
+      $("div", {class: "meta"}, STATUS.filter(s => counts[s]).map(s => `${counts[s]} ${STATUS_LABEL[s]}`).join(" · ")),
+      $("div", {class: "bar"}, STATUS.filter(s => counts[s]).map(s => $("span", {style: `${sc(s)};flex:${counts[s]}`}))));
+    d.append($("div", {}, card), $("div", {class: "gutter"}), $("div", {}, owned.map(flowRow)), $("div", {class: "ov-row-gap"}));
+    for (const [f, w] of Object.entries(weight)) links.push({from: "g:" + g.id, to: "f:" + f, w});
+  }
+  const orphans = DATA.flows.filter(f => !f.owner);
+  if (orphans.length) d.append($("div", {class: "group-title"}, "Not listed under a Goal"), $("div", {class: "gutter"}), $("div", {}, orphans.map(flowRow)));
+  d.append(svg);
+  view.append(d);
+  wire(d, svg, links, l => Math.min(1 + l.w * .6, 6));
+}
+
+/* ---------- Goal view: criteria → scenarios ---------- */
+function partTitles(g) {
+  const out = {};
+  for (const c of g.criteria) {
+    out[c.part] ??= {};
+    for (const p of c.proofs) {
+      const f = flows[p.flow];
+      if (f && f.goal === g.id && f.part) out[c.part][f.part] = (out[c.part][f.part] || 0) + 1;
+    }
+  }
+  const res = {};
+  for (const [code, votes] of Object.entries(out)) {
+    const best = Object.entries(votes).sort((a, b) => b[1] - a[1])[0];
+    res[code] = best ? g.parts.find(p => p.anchor === best[0]) : null;
+  }
+  return res;
+}
+
+function goalView(view, g, focusFlow) {
+  const parts = partTitles(g);
+  const filter = $("input", {type: "search", placeholder: "Filter IDs or words", "aria-label": "Filter criteria and scenarios"});
+  view.append($("div", {class: "goal-head"},
+    $("div", {}, $("h2", {}, g.title), $("p", {}, g.intro)),
+    $("div", {class: "toolbar"}, filter)));
+  view.append(legend());
+
+  const order = [];
+  const cited = {};
+  g.criteria.forEach(c => c.proofs.forEach(p => {
+    if (!order.includes(p.flow) && flows[p.flow]) order.push(p.flow);
+    if (p.scenario) cited[p.scenario] = true;
+  }));
+  DATA.flows.filter(f => f.owner === g.id && !order.includes(f.id)).forEach(f => order.push(f.id));
+
+  const d = $("div", {class: "diagram"});
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add("edges");
+  const left = $("div", {class: "col"}, $("h2", {}, "Criteria"));
+  const right = $("div", {class: "col"}, $("h2", {}, "Flow scenarios"));
+  const links = [];
+
+  let lastPart = null, grp = null;
+  for (const c of g.criteria) {
+    if (c.part !== lastPart) {
+      lastPart = c.part;
+      const p = parts[c.part];
+      grp = $("div", {class: "group"}, $("div", {class: "group-title"},
+        $("span", {class: "code mono"}, `G-${g.prefix}-${c.part}`), p ? p.title : "",
+        p && p.state ? statusChip(p.state) : null));
+      left.append(grp);
+    }
+    const key = "c:" + c.id;
+    grp.append($("div", {class: "node crit", tabindex: 0, "data-key": key, "data-search": `${c.id} ${c.label || ""} ${c.text}`.toLowerCase()},
+      $("div", {}, $("span", {class: "id mono"}, c.id), c.label ? [" ", $("span", {class: "label"}, c.label)] : null),
+      $("div", {class: "text"}, c.text),
+      $("div", {class: "proofs"}, c.proofs.map(p => $("span", {class: "chip mono" + (p.ok ? "" : " bad"), title: `flows/${p.flow}.md${p.anchor ? "#" + p.anchor : ""}`},
+        "→ " + (p.scenario || p.label))))));
+    c.proofs.forEach(p => {
+      if (!flows[p.flow]) return;
+      links.push(p.scenario ? {from: key, to: "s:" + p.scenario} : {from: key, to: "fh:" + p.flow, section: true});
+    });
+  }
+
+  for (const id of order) {
+    const f = flows[id];
+    const foreign = f.owner && f.owner !== g.id;
+    const scen = foreign ? f.scenarios.filter(s => cited[s.id]) : f.scenarios;
+    const st = $("div", {class: "status-text"}, f.statusText || "No status line.");
+    const box = $("div", {class: "flow", style: sc(f.status), id: "flow-" + f.id},
+      $("div", {class: "flow-head", tabindex: 0, "data-key": "fh:" + f.id, onclick: () => st.classList.toggle("open")},
+        $("span", {class: "title"}, f.title), statusChip(f.status),
+        $("span", {class: "chip mono"}, `flows/${f.id}.md`),
+        foreign ? $("span", {class: "foreign"}, "owned by " + (goals[f.owner]?.title || f.owner)) : null),
+      f.statusText ? st : null,
+      scen.map(s => $("div", {class: "node scen" + (cited[s.id] ? "" : " uncited"), tabindex: 0, "data-key": "s:" + s.id,
+          "data-search": `${s.id} ${s.title || ""} ${s.text}`.toLowerCase()},
+        $("div", {}, $("span", {class: "id mono"}, s.id), s.title ? [" ", $("span", {class: "label"}, s.title)] : null),
+        $("div", {class: "text"}, s.text))));
+    right.append(box);
+  }
+  d.append(left, $("div", {class: "gutter"}), right, svg);
+  view.append(d);
+  const api = wire(d, svg, links, () => 1.2);
+  filter.addEventListener("input", () => api.filter(filter.value.trim().toLowerCase()));
+  if (focusFlow) requestAnimationFrame(() => document.getElementById("flow-" + focusFlow)?.scrollIntoView({block: "start", behavior: "smooth"}));
+}
+
+/* Edges, hover and pinning shared by both diagrams. */
+function wire(d, svg, links, width) {
+  const nodes = {};
+  d.querySelectorAll("[data-key]").forEach(n => nodes[n.dataset.key] = n);
+  const adj = {};
+  links.forEach((l, i) => { (adj[l.from] ??= []).push(i); (adj[l.to] ??= []).push(i); });
+  let paths = [], pinned = null;
+  function draw() {
+    svg.replaceChildren();
+    paths = [];
+    const box = d.getBoundingClientRect();
+    if (getComputedStyle(svg).display === "none") return;
+    links.forEach(l => {
+      const a = nodes[l.from], b = nodes[l.to];
+      if (!a || !b || !a.offsetParent || !b.offsetParent) { paths.push(null); return; }
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      const x1 = ra.right - box.left, y1 = ra.top + Math.min(ra.height / 2, 18) - box.top;
+      const x2 = rb.left - box.left, y2 = rb.top + Math.min(rb.height / 2, 18) - box.top;
+      const mx = (x1 + x2) / 2;
+      const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      p.setAttribute("d", `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
+      p.setAttribute("class", "edge" + (l.section ? " section" : ""));
+      p.style.strokeWidth = width(l);
+      svg.append(p);
+      paths.push(p);
+    });
+    highlight(pinned);
+  }
+  function related(key) {
+    const keys = new Set([key]);
+    const idx = new Set(adj[key] || []);
+    idx.forEach(i => { keys.add(links[i].from); keys.add(links[i].to); });
+    // A Flow header lights its scenarios too.
+    if (key.startsWith("fh:")) d.querySelectorAll(`#flow-${CSS.escape(key.slice(3))} [data-key]`).forEach(n => keys.add(n.dataset.key));
+    return {keys, idx};
+  }
+  function highlight(key) {
+    if (!key) {
+      Object.values(nodes).forEach(n => n.classList.remove("dim"));
+      paths.forEach(p => p && p.classList.remove("hot", "cold"));
+      return;
+    }
+    const {keys, idx} = related(key);
+    Object.entries(nodes).forEach(([k, n]) => n.classList.toggle("dim", !keys.has(k) && !n.classList.contains("flow-head")));
+    paths.forEach((p, i) => { if (!p) return; p.classList.toggle("hot", idx.has(i)); p.classList.toggle("cold", !idx.has(i)); });
+  }
+  Object.entries(nodes).forEach(([k, n]) => {
+    n.addEventListener("mouseenter", () => !pinned && highlight(k));
+    n.addEventListener("mouseleave", () => !pinned && highlight(null));
+    n.addEventListener("focus", () => !pinned && highlight(k));
+    n.addEventListener("blur", () => !pinned && highlight(null));
+    if (k.startsWith("c:") || k.startsWith("s:")) {
+      const toggle = () => {
+        d.querySelectorAll(".pinned").forEach(x => x.classList.remove("pinned"));
+        pinned = pinned === k ? null : k;
+        if (pinned) n.classList.add("pinned");
+        highlight(pinned);
+        requestAnimationFrame(draw);
+      };
+      n.addEventListener("click", toggle);
+      n.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+    }
+  });
+  new ResizeObserver(() => requestAnimationFrame(draw)).observe(d);
+  requestAnimationFrame(draw);
+  return {
+    filter(q) {
+      d.querySelectorAll("[data-search]").forEach(n => n.style.display = !q || n.dataset.search.includes(q) ? "" : "none");
+      requestAnimationFrame(draw);
+    },
+  };
+}
+
+/* ---------- Issues ---------- */
+function issues(view) {
+  const on = {error: true, warn: true, info: store.get("info") === "1"};
+  const list = $("div", {class: "issues"});
+  const counts = l => DATA.issues.filter(i => i.level === l).length;
+  const btn = l => $("button", {"aria-pressed": on[l], onclick: e => {
+    on[l] = !on[l]; e.currentTarget.setAttribute("aria-pressed", on[l]);
+    if (l === "info") store.set("info", on[l] ? "1" : "0");
+    draw();
+  }}, `${l} (${counts(l)})`);
+  view.append($("div", {class: "filters legend"}, "Show:", btn("error"), btn("warn"), btn("info")), list);
+  function draw() {
+    const rows = DATA.issues.filter(i => on[i.level]);
+    list.replaceChildren(...(rows.length ? rows.map(i => $("div", {class: "issue"},
+      $("span", {class: "lvl " + i.level}, i.level),
+      $("span", {class: "chip"}, i.kind),
+      $("div", {}, $("div", {class: "where mono"}, `docs/software-knowledges/${i.file}${i.line ? ":" + i.line : ""}`), i.message)))
+      : [$("div", {class: "empty"}, "Nothing to show.")]));
+  }
+  draw();
+}
+
+renderStats();
+tabs();
+const start = decodeURIComponent(location.hash.slice(1)) || store.get("tab");
+show(start && (start === "overview" || start === "issues" || goals[start]) ? start : "overview");
+</script>
+</body>
+</html>

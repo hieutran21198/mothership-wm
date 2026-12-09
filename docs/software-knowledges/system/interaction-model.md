@@ -46,7 +46,7 @@ Home-only command dimmed; Enter returns Home and runs it there.
 | Open settings for this view | Meta + , | , | `settings` |
 | List commands and keys | Meta + ? | ? | `help` |
 | Act on the focused window | Meta + M, Q, P, Shift + 1–9, Shift + arrows | | `windows …` |
-| Home boards | | D Systems, L Missions, T Themes, R Reload | `systems`, `missions`, `theme`, `settings reload` |
+| Home boards | | D Systems, L Missions, T Themes, B Wallpaper, R Reload | `systems`, `missions`, `theme`, `wallpaper`, `settings reload` |
 
 - Number 1 is Home in every spelling: Meta + 1, bare 1 and `nodes 1`.
 - On Home, Tab walks the fleet: ships in number order, then unassigned

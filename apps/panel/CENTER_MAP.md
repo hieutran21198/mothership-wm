@@ -90,8 +90,12 @@ defaults in code. For example:
     "background_color": "#172531"
   },
   "wallpaper": {
-    "path": "assets/my-wallpaper.png",
-    "mode": "contain"
+    "dir": "~/Pictures/Wallpapers",
+    "path": "~/Pictures/Wallpapers/my-wallpaper.png",
+    "mode": "contain",
+    "slideshow": true,
+    "interval_minutes": 15,
+    "order": "shuffle"
   }
 }
 ```
@@ -136,17 +140,32 @@ fall back to the old settings file once a canonical file exists.
 
 ## Session wallpaper
 
-Set `wallpaper.path` to a local PNG or H.264 MP4, relative to the
-configuration file's directory or absolute. Leave it empty to use the
-bundled Frost Ring. `wallpaper.mode` is `cover` (default; crop to fill) or
-`contain` (fit without stretching). PNG is limited to 4096 px per axis;
-MP4 is limited to 4096 × 2160.
+Press **B** on focused Home, run `wallpaper` in Slash, or choose **Wallpaper &
+Slideshow ↗** in **Home Panel Settings** to browse a local wallpaper folder,
+preview candidates live on Home, or configure a folder slideshow. See
+[Choose a wallpaper or run a folder slideshow](../../docs/software-knowledges/flows/choose-wallpaper-and-slideshow.md).
+
+Set `wallpaper.path` to a local `.png`, `.jpg`, `.jpeg`, `.webp` or H.264 `.mp4`
+file (`~/`-prefixed, relative to the configuration file's directory, or
+absolute). Leave it empty with `wallpaper.slideshow` off to use the active theme
+pack's bundled wallpaper. `wallpaper.mode` is `cover` (default; crop to fill) or
+`contain` (fit without stretching). Static images are limited to 4096 px per
+axis; MP4 is limited to 4096 × 2160.
+
+Set `wallpaper.dir` to a local folder and `wallpaper.slideshow` to `true` to
+rotate top-level supported assets on `wallpaper.interval_minutes` (`1–1440`,
+default `15`; board presets `5m`, `15m`, `30m`, `1h`, `4h`) in `wallpaper.order`
+(`name` default, or `shuffle`). Rotation continues across Home and Nodes,
+crossfading static slides over 240 ms when Motion and GTK animations are
+enabled, and responds to `wallpaper next`, `wallpaper previous`,
+`wallpaper pause` and `wallpaper resume` in Slash.
 
 An MP4 loops silently on the existing paint-only wallpaper layer.
-In **Home Panel Settings → Video wallpaper**, off displays the bundled PNG
-without changing the selected MP4 path or fit mode. Existing MP4 settings
-remain enabled if no switch value has been saved; the JSON key is
-`wallpaper.video_enabled`. Enable video only if its performance trade-off
+In **Home Panel Settings → Video wallpaper** (or **Video: Off** in the
+Wallpaper board), off displays the pack's static PNG in Single mode and skips
+`.mp4` items during slideshow rotation without losing the saved path or folder.
+Existing MP4 settings remain enabled if no switch value has been saved; the JSON
+key is `wallpaper.video_enabled`. Enable video only if its performance trade-off
 is acceptable, especially at 4K.
 
 The panel loads the GStreamer runtime on demand and prefers NVDEC if present,

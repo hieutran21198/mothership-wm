@@ -25,7 +25,7 @@ Flows for behavior, and Artifacts for domain rules.
 - [Wallpaper picker preview](wallpaper-picker-preview.html): folder-backed
   wallpaper picker, slideshow scheduler controls, and Home Panel Settings
   entry row, drawn over the Home fleet in both the Classic and Atlas packs.
-  Proposed 2026-12-09, not approved.
+  Owner-approved 2026-12-09.
 
 - [Mothership shell design system](shell-design.md): shared visual rules,
   component contracts, and review checks; not a runtime contract.

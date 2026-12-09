@@ -12,6 +12,12 @@ typedef struct {
 	GtkWidget *fallback;
 	GdkGLContext *context;
 	GdkTexture *texture,*blur;
+	// The outgoing slide while a crossfade runs; cleared once it settles.
+	GdkTexture *old_texture,*old_blur;
+	gint64 fade_start;
+	int fade_ms;
+	guint fade_tick;
+	gboolean old_contain;
 	cairo_surface_t *image;
 	GskPath *frame;
 	int margin;
@@ -66,29 +72,69 @@ GdkTexture *wallpaper_image_texture(cairo_surface_t *surface) {
 	return texture;
 }
 
+static void snapshot_layer(RetainedPaint *p,GtkSnapshot *snap,GdkTexture *texture,GdkTexture *blur,
+		gboolean contain,int w,int h) {
+	graphene_rect_t screen=GRAPHENE_RECT_INIT(0,0,w,h);
+	const GdkRGBA bg=shell_rgba(shell.well,1);
+	gtk_snapshot_append_color(snap,&bg,&screen);
+	double iw=gdk_texture_get_width(texture), ih=gdk_texture_get_height(texture);
+	struct map_wallpaper_fit fit=map_screen_wallpaper(w,h,iw,ih,contain);
+	graphene_rect_t box=GRAPHENE_RECT_INIT(fit.x,fit.y,fit.width,fit.height);
+	gtk_snapshot_append_texture(snap,texture,&box);
+	if (p->frost && blur && map_frame_available(w,h,panel_home_gap())) {
+		paths(p,w,h,p->margin);
+		gtk_snapshot_push_fill(snap,p->frame,GSK_FILL_RULE_WINDING);
+		gtk_snapshot_push_opacity(snap,.82);
+		gtk_snapshot_append_texture(snap,blur,&box);
+		gtk_snapshot_pop(snap);
+		gtk_snapshot_pop(snap);
+	}
+}
+
+static double fade_progress(RetainedPaint *p) {
+	if(!p->old_texture || p->fade_ms<=0) return 1;
+	GdkFrameClock *clock=gtk_widget_get_frame_clock(GTK_WIDGET(p));
+	gint64 now=clock?gdk_frame_clock_get_frame_time(clock):g_get_monotonic_time();
+	return CLAMP((now-p->fade_start)/(p->fade_ms*1000.),0,1);
+}
+
+static void end_fade(RetainedPaint *p) {
+	if(p->fade_tick) gtk_widget_remove_tick_callback(GTK_WIDGET(p),p->fade_tick);
+	p->fade_tick=0;
+	g_clear_object(&p->old_texture);
+	g_clear_object(&p->old_blur);
+}
+
 static void retained_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
 	RetainedPaint *p=(RetainedPaint *)widget;
 	if(!p->context) return;
 	int w=gtk_widget_get_width(widget),h=gtk_widget_get_height(widget);
 	if(w<1||h<1) return;
-	graphene_rect_t screen=GRAPHENE_RECT_INIT(0,0,w,h);
 	if (!p->texture) return;
-	const GdkRGBA bg=shell_rgba(shell.well,1);
-	gtk_snapshot_append_color(snap,&bg,&screen);
-	double iw=gdk_texture_get_width(p->texture), ih=gdk_texture_get_height(p->texture);
-	struct map_wallpaper_fit fit=map_screen_wallpaper(w,h,iw,ih,p->contain);
-	graphene_rect_t box=GRAPHENE_RECT_INIT(fit.x,fit.y,fit.width,fit.height);
+	graphene_rect_t screen=GRAPHENE_RECT_INIT(0,0,w,h);
 	gtk_snapshot_push_clip(snap,&screen);
-	gtk_snapshot_append_texture(snap,p->texture,&box);
-	if (p->frost && p->blur && map_frame_available(w,h,panel_home_gap())) {
-		paths(p,w,h,p->margin);
-		gtk_snapshot_push_fill(snap,p->frame,GSK_FILL_RULE_WINDING);
-		gtk_snapshot_push_opacity(snap,.82);
-		gtk_snapshot_append_texture(snap,p->blur,&box);
+	double t=fade_progress(p);
+	if(t<1) {
+		// Ease in-out so the swap reads as one calm dissolve.
+		double eased=t*t*(3-2*t);
+		snapshot_layer(p,snap,p->old_texture,p->old_blur,p->old_contain,w,h);
+		gtk_snapshot_push_opacity(snap,eased);
+		snapshot_layer(p,snap,p->texture,p->blur,p->contain,w,h);
 		gtk_snapshot_pop(snap);
-		gtk_snapshot_pop(snap);
-	}
+	} else snapshot_layer(p,snap,p->texture,p->blur,p->contain,w,h);
 	gtk_snapshot_pop(snap);
+}
+
+static gboolean fade_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
+	(void)clock;(void)data;
+	RetainedPaint *p=(RetainedPaint *)widget;
+	gtk_widget_queue_draw(widget);
+	if(fade_progress(p)<1) return G_SOURCE_CONTINUE;
+	// Settled: drop the outgoing slide and stop requesting frames.
+	p->fade_tick=0;
+	g_clear_object(&p->old_texture);
+	g_clear_object(&p->old_blur);
+	return G_SOURCE_REMOVE;
 }
 
 static void prepare_frost(RetainedPaint *p) {
@@ -110,6 +156,7 @@ static void retained_realize(GtkWidget *widget) {
 
 static void retained_unrealize(GtkWidget *widget) {
 	RetainedPaint *p=(RetainedPaint *)widget;
+	end_fade(p);
 	g_clear_object(&p->texture);
 	g_clear_object(&p->blur);
 	g_clear_object(&p->context);
@@ -148,6 +195,7 @@ GtkWidget *retained_wallpaper_new(cairo_surface_t *image,gboolean contain,GtkWid
 void retained_wallpaper_source(GtkWidget *widget,cairo_surface_t *image,gboolean contain) {
 	if (!widget) return;
 	RetainedPaint *p=(RetainedPaint *)widget;
+	end_fade(p);
 	g_clear_object(&p->texture);
 	g_clear_object(&p->blur);
 	g_clear_pointer(&p->image,cairo_surface_destroy);
@@ -165,5 +213,30 @@ void retained_wallpaper_update(GtkWidget *widget,gboolean frost,int margin,enum 
 	RetainedPaint *p=(RetainedPaint *)widget;
 	p->frost=frost;p->margin=margin;p->tray=tray;
 	prepare_frost(p);
+	gtk_widget_queue_draw(widget);
+}
+
+void retained_wallpaper_crossfade(GtkWidget *widget,cairo_surface_t *image,gboolean contain,int ms) {
+	if(!widget) return;
+	RetainedPaint *p=(RetainedPaint *)widget;
+	if(ms<=0 || !p->context || !p->texture || !image || !gtk_widget_get_mapped(widget)) {
+		retained_wallpaper_source(widget,image,contain);
+		return;
+	}
+	// A new slide during a fade starts from the slide now fully drawn.
+	end_fade(p);
+	p->old_texture=g_steal_pointer(&p->texture);
+	p->old_blur=g_steal_pointer(&p->blur);
+	p->old_contain=p->contain;
+	g_clear_pointer(&p->image,cairo_surface_destroy);
+	p->image=cairo_surface_reference(image);
+	p->contain=contain;
+	p->blur_attempted=FALSE;
+	p->texture=wallpaper_image_texture(p->image);
+	prepare_frost(p);
+	GdkFrameClock *clock=gtk_widget_get_frame_clock(widget);
+	p->fade_start=clock?gdk_frame_clock_get_frame_time(clock):g_get_monotonic_time();
+	p->fade_ms=ms;
+	p->fade_tick=gtk_widget_add_tick_callback(widget,fade_frame,NULL,NULL);
 	gtk_widget_queue_draw(widget);
 }

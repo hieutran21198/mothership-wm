@@ -350,7 +350,7 @@ h1 { margin: 0; font: 400 20px/1 "Black Ops One", sans-serif; letter-spacing: .0
   <header>
     <div class="title-block">
       <h1>Wallpaper &amp; Slideshow · Shell Concept</h1>
-      <span class="badge-draft">Proposed 2026-12-09 · Not approved</span>
+      <span class="badge-draft">Approved 2026-12-09</span>
     </div>
     <p class="subtitle">Sample folder catalog &amp; simulated portal/timer in browser. No host files, Wayland session or user config are touched.</p>
   </header>
@@ -397,6 +397,7 @@ h1 { margin: 0; font: 400 20px/1 "Black Ops One", sans-serif; letter-spacing: .0
         <span><kbd class="kcap">2–9</kbd> Connect</span>
         <span><kbd class="kcap">,</kbd> Settings</span>
         <span><kbd class="kcap">T</kbd> Themes</span>
+        <span><kbd class="kcap">B</kbd> Wallpaper</span>
         <span><kbd class="kcap">?</kbd> Keys</span>
       </div>
 
@@ -452,6 +453,8 @@ h1 { margin: 0; font: 400 20px/1 "Black Ops One", sans-serif; letter-spacing: .0
             <kbd class="kcap">Tab</kbd><span>Controls</span>
             <span style="opacity:.45">·</span>
             <kbd class="kcap">Space</kbd><span>Pause / Select</span>
+            <span style="opacity:.45">·</span>
+            <kbd class="kcap">B</kbd><span>Close</span>
           </div>
           <div class="b-actions">
             <button class="oc-btn" id="cancelBtn" type="button">Cancel <kbd class="kcap">Esc</kbd><span class="corners"><i></i><i></i><i></i><i></i></span></button>
@@ -1119,7 +1122,7 @@ h1 { margin: 0; font: 400 20px/1 "Black Ops One", sans-serif; letter-spacing: .0
     // Header summary
     const eligibleCount = state.fixture === "ok" ? (draft.video ? 8 : 6) : 0;
     $("boardMeta").innerHTML = state.fixture === "ok"
-      ? `<strong>${eligibleCount} eligible</strong> · 6 PNG/JPG · 2 MP4 · Live preview`
+      ? `<strong>${eligibleCount} eligible</strong> · 6 PNG/JPG/WEBP · 2 MP4 · Live preview`
       : `<strong>0 eligible</strong> · Active backdrop preserved`;
 
     makeSegButtons($("srcSeg"), ["Pack default", "Single", "Slideshow"], draft.source, v => { draft.source = v; renderUI(); });

@@ -114,6 +114,7 @@ button.home-mechanical-button, button.home-mechanical-button:hover, button.home-
 .slash-empty { padding: 10px; color: @mht_text; }
 .home-slash entry { color: @mht_text; caret-color: @mht_focus; background: transparent; border: 0; border-radius: 0; box-shadow: none; outline: none; margin: 0; padding: 0 4px; min-height: 25px; }
 .home-slash entry:focus-within { outline: none; box-shadow: none; }
+.wallpaper-folder, .wallpaper-folder:focus-within { color: @mht_text; caret-color: @mht_focus; background: transparent; border: 0; border-radius: 0; box-shadow: none; outline: none; margin: 0; padding: 0 8px; min-height: 28px; }
 .home-slash.coordinator-composer { min-height: var(--mht-control-height); padding: var(--mht-inset-tight) 0 0; }
 .coordinator-composer entry { border-bottom: 1px solid @mht_edge; padding: 1px var(--mht-inset-control); }
 .coordinator-composer entry:focus-within { border-bottom-color: @mht_focus; }

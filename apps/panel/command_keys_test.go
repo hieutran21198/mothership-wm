@@ -20,7 +20,7 @@ func TestCommandKeyFollowsTheViewAndTheSavedShortcuts(t *testing.T) {
 		{"nodes connect", false, "2–9"}, {"nodes connect", true, "Meta + 2–9"},
 		{"home", false, ""}, {"home", true, "Meta"},
 		{"systems", false, "D"}, {"systems", true, ""},
-		{"theme", false, "T"}, {"missions", false, "L"}, {"settings reload", false, "R"},
+		{"theme", false, "T"}, {"wallpaper", false, "B"}, {"wallpaper next", false, ""}, {"missions", false, "L"}, {"settings reload", false, "R"},
 		{"windows close", true, "Meta + Q"}, {"windows close", false, ""},
 		{"windows move", true, "Meta + Shift + 2–9"}, {"windows next", true, "Alt + Tab"},
 		{"nodes rename", false, ""},
@@ -48,7 +48,7 @@ func TestCommandKeyFollowsTheViewAndTheSavedShortcuts(t *testing.T) {
 	}
 	for _, name := range []string{"notices", "comms", "help", "settings", "nodes", "nodes connect", "screenshot", "home", "windows close",
 		"windows pin", "windows unpin", "windows reorder", "windows move", "windows home", "windows next", "nodes save-loadout",
-		"systems", "missions", "theme", "settings reload", "arcade"} {
+		"systems", "missions", "theme", "wallpaper", "settings reload", "arcade"} {
 		if _, found := lookupCommand(name); !found {
 			t.Errorf("key label names %q, which is not a command", name)
 		}

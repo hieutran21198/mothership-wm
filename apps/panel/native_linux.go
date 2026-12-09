@@ -93,7 +93,9 @@ func main() {
 		preferencePaths.legacyMap = filepath.Join(dir, "mothership-wm", "center-map.json")
 	}
 	preferences = loadPanelPreferences(preferencePaths, configWarning)
-	configureWallpaper(preferences.wallpaperSource, preferences.wallpaper)
+	shown, deck := slideshowDisplay(preferences.wallpaperSource, preferences.wallpaper)
+	configureWallpaper(preferences.wallpaperSource, shown)
+	startSlideshow(preferences.wallpaperSource, preferences.wallpaper, deck)
 	icons, _ := prepareMapIcons(preferences, configWarning, false)
 	configureMap(preferences, icons)
 	C.panel_set_saved_cursor_size(C.int(preferences.cursorSize))
@@ -308,7 +310,7 @@ func cBool(v bool) C.int {
 
 func prepareWallpaper(path string, cfg wallpaperConfig) (unsafe.Pointer, bool, error) {
 	cfg = cfg.playable()
-	video, isVideo, err := videoWallpaperPath(path, cfg.Path)
+	video, isVideo, err := videoWallpaperPathWithDir(path, cfg.Dir, cfg.Path, userHome())
 	if err != nil {
 		return nil, isVideo, err
 	}
@@ -321,15 +323,8 @@ func prepareWallpaper(path string, cfg wallpaperConfig) (unsafe.Pointer, bool, e
 		}
 		return prepared, true, nil
 	}
-	data, err := readWallpaper(path, cfg.Path)
-	if err != nil {
-		return nil, false, err
-	}
-	prepared := C.wallpaper_prepare((*C.uchar)(unsafe.Pointer(&data[0])), C.size_t(len(data)))
-	if prepared == nil {
-		return nil, false, fmt.Errorf("not a renderable PNG")
-	}
-	return prepared, false, nil
+	prepared, err := prepareStaticWallpaper(path, cfg.Dir, cfg.Path)
+	return prepared, false, err
 }
 
 func replaceWallpaper(prepared unsafe.Pointer, video bool, mode string) {
@@ -434,15 +429,17 @@ func panelReloadConfig() C.int {
 		configWarning("reload kept current settings: %v", err)
 		return 0
 	}
-	pix, video, err := prepareWallpaper(next.wallpaperSource, next.wallpaper)
+	shown, deck := slideshowDisplay(next.wallpaperSource, next.wallpaper)
+	pix, video, err := prepareWallpaper(next.wallpaperSource, shown)
 	if err != nil {
 		C.map_hud_icons_free(icons)
-		configWarning("reload kept current settings: wallpaper %q: %v", next.wallpaper.Path, err)
+		configWarning("reload kept current settings: wallpaper %q: %v", shown.Path, err)
 		return 0
 	}
 	replaceWallpaper(pix, video, next.wallpaper.Mode)
 	configureMap(next, icons)
 	preferences = next
+	startSlideshow(next.wallpaperSource, next.wallpaper, deck)
 	C.panel_set_saved_cursor_size(C.int(next.cursorSize))
 	C.panel_set_saved_dock_gap(C.int(next.dockGap))
 	C.panel_set_home_guide(cBool(next.homeGuide))
@@ -687,7 +684,8 @@ func panelSaveHomeSettings(video, guide, toast, cursor, gap C.int) *C.char {
 	enabled, showGuide := video != 0, guide != 0
 	next := preferences.wallpaper
 	next.VideoEnabled = &enabled
-	changed := next.playable().Path != preferences.wallpaper.playable().Path
+	// A running slideshow rebuilds its deck instead of swapping one path.
+	changed := next.playable().Path != preferences.wallpaper.playable().Path && !slideshowRunning()
 	var prepared unsafe.Pointer
 	var mp4 bool
 	if changed {
@@ -711,6 +709,9 @@ func panelSaveHomeSettings(video, guide, toast, cursor, gap C.int) *C.char {
 	}
 	if changed {
 		replaceWallpaper(prepared, mp4, next.Mode)
+	}
+	if slideshowRunning() && slideshow.cfg.allowsVideo() != enabled {
+		restartSlideshowForVideo()
 	}
 	C.panel_set_video_enabled(video)
 	C.panel_set_home_guide(guide)

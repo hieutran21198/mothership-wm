@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"mothership-wm/internal/userconfig"
 )
@@ -160,9 +161,13 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 	}
 	if raw, ok := doc["wallpaper"]; ok {
 		var patch struct {
-			Path         *string `json:"path"`
-			Mode         *string `json:"mode"`
-			VideoEnabled *bool   `json:"video_enabled"`
+			Path            *string `json:"path"`
+			Dir             *string `json:"dir"`
+			Mode            *string `json:"mode"`
+			VideoEnabled    *bool   `json:"video_enabled"`
+			Slideshow       *bool   `json:"slideshow"`
+			IntervalMinutes *int    `json:"interval_minutes"`
+			Order           *string `json:"order"`
 		}
 		if _, err := doc.Child("wallpaper"); err != nil {
 			warn("wallpaper: %v", err)
@@ -172,8 +177,29 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 			if patch.Path != nil {
 				p.wallpaper.Path, p.wallpaperSource = *patch.Path, paths.user
 			}
+			if patch.Dir != nil {
+				p.wallpaper.Dir, p.wallpaperSource = *patch.Dir, paths.user
+			}
 			if patch.VideoEnabled != nil {
 				p.wallpaper.VideoEnabled = patch.VideoEnabled
+			}
+			if patch.Slideshow != nil {
+				p.wallpaper.Slideshow = *patch.Slideshow
+			}
+			if patch.IntervalMinutes != nil {
+				if *patch.IntervalMinutes < minWallpaperInterval || *patch.IntervalMinutes > maxWallpaperInterval {
+					warn("wallpaper interval_minutes %d must be between %d and %d", *patch.IntervalMinutes, minWallpaperInterval, maxWallpaperInterval)
+				} else {
+					p.wallpaper.IntervalMinutes = *patch.IntervalMinutes
+				}
+			}
+			if patch.Order != nil {
+				switch *patch.Order {
+				case "name", "shuffle":
+					p.wallpaper.Order = *patch.Order
+				default:
+					warn("wallpaper order %q is not name or shuffle", *patch.Order)
+				}
 			}
 			if patch.Mode != nil {
 				switch *patch.Mode {
@@ -284,5 +310,127 @@ func (p *panelPreferences) saveNodePanel(path string, show, telemetry bool, zoom
 		return err
 	}
 	p.nodeGuide, p.nodeTelemetry, p.nodePreviewZoom, p.nodeHoverZoom = show, telemetry, zoom, hover
+	return nil
+}
+
+func patchWallpaperSettings(dst userconfig.Object, before, after wallpaperConfig, hasLaunchBaseline bool) (bool, error) {
+	changed := false
+	setOrDelete := func(key string, val any, omit bool) error {
+		changed = true
+		if omit {
+			delete(dst, key)
+			return nil
+		}
+		return dst.Set(key, val)
+	}
+	if before.Path != after.Path {
+		if err := setOrDelete("path", after.Path, after.Path == "" && !hasLaunchBaseline); err != nil {
+			return false, err
+		}
+	}
+	if before.Dir != after.Dir {
+		if err := setOrDelete("dir", after.Dir, after.Dir == ""); err != nil {
+			return false, err
+		}
+	}
+	if before.effectiveMode() != after.effectiveMode() {
+		if err := setOrDelete("mode", after.effectiveMode(), after.effectiveMode() == "cover" && !hasLaunchBaseline); err != nil {
+			return false, err
+		}
+	}
+	if before.allowsVideo() != after.allowsVideo() {
+		if err := setOrDelete("video_enabled", after.allowsVideo(), after.allowsVideo() && !hasLaunchBaseline); err != nil {
+			return false, err
+		}
+	}
+	if before.Slideshow != after.Slideshow {
+		if err := setOrDelete("slideshow", true, !after.Slideshow); err != nil {
+			return false, err
+		}
+	}
+	beforeInt, afterInt := before.effectiveInterval(), after.effectiveInterval()
+	if !before.Slideshow && before.IntervalMinutes == 0 {
+		beforeInt = defaultWallpaperInterval
+	}
+	if !after.Slideshow {
+		afterInt = defaultWallpaperInterval
+	}
+	if beforeInt != afterInt || (before.IntervalMinutes != 0 && !after.Slideshow) {
+		if err := setOrDelete("interval_minutes", afterInt, !after.Slideshow || afterInt == defaultWallpaperInterval); err != nil {
+			return false, err
+		}
+	}
+	beforeOrd, afterOrd := before.effectiveOrder(), after.effectiveOrder()
+	if !after.Slideshow {
+		afterOrd = "name"
+	}
+	if beforeOrd != afterOrd || (before.Order != "" && !after.Slideshow) {
+		if err := setOrDelete("order", afterOrd, !after.Slideshow || afterOrd == "name"); err != nil {
+			return false, err
+		}
+	}
+	return changed, nil
+}
+
+func (p *panelPreferences) saveWallpaper(path string, wanted wallpaperConfig, launchWallpaper string) error {
+	wanted.Mode = wanted.effectiveMode()
+	if wanted.Order != "" && wanted.Order != "name" && wanted.Order != "shuffle" {
+		return fmt.Errorf("wallpaper order must be name or shuffle")
+	}
+	if wanted.IntervalMinutes != 0 && (wanted.IntervalMinutes < minWallpaperInterval || wanted.IntervalMinutes > maxWallpaperInterval) {
+		return fmt.Errorf("slideshow interval must be between %d and %d minutes", minWallpaperInterval, maxWallpaperInterval)
+	}
+	if wanted.Slideshow && strings.TrimSpace(wanted.Dir) == "" {
+		return fmt.Errorf("choose a wallpaper folder before enabling Slideshow")
+	}
+	doc, exists, err := userconfig.Read(path)
+	if err != nil {
+		return fmt.Errorf("read existing preferences: %w", err)
+	}
+	wall, err := doc.Child("wallpaper")
+	if err != nil {
+		return fmt.Errorf("read wallpaper: %w", err)
+	}
+	migrated := false
+	if !exists && p.usedLegacy {
+		center, _ := doc.Child("center_map")
+		if err := patchMapSettings(center, p.settingsBase, p.settings); err != nil {
+			return err
+		}
+		if len(center) != 0 {
+			if err := doc.Set("center_map", center); err != nil {
+				return err
+			}
+			migrated = true
+		}
+	}
+	changed, err := patchWallpaperSettings(wall, p.wallpaper, wanted, launchWallpaper != "")
+	if err != nil {
+		return err
+	}
+	if changed {
+		if len(wall) == 0 {
+			delete(doc, "wallpaper")
+		} else if err := doc.Set("wallpaper", wall); err != nil {
+			return err
+		}
+	}
+	if !exists && !changed && !migrated {
+		return nil
+	}
+	if exists || len(doc) != 0 {
+		if err := userconfig.Write(path, doc); err != nil {
+			return err
+		}
+	}
+	p.usedLegacy = false
+	if !wanted.Slideshow {
+		wanted.IntervalMinutes = 0
+		wanted.Order = ""
+	}
+	p.wallpaper = wanted
+	if wanted.Path != "" || wanted.Dir != "" || launchWallpaper == "" {
+		p.wallpaperSource = path
+	}
 	return nil
 }

@@ -33,6 +33,10 @@ and the relevant part: [WM](../../apps/wm/README.md),
    passed and what remains unverified. Correct approved knowledge in its
    owning document rather than creating a second source.
 
+`task knowledge:check` fails on a criterion, scenario or Goal link that does
+not resolve. `task knowledge:map` draws Goals, criteria and Flow scenarios in
+`bin/knowledge-map.html` and lists one-way links and uncited scenarios.
+
 Use the request or an existing issue for decisions, progress and check results.
 Do not create extra trackers, approval phases or delivery documents.
 

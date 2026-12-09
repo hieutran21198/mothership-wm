@@ -38,6 +38,7 @@
 #include "media-player.h"
 #include "card-menu.h"
 #include "theme-switcher.h"
+#include "wallpaper-picker.h"
 
 /* Stable GTK Layer Shell 1.3 runtime ABI; only the calls used by this
  * shell overlay. https://github.com/wmww/gtk4-layer-shell/blob/v1.3.0/include/gtk4-layer-shell.h */
@@ -50,6 +51,9 @@ extern void gtk_layer_set_anchor(GtkWindow *, enum layer_edge, gboolean);
 extern void gtk_layer_set_margin(GtkWindow *, enum layer_edge, int);
 extern void gtk_layer_set_keyboard_mode(GtkWindow *, enum layer_keys);
 extern void panelAction(int, char *, char *);
+extern void panelWallpaperBoardsClosed(void);
+extern char *panelWallpaperSlideshow(char *);
+extern char *panelWallpaperSummary(void);
 extern void panelCommandFromUI(char *,char *);
 extern void panelDeleteNode(char *, int, int);
 extern char *panelSaveNodePreferences(int,int,int,int);
@@ -78,6 +82,7 @@ static GtkWidget *title, *status, *entry, *nodes, *windows;
 static GtkWidget *create, *move, *fly, *home, *terminal, *files;
 static GtkWidget *form, *normal, *entry_button;
 static GtkWidget *home_settings_body,*display_settings_body,*shortcuts_body;
+static GtkWidget *wallpaper_summary;
 static GtkWidget *dock, *home_settings, *cursor_size_input, *dock_gap_input, *home_settings_note, *video_off, *video_on, *home_guide_off, *home_guide_on;
 static GtkWidget *home_guide;
 static guint theme_held_key;
@@ -342,7 +347,7 @@ static gboolean set_input_region(gpointer data) {
 		return G_SOURCE_REMOVE;
 	}
 	cairo_region_t *region=cairo_region_create();
-	if(transmit_picker_visible() || theme_switcher_visible() || turn_back_target || screenshot_visible() || slash_open || (coordinator_preview_visible() && !home_split_comms()) || notice_log_visible() || mission_log_visible() || systems_board_visible() || readout_board_shown() || node_volume_keys || media_keys || tray_keys || (window_picker && gtk_widget_get_visible(window_picker)) || card_menu_visible() ||
+	if(transmit_picker_visible() || theme_switcher_visible() || wallpaper_picker_visible() || turn_back_target || screenshot_visible() || slash_open || (coordinator_preview_visible() && !home_split_comms()) || notice_log_visible() || mission_log_visible() || systems_board_visible() || readout_board_shown() || node_volume_keys || media_keys || tray_keys || (window_picker && gtk_widget_get_visible(window_picker)) || card_menu_visible() ||
 		(node_settings && gtk_widget_get_visible(node_settings))) {
 		// Receive the surrounding press/release pair while a popup is
 		// open so its dismiss click never reaches the underlying app.
@@ -405,6 +410,7 @@ static gboolean readout_opener_hit(double x,double y) {
 }
 static GtkWidget *active_dock_popup(void) {
 	if(theme_switcher_visible()) return theme_switcher_widget();
+	if(wallpaper_picker_visible()) return wallpaper_picker_widget();
 	if(coordinator_preview_visible() && !home_split_comms()) return coordinator_preview_widget();
 	return card_menu_visible()?card_menu_widget():media_player_visible()?media_player_widget():
 		systems_board_visible()?systems_board_widget():readout_board_shown()?readout_board_widget():
@@ -423,8 +429,8 @@ static GtkWidget *toast_anchor_dialog(void) {
 }
 static void dismiss_popup_press(GtkGestureClick *click,int count,double x,double y,gpointer data) {
 	(void)count;(void)data;
-	if(theme_switcher_visible()) {
-		if(!popup_click_inside(theme_switcher_widget(),x,y))
+	if(theme_switcher_visible() || wallpaper_picker_visible()) {
+		if(!popup_click_inside(theme_switcher_visible()?theme_switcher_widget():wallpaper_picker_widget(),x,y))
 			gtk_gesture_set_state(GTK_GESTURE(click),GTK_EVENT_SEQUENCE_CLAIMED);
 		return;
 	}
@@ -455,6 +461,7 @@ static void dismiss_popup_release(GtkGestureClick *click,int count,double x,doub
 	GdkEventSequence *sequence=gtk_gesture_single_get_current_sequence(GTK_GESTURE_SINGLE(click));
 	if(gtk_gesture_get_sequence_state(gesture,sequence)!=GTK_EVENT_SEQUENCE_CLAIMED) return;
 	if(theme_switcher_visible()) {theme_switcher_cancel();return;}
+	if(wallpaper_picker_visible()) {wallpaper_picker_cancel();return;}
 	if(card_menu_close()) return;
 	if(coordinator_preview_visible() && !home_split_comms()) {close_coordinator();return;}
 	if(slash_open) close_slash();
@@ -847,6 +854,8 @@ static void lose_window_focus(GObject *window, GParamSpec *prop, gpointer data) 
 	map_hud_allow_route(focused && home_visible && map_animation!=MAP_ANIMATION_OFF);
 	if (!focused) {
 		theme_switcher_cancel();
+		// The folder chooser takes focus; the board waits for its answer.
+		if(!wallpaper_picker_browsing()) wallpaper_picker_cancel();
 		theme_held_key=0;
 		meta_held=0;
 		cancel_fleet_press();
@@ -899,7 +908,7 @@ static void map_selection_changed(void) {
 
 static gboolean home_fleet_pointer(void) {
 	return home_visible && enabled && gtk_window_is_active(window) && !expanded && !turn_back_target &&
-		!theme_switcher_visible() &&
+		!theme_switcher_visible() && !wallpaper_picker_visible() &&
 		!slash_open && (coordinator_preview_visible()?home_split_comms():!editing_input()) && !relay_target &&
 		!notice_log_visible() && !mission_log_visible() && !systems_board_visible() && !readout_board_shown() &&
 		!screenshot_visible() && !picker_serial && !node_switcher_visible() && !node_volume_keys && !media_keys && !tray_keys;
@@ -921,6 +930,20 @@ static gboolean start_arcade(void) {
 static void theme_closed(void) {
 	return_keys();
 	update_dock();
+	panelWallpaperBoardsClosed();
+}
+
+static void wallpaper_closed(void) {
+	return_keys();
+	update_dock();
+	panelWallpaperBoardsClosed();
+}
+
+// Static slides dissolve only while both Motion and GTK animations are on.
+int panel_wallpaper_fade_ms(void) {
+	gboolean animate=TRUE;
+	g_object_get(gtk_settings_get_default(),"gtk-enable-animations",&animate,NULL);
+	return animate && map_animation!=MAP_ANIMATION_OFF?240:0;
 }
 
 void panel_refresh_theme_availability(void) {
@@ -970,8 +993,14 @@ static gboolean shell_key_repeat(GtkEventControllerKey *keys,guint key,guint cod
 	// Shift is part of ?, and no other modifier may join Meta.
 	if((mods&(GDK_SUPER_MASK|GDK_META_MASK|GDK_HYPER_MASK)) && !(mods&(GDK_CONTROL_MASK|GDK_ALT_MASK)) &&
 			(!(mods&GDK_SHIFT_MASK) || key==GDK_KEY_question) &&
-			!theme_switcher_visible() && !screenshot_visible() && shell_meta_key(key)) return TRUE;
+			!theme_switcher_visible() && !wallpaper_picker_visible() && !screenshot_visible() && shell_meta_key(key)) return TRUE;
 	if(theme_held_key && theme_held_key==lower) return TRUE;
+	if(wallpaper_picker_visible()) {
+		gboolean handled=wallpaper_picker_key(key,mods);
+		if(handled && (lower==GDK_KEY_b || key==GDK_KEY_Escape || key==GDK_KEY_Return || key==GDK_KEY_KP_Enter))
+			theme_held_key=lower;
+		return handled;
+	}
 	if(theme_switcher_visible()) {
 		gboolean handled=theme_switcher_key(key,mods);
 		if(handled && (lower==GDK_KEY_t || key==GDK_KEY_Escape || key==GDK_KEY_Return || key==GDK_KEY_KP_Enter))
@@ -1010,7 +1039,7 @@ static gboolean shell_key_repeat(GtkEventControllerKey *keys,guint key,guint cod
 static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
 		GdkModifierType mods, gpointer data) {
 	(void)keys; (void)code; (void)data;
-	if(screenshot_visible() || theme_switcher_visible()) return FALSE;
+	if(screenshot_visible() || theme_switcher_visible() || wallpaper_picker_visible()) return FALSE;
 	const GdkModifierType commands=GDK_SHIFT_MASK|GDK_CONTROL_MASK|GDK_ALT_MASK|GDK_SUPER_MASK|GDK_META_MASK|GDK_HYPER_MASK;
 	guint lower=gdk_keyval_to_lower(key);
 	if(goal_map_has_focus()) {
@@ -1063,6 +1092,14 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
 	    (lower==GDK_KEY_g && arcade_entry_held)) return TRUE;
 	if(lower==GDK_KEY_t && !(mods & commands) && home_fleet_input() && map_pointer_theme_available() &&
 			theme_switcher_open()) {
+		theme_held_key=lower;
+		cancel_fleet_press();
+		map_hud_window_cancel();
+		gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
+		update_dock();
+		return TRUE;
+	}
+	if(lower==GDK_KEY_b && !(mods & commands) && home_fleet_input() && wallpaper_picker_open()) {
 		theme_held_key=lower;
 		cancel_fleet_press();
 		map_hud_window_cancel();
@@ -1858,6 +1895,8 @@ static void update_dock(void) {
 	if(!dock) return;
 	if(theme_switcher_visible() && (!home_visible || !enabled || expanded || slash_open))
 		theme_switcher_cancel();
+	if(wallpaper_picker_visible() && (!home_visible || !enabled || expanded || slash_open))
+		wallpaper_picker_cancel();
 	if(turn_back_target && (!home_visible || !enabled)) close_turn_back();
 	map_pointer_fleet_enabled(home_visible,map_hud_outer_margin());
 	// Delete completes inline; pending submission must not dismiss Slash.
@@ -1889,6 +1928,8 @@ static void update_dock(void) {
 	// Leave room for the machined frame even while previewing a glass pack.
 	const struct map_frame_box theme_room=map_frame_opening(frame,map_frame_bands(TRUE,tray_corner));
 	theme_switcher_layout(MIN(output_width,theme_room.width+8),output_height,
+		MAX(HOME_HEIGHT+panel_gap()+16,output_height-theme_room.y-theme_room.height+8));
+	wallpaper_picker_layout(MIN(output_width,theme_room.width+8),output_height,
 		MAX(HOME_HEIGHT+panel_gap()+16,output_height-theme_room.y-theme_room.height+8));
 	gboolean split=home_split_comms();
 	// Comms lays out in the map: the frame box, or the machined frame's opening.
@@ -1955,7 +1996,7 @@ static void update_dock(void) {
 		int lift=active_corner==MAP_TRAY_BOTTOM_LEFT?MAP_TRAY_DEPTH:0;
 		gboolean show=saved_home_guide && visible && width>0 &&
 			output_height>=HOME_HEIGHT+panel_gap()+16+height+24+lift &&
-			!expanded && !slash_open && !theme_switcher_visible() &&
+			!expanded && !slash_open && !theme_switcher_visible() && !wallpaper_picker_visible() &&
 			!mission_log_visible() && !notice_log_visible() && !coordinator_preview_visible() && home_visible;
 		// Reserve the guide's footprint even while a popup temporarily hides it.
 		int guide_space=saved_home_guide && width>0 ? height+2*MAP_PANEL_GAP : 0;
@@ -2300,6 +2341,10 @@ static void open_dock_settings(void) {
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(saved_video_enabled?video_on:video_off),TRUE);
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(saved_home_guide?home_guide_on:home_guide_off),TRUE);
 	gtk_widget_set_visible(home_settings_note,FALSE);
+	char *summary=panelWallpaperSummary();
+	gtk_label_set_text(GTK_LABEL(wallpaper_summary),summary);
+	gtk_widget_set_tooltip_text(wallpaper_summary,summary);
+	free(summary);
 	restore_toast_setting();
 	dock_settings_open=TRUE;
 	gtk_widget_set_visible(normal,FALSE);
@@ -3263,6 +3308,15 @@ const char *panel_native_command(const char *name,const char *arg) {
 		if(!panel_screenshot_enabled()) return "Screenshot capture is unavailable.";
 		return screenshot_open_mode(arg)?NULL:"A screenshot is already open or pending.";
 	}
+	if(strcmp(name,"wallpaper")==0 && arg && *arg) {
+		// Slideshow steering works in every view and never opens a board.
+		static char reply[160];
+		char *error=panelWallpaperSlideshow((char *)arg);
+		if(!error) {close_slash();return NULL;}
+		g_strlcpy(reply,error,sizeof reply);
+		free(error);
+		return reply;
+	}
 	if((!enabled && !node_dock_shown()) || relay_target || turn_back_target ||
 			map_hud_arcade_active() || screenshot_visible())
 		return "The shell is busy. Try again after the current action.";
@@ -3306,6 +3360,28 @@ const char *panel_native_command(const char *name,const char *arg) {
 	}
 	if(strcmp(name,"arcade")==0) {
 		return start_arcade()?NULL:"The arcade is unavailable.";
+	}
+	if(strcmp(name,"wallpaper")==0) {
+		// The same board as B on Home and Settings' Wallpaper & Slideshow.
+		if(!home_visible) return "The wallpaper picker opens on Home.";
+		if(dock_settings_open) {
+			g_clear_handle_id(&settings_close_id,g_source_remove);
+			set_expanded(FALSE);
+		}
+		if(expanded) return "Close the current panel before opening another.";
+		close_slash();
+		media_player_close();
+		system_tray_close();
+		mission_log_dismiss();
+		systems_board_close();
+		readout_board_close();
+		notice_log_close();
+		if(!wallpaper_picker_visible() && !wallpaper_picker_open()) return "The wallpaper picker is unavailable.";
+		cancel_fleet_press();
+		map_hud_window_cancel();
+		gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
+		update_dock();
+		return NULL;
 	}
 	if(strcmp(name,"settings")==0 && node_dock_shown()) {
 		close_slash();
@@ -3803,14 +3879,24 @@ static void init_home_controls(GtkOverlay *overlay) {
 	gtk_grid_attach(grid,gtk_separator_new(GTK_ORIENTATION_HORIZONTAL),0,5,2,1);
 
 	settings_section(grid,6,"WALLPAPER");
+	wallpaper_summary=gtk_label_new("");
+	gtk_widget_add_css_class(wallpaper_summary,"shell-settings-hint");
+	gtk_label_set_xalign(GTK_LABEL(wallpaper_summary),0);
+	gtk_label_set_ellipsize(GTK_LABEL(wallpaper_summary),PANGO_ELLIPSIZE_MIDDLE);
+	gtk_grid_attach(grid,wallpaper_summary,0,7,2,1);
+	GtkWidget *wallpaper_link=gtk_button_new_with_label("Wallpaper & Slideshow ↗");
+	home_mechanical_button(wallpaper_link,FALSE);
+	gtk_widget_set_halign(wallpaper_link,GTK_ALIGN_START);
+	g_signal_connect(wallpaper_link,"clicked",G_CALLBACK(command_clicked),"wallpaper");
+	gtk_grid_attach(grid,wallpaper_link,0,8,2,1);
 	GtkWidget *video=mechanical_on_off(&video_off,&video_on,"Video wallpaper");
-	settings_insert(grid,7,"Video wallpaper",video);
+	settings_insert(grid,9,"Video wallpaper",video);
 	GtkWidget *hint=gtk_label_new("4K video can increase GPU load.");
 	gtk_widget_add_css_class(hint,"shell-settings-hint");
 	gtk_label_set_xalign(GTK_LABEL(hint),0);
 	gtk_label_set_wrap(GTK_LABEL(hint),TRUE);
-	gtk_grid_attach(grid,hint,0,8,2,1);
-	settings_section(grid,9,"Show toasts");
+	gtk_grid_attach(grid,hint,0,10,2,1);
+	settings_section(grid,11,"Show toasts");
 	GtkWidget *toast_modes=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
 	const char *toast_labels[]={"Current Node","All Nodes","Off"};
 	for(int i=0;i<3;i++) {
@@ -3820,7 +3906,7 @@ static void init_home_controls(GtkOverlay *overlay) {
 		gtk_box_append(GTK_BOX(toast_modes),toast_mode_input[i]);
 	}
 	gtk_accessible_update_property(GTK_ACCESSIBLE(toast_modes),GTK_ACCESSIBLE_PROPERTY_LABEL,"Show toasts",-1);
-	gtk_grid_attach(grid,toast_modes,0,10,2,1);
+	gtk_grid_attach(grid,toast_modes,0,12,2,1);
 	home_settings_note=gtk_label_new("");
 	gtk_label_set_wrap(GTK_LABEL(home_settings_note),TRUE);
 	gtk_widget_add_css_class(home_settings_note,"shell-settings-hint");
@@ -4093,6 +4179,7 @@ int panel_init(void) {
 	init_home_controls(GTK_OVERLAY(overlay));
 	init_turn_back(GTK_OVERLAY(overlay));
 	theme_switcher_init(GTK_OVERLAY(overlay),theme_closed);
+	wallpaper_picker_init(GTK_OVERLAY(overlay),wallpaper_closed);
 	screenshot_init(window, GTK_OVERLAY(overlay), screenshot_entry,
 		prepare_screenshot, schedule_region, panel_home_notice);
 	// Both toast overlays paint and pick in front of all Panel dialogs.
