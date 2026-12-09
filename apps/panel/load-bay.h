@@ -7,7 +7,9 @@
 // (docs/software-knowledges/flows/watch-machine-load.md).
 // keys(TRUE) asks for the keyboard on a click; keys(FALSE) hands it back
 // when Esc leaves a pinned bay.
-void load_bay_init(GtkOverlay *root,void (*closed)(void),void (*keys)(gboolean),void (*region)(void));
+// resized() asks the Panel to lay out again after the case changes size.
+void load_bay_init(GtkOverlay *root,void (*closed)(void),void (*keys)(gboolean),void (*resized)(void),
+	void (*region)(void));
 GtkWidget *load_bay_widget(void);
 gboolean load_bay_visible(void);
 // take_keys moves focus into the list; a pinned bay opens without it.
@@ -17,8 +19,11 @@ void load_bay_focus(void);
 // Home Panel setting: keep the bay open whenever Home has room for it.
 void load_bay_set_pinned(gboolean enabled);
 gboolean load_bay_pinned(void);
-// The bay rectangle in output px; width 0 hides it.
-void load_bay_layout(int x,int y,int width,int height);
+// The bay's cap in output px, right-aligned at right; width 0 hides it.
+// The case sizes to its content inside the cap.
+void load_bay_layout(int right,int y,int max_width,int max_height);
+// Rows under both thresholds are quiet and hidden until H; 0 turns one off.
+void load_bay_set_thresholds(double cpu_percent,int ram_mib);
 // The fleet's right bound while the bay is shown, else 0.
 int load_bay_reserved_left(void);
 // Thread-safe: whether the sampler should read processes this tick.

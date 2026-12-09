@@ -21,6 +21,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -102,7 +103,7 @@ func main() {
 	C.panel_set_saved_cursor_size(C.int(preferences.cursorSize))
 	C.panel_set_saved_dock_gap(C.int(preferences.dockGap))
 	C.panel_set_home_guide(cBool(preferences.homeGuide))
-	C.panel_set_load_bay_pinned(cBool(preferences.pinLoadBay))
+	setLoadBayPrefs(preferences.loadBay)
 	C.panel_set_node_preferences(cBool(preferences.nodeGuide), cBool(preferences.nodeTelemetry), C.int(preferences.nodePreviewZoom), C.int(preferences.nodeHoverZoom))
 	C.panel_set_toast_mode(C.int(preferences.toastMode))
 	panelNotices = openNotificationLog()
@@ -448,7 +449,7 @@ func panelReloadConfig() C.int {
 	C.panel_set_saved_cursor_size(C.int(next.cursorSize))
 	C.panel_set_saved_dock_gap(C.int(next.dockGap))
 	C.panel_set_home_guide(cBool(next.homeGuide))
-	C.panel_set_load_bay_pinned(cBool(next.pinLoadBay))
+	setLoadBayPrefs(next.loadBay)
 	C.panel_set_node_preferences(cBool(next.nodeGuide), cBool(next.nodeTelemetry), C.int(next.nodePreviewZoom), C.int(next.nodeHoverZoom))
 	C.panel_set_toast_mode(C.int(next.toastMode))
 	C.panel_set_video_enabled(cBool(next.wallpaper.allowsVideo()))
@@ -689,9 +690,14 @@ func sampleHome(ctx context.Context) {
 	}
 }
 
+func setLoadBayPrefs(b loadBayPrefs) {
+	C.panel_set_load_bay(cBool(b.Pinned), C.double(b.MinCPU), C.int(b.MinRAM))
+}
+
 //export panelSaveHomeSettings
-func panelSaveHomeSettings(video, guide, toast, cursor, gap, loadBay C.int) *C.char {
-	enabled, showGuide, pinBay := video != 0, guide != 0, loadBay != 0
+func panelSaveHomeSettings(video, guide, toast, cursor, gap, loadBay C.int, minCPU C.double, minRAM C.int) *C.char {
+	enabled, showGuide := video != 0, guide != 0
+	bay := loadBayPrefs{Pinned: loadBay != 0, MinCPU: math.Round(float64(minCPU)*10) / 10, MinRAM: int(minRAM)}
 	next := preferences.wallpaper
 	next.VideoEnabled = &enabled
 	// A running slideshow rebuilds its deck instead of swapping one path.
@@ -711,7 +717,7 @@ func panelSaveHomeSettings(video, guide, toast, cursor, gap, loadBay C.int) *C.c
 		value := int(gap)
 		dockGap = &value
 	}
-	if err := preferences.saveHomePreferences(preferencePaths.user, &enabled, &showGuide, &mode, &size, dockGap, &pinBay); err != nil {
+	if err := preferences.saveHomePreferences(preferencePaths.user, &enabled, &showGuide, &mode, &size, dockGap, &bay); err != nil {
 		if prepared != nil {
 			C.wallpaper_discard_prepared(prepared, cBool(mp4))
 		}
@@ -725,7 +731,7 @@ func panelSaveHomeSettings(video, guide, toast, cursor, gap, loadBay C.int) *C.c
 	}
 	C.panel_set_video_enabled(video)
 	C.panel_set_home_guide(guide)
-	C.panel_set_load_bay_pinned(loadBay)
+	setLoadBayPrefs(bay)
 	C.panel_set_toast_mode(toast)
 	C.panel_set_saved_cursor_size(cursor)
 	if dockGap != nil {

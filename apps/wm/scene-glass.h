@@ -9,7 +9,7 @@ struct wlr_output;
 struct wlr_scene_tree;
 struct wlr_scene_node;
 struct scene_glass;
-enum { SCENE_GLASS_GRID, SCENE_GLASS_LOG, SCENE_GLASS_COUNT };
+enum { SCENE_GLASS_SLASH, SCENE_GLASS_LOG, SCENE_GLASS_SLASH_PROMPT, SCENE_GLASS_COUNT };
 
 struct scene_glass *scene_glass_create(struct wlr_output *, struct wlr_scene_tree *shell);
 // Bits 0–5 are reserved by render_debug.h for other source categories.

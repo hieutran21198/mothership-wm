@@ -168,8 +168,9 @@
       <arg name="size" type="uint"/>
     </request>
     <enum name="glass_slot" since="19">
-      <entry name="app_grid" value="0"/>
+      <entry name="slash" value="0"/>
       <entry name="notification_log" value="1"/>
+      <entry name="slash_prompt" value="2"/>
     </enum>
     <request name="set_scene_glass" since="19">
       <description summary="set popup glass bounds and paint opacity">

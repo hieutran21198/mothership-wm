@@ -144,7 +144,8 @@ On narrow outputs, Comms uses its compact layout. See
 [Home Comms](../flows/work-with-agents.md#home-comms).
 
 The CPU / RAM readout or `telemetry` opens **Load** in the right bay, a
-mirrored Comms case with the grip flange on the outer edge. The fleet fits
+mirrored Comms case with the grip flange on the outer edge. The case sizes
+to its shown rows and names within a cap, and hides quiet rows. The fleet fits
 between the bays and stays usable; both bays can be open. Selecting an app
 row marks its ship and route without Detail. See
 [Watch what loads the machine](../flows/watch-machine-load.md).

@@ -212,25 +212,29 @@ func TestHomePanelGap(t *testing.T) {
 	}
 }
 
-func TestPinnedLoadBay(t *testing.T) {
+func TestLoadBayPrefs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	paths := panelConfigPaths{user: path}
 	p := loadPanelPreferences(paths, strictPreferenceWarnings(t))
-	if p.pinLoadBay {
-		t.Fatal("Load bay is pinned by default")
+	if p.loadBay != defaultLoadBayPrefs() || p.loadBay.Pinned {
+		t.Fatalf("default Load bay = %+v", p.loadBay)
 	}
-	on := true
-	if err := p.saveHomePreferences(path, nil, nil, nil, nil, nil, &on); err != nil {
+	want := loadBayPrefs{Pinned: true, MinCPU: 1.5, MinRAM: 0}
+	if err := p.saveHomePreferences(path, nil, nil, nil, nil, nil, &want); err != nil {
 		t.Fatal(err)
 	}
-	if next := loadPanelPreferences(paths, strictPreferenceWarnings(t)); !next.pinLoadBay || !next.homeGuide {
-		t.Fatalf("reloaded pin = %v, guide = %v", next.pinLoadBay, next.homeGuide)
+	if next := loadPanelPreferences(paths, strictPreferenceWarnings(t)); next.loadBay != want || !next.homeGuide {
+		t.Fatalf("reloaded Load bay = %+v, guide = %v", next.loadBay, next.homeGuide)
 	}
-	if err := os.WriteFile(path, []byte(`{"home_panel":{"pin_load_bay":"yes"}}`), 0600); err != nil {
+	bad := loadBayPrefs{MinCPU: -1, MinRAM: 10}
+	if err := p.saveHomePreferences(path, nil, nil, nil, nil, nil, &bad); err == nil {
+		t.Fatal("negative CPU threshold accepted")
+	}
+	if err := os.WriteFile(path, []byte(`{"home_panel":{"pin_load_bay":"yes","load_bay_min_cpu_percent":101,"load_bay_min_ram_mib":2.5}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	warnings := 0
-	if next := loadPanelPreferences(paths, func(string, ...any) { warnings++ }); next.pinLoadBay || warnings != 1 {
-		t.Fatalf("invalid pin gave %v with %d warnings", next.pinLoadBay, warnings)
+	if next := loadPanelPreferences(paths, func(string, ...any) { warnings++ }); next.loadBay != defaultLoadBayPrefs() || warnings != 3 {
+		t.Fatalf("invalid config gave %+v with %d warnings", next.loadBay, warnings)
 	}
 }

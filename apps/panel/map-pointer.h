@@ -8,7 +8,7 @@ void map_pointer_comms_map(gboolean enabled);
 void map_pointer_aim_enabled(gboolean);
 void map_pointer_video_frost(gboolean,int margin);
 void map_pointer_video_frost_tray(int corner);
-enum { SCENE_GLASS_GRID, SCENE_GLASS_LOG, SCENE_GLASS_COUNT };
+enum { SCENE_GLASS_SLASH, SCENE_GLASS_LOG, SCENE_GLASS_SLASH_PROMPT, SCENE_GLASS_COUNT };
 void map_pointer_scene_glass(unsigned slot,int x,int y,int w,int h,unsigned alpha);
 void panel_home_tap(void);
 void panel_home_hover(int valid,double x,double y);

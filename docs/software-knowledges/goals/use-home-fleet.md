@@ -53,6 +53,7 @@ step.
 | G-HOME-LOAD-4 | **Terminal.** One key opens a terminal process monitor from the bay. | [F-PROC-4](../flows/watch-machine-load.md#f-proc-4) |
 | G-HOME-LOAD-5 | **Beside the fleet.** The load view opens in Home's bay like Comms; the fleet stays usable beside it, and an app row can point at its ship. | [F-PROC-5](../flows/watch-machine-load.md#f-proc-5) |
 | G-HOME-LOAD-6 | **Always shown.** The user can keep the Load bay open in Home from Home Panel Settings without it taking the keyboard. | [F-PROC-7](../flows/watch-machine-load.md#f-proc-7) |
+| G-HOME-LOAD-7 | **Quiet and fitted.** Rows under both usage thresholds are hidden with a count and a way to show them, and the bay is only as large as the shown rows need, within a cap. | [F-PROC-8](../flows/watch-machine-load.md#f-proc-8) |
 
 ## Flows
 

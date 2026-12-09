@@ -77,8 +77,8 @@ logical px gap. Match the readout width. When the readout is narrower
 than the readable popup minimum, keep the
 form at that minimum, capped by the logical viewport. The contents may
 scroll on a short output while the footer remains available.
-The English form groups Keyboard guide, **Load bay**, Cursor size and
-**Panel gap** under Layout, and the active wallpaper summary, **Wallpaper & Slideshow ↗**
+The English form groups Keyboard guide, **Load bay**, **Quiet below**,
+Cursor size and **Panel gap** under Layout, and the active wallpaper summary, **Wallpaper & Slideshow ↗**
 and video playback under Wallpaper. Panel gap sets the space
 between the dock and the bottom of the output in Home and in Nodes. It
 accepts 0–64 logical px and defaults to 22. Save applies
@@ -187,7 +187,9 @@ Log, Command Center, the theme switcher or the wallpaper picker is open. The gui
 never changes the actual shortcuts or the guides in other views.
 Save **Load bay** On under `home_panel.pin_load_bay` (default false) to keep
 the [Load bay](../flows/watch-machine-load.md#steps) open whenever Home has
-room for it.
+room for it. **Quiet below** sets the CPU % and RAM MiB under which a Load
+row is hidden (`home_panel.load_bay_min_cpu_percent`, default 0.5, and
+`home_panel.load_bay_min_ram_mib`, default 100; 0 turns one off).
 
 ## Actions and readouts
 

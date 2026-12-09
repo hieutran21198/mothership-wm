@@ -1978,7 +1978,6 @@ static void on_frame(struct wl_listener *listener, void *data) {
 	};
 	for(unsigned i=0;i<SCENE_GLASS_COUNT;i++) {
 		unsigned alpha=shell_drawn?wm->scene_glass[i].alpha:0;
-		if(i==SCENE_GLASS_GRID && (!wm->default_node_active && (!wm->domain_active || wm->home_active))) alpha=0;
 		scene_glass_trace|=scene_glass_update(wm->scene_glass[i].glass,wm->scene_glass[i].box,alpha,
 			wm->drag!=NULL,wl_display_get_event_loop(wm->server),
 			below_shell,sizeof below_shell/sizeof below_shell[0]);

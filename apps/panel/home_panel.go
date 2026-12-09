@@ -24,9 +24,54 @@ func loadHomeGuide(doc userconfig.Object, warn func(string, ...any)) bool {
 	return loadHomeBool(doc, "show_keyboard_guide", true, warn)
 }
 
-// pin_load_bay keeps the Load bay open whenever Home has room for it.
-func loadPinnedLoadBay(doc userconfig.Object, warn func(string, ...any)) bool {
-	return loadHomeBool(doc, "pin_load_bay", false, warn)
+const (
+	defaultLoadMinCPU = 0.5
+	maxLoadMinCPU     = 100
+	defaultLoadMinRAM = 100
+	maxLoadMinRAM     = 65536
+)
+
+// loadBayPrefs: pin_load_bay keeps the Load bay open whenever Home has room
+// for it. A row is quiet, and hidden, when its CPU is under MinCPU percent and
+// its RAM under MinRAM MiB; 0 turns that check off.
+type loadBayPrefs struct {
+	Pinned bool
+	MinCPU float64
+	MinRAM int
+}
+
+func defaultLoadBayPrefs() loadBayPrefs {
+	return loadBayPrefs{MinCPU: defaultLoadMinCPU, MinRAM: defaultLoadMinRAM}
+}
+
+func (b loadBayPrefs) valid() bool {
+	return b.MinCPU >= 0 && b.MinCPU <= maxLoadMinCPU && b.MinRAM >= 0 && b.MinRAM <= maxLoadMinRAM
+}
+
+func loadLoadBayPrefs(doc userconfig.Object, warn func(string, ...any)) loadBayPrefs {
+	b := defaultLoadBayPrefs()
+	b.Pinned = loadHomeBool(doc, "pin_load_bay", false, warn)
+	obj, err := doc.Child("home_panel")
+	if err != nil {
+		return b
+	}
+	if raw, ok := obj["load_bay_min_cpu_percent"]; ok {
+		var v *float64
+		if json.Unmarshal(raw, &v) != nil || v == nil || *v < 0 || *v > maxLoadMinCPU {
+			warn("home_panel.load_bay_min_cpu_percent must be a number from 0 through %d", maxLoadMinCPU)
+		} else {
+			b.MinCPU = *v
+		}
+	}
+	if raw, ok := obj["load_bay_min_ram_mib"]; ok {
+		var v *int
+		if json.Unmarshal(raw, &v) != nil || v == nil || *v < 0 || *v > maxLoadMinRAM {
+			warn("home_panel.load_bay_min_ram_mib must be an integer from 0 through %d", maxLoadMinRAM)
+		} else {
+			b.MinRAM = *v
+		}
+	}
+	return b
 }
 
 func loadHomeBool(doc userconfig.Object, key string, fallback bool, warn func(string, ...any)) bool {
@@ -48,7 +93,7 @@ func loadHomeBool(doc userconfig.Object, key string, fallback bool, warn func(st
 
 // A first save also migrates existing legacy Map preferences
 // so that creating the canonical file does not discard the current Map.
-func (p *panelPreferences) saveHomePreferences(path string, video, guide *bool, mode, cursor, gap *int, loadBay *bool) error {
+func (p *panelPreferences) saveHomePreferences(path string, video, guide *bool, mode, cursor, gap *int, bay *loadBayPrefs) error {
 	if cursor != nil && !userconfig.ValidCursorSize(*cursor) {
 		return fmt.Errorf("invalid cursor size")
 	}
@@ -57,6 +102,9 @@ func (p *panelPreferences) saveHomePreferences(path string, video, guide *bool, 
 	}
 	if mode != nil && (*mode < 0 || *mode >= len(toastNames)) {
 		return fmt.Errorf("invalid toast mode")
+	}
+	if bay != nil && !bay.valid() {
+		return fmt.Errorf("Load bay thresholds must be 0–%d%% CPU and 0–%d MiB", maxLoadMinCPU, maxLoadMinRAM)
 	}
 	doc, exists, err := userconfig.Read(path)
 	if err != nil {
@@ -84,8 +132,20 @@ func (p *panelPreferences) saveHomePreferences(path string, video, guide *bool, 
 		}
 		homeChanged = true
 	}
-	if loadBay != nil && *loadBay != p.pinLoadBay {
-		if err := obj.Set("pin_load_bay", *loadBay); err != nil {
+	if bay != nil && bay.Pinned != p.loadBay.Pinned {
+		if err := obj.Set("pin_load_bay", bay.Pinned); err != nil {
+			return err
+		}
+		homeChanged = true
+	}
+	if bay != nil && bay.MinCPU != p.loadBay.MinCPU {
+		if err := obj.Set("load_bay_min_cpu_percent", bay.MinCPU); err != nil {
+			return err
+		}
+		homeChanged = true
+	}
+	if bay != nil && bay.MinRAM != p.loadBay.MinRAM {
+		if err := obj.Set("load_bay_min_ram_mib", bay.MinRAM); err != nil {
 			return err
 		}
 		homeChanged = true
@@ -144,8 +204,8 @@ func (p *panelPreferences) saveHomePreferences(path string, video, guide *bool, 
 	if guide != nil {
 		p.homeGuide = *guide
 	}
-	if loadBay != nil {
-		p.pinLoadBay = *loadBay
+	if bay != nil {
+		p.loadBay = *bay
 	}
 	if video != nil && *video != p.wallpaper.allowsVideo() {
 		p.wallpaper.VideoEnabled = video

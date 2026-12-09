@@ -26,7 +26,8 @@ void panel_set_saved_cursor_size(int);
 void panel_set_saved_dock_gap(int);
 void panel_dock_gap_changed(int preferred,int effective);
 void panel_set_home_guide(int);
-void panel_set_load_bay_pinned(int);
+// Load bay settings: pinned, and the quiet thresholds (0 turns one off).
+void panel_set_load_bay(int pinned,double min_cpu_percent,int min_ram_mib);
 void panel_set_node_preferences(int,int,int,int);
 void panel_set_video_enabled(int);
 void panel_set_default_node_enabled(int);

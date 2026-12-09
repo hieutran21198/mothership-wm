@@ -34,7 +34,7 @@ type panelPreferences struct {
 	cursorSize      int
 	dockGap         int
 	homeGuide       bool
-	pinLoadBay      bool
+	loadBay         loadBayPrefs
 	nodeGuide       bool
 	nodeTelemetry   bool
 	nodePreviewZoom int
@@ -57,7 +57,7 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 	p := panelPreferences{
 		theme: theme, settings: base, wallpaper: wall, iconSource: paths.theme,
 		wallpaperSource: paths.wallpaper, settingsBase: base, cursorSize: userconfig.CursorSizeDefault, dockGap: defaultDockGap, homeGuide: true, nodeGuide: true, nodePreviewZoom: defaultPreviewZoom, nodeHoverZoom: defaultHoverZoom, defaultNode: true,
-		nightWatch: defaultNightWatch(),
+		nightWatch: defaultNightWatch(), loadBay: defaultLoadBayPrefs(),
 	}
 	doc, exists, err := userconfig.Read(paths.user)
 	if err != nil {
@@ -80,7 +80,7 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 
 	p.cursorSize = userconfig.CursorSize(doc)
 	p.homeGuide = loadHomeGuide(doc, warn)
-	p.pinLoadBay = loadPinnedLoadBay(doc, warn)
+	p.loadBay = loadLoadBayPrefs(doc, warn)
 	if home, err := doc.Child("home_panel"); err == nil {
 		if raw, ok := home["dock_gap"]; ok {
 			var gap *int

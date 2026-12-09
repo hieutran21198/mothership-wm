@@ -8,6 +8,7 @@
 #include "map-fleet.h"
 #include "map-guide.h"
 #include "map_hud.h"
+#include "map-pointer.h"
 #include "overlay-unfold.h"
 #include "screenshot.h"
 #include "shell-type.h"
@@ -572,6 +573,7 @@ static void draw_rows(void) {
 			gtk_box_append(GTK_BOX(line),detail);
 		}
 		s->item=analog_item_new(line);
+		analog_item_set_inherit_backdrop(s->item);
 		analog_item_select(s->item,i==chosen);
 		gtk_button_set_child(GTK_BUTTON(button),s->item);
 		g_autofree char *accessible=s->detail?g_strdup_printf("%s, %s",s->name,s->detail):g_strdup(s->name);
@@ -788,9 +790,12 @@ static void release(GtkEventControllerKey *keys,guint key,guint code,GdkModifier
 	if(key==GDK_KEY_Tab || key==GDK_KEY_ISO_Left_Tab) tab_held=FALSE;
 	if(key==GDK_KEY_Return || key==GDK_KEY_KP_Enter) enter_held=FALSE;
 }
-static GtkWidget *pane(GtkWidget *content) {
-	GtkWidget *w=gtk_overlay_new();
-	gtk_overlay_set_child(GTK_OVERLAY(w),analog_glass_new());
+// Each pane asks the WM for live glass over the windows behind it. Without
+// the slot the pane keeps a translucent tint and never resamples the wallpaper.
+static GtkWidget *pane(GtkWidget *content,int slot) {
+	GtkWidget *w=gtk_overlay_new(),*glass=analog_glass_new();
+	analog_glass_set_scene_backdrop(glass,slot);
+	gtk_overlay_set_child(GTK_OVERLAY(w),glass);
 	gtk_overlay_add_overlay(GTK_OVERLAY(w),content);
 	gtk_overlay_set_measure_overlay(GTK_OVERLAY(w),content,TRUE);
 	gtk_widget_set_hexpand(w,TRUE);
@@ -824,7 +829,7 @@ GtkWidget *slash_ui_new(void (*close)(void),void (*layout_changed)(void)) {
 	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(guide),guide_draw,NULL,NULL);
 	gtk_widget_set_can_target(guide,FALSE);
 	gtk_box_append(GTK_BOX(body),guide);
-	gtk_box_append(GTK_BOX(root),pane(body));
+	gtk_box_append(GTK_BOX(root),pane(body,SCENE_GLASS_SLASH));
 	GtkEventController *wheel=gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL|GTK_EVENT_CONTROLLER_SCROLL_DISCRETE);
 	g_signal_connect(wheel,"scroll",G_CALLBACK(scroll),NULL);
 	gtk_widget_add_controller(body,wheel);
@@ -842,7 +847,7 @@ GtkWidget *slash_ui_new(void (*close)(void),void (*layout_changed)(void)) {
 	gtk_accessible_update_property(GTK_ACCESSIBLE(entry),GTK_ACCESSIBLE_PROPERTY_LABEL,"Slash command",
 		GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,"Use Up and Down to select, Tab to complete, Backspace in an empty field to remove the last term, Enter to run, or Escape to close.",-1);
 	gtk_box_append(GTK_BOX(prompt),entry);
-	gtk_box_append(GTK_BOX(root),pane(prompt));
+	gtk_box_append(GTK_BOX(root),pane(prompt,SCENE_GLASS_SLASH_PROMPT));
 	GtkEventController *keys=gtk_event_controller_key_new();
 	gtk_event_controller_set_propagation_phase(keys,GTK_PHASE_CAPTURE);
 	g_signal_connect(keys,"key-pressed",G_CALLBACK(keyboard),NULL);
