@@ -13,6 +13,7 @@ package main
 #include "system-tray.h"
 #include "media-bus.h"
 #include "fcitx-bus.h"
+#include "wallpaper-picker.h"
 */
 import "C"
 
@@ -160,6 +161,8 @@ func main() {
 			C.system_tray_connect(caddr)
 			// The session's Fcitx 5 runs on the shared bus only.
 			C.fcitx_bus_connect(caddr)
+			// So does its FileChooser portal, used by the wallpaper board.
+			C.wallpaper_picker_set_bus(caddr)
 			C.free(unsafe.Pointer(caddr))
 			defer C.system_tray_disconnect()
 			defer C.fcitx_bus_disconnect()

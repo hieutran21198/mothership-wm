@@ -15,6 +15,9 @@ void wallpaper_picker_layout(int width,int height,int bottom);
 void wallpaper_picker_cancel(void);
 gboolean wallpaper_picker_key(guint key,GdkModifierType);
 
+// The private application bus that serves the session FileChooser portal.
+void wallpaper_picker_set_bus(const char *address);
+
 // Go → board.
 void wallpaper_picker_reset(const char *dir);
 void wallpaper_picker_add(const char *name,const char *kind);

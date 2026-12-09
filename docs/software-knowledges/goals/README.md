@@ -20,6 +20,7 @@ Criterion IDs are `G-<GOAL>-<PART>-<n>`. Never reuse a retired ID.
 Parts not yet approved:
 
 - [Stream Domain state to local clients](run-mothership-session.md#stream-domain-state-to-local-clients): draft.
+- [See what loads the machine](use-home-fleet.md#see-what-loads-the-machine): proposed.
 - [Carry a Node's working context](work-in-nodes.md#carry-a-nodes-working-context): proposed.
 - [Work across several displays as bridge stations](manage-windows.md#work-across-several-displays-as-bridge-stations): proposed.
 - [Drop dragged data into any window in the Node](manage-windows.md#drop-dragged-data-into-any-window-in-the-node): parked.

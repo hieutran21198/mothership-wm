@@ -35,7 +35,8 @@ standalone HTML file or SVG that opens directly in a browser. Start with the
 smallest prototype that makes the design choice visible.
 
 Show the idea in the full shell viewport and provide a close-up when geometry
-or legibility needs review. Make the states under review interactive when the
+or legibility needs review. Build it mobile first and show the mobile, tablet
+and desktop classes from the [responsive layout rule](../../../docs/software-knowledges/system/shell-design.md#responsive-layout). Make the states under review interactive when the
 idea depends on input or motion. If the owner asks for alternatives, make each
 one previewable and ask which direction to carry forward. Identify sample data
 and simulated behavior.

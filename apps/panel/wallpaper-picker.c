@@ -42,7 +42,7 @@ static char *ui_font,*display_font;
 static struct wallpaper_picker_state state;
 static int columns=4,card_width=140,grid_height=184;
 static gboolean browsing,describing;
-static GCancellable *browse_cancel;
+static void cancel_browse(void);
 static void (*closed)(void);
 
 static void label_type(GtkWidget *label,const char *family,double size,unsigned ink,PangoWeight weight) {
@@ -297,7 +297,7 @@ void wallpaper_picker_state(const struct wallpaper_picker_state *next) {
 }
 
 static void finish(gboolean commit) {
-	if(browse_cancel) g_cancellable_cancel(browse_cancel);
+	cancel_browse();
 	gtk_widget_set_visible(pane,FALSE);
 	panelWallpaperClose(commit);
 	// Free the thumbnails with the board.
@@ -349,57 +349,127 @@ static void folder_focus(GtkEventControllerFocus *focus,gpointer data) {
 	gtk_widget_queue_draw(folder_well);
 }
 
-static void folder_chosen(GObject *source,GAsyncResult *result,gpointer data) {
-	(void)data;
-	GError *error=NULL;
-	GFile *file=gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(source),result,&error);
+// Browse asks the session's FileChooser portal on the private application
+// bus. The Panel never builds GTK's own chooser: it has no GSettings schemas
+// and would abort, and the portal's dialog is an ordinary client window.
+static char *portal_address,*portal_handle;
+static GDBusConnection *portal_bus;
+static guint portal_signal;
+
+void wallpaper_picker_set_bus(const char *address) {
+	g_free(portal_address);
+	portal_address=address && *address?g_strdup(address):NULL;
+	g_clear_object(&portal_bus);
+}
+
+static void end_browse(void) {
+	if(portal_signal && portal_bus) g_dbus_connection_signal_unsubscribe(portal_bus,portal_signal);
+	portal_signal=0;
+	g_clear_pointer(&portal_handle,g_free);
 	browsing=FALSE;
-	g_clear_object(&browse_cancel);
-	if(!wallpaper_picker_visible()) {
-		g_clear_object(&file);
-		g_clear_error(&error);
-		return;
-	}
-	if(file) {
-		char *path=g_file_get_path(file);
-		if(path) {
-			gtk_editable_set_text(GTK_EDITABLE(folder),path);
-			panelWallpaperScan(path);
-			g_free(path);
+}
+
+static void cancel_browse(void) {
+	if(!browsing) return;
+	if(portal_bus && portal_handle)
+		g_dbus_connection_call(portal_bus,"org.freedesktop.portal.Desktop",portal_handle,
+			"org.freedesktop.portal.Request","Close",NULL,NULL,G_DBUS_CALL_FLAGS_NONE,-1,NULL,NULL,NULL);
+	end_browse();
+}
+
+static void browse_unavailable(void) {
+	end_browse();
+	if(!wallpaper_picker_visible()) return;
+	gtk_label_set_text(GTK_LABEL(message),"The folder chooser is unavailable. Type the folder path, then press Enter.");
+	gtk_widget_set_visible(message,TRUE);
+	gtk_widget_grab_focus(folder);
+}
+
+static void portal_response(GDBusConnection *bus,const char *sender,const char *path,const char *iface,
+		const char *signal,GVariant *params,gpointer data) {
+	(void)bus;(void)sender;(void)path;(void)iface;(void)signal;(void)data;
+	guint32 response=2;
+	GVariant *results=NULL;
+	g_variant_get(params,"(u@a{sv})",&response,&results);
+	end_browse();
+	if(response==0 && wallpaper_picker_visible()) {
+		const char **uris=NULL;
+		char *chosen=NULL;
+		if(g_variant_lookup(results,"uris","^a&s",&uris) && uris && uris[0])
+			chosen=g_filename_from_uri(uris[0],NULL,NULL);
+		g_free(uris);
+		if(chosen) {
+			gtk_editable_set_text(GTK_EDITABLE(folder),chosen);
+			panelWallpaperScan(chosen);
+			g_free(chosen);
 		} else {
 			gtk_label_set_text(GTK_LABEL(message),"Choose a local folder.");
 			gtk_widget_set_visible(message,TRUE);
 		}
-		g_object_unref(file);
-	} else if(error && !g_error_matches(error,GTK_DIALOG_ERROR,GTK_DIALOG_ERROR_DISMISSED) &&
-			!g_error_matches(error,GTK_DIALOG_ERROR,GTK_DIALOG_ERROR_CANCELLED)) {
-		gtk_label_set_text(GTK_LABEL(message),"The folder chooser is unavailable. Type the folder path, then press Enter.");
-		gtk_widget_set_visible(message,TRUE);
-		gtk_widget_grab_focus(folder);
 	}
-	g_clear_error(&error);
-	gtk_window_present(GTK_WINDOW(gtk_widget_get_root(pane)));
+	if(results) g_variant_unref(results);
+	if(wallpaper_picker_visible()) gtk_window_present(GTK_WINDOW(gtk_widget_get_root(pane)));
+}
+
+static void watch_request(const char *handle) {
+	if(portal_signal) g_dbus_connection_signal_unsubscribe(portal_bus,portal_signal);
+	g_free(portal_handle);
+	portal_handle=g_strdup(handle);
+	portal_signal=g_dbus_connection_signal_subscribe(portal_bus,"org.freedesktop.portal.Desktop",
+		"org.freedesktop.portal.Request","Response",handle,NULL,
+		G_DBUS_SIGNAL_FLAGS_NO_MATCH_RULE,portal_response,NULL,NULL);
+}
+
+static void open_requested(GObject *source,GAsyncResult *result,gpointer data) {
+	(void)data;
+	GError *error=NULL;
+	GVariant *reply=g_dbus_connection_call_finish(G_DBUS_CONNECTION(source),result,&error);
+	if(!reply) {
+		if(browsing) browse_unavailable();
+		g_clear_error(&error);
+		return;
+	}
+	const char *handle=NULL;
+	g_variant_get(reply,"(&o)",&handle);
+	// Older portals may answer on another request path than the one predicted.
+	if(browsing && handle && g_strcmp0(handle,portal_handle)!=0) watch_request(handle);
+	g_variant_unref(reply);
 }
 
 static void browse_clicked(GtkButton *button,gpointer data) {
 	(void)button;(void)data;
 	if(browsing) return;
-	GtkFileDialog *dialog=gtk_file_dialog_new();
-	gtk_file_dialog_set_title(dialog,"Choose a wallpaper folder");
-	gtk_file_dialog_set_modal(dialog,FALSE);
+	if(!portal_bus && portal_address)
+		portal_bus=g_dbus_connection_new_for_address_sync(portal_address,
+			G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT|G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
+			NULL,NULL,NULL);
+	if(!portal_bus) {browse_unavailable();return;}
+	browsing=TRUE;
+	char *token=g_strdup_printf("mothership_wallpaper_%u",g_random_int());
+	char *sender=g_strdup(g_dbus_connection_get_unique_name(portal_bus)+1);
+	g_strdelimit(sender,".",'_');
+	char *handle=g_strdup_printf("/org/freedesktop/portal/desktop/request/%s/%s",sender,token);
+	watch_request(handle);
+	GVariantBuilder options;
+	g_variant_builder_init(&options,G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add(&options,"{sv}","handle_token",g_variant_new_string(token));
+	g_variant_builder_add(&options,"{sv}","directory",g_variant_new_boolean(TRUE));
+	g_variant_builder_add(&options,"{sv}","modal",g_variant_new_boolean(FALSE));
+	g_variant_builder_add(&options,"{sv}","accept_label",g_variant_new_string("Choose"));
 	const char *text=gtk_editable_get_text(GTK_EDITABLE(folder));
 	if(text && *text) {
 		char *expanded=text[0]=='~'?g_build_filename(g_get_home_dir(),text+1,NULL):g_strdup(text);
-		GFile *start=g_file_new_for_path(expanded);
-		if(g_file_query_file_type(start,G_FILE_QUERY_INFO_NONE,NULL)==G_FILE_TYPE_DIRECTORY)
-			gtk_file_dialog_set_initial_folder(dialog,start);
-		g_object_unref(start);
+		if(g_file_test(expanded,G_FILE_TEST_IS_DIR))
+			g_variant_builder_add(&options,"{sv}","current_folder",g_variant_new_bytestring(expanded));
 		g_free(expanded);
 	}
-	browsing=TRUE;
-	browse_cancel=g_cancellable_new();
-	gtk_file_dialog_select_folder(dialog,NULL,browse_cancel,folder_chosen,NULL);
-	g_object_unref(dialog);
+	g_dbus_connection_call(portal_bus,"org.freedesktop.portal.Desktop","/org/freedesktop/portal/desktop",
+		"org.freedesktop.portal.FileChooser","OpenFile",
+		g_variant_new("(ssa{sv})","","Choose a wallpaper folder",&options),G_VARIANT_TYPE("(o)"),
+		G_DBUS_CALL_FLAGS_NONE,-1,NULL,open_requested,NULL);
+	g_free(handle);
+	g_free(sender);
+	g_free(token);
 }
 
 static GtkWidget *choice(const char *name,GtkWidget *row) {

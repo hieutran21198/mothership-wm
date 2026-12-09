@@ -197,6 +197,35 @@ Hover does not change selection. The owning view controls content and actions.
   The Node keyboard guide is painted behind app windows. It is
   noninteractive and never covers an app, even if their bounds overlap.
 
+### Responsive layout
+
+**Status: proposed 2026-12-09, awaiting owner approval of the thresholds.**
+
+Lay out every shell surface mobile first. Size classes come from the
+output's width in logical px, after scaling:
+
+| Class | Width | Layout |
+| --- | --- | --- |
+| Mobile | below 600 | The base layout: one column, full-width boards with a 12 px gutter, stacked controls and actions that wrap. |
+| Tablet | 600–1023 | Adds columns or a side-by-side pane where content gains from them, such as 3-card grids. |
+| Desktop | 1024 and up | Adds the widest arrangement, such as 4-card grids and split Comms, capped at the surface's maximum width. |
+
+- Design and build the mobile layout first, then add to it at each larger
+  class. Never squeeze a desktop layout down. Each step only adds columns,
+  panes or width.
+- On a short output (below 700 logical px tall), use the smaller class's
+  vertical density. Scrolling content gives up rows first, and the title
+  and footer actions stay visible.
+- Every class keeps the same controls, keyboard paths and focus order. A
+  smaller class may wrap, scroll, or collapse secondary text, but it never
+  hides an action or requires horizontal scrolling.
+- Concept previews and native review show all three classes. Reference
+  viewports: 390 × 844 (mobile), 820 × 1180 (tablet) and 1280 × 800
+  (desktop).
+- Open decision: the 600 and 1024 thresholds. Current surfaces switch to a
+  compact layout below 900 px wide or 700 px tall. They move to these
+  classes when next changed.
+
 ### Shared chamfer recipe
 
 1. Use one straight 45° diagonal with zero radius and sharp endpoints.
