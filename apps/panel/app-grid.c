@@ -89,7 +89,8 @@ gboolean app_catalog_launch_native(GDesktopAppInfo *app,const char *display,
 		*bus ? bus : "unix:path=/dev/null");
 	*pid=0;
 	return g_desktop_app_info_launch_uris_as_manager(app,NULL,context,
-		G_SPAWN_SEARCH_PATH_FROM_ENVP,*cgroup_procs?join_reactor:NULL,(gpointer)cgroup_procs,
+		G_SPAWN_SEARCH_PATH_FROM_ENVP|G_SPAWN_STDOUT_TO_DEV_NULL,
+		*cgroup_procs?join_reactor:NULL,(gpointer)cgroup_procs,
 		desktop_launch_pid,pid,error);
 }
 

@@ -83,6 +83,11 @@ Proposed 2026-12-02 for a primary desktop, not approved. See the
 
 - [Use bridge stations](use-bridge-stations.md).
 
+Proposed 2026-12-09, not approved. See the
+[Wallpaper picker preview](../system/wallpaper-picker-preview.html):
+
+- [Choose a wallpaper or run a folder slideshow](choose-wallpaper-and-slideshow.md).
+
 ## Template
 
 ```markdown

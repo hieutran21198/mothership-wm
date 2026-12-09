@@ -23,6 +23,86 @@ The `machined` finish draws opaque metal: a lathe sheen, a light top edge, a dar
 
 The [Atlas preview](atlas-shell-preview.html) is the reviewed reference for the Atlas pack.
 
+## Proposed direction: CNC re-frame
+
+**Status: exploration, not approved.** This direction responds to the need for
+stronger physical mass in Atlas. The existing component rules remain in force
+until a functional-scale concept is reviewed and the affected contracts are
+updated. The generated image studies convey material intent only; their layouts,
+oversized corners, fictional data and dock placement are not design references.
+
+### Material and construction
+
+Make Atlas read as an assembled, precision-machined chassis. Use firm, planar
+surfaces and crisp, straight 45° cuts, including on mechanical buttons. Depth
+comes from a small hierarchy of surfaces: a structural plate, a raised shoulder
+or fitted overlapping plate, a recessed wall, and the instrument or control
+that occupies the recess. Light comes from the upper left. A short contact
+shadow belongs where one part actually meets or overhangs another; it must not
+become a continuous decorative outline. A face changes tone as a plane, rather
+than gaining stacked bevel strokes. The visual result should read at normal
+desktop size as well as in a magnified crop.
+
+Keep the existing outer bounds, opening, client geometry and hit targets.
+Use the available header, shoulders and inner edges for local relief. Do not
+thicken the whole frame, introduce protruding pods, or cover the scene to make
+depth visible. Fasteners, grain and engraved labels are subordinate to the
+geometry and do not substitute for it. Analog surfaces remain distinct from
+mechanical hardware; do not frame every overlay in metal. Classic keeps its
+glass finish and interaction rules.
+
+### Apply to actual surfaces
+
+- **Fleet:** explore a fitted corner and header-to-rail junction in the existing
+  machined plate. The map opening, tray, wallpaper and 16 logical px dock gap
+  remain governed by [Home fleet](center-map-ui.md). Compare tray positions,
+  compact widths and Comms open and closed.
+- **Comms:** treat the existing case and display as an installed communication
+  instrument. Show a fitted header, case shoulder and recessed conversation,
+  while preserving the real conversation, composer, options and approval flows.
+  Comms reflows the fleet; it is not a generic channel list.
+- **Systems:** study the real sound, network, power and Bluetooth board layouts.
+  Clarify hierarchy with an instrument face, readable gauges and controls; do
+  not assume all modules have the same contents or wrap each readout in metal.
+  Preserve adaptive sizing, keyboard focus and the board's existing unfold.
+- **Window chrome:** explore the header, action pocket and client opening as
+  related machined planes. Preserve the [window frame](window-frame.md)
+  controls, focus inlays, footer, four-pixel client padding and client sizes.
+  Check focused and unfocused windows and group members together. Never paint
+  relief over app content.
+- **Mechanical controls:** use sharp, role-sized chamfers and fitted surfaces,
+  including compact buttons. Preserve focus, pressed, latched and disabled
+  distinctions and fixed hit geometry. Analog Open Corners controls remain flat.
+
+### Rendering and review
+
+The current Fleet plate is painted in `apps/panel/map-intro.c`; Comms uses
+`apps/panel/coordinator-preview.c`; Systems draws its board in
+`apps/panel/systems-board.c`; and the WM draws window chrome in
+`apps/wm/window-chrome.c`. `internal/shellpaint` already supplies palette-based
+contours, bevels, metal, wells, inner shadows and key travel. First test how
+those primitives compose at the real junctions. Add a shared procedural
+primitive only when multiple real surfaces need the same construction. Keep
+geometry in logical pixels, palette-derived colors and theme/scale cache
+invalidation. No image-based shell frames or frame data over IPC.
+
+GTK 4 can place Cairo drawing in its snapshot scene; invalidating a widget
+discards its cached render node. Design static material so state changes do not
+force unnecessary work, and measure the actual affected drawing path rather
+than assuming a cache or a clip improves performance. See the
+[GTK drawing model](https://docs.gtk.org/gtk4/drawing-model.html) and
+[Cairo clipping FAQ](https://www.cairographics.org/FAQ/).
+
+Before implementation, show a functional-scale procedural concept in the full
+existing desktop and matched current/proposed crops of Fleet, Comms, Systems
+and window chrome. Include compact and normal layouts, real controls, focus and
+representative states, plus Atlas and Classic behavior. Identify simulated data
+and any unmeasured geometry. Review cuts and fitted gaps using the shared
+chamfer recipe. After approval, update only the affected owning contracts and
+verify native captures at 100% and 150%, input, reduced motion, idle redraw and
+performance in an authorized session. A concept does not establish native
+acceptance.
+
 ## Foundations
 
 Use these named roles across shell components rather than choosing a new

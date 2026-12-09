@@ -34,6 +34,15 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func TestControlLinesContinueAfterOversizedOutput(t *testing.T) {
+	input := "SHELL_READY\n" + strings.Repeat("x", 128*1024) + "\nWM_STOPPING\n"
+	var lines []string
+	readControlLines(strings.NewReader(input), func(line string) { lines = append(lines, line) })
+	if len(lines) != 2 || lines[0] != "SHELL_READY" || lines[1] != "WM_STOPPING" {
+		t.Fatalf("unexpected control lines: %q", lines)
+	}
+}
+
 func TestFailedShellCleansOwnedSessionOnly(t *testing.T) {
 	host, bin := t.TempDir(), t.TempDir()
 	if err := os.Chmod(host, 0700); err != nil {

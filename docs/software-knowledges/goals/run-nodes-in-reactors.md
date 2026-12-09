@@ -1,7 +1,8 @@
 # Run each Node in its own reactor
 
 **Status:** design approved by the owner 2026-12-02 (reactor option A,
-Cryosleep option B, Ice theme role, native-only fallback); not built. Design:
+Cryosleep option B, Ice theme role, native-only fallback); implemented 2026-12-02, awaiting native
+acceptance ([flow](../flows/run-node-reactor-and-cryosleep.md)). Design:
 [Node ship systems preview](../system/node-ship-systems-preview.html).
 
 The desktop user needs to see which Node is using the machine and to put an

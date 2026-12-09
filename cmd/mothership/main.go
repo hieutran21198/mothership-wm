@@ -362,15 +362,13 @@ func (s *session) start(part, path string, env []string, panelIdentity *os.File,
 	go func() {
 		defer close(read)
 		defer stdout.Close()
-		scan := bufio.NewScanner(stdout)
-		for scan.Scan() {
-			line := scan.Text()
+		readControlLines(stdout, func(line string) {
 			switch {
 			case line == "DESKTOPD_READY", line == "SHELL_READY",
 				line == "WM_STOPPING", strings.HasPrefix(line, "WAYLAND_DISPLAY="):
 				s.tell(notice{part: part, line: line, from: c})
 			}
-		}
+		})
 	}()
 	go func() {
 		err := cmd.Wait()
@@ -383,6 +381,35 @@ func (s *session) start(part, path string, env []string, panelIdentity *os.File,
 		s.tell(notice{part: part, exit: true, err: err, from: c})
 	}()
 	return c, nil
+}
+
+// Ignore oversized output while continuing to drain the pipe. Child programs
+// may inherit it, and closing the reader would break their stdout writes.
+func readControlLines(r io.Reader, accept func(string)) {
+	reader := bufio.NewReader(r)
+	var line []byte
+	oversized := false
+	for {
+		fragment, err := reader.ReadSlice('\n')
+		if !oversized {
+			if len(line)+len(fragment) > 64*1024 {
+				line = nil
+				oversized = true
+			} else {
+				line = append(line, fragment...)
+			}
+		}
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if !oversized && len(line) > 0 {
+			accept(strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r"))
+		}
+		line, oversized = nil, false
+		if err != nil {
+			return
+		}
+	}
 }
 
 // startPanel starts a Panel from build in its own process group and makes

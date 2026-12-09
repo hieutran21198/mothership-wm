@@ -841,7 +841,10 @@ enum window_chrome_hit window_chrome_hit_at(const struct window_chrome *c,double
 	for (int i=0;i<4;i++)
 		if (inside(control(c,i),x,y)) return (enum window_chrome_hit)(WINDOW_CHROME_FLOAT+i);
 	if (c->resizable&&x>=c->w-2*WINDOW_CHROME_EDGE&&y>=c->h-2*WINDOW_CHROME_EDGE) return WINDOW_CHROME_RESIZE;
-	if (y<WINDOW_CHROME_TOP && painted(c,x,y)) return WINDOW_CHROME_TITLE;
+	if (!painted(c,x,y)) return WINDOW_CHROME_NONE;
+	if (y<WINDOW_CHROME_TOP) return WINDOW_CHROME_TITLE;
+	if (y<WINDOW_CONTENT_TOP || y>=c->h-WINDOW_CONTENT_BOTTOM ||
+			x<WINDOW_CONTENT_EDGE || x>=c->w-WINDOW_CONTENT_EDGE) return WINDOW_CHROME_FRAME;
 	return WINDOW_CHROME_NONE;
 }
 

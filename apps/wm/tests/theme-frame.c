@@ -40,6 +40,29 @@ static void check_group_minimize(void) {
  wlr_scene_node_destroy(&scene->tree.node);
 }
 
+static void check_chrome_hit(void) {
+ struct wlr_scene *scene=wlr_scene_create();
+ assert(scene);
+ struct window_chrome *chrome=window_chrome_create(&scene->tree);
+ assert(chrome);
+ window_chrome_update(chrome,420,300,1,"Dev",false,false,true,false,false,false,true,true,NULL);
+ window_chrome_show(chrome,true);
+ assert(window_chrome_hit_at(chrome,80,22)==WINDOW_CHROME_TITLE);
+ assert(window_chrome_hit_at(chrome,80,WINDOW_CHROME_TOP+2)==WINDOW_CHROME_FRAME);
+ assert(window_chrome_hit_at(chrome,6,150)==WINDOW_CHROME_FRAME);
+ assert(window_chrome_hit_at(chrome,414,150)==WINDOW_CHROME_FRAME);
+ assert(window_chrome_hit_at(chrome,200,286)==WINDOW_CHROME_FRAME);
+ assert(window_chrome_hit_at(chrome,410,290)==WINDOW_CHROME_RESIZE);
+ assert(window_chrome_hit_at(chrome,1,1)==WINDOW_CHROME_NONE);
+ assert(window_chrome_hit_at(chrome,200,150)==WINDOW_CHROME_NONE);
+ struct wlr_box clip={0,0,220,300};
+ window_chrome_clip(chrome,&clip);
+ assert(window_chrome_hit_at(chrome,6,150)==WINDOW_CHROME_FRAME);
+ assert(window_chrome_hit_at(chrome,414,150)==WINDOW_CHROME_NONE);
+ window_chrome_destroy(chrome);
+ wlr_scene_node_destroy(&scene->tree.node);
+}
+
 int main(int argc, char **argv) {
  if(argc!=5) return 2;
  shell=(struct shell_palette){.machined=true,.fasteners=true,.grain=true,
@@ -76,5 +99,6 @@ int main(int argc, char **argv) {
   }
  }
  check_group_minimize();
+ check_chrome_hit();
  puts("Verified member frames at 1x and 2x, and Atlas group key hit bounds at 1x, 1.5x and 2x.");
 }
