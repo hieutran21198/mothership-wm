@@ -1,6 +1,6 @@
 # Use picture-in-picture across Nodes and Home
 
-Supports [Keep a picture-in-picture player visible](../goals/use-picture-in-picture.md).
+Supports [Keep a picture-in-picture player visible](../goals/manage-windows.md#keep-a-picture-in-picture-player-visible-while-changing-views).
 The owner approved the [motion preview](../system/pip-preview.html) on 2026-11-29.
 
 The app starts PiP through the experimental Wayland role. The WM owns the live

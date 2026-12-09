@@ -1,6 +1,6 @@
 # Boot the WM inside a Wayland session
 
-**Complete scope: one nested client on COSMIC.** Supports [Open a nested Wayland compositor](../goals/boot-nested-wayland-compositor.md).
+**Complete scope: one nested client on COSMIC.** Supports [Open a nested Wayland compositor](../goals/run-mothership-session.md#open-a-nested-wayland-compositor).
 The developer starts the WM as an ordinary nested app under a running COSMIC
 session and runs a separate real xdg-shell test client. The parent's active
 session and configuration stay in place.
@@ -23,13 +23,13 @@ does not prove the client's pixels appeared in the parent window.
 developer starts the WM and connects an xdg-shell client only to its new socket,
 **then** the parent and child sockets differ and the test client's content
 appears inside the nested output rather than as a separate parent window.
-Covers G-WM-BOOT-1 and G-WM-BOOT-2.
+Covers G-SESSION-BOOT-1 and G-SESSION-BOOT-2.
 
 ### F-WM-BOOT-2
 
 **Given** the nested output is displaying the client, **when** the developer
 stops the WM, **then** the child socket is removed, the nested output closes,
-and the same parent remains usable. Covers G-WM-BOOT-3.
+and the same parent remains usable. Covers G-SESSION-BOOT-3.
 
 ### F-WM-BOOT-3
 
@@ -37,7 +37,7 @@ and the same parent remains usable. Covers G-WM-BOOT-3.
 output that cannot initialize, **when** the developer starts the WM,
 **then** it exits nonzero with the failed prerequisite and leaves no child
 socket or output. It does not attempt to take over the desktop.
-Covers G-WM-BOOT-4.
+Covers G-SESSION-BOOT-4.
 
 ## Verification
 

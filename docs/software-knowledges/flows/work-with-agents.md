@@ -7,7 +7,7 @@ look and placement of agent toasts, the amber Node mark raised by an
 agent, and the `agents` rows in Slash. New map and panel visuals are only
 proposed in the [Agent presence preview](../system/agent-presence-preview.html).
 
-Supports [Work alongside external agents](../goals/work-with-agents.md).
+Supports [Work alongside external agents](../goals/run-mothership-session.md#work-alongside-external-agents-on-one-desktop).
 [Agent](../artifacts/agent.md) owns the rules; the
 [agent contract](../../architecture/desktopd-client-ipc.md#agent-sessions)
 owns the wire format. Setup for a runtime is in the

@@ -1,6 +1,6 @@
 # Launch and close a nested Shell
 
-Supports [Launch Mothership Shell in COSMIC](../goals/launch-native-shell.md).
+Supports [Launch Mothership Shell in COSMIC](../goals/run-mothership-session.md#launch-mothership-shell-in-cosmic).
 The caller already has a working host Wayland session.
 
 | Step | Part | Action |

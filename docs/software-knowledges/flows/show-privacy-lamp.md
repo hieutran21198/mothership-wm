@@ -1,7 +1,7 @@
 # Show the privacy lamp
 
 **Status:** Design approved by the owner 2026-11-30 ([Panel additions preview](../system/panel-additions-preview.html)); implemented 2026-11-30 in the Panel, awaiting native acceptance. Approved defaults: the lamp lives in the shared [Status slot](../system/home-panel.md#privacy-lamp) at the left of the center display; microphone and camera count now, screen capture is out of scope until Mothership can capture the screen. The microphone uses the Systems `pactl subscribe` (source-output events); cameras use `pw-dump --monitor` (active links out of a v4l2 or libcamera Video/Source). Apps that open `/dev/video*` directly are not seen.
-Supports [See when an app captures the microphone, camera or screen](../goals/show-privacy-lamp.md).
+Supports [See when an app captures the microphone, camera or screen](../goals/control-system-from-panel.md#see-when-an-app-captures-the-microphone-camera-or-screen).
 
 Trigger and preconditions: an app starts a microphone, camera or screen
 capture stream on the user's PipeWire server. The Panel is running; it
@@ -34,13 +34,13 @@ machine-wide.
 
 | Scenario | Given | When | Then | Covers |
 | --- | --- | --- | --- | --- |
-| F-PRIV-1 | Home is open, no capture runs | Start a voice recorder that records the default microphone | The lamp turns amber with one ring and reads **MIC · Recorder**. Stop recording: the lamp goes out. Nothing moves between those events. | G-PRIV-1, G-PRIV-2 |
-| F-PRIV-2 | A browser in Node Ops shares the screen and camera | Enter Ops, then return to Home | The lamp stays lit in both views and reads **CAM SCR · Browser** in each. | G-PRIV-1 |
-| F-PRIV-3 | Firefox records the microphone and OBS records the screen | Click the lamp on Home | Systems opens on Sound. **In use by** lists OBS Studio (screen) and Firefox (microphone). A screen reader reads the same list from the lamp. | G-PRIV-2, G-PRIV-3 |
-| F-PRIV-4 | The same captures run, Node Ops is active | Click the lamp, then press Tab through the dock | Nothing opens, the lamp is never focused, and the view is unchanged. | G-PRIV-3 |
-| F-PRIV-5 | Music plays with the music zone and Now Playing spectrum active | Watch the dock | The lamp stays off: the Panel's own monitor captures do not count. | G-PRIV-4 |
-| F-PRIV-6 | The PipeWire watch cannot start (tool missing or server down) | Open Systems on Home | Sound reads **Capture watch unavailable** with the reason; the rest of Sound still works. When the server returns, the watch restarts and the lamp reflects live captures. | G-PRIV-4 |
-| F-PRIV-7 | GTK animations are off | Start and stop a capture | The lamp turns on and off at once with no ring. | G-PRIV-1 |
+| F-PRIV-1 | Home is open, no capture runs | Start a voice recorder that records the default microphone | The lamp turns amber with one ring and reads **MIC · Recorder**. Stop recording: the lamp goes out. Nothing moves between those events. | G-PANEL-PRIV-1, G-PANEL-PRIV-2 |
+| F-PRIV-2 | A browser in Node Ops shares the screen and camera | Enter Ops, then return to Home | The lamp stays lit in both views and reads **CAM SCR · Browser** in each. | G-PANEL-PRIV-1 |
+| F-PRIV-3 | Firefox records the microphone and OBS records the screen | Click the lamp on Home | Systems opens on Sound. **In use by** lists OBS Studio (screen) and Firefox (microphone). A screen reader reads the same list from the lamp. | G-PANEL-PRIV-2, G-PANEL-PRIV-3 |
+| F-PRIV-4 | The same captures run, Node Ops is active | Click the lamp, then press Tab through the dock | Nothing opens, the lamp is never focused, and the view is unchanged. | G-PANEL-PRIV-3 |
+| F-PRIV-5 | Music plays with the music zone and Now Playing spectrum active | Watch the dock | The lamp stays off: the Panel's own monitor captures do not count. | G-PANEL-PRIV-4 |
+| F-PRIV-6 | The PipeWire watch cannot start (tool missing or server down) | Open Systems on Home | Sound reads **Capture watch unavailable** with the reason; the rest of Sound still works. When the server returns, the watch restarts and the lamp reflects live captures. | G-PANEL-PRIV-4 |
+| F-PRIV-7 | GTK animations are off | Start and stop a capture | The lamp turns on and off at once with no ring. | G-PANEL-PRIV-1 |
 
 ## Open decisions
 

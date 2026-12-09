@@ -1,6 +1,6 @@
 # Pin windows to the Home fleet
 
-Supports [Find and reopen pinned windows on Home](../goals/pin-comms-window.md).
+Supports [Find and reopen pinned windows on Home](../goals/use-home-fleet.md#find-and-reopen-pinned-windows-on-home).
 The [Home fleet UI contract](../system/center-map-ui.md#pinned-window-previews)
 owns preview placement and appearance.
 

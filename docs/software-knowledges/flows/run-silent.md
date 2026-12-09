@@ -1,7 +1,7 @@
 # Run silent in a Node
 
 **Status:** implemented 2026-11-27; owner accepted in a native Mothership Dev session (candidate `build-zvH5676i`) on 2026-11-27.
-Supports [Work in a Node without interruptions](../goals/run-silent.md).
+Supports [Work in a Node without interruptions](../goals/work-in-nodes.md#work-in-a-node-without-interruptions).
 Design: [Fleet Ops preview, scenes 1 and 2](../system/fleet-ops-preview.html).
 
 Silent running is a Panel-owned per-Node preference. It changes

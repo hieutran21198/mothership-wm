@@ -1,7 +1,7 @@
 # Save and launch a Node loadout
 
 **Status:** implemented 2026-11-27 (Launch on entry added later the same day and owner accepted in a native Mothership Dev session (candidate `build-F0Om9ovi`) on 2026-11-27); owner accepted in a native Mothership Dev session (candidate `build-xb1Qmf4O`) on 2026-11-27.
-Supports [Relaunch a Node's apps from its loadout](../goals/launch-node-loadouts.md).
+Supports [Relaunch a Node's apps from its loadout](../goals/work-in-nodes.md#relaunch-a-nodes-apps-from-its-loadout).
 Design: [Fleet Ops preview, scene 2](../system/fleet-ops-preview.html).
 
 A loadout is an ordered list of up to eight desktop entry IDs. It saves no

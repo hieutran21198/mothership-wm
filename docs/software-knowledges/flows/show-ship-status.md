@@ -1,7 +1,7 @@
 # Show ship status on Home
 
 **Status:** Cloak, its command packet and the Detail Silent running button implemented 2026-11-27 and owner accepted in a native Mothership Dev session (candidate `build-zvH5676i`) on 2026-11-27; the Detail Loadout and Today rows implemented with their features; Comms arcs implemented 2026-11-27 and owner accepted in a native Mothership Dev session (candidate `build-kuuGdEco`) on 2026-11-27; the music zone approved by the owner and implemented 2026-11-27; its bass-reactive circular redesign owner-approved and implemented 2026-11-28, awaiting native acceptance.
-Supports [Read each Node's state on Home](../goals/show-ship-status.md).
+Supports [Read each Node's state on Home](../goals/use-home-fleet.md#read-each-nodes-state-on-home).
 Design: [Fleet Ops preview, scene 1](../system/fleet-ops-preview.html); music:
 option B of the [Music spectrum preview](../system/music-spectrum-preview.html)
 (owner-approved 2026-11-30; supersedes the zone of the

@@ -1,7 +1,7 @@
 # Search windows and connect to one
 
 **Status:** implemented 2026-11-27; owner accepted in a native Mothership Dev session (candidate `build-96C5L99n`) on 2026-11-27.
-Supports [Find any open window by name](../goals/find-any-window.md).
+Supports [Find any open window by name](../goals/manage-windows.md#find-any-open-window-by-name).
 Design: [Fleet Ops preview, scene 5](../system/fleet-ops-preview.html).
 
 | Step | Executor | Operation and outcome |

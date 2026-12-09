@@ -2,7 +2,7 @@
 
 **Status:** design approved by the owner 2026-12-02 and implemented the same
 day; awaiting native acceptance. Supports
-[Share a display or a window from an app](../software-knowledges/goals/transmit-screen.md)
+[Share a display or a window from an app](../software-knowledges/goals/use-apps-and-input.md#share-a-display-or-a-window-from-an-app)
 and [Transmit](../software-knowledges/flows/transmit-screen.md).
 
 Mothership reuses the standard Wayland screen cast stack and adds only a

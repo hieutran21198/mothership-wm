@@ -785,15 +785,15 @@ function sceneNode() {
   return s;
 }
 const SCENES = [
-  { name: "Home · Systems · Sound", feat: "G-DEV-1 Output · G-DEV-2 Input", fn: sceneSound,
+  { name: "Home · Systems · Sound", feat: "G-PANEL-DEV-1 Output · G-PANEL-DEV-2 Input", fn: sceneSound,
     notes: [["Sound module", ["Output and Input list sinks and sources by description and kind; monitor sources are hidden.", "Level 0–100%, no boost; A / D step 5%; Space mutes.", "Watched with pactl subscribe only while the board is open."]], ["Entry", ["Home: Systems dock button (was the read-only Audio button), D, Slash systems.", "Node: Node Volume → Output row.", "Esc, ×, outside click or view change closes."]]] },
-  { name: "Output beam", feat: "G-DEV-1 Output · signal beam", fn: sceneBeam,
+  { name: "Output beam", feat: "G-PANEL-DEV-1 Output · signal beam", fn: sceneBeam,
     notes: [["Signal beam", ["A beam from the Mothership mark shows where sound goes and where the microphone comes from.", "Dashed while a switch waits for pactl; solid with one 200 ms head run when confirmed.", "No idle animation; with animations off the beam simply moves."]]] },
-  { name: "Bluetooth · radar", feat: "G-DEV-3 Bluetooth · radar scan", fn: sceneBt,
+  { name: "Bluetooth · radar", feat: "G-PANEL-DEV-3 Bluetooth · radar scan", fn: sceneBt,
     notes: [["Bluetooth module", ["Panel talks to org.bluez on the system bus with GDBus, only while the board is open.", "Paired rows: icon by class, name, status with battery, one action.", "Scan shows Nearby as a radar: distance from RSSI, sweep only while scanning, Enter pairs the focused device."]], ["Open decisions", ["Notice for device connects the user did not start (needs an all-session watch).", "Whether a new headset becomes the output automatically (server policy today)."]]] },
-  { name: "Bluetooth · pairing", feat: "G-DEV-3 Bluetooth · G-DEV-4 Honest", fn: scenePair,
+  { name: "Bluetooth · pairing", feat: "G-PANEL-DEV-3 Bluetooth · G-PANEL-DEV-4 Honest", fn: scenePair,
     notes: [["Pairing", ["Confirmation code shown inline; Confirm is focused.", "PIN-entry devices get a field instead of the code.", "Only the requested device is accepted by the agent."]], ["Honest states", ["Connecting… until BlueZ reports Connected.", "Errors are shown on the row that caused them, in amber ink."]]] },
-  { name: "Node scope + states", feat: "Scope · G-DEV-4 Honest", fn: sceneNode,
+  { name: "Node scope + states", feat: "Scope · G-PANEL-DEV-4 Honest", fn: sceneNode,
     notes: [["Scope", ["Systems is Mothership (Home) scope: a Node's panel never opens it.", "Node Volume keeps only its per-app rows; entering a Node closes an open board."]], ["States", ["Dock button: struck speaker when the default output is muted; small struck mic mark when the default input is muted.", "Missing services are named in the module; the other module keeps working."]]] },
   { name: "Projector unfold", feat: "Systems board open and close", fn: sceneUnfold,
     notes: [["Unfold", ["A beam rises from the Systems button to the board's height, the board unfolds sideways from it, then one scan line settles it.", "300 ms open, 140 ms close (reversed). Replaces the fade for this board only."]], ["Limits", ["Panel-drawn on its own layer; no redraw after settling.", "Animations off: instant open and close."]]] }

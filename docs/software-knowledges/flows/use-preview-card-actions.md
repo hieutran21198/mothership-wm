@@ -93,15 +93,15 @@ Private shell protocol version 36:
 
 ## Proposed criteria for existing goals
 
-- [Move a window to another Node](../goals/move-windows-between-nodes.md),
-  new **G-BEAM-4 Menu**: from a card's menu, choose a Node by pointer or
+- [Move a window to another Node](../goals/manage-windows.md#move-a-window-to-another-node-in-one-gesture),
+  new **G-WIN-BEAM-4 Menu**: from a card's menu, choose a Node by pointer or
   keyboard; the window moves there and the view stays. Proven by F-CARD-3.
-  G-BEAM-3 Safe also covers it.
-- [Find and reopen pinned windows](../goals/pin-comms-window.md), extend
-  **G-PIN-1**: the card menu toggles any window's pin without focusing it.
+  G-WIN-BEAM-3 Safe also covers it.
+- [Find and reopen pinned windows](../goals/use-home-fleet.md#find-and-reopen-pinned-windows-on-home), extend
+  **G-HOME-PIN-1**: the card menu toggles any window's pin without focusing it.
   Proven by F-CARD-2.
-- [Connect to Nodes and choose a layout](../goals/view-node-layouts.md), extend
-  **G-VIEW-2**: a window can be closed from its card or `+N` tile without
+- [Connect to Nodes and choose a layout](../goals/use-home-fleet.md#connect-to-nodes-from-home-and-choose-a-layout), extend
+  **G-HOME-VIEW-2**: a window can be closed from its card or `+N` tile without
   focusing it. Proven by F-CARD-1 and F-CARD-4.
 
 [F-VIEW-5](view-node-layouts.md#f-view-5) currently expects a right-click

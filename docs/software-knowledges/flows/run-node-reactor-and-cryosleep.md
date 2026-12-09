@@ -1,7 +1,7 @@
 # Run a Node reactor and Cryosleep
 
 **Status:** design approved by the owner 2026-12-02. Reactor Create, Launch and Follow implemented and checked headless 2026-12-02 (candidate `build-tf3QpUJs`), awaiting native acceptance. Read and Show implemented 2026-12-02 and checked with offline renders (candidate `build-JPesbCRl`). In a native session the owner saw the fleet mark turn amber (2026-12-02); the rest of native review is open. Cryosleep Offer, Check, Clear clipboard, Freeze, Draw, Wake and Recover implemented 2026-12-02; backend checked headless; the owner reviewed Cryosleep in a nested `task mothership:run` session on 2026-12-02 and accepted the visuals. The switcher and beam strip marks (tile `❄ Cryo` in ice; the beam dims a sleeping Node like a full one and does not target it) were added afterwards and accepted by the owner in nested sessions on 2026-12-02. Open: input to a sleeping app, clipboard clearing and a physical session. [Spike results](../../architecture/node-reactors.md#spike-results-2026-12-02).
-Supports [Run each Node in its own reactor](../goals/run-nodes-in-reactors.md).
+Supports [Run each Node in its own reactor](../goals/work-in-nodes.md#run-each-node-in-its-own-reactor).
 Design: [Node ship systems preview](../system/node-ship-systems-preview.html), scene 1.
 Technical boundary: [Node reactors](../../architecture/node-reactors.md).
 

@@ -1,6 +1,6 @@
 # Open native apps inside the nested session
 
-Supports [Open a terminal or file manager from Command Center](../goals/open-native-apps.md).
+Supports [Open a terminal or file manager from Command Center](../goals/use-apps-and-input.md#open-a-terminal-or-file-manager-from-command-center).
 
 ### F-APPS-1
 

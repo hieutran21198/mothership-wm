@@ -5,7 +5,7 @@ Implemented as described below ([Panel keycap](../system/home-panel.md#input-met
 reads come from Fcitx's controller and status item signals, with no timer.
 Headless evidence only: the Panel reread 120 ms after Fcitx's status item
 signalled a switch. F-IMS-1 to F-IMS-4 are not yet accepted in a session.
-Supports [See and switch the input method from the Panel](../goals/switch-input-method.md).
+Supports [See and switch the input method from the Panel](../goals/use-apps-and-input.md#see-and-switch-the-input-method-from-the-panel).
 Builds on [Compose text with Fcitx 5](use-fcitx-input-method.md).
 
 Trigger and preconditions: Fcitx 5 runs on the Mothership application bus,
@@ -37,10 +37,10 @@ follow the field the user typed in last, even from Home.
 
 | Scenario | Given | When | Then | Covers |
 | --- | --- | --- | --- | --- |
-| F-IMS-1 | Fcitx runs with English and Unikey in one group; a GTK4 text field in Node Ops was focused last with English | Open Home | The label reads **EN** next to the time. A screen reader reads **English**. | G-IMS-1 |
-| F-IMS-2 | As F-IMS-1, with the text field focused in Ops and telemetry visible | Click the label, then type `viet` | The label reads **VI** after Fcitx reports it. The field keeps focus and composes Vietnamese. Click again: **EN**, and plain letters are typed. | G-IMS-2 |
-| F-IMS-3 | Two text fields in different windows; Fcitx keeps state per field | Switch one field to Unikey with the Fcitx shortcut, then focus the other field | The label shows **VI** after the shortcut and **EN** after focusing the other field. | G-IMS-1, G-IMS-3 |
-| F-IMS-4 | No Fcitx on the application bus | Open Home, then start Fcitx, then stop it | The label is absent and the clock column is unchanged; it appears when Fcitx starts and goes when it stops. | G-IMS-4 |
+| F-IMS-1 | Fcitx runs with English and Unikey in one group; a GTK4 text field in Node Ops was focused last with English | Open Home | The label reads **EN** next to the time. A screen reader reads **English**. | G-APP-IMS-1 |
+| F-IMS-2 | As F-IMS-1, with the text field focused in Ops and telemetry visible | Click the label, then type `viet` | The label reads **VI** after Fcitx reports it. The field keeps focus and composes Vietnamese. Click again: **EN**, and plain letters are typed. | G-APP-IMS-2 |
+| F-IMS-3 | Two text fields in different windows; Fcitx keeps state per field | Switch one field to Unikey with the Fcitx shortcut, then focus the other field | The label shows **VI** after the shortcut and **EN** after focusing the other field. | G-APP-IMS-1, G-APP-IMS-3 |
+| F-IMS-4 | No Fcitx on the application bus | Open Home, then start Fcitx, then stop it | The label is absent and the clock column is unchanged; it appears when Fcitx starts and goes when it stops. | G-APP-IMS-4 |
 
 ## Decisions at implementation
 

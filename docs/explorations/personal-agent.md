@@ -91,7 +91,7 @@ The Home session itself uses the provider's native compaction and resume. Mother
 ## Assumptions this revises
 
 - [Agent artifact](../software-knowledges/artifacts/agent.md): "Mothership does not start, prompt … the runtime". Starting and prompting ship sessions is now in scope.
-- [Work alongside external agents](../software-knowledges/goals/work-with-agents.md): orchestration, task queues, agent memory and a chat surface are listed as out of scope. They come into scope. External agents connecting over MCP stay supported.
+- [Work alongside external agents](../software-knowledges/goals/run-mothership-session.md#work-alongside-external-agents-on-one-desktop): orchestration, task queues, agent memory and a chat surface are listed as out of scope. They come into scope. External agents connecting over MCP stay supported.
 - [Command Center](command-center.md): the Slash-opened coordinator and the Objective → Assignment workflow become internal or are removed.
 - The Fleet Ops board and on-ship request cards in [home-agent-ops-preview.html](../software-knowledges/system/home-agent-ops-preview.html) are superseded by the conversation.
 

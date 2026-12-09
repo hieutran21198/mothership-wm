@@ -1,6 +1,6 @@
 # Local Shell guide
 
-See the [goal](../../docs/software-knowledges/goals/use-command-center.md),
+See the [goal](../../docs/software-knowledges/goals/manage-windows.md#organize-open-windows-from-slash),
 the [interaction model](../../docs/software-knowledges/system/interaction-model.md)
 and [one-command launch](../../README.md#run-inside-cosmic).
 

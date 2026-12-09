@@ -1,7 +1,7 @@
 # Replace the Panel live
 
 **Status:** Design approved by the owner 2026-11-30 ([Panel additions preview](../system/panel-additions-preview.html)); implemented 2026-11-30 with its prerequisite launcher handoff. Launcher tests and headless `task mothership:smoke-swap` pass. A two-build nested run of `task mothership:apply-panel` verified process continuity, window membership, the active Node, the desktopd command relay and rollback. Visual checks and physical TTY acceptance are pending. Supports
-[Replace the Panel in a running session](../goals/replace-panel-live.md).
+[Replace the Panel in a running session](../goals/run-mothership-session.md#replace-the-panel-in-a-running-session).
 
 Trigger and preconditions: the owner runs `task mothership:apply-panel`
 after editing Panel source, or `task mothership:swap-panel CANDIDATE=/absolute/candidate`
@@ -99,49 +99,49 @@ or Panel update directory for the life of the session. See the
 
 | Given | When | Then | Covers |
 | --- | --- | --- | --- |
-| A nested session with two windows in Node A and one in Node B, Node A selected in Flow | Run the swap with a passing candidate | The task reports `replaced`. WM and desktopd PIDs are unchanged. The three windows keep their Node and geometry. The launcher prints the new `MOTHERSHIP_PANEL_BUILD`. | G-PANEL-SWAP-1 |
-| The same in Mothership Dev on a physical TTY, run from a terminal in the session | Run the swap without `SESSION` | Same result; the terminal running the task stays open. | G-PANEL-SWAP-1 |
+| A nested session with two windows in Node A and one in Node B, Node A selected in Flow | Run the swap with a passing candidate | The task reports `replaced`. WM and desktopd PIDs are unchanged. The three windows keep their Node and geometry. The launcher prints the new `MOTHERSHIP_PANEL_BUILD`. | G-SESSION-SWAP-1 |
+| The same in Mothership Dev on a physical TTY, run from a terminal in the session | Run the swap without `SESSION` | Same result; the terminal running the task stays open. | G-SESSION-SWAP-1 |
 
 ### F-PANEL-SWAP-2
 
 | Given | When | Then | Covers |
 | --- | --- | --- | --- |
-| Home is acknowledged with a pinned window and a PiP player | Swap | The new Panel opens on Home with the pin and PiP; no `home` or `focus` request is sent. | G-PANEL-SWAP-2 |
-| Node B selected in Stage | Swap | The new Panel shows Node B in Stage. | G-PANEL-SWAP-2 |
-| After a swap | Take a screenshot, close a window from Home and open Display (native) | Each action works. A test client using the old PID is not authenticated. | G-PANEL-SWAP-2 |
+| Home is acknowledged with a pinned window and a PiP player | Swap | The new Panel opens on Home with the pin and PiP; no `home` or `focus` request is sent. | G-SESSION-SWAP-2 |
+| Node B selected in Stage | Swap | The new Panel shows Node B in Stage. | G-SESSION-SWAP-2 |
+| After a swap | Take a screenshot, close a window from Home and open Display (native) | Each action works. A test client using the old PID is not authenticated. | G-SESSION-SWAP-2 |
 
 ### F-PANEL-SWAP-3
 
 | Given | When | Then | Covers |
 | --- | --- | --- | --- |
-| A terminal and Brave launched from the old Panel | Swap, then use both apps | Both keep running in their Nodes. A link opened from the terminal opens in Brave. | G-PANEL-SWAP-3 |
-| The same session after the swap | Stop the session | The apps launched from the old Panel exit with the session; nothing remains in the session runtime directory. | G-PANEL-SWAP-3 |
+| A terminal and Brave launched from the old Panel | Swap, then use both apps | Both keep running in their Nodes. A link opened from the terminal opens in Brave. | G-SESSION-SWAP-3 |
+| The same session after the swap | Stop the session | The apps launched from the old Panel exit with the session; nothing remains in the session runtime directory. | G-SESSION-SWAP-3 |
 
 ### F-PANEL-SWAP-4
 
 | Given | When | Then | Covers |
 | --- | --- | --- | --- |
-| A candidate Panel that exits at start | Swap | The previous Panel returns with the same view. The task reports `rolled_back: exited` and exits non-zero. WM, desktopd and apps are unchanged. | G-PANEL-SWAP-4 |
-| A candidate Panel that never maps its command-center surface | Swap | After 10 s, rollback occurs with `not_ready`. | G-PANEL-SWAP-4 |
-| A candidate that crashes 5 s after readiness | Swap | Rollback occurs within the grace period, with `exited` or `signal`. | G-PANEL-SWAP-4 |
-| A committed swap | The new Panel crashes after the grace period | The session ends as it does today, with the part reported. | G-PANEL-SWAP-4 |
+| A candidate Panel that exits at start | Swap | The previous Panel returns with the same view. The task reports `rolled_back: exited` and exits non-zero. WM, desktopd and apps are unchanged. | G-SESSION-SWAP-4 |
+| A candidate Panel that never maps its command-center surface | Swap | After 10 s, rollback occurs with `not_ready`. | G-SESSION-SWAP-4 |
+| A candidate that crashes 5 s after readiness | Swap | Rollback occurs within the grace period, with `exited` or `signal`. | G-SESSION-SWAP-4 |
+| A committed swap | The new Panel crashes after the grace period | The session ends as it does today, with the part reported. | G-SESSION-SWAP-4 |
 
 ### F-PANEL-SWAP-5
 
 | Given | When | Then | Covers |
 | --- | --- | --- | --- |
-| Slash open with typed text, an unsaved Settings draft, and a saved map setting | Swap | Slash is closed and the draft is gone. The saved setting, notification history and Mission Log are shown by the new Panel. | G-PANEL-SWAP-5 |
-| A screenshot selection is active | Swap | The selection closes; no image is written. A new screenshot works afterwards. | G-PANEL-SWAP-5 |
+| Slash open with typed text, an unsaved Settings draft, and a saved map setting | Swap | Slash is closed and the draft is gone. The saved setting, notification history and Mission Log are shown by the new Panel. | G-SESSION-SWAP-5 |
+| A screenshot selection is active | Swap | The selection closes; no image is written. A new screenshot works afterwards. | G-SESSION-SWAP-5 |
 
 ### F-PANEL-SWAP-6
 
 | Given | When | Then | Covers |
 | --- | --- | --- | --- |
-| A candidate without the marker or Panel executable | Run the task | The client refuses before contacting the session. | G-PANEL-SWAP-6 |
-| Two nested sessions and no `SESSION` from a host terminal | Run the task | The client lists the sockets and refuses. | G-PANEL-SWAP-6 |
-| A swap in progress | Send another request | The second request gets `busy`; the first continues. | G-PANEL-SWAP-6 |
-| A session from a launcher without replacement | Run the task | No control socket is found; the task tells the user to start a new session. | G-PANEL-SWAP-6 |
-| Ctrl+C on the session during probation | — | The session stops normally; no rollback runs. | G-PANEL-SWAP-6 |
+| A candidate without the marker or Panel executable | Run the task | The client refuses before contacting the session. | G-SESSION-SWAP-6 |
+| Two nested sessions and no `SESSION` from a host terminal | Run the task | The client lists the sockets and refuses. | G-SESSION-SWAP-6 |
+| A swap in progress | Send another request | The second request gets `busy`; the first continues. | G-SESSION-SWAP-6 |
+| A session from a launcher without replacement | Run the task | No control socket is found; the task tells the user to start a new session. | G-SESSION-SWAP-6 |
+| Ctrl+C on the session during probation | — | The session stops normally; no rollback runs. | G-SESSION-SWAP-6 |
 
 The scenarios are expected behavior, not checks that have run. Launcher
 scenarios with fake Panel binaries can run in `go test ./cmd/mothership`.

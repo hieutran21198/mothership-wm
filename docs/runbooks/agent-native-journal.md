@@ -1,7 +1,7 @@
 # Agent-native desktop: execution journal
 
 One working session, 2026-11-30. Durable knowledge lives in the
-[Goal](../software-knowledges/goals/work-with-agents.md),
+[Goal](../software-knowledges/goals/run-mothership-session.md#work-alongside-external-agents-on-one-desktop),
 [Flow](../software-knowledges/flows/work-with-agents.md),
 [Agent artifact](../software-knowledges/artifacts/agent.md) and
 [architecture](../architecture/README.md#agent-plane). This file records

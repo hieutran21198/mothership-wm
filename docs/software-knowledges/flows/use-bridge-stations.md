@@ -1,7 +1,7 @@
 # Use bridge stations
 
 **Status:** proposed 2026-12-02, not approved.
-Supports [Work across several displays as bridge stations](../goals/use-bridge-stations.md).
+Supports [Work across several displays as bridge stations](../goals/manage-windows.md#work-across-several-displays-as-bridge-stations).
 Design: [Main desktop gaps preview, Stations](../system/main-desktop-gaps-preview.html#stations).
 Boundary: [Bridge stations](../../architecture/bridge-stations.md).
 
@@ -35,12 +35,12 @@ Displays change that is not confirmed in 15 s reverts.
 
 | Scenario | Given | When | Then | Covers |
 | --- | --- | --- | --- | --- |
-| <a id="f-stn-1"></a>F-STN-1 Every output | Laptop panel and one external monitor, no saved arrangement | Start the native session | Both light; Home and the dock are on the laptop panel. The monitor is the dark **Starboard** station. The pointer crosses at the shared edge. | G-STN-1 |
-| <a id="f-stn-2"></a>F-STN-2 One station each | Ops on Starboard; focus on the Bridge in Home | Press Meta + the Ops slot | Focus moves to Starboard; the Bridge stays on Home. Ops is not drawn twice. | G-STN-2 |
-| <a id="f-stn-3"></a>F-STN-3 Move | Dev on the Bridge, Ops on Starboard | Meta + Ctrl + → in Dev | Dev and Ops swap stations; each keeps its windows, focus and layout. On Home, drop Dev's ship on the Starboard berth: Dev opens there. | G-STN-3 |
-| <a id="f-stn-4"></a>F-STN-4 Station rail | Ops on Starboard | Look at Starboard; then send Ops back to the Bridge | Starboard has a Node Panel for Ops; then the dimmed wallpaper and the Starboard berth plaque. | G-STN-4 |
-| <a id="f-stn-5"></a>F-STN-5 Hotplug | Ops on Starboard; a terminal in Ops focused | Unplug the monitor; plug it back | Ops returns to the fleet with its windows; focus goes to the Bridge. Replugged, Starboard returns at its saved position, dark. | G-STN-5 |
-| <a id="f-stn-6"></a>F-STN-6 Arrange | Two stations | In Displays, drag Starboard above the Bridge, set it to 150% and apply; do not confirm | It becomes **Dorsal** at once; the 15 s prompt expires and the previous arrangement returns. Apply again and confirm: it is kept after a session restart. | G-STN-6 |
+| <a id="f-stn-1"></a>F-STN-1 Every output | Laptop panel and one external monitor, no saved arrangement | Start the native session | Both light; Home and the dock are on the laptop panel. The monitor is the dark **Starboard** station. The pointer crosses at the shared edge. | G-WIN-STN-1 |
+| <a id="f-stn-2"></a>F-STN-2 One station each | Ops on Starboard; focus on the Bridge in Home | Press Meta + the Ops slot | Focus moves to Starboard; the Bridge stays on Home. Ops is not drawn twice. | G-WIN-STN-2 |
+| <a id="f-stn-3"></a>F-STN-3 Move | Dev on the Bridge, Ops on Starboard | Meta + Ctrl + → in Dev | Dev and Ops swap stations; each keeps its windows, focus and layout. On Home, drop Dev's ship on the Starboard berth: Dev opens there. | G-WIN-STN-3 |
+| <a id="f-stn-4"></a>F-STN-4 Station rail | Ops on Starboard | Look at Starboard; then send Ops back to the Bridge | Starboard has a Node Panel for Ops; then the dimmed wallpaper and the Starboard berth plaque. | G-WIN-STN-4 |
+| <a id="f-stn-5"></a>F-STN-5 Hotplug | Ops on Starboard; a terminal in Ops focused | Unplug the monitor; plug it back | Ops returns to the fleet with its windows; focus goes to the Bridge. Replugged, Starboard returns at its saved position, dark. | G-WIN-STN-5 |
+| <a id="f-stn-6"></a>F-STN-6 Arrange | Two stations | In Displays, drag Starboard above the Bridge, set it to 150% and apply; do not confirm | It becomes **Dorsal** at once; the 15 s prompt expires and the previous arrangement returns. Apply again and confirm: it is kept after a session restart. | G-WIN-STN-6 |
 
 ## Decisions
 

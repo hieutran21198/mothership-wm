@@ -1,7 +1,7 @@
 # Control power from the Systems board
 
 **Status:** design approved by the owner 2026-12-02 (the name **Night watch**; no hull mark); implemented in the working tree the same day (`apps/panel/systems-power.c`, the Power module in `systems-board.c`, the PWR column in `home-panel.c`, `night_watch.go`, `apps/wm/night-watch.h` and map-pointer protocol v42). Awaiting native acceptance.
-Supports [Read and control power from the Systems board](../goals/control-power.md).
+Supports [Read and control power from the Systems board](../goals/control-system-from-panel.md#read-and-control-power-from-the-systems-board).
 Design: [Main desktop gaps preview, Power](../system/main-desktop-gaps-preview.html#power).
 
 Trigger and preconditions: the user is on focused Home. Battery and profile
@@ -33,12 +33,12 @@ battery shows no PWR readout.
 
 | Scenario | Given | When | Then | Covers |
 | --- | --- | --- | --- | --- |
-| <a id="f-pwr-1"></a>F-PWR-1 Read | Native session on a laptop at 64%, unplugged | Look at Home; click PWR | PWR reads 64% with no arrow. Systems unfolds on Power with **64% · 2 h 10 m left**. Plug in: the arrow appears and the status becomes **Charging · full in …** after UPower reports it. On a desktop without a battery there is no PWR column. | G-PWR-1 |
-| <a id="f-pwr-2"></a>F-PWR-2 Warn | Discharging at 21% | Wait to 20%, then to 10% | One notice at each crossing; PWR turns amber at 20%; one amber ring at 10% and no repeated animation. Plug in: amber clears. Nothing suspends unless UPower's own policy does. | G-PWR-2 |
-| <a id="f-pwr-3"></a>F-PWR-3 Profile | power-profiles-daemon running on Balanced | Choose Saver | Saver shows a dashed edge, then latches when `ActiveProfile` changes. `powerprofilesctl get` reads `power-saver`. Stop the daemon: the row reads **Power profiles unavailable** and the keys hide. | G-PWR-3 |
-| <a id="f-pwr-4"></a>F-PWR-4 Brightness | Native session with `intel_backlight` | Press the brightness-down key four times; then drag the level to 100% | The panel dims in four steps and PWR shows the level briefly; `brightnessctl get` matches. The level never reaches 0. | G-PWR-4 |
-| <a id="f-pwr-5"></a>F-PWR-5 Night watch | Native session, two outputs | Turn Night watch on at 4000 K; take a screenshot; set Scheduled 20:00–07:00 at 19:59 | Both outputs warm over 3 s; the saved PNG has neutral whites. At 20:00 they warm again without input. In a nested session the row shows the host message. | G-PWR-5 |
-| <a id="f-pwr-6"></a>F-PWR-6 Home only | Power open on Home | Enter a Node; open Node Slash | The board closes on entry; Node Slash has no `systems power`. The Node readout shows the percentage but is not a target. | G-PWR-6 |
+| <a id="f-pwr-1"></a>F-PWR-1 Read | Native session on a laptop at 64%, unplugged | Look at Home; click PWR | PWR reads 64% with no arrow. Systems unfolds on Power with **64% · 2 h 10 m left**. Plug in: the arrow appears and the status becomes **Charging · full in …** after UPower reports it. On a desktop without a battery there is no PWR column. | G-PANEL-PWR-1 |
+| <a id="f-pwr-2"></a>F-PWR-2 Warn | Discharging at 21% | Wait to 20%, then to 10% | One notice at each crossing; PWR turns amber at 20%; one amber ring at 10% and no repeated animation. Plug in: amber clears. Nothing suspends unless UPower's own policy does. | G-PANEL-PWR-2 |
+| <a id="f-pwr-3"></a>F-PWR-3 Profile | power-profiles-daemon running on Balanced | Choose Saver | Saver shows a dashed edge, then latches when `ActiveProfile` changes. `powerprofilesctl get` reads `power-saver`. Stop the daemon: the row reads **Power profiles unavailable** and the keys hide. | G-PANEL-PWR-3 |
+| <a id="f-pwr-4"></a>F-PWR-4 Brightness | Native session with `intel_backlight` | Press the brightness-down key four times; then drag the level to 100% | The panel dims in four steps and PWR shows the level briefly; `brightnessctl get` matches. The level never reaches 0. | G-PANEL-PWR-4 |
+| <a id="f-pwr-5"></a>F-PWR-5 Night watch | Native session, two outputs | Turn Night watch on at 4000 K; take a screenshot; set Scheduled 20:00–07:00 at 19:59 | Both outputs warm over 3 s; the saved PNG has neutral whites. At 20:00 they warm again without input. In a nested session the row shows the host message. | G-PANEL-PWR-5 |
+| <a id="f-pwr-6"></a>F-PWR-6 Home only | Power open on Home | Enter a Node; open Node Slash | The board closes on entry; Node Slash has no `systems power`. The Node readout shows the percentage but is not a target. | G-PANEL-PWR-6 |
 
 ## Decisions
 

@@ -1,6 +1,6 @@
 # Focus a Domain
 
-**Design accepted.** Supports [Switch the main view between Domains](../goals/focus-domain.md).
+**Design accepted.** Supports [Switch the main view between Domains](../goals/use-home-fleet.md#switch-the-main-view-between-domains).
 The caller is a local test command, not Panel. [Domain](../artifacts/domain.md)
 owns membership; WM owns the render/input transition.
 
@@ -23,14 +23,14 @@ unchanged until a Domain view is applied.
 **Given** three live native windows including two with the same app ID,
 **when** A1 and A2 are assigned to Domain A and B1 to B, **then** each
 unique window ref has one membership. Same app ID does not transfer
-ownership. Covers G-WM-DOMAIN-1 and DOM-1.
+ownership. Covers G-HOME-DOMAIN-1 and DOM-1.
 
 ### F-WM-DOMAIN-2
 
 **Given** A1 and then A2 received focus in A, **when** switching to B and
 back to A, **then** only the destination is visible, A1/A2 keep their IDs
 and in-window state, and A2 receives the next key without a click. Use at
-most two visible slots in each test Domain. Covers G-WM-DOMAIN-2.
+most two visible slots in each test Domain. Covers G-HOME-DOMAIN-2.
 
 ### F-WM-DOMAIN-3
 
@@ -40,7 +40,7 @@ cannot reach A. If B1 then unmaps while A still has live windows, selecting
 B shows an empty view and clears keyboard focus; it never falls back to A.
 B1 stays assigned and a same-ID remap makes it eligible again. After B1 is
 destroyed, empty B has no pointer or keyboard target. Compare event counters,
-not just visuals. Covers G-WM-DOMAIN-3 and DOM-2.
+not just visuals. Covers G-HOME-DOMAIN-3 and DOM-2.
 
 ### F-WM-DOMAIN-4
 
@@ -48,7 +48,7 @@ not just visuals. Covers G-WM-DOMAIN-3 and DOM-2.
 destroyed while B is active and a new A2′ opens, **then** A2 is removed,
 A2′ receives a new ref and follows the [launch placement rules](../system/app-launch.md). Returning to A restores A1. A
 same-ID remap after unmap retains membership but only becomes eligible
-when mapped again. Covers G-WM-DOMAIN-4 and DOM-2.
+when mapped again. Covers G-HOME-DOMAIN-4 and DOM-2.
 
 Use a private local control socket. If the WM connection ends after a command
 was sent but before acknowledgement, return an unknown outcome rather than

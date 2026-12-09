@@ -2,8 +2,8 @@
 
 Go owns startup and explicit backend selection. The default cgo path uses
 the wlroots nested Wayland backend. The opt-in `--native` path uses the
-local DRM and input seat and currently publishes one output. The [first slice](../../docs/software-knowledges/goals/boot-nested-wayland-compositor.md)
-is one nested output and one xdg-shell client. The [focus slice](../../docs/software-knowledges/goals/focus-nested-windows.md)
+local DRM and input seat and currently publishes one output. The [first slice](../../docs/software-knowledges/goals/run-mothership-session.md#open-a-nested-wayland-compositor)
+is one nested output and one xdg-shell client. The [focus slice](../../docs/software-knowledges/goals/run-mothership-session.md#focus-one-of-two-nested-windows)
 adds two fixed side-by-side slots and one local human seat. Camera movement,
 general layout and the Panel are outside this slice. Start without desktopd
 for standalone two-window behavior. Use [desktopd](../../services/desktopd/README.md)

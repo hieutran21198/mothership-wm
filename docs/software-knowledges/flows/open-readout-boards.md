@@ -1,7 +1,7 @@
 # Open boards from the Home readouts
 
 **Status:** Design approved by the owner 2026-11-30 ([Panel additions preview](../system/panel-additions-preview.html)); implemented in the working tree the same day (readout openers in `apps/panel/home-panel.c`, the Load and calendar boards in `apps/panel/readout-board.c`, the 60-sample ring and month pages in `apps/panel/readout_boards.go`, Slash `calendar` and `telemetry`). It passes `task mothership:candidate` and the headless native smoke; awaiting native acceptance.
-Supports [Open boards from the Home readouts](../goals/open-readout-boards.md).
+Supports [Open boards from the Home readouts](../goals/use-home-fleet.md#open-boards-from-the-home-readouts).
 Readouts: [Home Panel](../system/home-panel.md#actions-and-readouts).
 
 Trigger and preconditions: the user is on focused Home and the Home telemetry
@@ -41,11 +41,11 @@ Today the Home telemetry is one drawing area with `gtk_widget_set_can_target(…
 
 | Scenario | Given | When | Then | Covers |
 | --- | --- | --- | --- | --- |
-| <a id="f-readout-1"></a>F-READOUT-1 Network | Home, Wi-Fi connected | Click NET | The Systems board unfolds from the Systems button on Network with the connected network first; the Systems button latches. No scan starts. Click NET again: it closes. | G-READOUT-1 |
-| <a id="f-readout-2"></a>F-READOUT-2 Calendar | Home on 30 November 2026 | Click the time; press D twice, then A three times | The calendar unfolds from the clock on November 2026 with 30 marked; it shows January 2027, then October 2026. Esc closes it. Reopening shows November again. | G-READOUT-2 |
-| <a id="f-readout-3"></a>F-READOUT-3 History | Home after a minute of normal use, then a short compile | Click CPU | Both strips are full; the compile is a visible rise with its peak in the text. Moving the pointer over a strip changes nothing. With the board open and idle, the Panel repaints once a second and not between samples. Restart the Panel and open it at once: the strips fill from the right as samples arrive. | G-READOUT-3 |
-| <a id="f-readout-4"></a>F-READOUT-4 Reachable | Home with a screen reader running | Tab past the fleet; then use Slash `calendar` and `telemetry` | Focus reaches CPU / RAM, NET and the clock in order, each with Open Corners focus marks, and the reader announces the name and current reading. Enter opens each board. Slash opens the same boards. At rest, a capture of the display matches today's. Under 106 px only the clock is a target. | G-READOUT-4 |
-| <a id="f-readout-5"></a>F-READOUT-5 Home only | The calendar open on Home; Node telemetry on | Connect to Ops; click the Node readout; open Node Slash | The calendar closes on entry. Clicking the Node readout does nothing and Tab never stops on it. Node Slash lists no `calendar` or `telemetry`. | G-READOUT-5 |
+| <a id="f-readout-1"></a>F-READOUT-1 Network | Home, Wi-Fi connected | Click NET | The Systems board unfolds from the Systems button on Network with the connected network first; the Systems button latches. No scan starts. Click NET again: it closes. | G-HOME-READOUT-1 |
+| <a id="f-readout-2"></a>F-READOUT-2 Calendar | Home on 30 November 2026 | Click the time; press D twice, then A three times | The calendar unfolds from the clock on November 2026 with 30 marked; it shows January 2027, then October 2026. Esc closes it. Reopening shows November again. | G-HOME-READOUT-2 |
+| <a id="f-readout-3"></a>F-READOUT-3 History | Home after a minute of normal use, then a short compile | Click CPU | Both strips are full; the compile is a visible rise with its peak in the text. Moving the pointer over a strip changes nothing. With the board open and idle, the Panel repaints once a second and not between samples. Restart the Panel and open it at once: the strips fill from the right as samples arrive. | G-HOME-READOUT-3 |
+| <a id="f-readout-4"></a>F-READOUT-4 Reachable | Home with a screen reader running | Tab past the fleet; then use Slash `calendar` and `telemetry` | Focus reaches CPU / RAM, NET and the clock in order, each with Open Corners focus marks, and the reader announces the name and current reading. Enter opens each board. Slash opens the same boards. At rest, a capture of the display matches today's. Under 106 px only the clock is a target. | G-HOME-READOUT-4 |
+| <a id="f-readout-5"></a>F-READOUT-5 Home only | The calendar open on Home; Node telemetry on | Connect to Ops; click the Node readout; open Node Slash | The calendar closes on entry. Clicking the Node readout does nothing and Tab never stops on it. Node Slash lists no `calendar` or `telemetry`. | G-HOME-READOUT-5 |
 
 ## Proposed contract changes
 

@@ -1,7 +1,7 @@
 # Tractor-beam a window to another Node
 
 **Status:** keys implemented 2026-11-27 and owner accepted in a native Mothership Dev session (candidate `build-96C5L99n`) on 2026-11-27; drag implemented 2026-11-27 and owner accepted in a native Mothership Dev session (candidate `build-F0Om9ovi`) on 2026-11-27.
-Supports [Move a window to another Node in one gesture](../goals/move-windows-between-nodes.md).
+Supports [Move a window to another Node in one gesture](../goals/manage-windows.md#move-a-window-to-another-node-in-one-gesture).
 Design: [Fleet Ops preview, scene 4](../system/fleet-ops-preview.html).
 
 Both paths end in the existing [assign command](use-command-center.md#f-command-2):

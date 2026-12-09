@@ -8,7 +8,7 @@ only: a GTK4 entry using `GTK_IM_MODULE=wayland` received text-input enter,
 Fcitx activated for it, and killing Fcitx left the session running. F-IME-1
 to F-IME-3 still need a nested and a native session. Apps launched with
 `GTK_IM_MODULE=fcitx` use Fcitx's D-Bus module instead of this path.
-See the [Goal](../goals/use-fcitx-input-method.md).
+See the [Goal](../goals/use-apps-and-input.md#type-with-fcitx-5-in-wayland-apps).
 
 The user enables Fcitx for a Mothership session, focuses a supported text
 field, and activates an input engine with their configured Fcitx shortcut.

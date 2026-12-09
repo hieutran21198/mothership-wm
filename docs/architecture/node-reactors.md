@@ -1,7 +1,7 @@
 # Node reactors
 
 **Status:** design approved by the owner 2026-12-02. The [spike](#spike-results-2026-12-02) passed for delegation and the freezer. The scope, leaves, placement and launch into a leaf are implemented and checked headless on 2026-12-02. Readings and their display are implemented 2026-12-02; the owner saw the amber fleet mark in a native session, and the rest of native review is open. The freezer and the WM hold are implemented 2026-12-02 and checked headless; awaiting native review. Supports
-[Run each Node in its own reactor](../software-knowledges/goals/run-nodes-in-reactors.md)
+[Run each Node in its own reactor](../software-knowledges/goals/work-in-nodes.md#run-each-node-in-its-own-reactor)
 and [Cryosleep](../software-knowledges/flows/run-node-reactor-and-cryosleep.md).
 
 A reactor is a cgroup v2 directory for the processes of one Node. It gives

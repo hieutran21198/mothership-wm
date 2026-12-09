@@ -1,6 +1,6 @@
 # Select and export a screenshot
 
-Supports [Capture a screenshot](../goals/capture-screenshots.md).
+Supports [Capture a screenshot](../goals/use-apps-and-input.md#capture-a-screenshot).
 The first release covers the single output Mothership manages. The COSMIC
 reference is the `Print` entry point and the three capture modes.
 [System76 shortcuts](https://support.system76.com/support/pop-cosmic-keyboard-shortcuts/#other-system-shortcuts) ·

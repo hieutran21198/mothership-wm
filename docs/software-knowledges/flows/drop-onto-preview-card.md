@@ -1,7 +1,7 @@
 # Drop onto a window through its preview card
 
 **Status:** Parked by the owner 2026-11-30; not scheduled.
-Supports [Drop dragged data into any window in the Node](../goals/drop-into-any-window.md).
+Supports [Drop dragged data into any window in the Node](../goals/manage-windows.md#drop-dragged-data-into-any-window-in-the-node).
 Surface: the [Node Panel preview lane](../system/home-panel.md#node-panel).
 
 Trigger and preconditions: an app in the active named Node or Default Node

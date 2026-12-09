@@ -1,7 +1,7 @@
 # Record and review the Mission Log
 
 **Status:** implemented 2026-11-27 (idle added later the same day and owner accepted in a native Mothership Dev session (candidate `build-F0Om9ovi`) on 2026-11-27); owner accepted in a native Mothership Dev session (candidate `build-jk5prr29`) on 2026-11-27.
-Supports [See where the day went](../goals/review-mission-log.md).
+Supports [See where the day went](../goals/work-in-nodes.md#see-where-the-day-went).
 Design: [Fleet Ops preview, scenes 1 and 6](../system/fleet-ops-preview.html).
 
 desktopd records segments because it already publishes a selection only

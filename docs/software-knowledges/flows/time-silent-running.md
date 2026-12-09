@@ -2,8 +2,8 @@
 
 **Status:** Parked by the owner 2026-11-30; not scheduled.
 Extends [Run silent in a Node](run-silent.md) and supports
-[Work in a Node without interruptions](../goals/run-silent.md) through the
-proposed criterion G-SILENT-5 below. The period is recorded in the
+[Work in a Node without interruptions](../goals/work-in-nodes.md#work-in-a-node-without-interruptions) through the
+proposed criterion G-NODE-SILENT-5 below. The period is recorded in the
 [Mission Log](review-mission-log.md).
 
 Trigger and preconditions: the user sets Silent running for a Node with a
@@ -29,7 +29,7 @@ A deadline saved beside the mode survives a Panel restart without moving
 notification or audio policy into desktopd. desktopd owns Mission Log storage
 (`services/desktopd/internal/adapter/missionlog/log.go`), so it receives only
 the closed period: a Node name and two Unix times, which keeps
-[G-MISSION-3](../goals/review-mission-log.md).
+[G-NODE-MISSION-3](../goals/work-in-nodes.md#see-where-the-day-went).
 
 ## Steps
 
@@ -55,11 +55,11 @@ as today; its period is not recorded after deletion.
 
 | Scenario | Given | When | Then | Covers |
 | --- | --- | --- | --- | --- |
-| <a id="f-silent-timer-1"></a>F-SILENT-TIMER-1 Count | In Node Research with Node telemetry off | Choose **Notices**, **For 25 min**, Save | The wing button latches; the display shows the crescent and **25m**; a minute later **24m**, and the tag does not repaint in between. On Home, Research is cloaked and its Detail reads **24 min left**. | G-SILENT-4, G-SILENT-5 |
-| <a id="f-silent-timer-2"></a>F-SILENT-TIMER-2 Expire in the Node | A 25 min **Notices + audio** run in Research, three notices held, Ops playing muted | The deadline passes while Research is in view | The tag goes, the wing edge pulses once and releases, one digest **Silent running ended · 3 notices held**, Ops audio resumes. The config keys are gone. The Mission Log shows a 25 min silent band on Research. | G-SILENT-2, G-SILENT-3, G-SILENT-5 |
-| <a id="f-silent-timer-3"></a>F-SILENT-TIMER-3 Expire away | A timed run in Research | It ends while on Home with the fleet shown; repeat while in Node Ops | On Home, the command packet flies and Research decloaks. In Ops nothing shows; Research decloaks on the next return Home. | G-SILENT-5 |
-| <a id="f-silent-timer-4"></a>F-SILENT-TIMER-4 Restart | A 25 min run with 10 min left | Restart the Panel; then stop it and restart after the deadline | After the first restart the tag reads **10m** (or **9m**) and counts on. After the second, Silent running is Off, the band ends at the deadline, and no digest appears. | G-SILENT-5 |
-| <a id="f-silent-timer-5"></a>F-SILENT-TIMER-5 Until off and change | An Until-off run, then a 25 min run | Turn the first Off after 10 min; change the second to 90 min with 20 min left | The Until-off run shows no tag and records a 10 min band. The second shows **90m** from Save and records one band from its original start. | G-SILENT-5 |
+| <a id="f-silent-timer-1"></a>F-SILENT-TIMER-1 Count | In Node Research with Node telemetry off | Choose **Notices**, **For 25 min**, Save | The wing button latches; the display shows the crescent and **25m**; a minute later **24m**, and the tag does not repaint in between. On Home, Research is cloaked and its Detail reads **24 min left**. | G-NODE-SILENT-4, G-NODE-SILENT-5 |
+| <a id="f-silent-timer-2"></a>F-SILENT-TIMER-2 Expire in the Node | A 25 min **Notices + audio** run in Research, three notices held, Ops playing muted | The deadline passes while Research is in view | The tag goes, the wing edge pulses once and releases, one digest **Silent running ended · 3 notices held**, Ops audio resumes. The config keys are gone. The Mission Log shows a 25 min silent band on Research. | G-NODE-SILENT-2, G-NODE-SILENT-3, G-NODE-SILENT-5 |
+| <a id="f-silent-timer-3"></a>F-SILENT-TIMER-3 Expire away | A timed run in Research | It ends while on Home with the fleet shown; repeat while in Node Ops | On Home, the command packet flies and Research decloaks. In Ops nothing shows; Research decloaks on the next return Home. | G-NODE-SILENT-5 |
+| <a id="f-silent-timer-4"></a>F-SILENT-TIMER-4 Restart | A 25 min run with 10 min left | Restart the Panel; then stop it and restart after the deadline | After the first restart the tag reads **10m** (or **9m**) and counts on. After the second, Silent running is Off, the band ends at the deadline, and no digest appears. | G-NODE-SILENT-5 |
+| <a id="f-silent-timer-5"></a>F-SILENT-TIMER-5 Until off and change | An Until-off run, then a 25 min run | Turn the first Off after 10 min; change the second to 90 min with 20 min left | The Until-off run shows no tag and records a 10 min band. The second shows **90m** from Save and records one band from its original start. | G-NODE-SILENT-5 |
 
 ## Proposed contract changes
 

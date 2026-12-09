@@ -1,7 +1,7 @@
 # Bridge stations (proposed)
 
 **Status:** proposed 2026-12-02, not approved. Supports
-[Work across several displays as bridge stations](../software-knowledges/goals/use-bridge-stations.md)
+[Work across several displays as bridge stations](../software-knowledges/goals/manage-windows.md#work-across-several-displays-as-bridge-stations)
 and [Use bridge stations](../software-knowledges/flows/use-bridge-stations.md).
 
 Today the native WM keeps one `wm->output` (`apps/wm/nested.c`,

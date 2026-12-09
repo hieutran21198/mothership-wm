@@ -1,7 +1,7 @@
 # Use a Node's cargo manifest
 
 **Status:** proposed 2026-12-02, not approved, not built.
-Supports [Carry a Node's working context](../goals/carry-node-work-context.md).
+Supports [Carry a Node's working context](../goals/work-in-nodes.md#carry-a-nodes-working-context).
 Design: [Node ship systems preview](../system/node-ship-systems-preview.html), scene 1 Detail.
 
 A cargo manifest is a durable per-Node record beside the

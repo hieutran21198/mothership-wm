@@ -1,7 +1,7 @@
 # Mark windows that need attention in the preview lane
 
 **Status:** Design approved by the owner 2026-11-30 ([Panel additions preview](../system/panel-additions-preview.html)). Implemented 2026-11-30 on private shell protocol v37: activation and single-window notification marks, the card corner and sweep, the `+N` corner, sweep and description, the grid tile corner and description, focus and unmap clearing, Panel restart replay, and no pulse in a silent Node. Per-card accessible names remain an open decision. Native acceptance (F-ATTN-1 to F-ATTN-4) is pending.
-Supports [Notice which window in a Node needs attention](../goals/notice-window-attention.md).
+Supports [Notice which window in a Node needs attention](../goals/manage-windows.md#notice-which-window-in-a-node-needs-attention).
 Surface: the [Node Panel preview lane](../system/home-panel.md#node-panel).
 Color and event tiers follow the [HUD language](../system/center-map-ui.md#hud-language):
 amber is reserved for attention, events play once and settle.

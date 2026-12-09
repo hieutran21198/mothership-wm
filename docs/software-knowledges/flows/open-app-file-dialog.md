@@ -1,6 +1,6 @@
 # Open an app file chooser
 
-See [Open and save files from an app](../goals/open-app-file-dialogs.md).
+See [Open and save files from an app](../goals/use-apps-and-input.md#open-and-save-files-from-an-app).
 
 The user starts an open, save, or folder-selection action from a Wayland app
 running in Mothership.

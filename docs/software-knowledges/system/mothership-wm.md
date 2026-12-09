@@ -15,7 +15,7 @@ interpret it for review; they do not add behavior beyond the linked Goals.
 | --- | --- | --- |
 | Native | Applications are ordinary Wayland clients and keep their own toolkits, windows and files. Mothership adds no browser adapter or app wrapper. | WM; [Window](../artifacts/window.md) |
 | Home-first | Home is the one space to navigate, notice and coordinate: the fleet of Nodes, their state and attention, the agents at work and Comms. | Panel; [Home fleet UI](center-map-ui.md) |
-| Keyboard- and command-driven | A user action is a named command in one registry, reachable from the keyboard and Slash. Shell controls run the same command or operation. | `internal/command`; [Command Center](../goals/use-command-center.md) |
+| Keyboard- and command-driven | A user action is a named command in one registry, reachable from the keyboard and Slash. Shell controls run the same command or operation. | `internal/command`; [Command Center](../goals/manage-windows.md#organize-open-windows-from-slash) |
 | Agents have their own seats | An agent is a participant with its own session, identity, state and Node. It reads structured state and acts through the same commands as the human, without taking the human's input, focus or view. A change outside its seat waits for the human's approval. | desktopd; [Agent](../artifacts/agent.md) |
 | Connect, don't replace | Mothership does not host models, run agent harnesses or replace the user's tools. Codex, Claude Code and other runtimes connect through `mothership mcp`; each keeps its own model, credentials, sandbox and transcript. | [agentbridge](../../../internal/agentbridge/README.md) |
 | Desktop first | Mothership is a complete desktop with no agent connected. A stalled, failed or missing agent never stops window management or the human's work. | WM, Panel |
@@ -23,7 +23,7 @@ interpret it for review; they do not add behavior beyond the linked Goals.
 
 A **seat** is a product term for an agent's place on the shared desktop. It
 is not a Wayland `wl_seat`: an agent gets no pointer or keyboard and never
-needs the screen ([G-AGENT-2](../goals/work-with-agents.md)).
+needs the screen ([G-SESSION-AGENT-2](../goals/run-mothership-session.md#work-alongside-external-agents-on-one-desktop)).
 
 ## Participants
 
@@ -55,7 +55,7 @@ a per-task tunnel for scoped access remain proposals, not settled design.
 The first accepted slice ran inside an existing desktop rather than
 replacing it. [Desktop Session](../artifacts/desktop-session.md) owns the
 nested lifecycle and readiness rules. The
-[Goal](../goals/boot-nested-wayland-compositor.md) and
+[Goal](../goals/run-mothership-session.md#open-a-nested-wayland-compositor) and
 [Flow](../flows/boot-nested-wayland-compositor.md) cover it: a real client's
 marked pixels were seen in the nested COSMIC output; cleanup removed the
 child socket and the same parent remained responsive. Niri, direct DRM,

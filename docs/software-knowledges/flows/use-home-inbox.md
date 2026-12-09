@@ -1,6 +1,6 @@
 # Assign a window from Home
 
-Supports [Use Home to dock unassigned windows](../goals/use-home-inbox.md).
+Supports [Use Home to dock unassigned windows](../goals/use-home-fleet.md#use-home-to-dock-unassigned-windows).
 [Home and Inbox](../artifacts/domain.md#home-and-inbox) owns the membership
 rules. The [Home fleet UI](../system/center-map-ui.md#home-window-markers)
 owns marker appearance and placement.

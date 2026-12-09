@@ -3,7 +3,7 @@
 **Status:** Implemented in the GTK Panel. Verified in isolated nested
 Wayland at 100% and 150% scale with MPRIS players and PCM playback. The
 candidate also passed native headless startup and exit. Physical TTY
-acceptance remains open. See the [Goal](../goals/control-media-playback.md)
+acceptance remains open. See the [Goal](../goals/control-system-from-panel.md#control-media-playback-from-the-panel)
 and [expanded-player design](../system/media-player-preview.html).
 
 The Home analog tray shows the selected player for the session. A Node's
@@ -26,26 +26,26 @@ request takes effect in the app. The board reads its reported state.
 
 | Given | When | Then | Covers |
 | --- | --- | --- | --- |
-| Home and the Node playing media at the same output size | Open the board, dismiss it by Escape, then repeat with an outside click and a view change | The analog tray shows playback and offers direct play or pause when it fits. The board clears the rail. Opening the board keeps the wing controls and rail bounds fixed. Escape returns to the tray opener. | G-MEDIA-1 |
+| Home and the Node playing media at the same output size | Open the board, dismiss it by Escape, then repeat with an outside click and a view change | The analog tray shows playback and offers direct play or pause when it fits. The board clears the rail. Opening the board keeps the wing controls and rail bounds fixed. Escape returns to the tray opener. | G-PANEL-MEDIA-1 |
 
 ## F-MEDIA-2
 
 | Given | When | Then | Covers |
 | --- | --- | --- | --- |
-| A music app and a browser expose players | Switch to the music app, pause, resume, skip, and seek | The board identifies the selected app and its track. Only that app receives requests and the board shows the reported result. | G-MEDIA-2 |
+| A music app and a browser expose players | Switch to the music app, pause, resume, skip, and seek | The board identifies the selected app and its track. Only that app receives requests and the board shows the reported result. | G-PANEL-MEDIA-2 |
 
 ## F-MEDIA-3
 
 | Given | When | Then | Covers |
 | --- | --- | --- | --- |
-| A source lacks cover art or seeking, and another source is available | Select the limited source, close it, then close the last source | The artwork placeholder and supported controls stay readable. The selection falls back on exit. The board and strip disappear when no app has media. | G-MEDIA-3 |
+| A source lacks cover art or seeking, and another source is available | Select the limited source, close it, then close the last source | The artwork placeholder and supported controls stay readable. The selection falls back on exit. The board and strip disappear when no app has media. | G-PANEL-MEDIA-3 |
 
 ## F-MEDIA-4
 
 | Given | When | Then | Covers |
 | --- | --- | --- | --- |
-| Now Playing is showing a source with levels | Pause, resume, close, reopen, and repeat with reduced motion | Only visible spectrum widgets paint while playing. Peaks settle on pause. Closing the board stops capture unless the full tray player is still visible. Reduced motion keeps a still spectrum. | G-MEDIA-4 |
-| The full tray plays a track with a steady kick | Watch the tray, then pause | The floor of the glass lights with the sub-bass and the bars lift on each kick. Both settle on pause. | G-MEDIA-4 |
+| Now Playing is showing a source with levels | Pause, resume, close, reopen, and repeat with reduced motion | Only visible spectrum widgets paint while playing. Peaks settle on pause. Closing the board stops capture unless the full tray player is still visible. Reduced motion keeps a still spectrum. | G-PANEL-MEDIA-4 |
+| The full tray plays a track with a steady kick | Watch the tray, then pause | The floor of the glass lights with the sub-bass and the bars lift on each kick. Both settle on pause. | G-PANEL-MEDIA-4 |
 
 The web design uses sample tracks and levels. The native Panel uses the
 selected session player's MPRIS properties and app-scoped audio levels.
@@ -54,5 +54,5 @@ selected session player's MPRIS properties and app-scoped audio levels.
 
 | Given | When | Then | Covers |
 | --- | --- | --- | --- |
-| A source window is playing in a Node | Enter the source Node, visit another Node, and return to Home | Home and the source Node show Now Playing. The source Node keeps its window previews alongside the player. The other Node uses its base rail. Playback continues and the source window stays in its Node. | G-MEDIA-5 |
-| The current Node has a playing source | Move the source window to another Node without pausing | The first Node returns to its base rail. The receiving Node shows Now Playing when entered. Home still offers the session player. | G-MEDIA-5 |
+| A source window is playing in a Node | Enter the source Node, visit another Node, and return to Home | Home and the source Node show Now Playing. The source Node keeps its window previews alongside the player. The other Node uses its base rail. Playback continues and the source window stays in its Node. | G-PANEL-MEDIA-5 |
+| The current Node has a playing source | Move the source window to another Node without pausing | The first Node returns to its base rail. The receiving Node shows Now Playing when entered. Home still offers the session player. | G-PANEL-MEDIA-5 |

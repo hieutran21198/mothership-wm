@@ -5,7 +5,7 @@ implemented the same day, awaiting native acceptance. Not yet built: the
 dashed route from the Mothership to a Node being mustered, the Mission Log
 entry, and returning a Node to its station (stations are not built; every
 Node returns to the Bridge).
-Supports [Bring the fleet back at login](../goals/muster-fleet-at-login.md).
+Supports [Bring the fleet back at login](../goals/work-in-nodes.md#bring-the-fleet-back-at-login).
 Design: [Main desktop gaps preview, Muster](../system/main-desktop-gaps-preview.html#muster).
 
 Trigger and preconditions: a Mothership session (native or nested) runs
@@ -37,11 +37,11 @@ today. A Node deleted since the roll was written is skipped. **Later**,
 
 | Scenario | Given | When | Then | Covers |
 | --- | --- | --- | --- | --- |
-| <a id="f-muster-1"></a>F-MUSTER-1 Record | Nodes Dev (Ghostty, Ghostty, Files in Flow) and Ops (Brave) | Resize a Ghostty; wait 10 s; kill the session with SIGKILL | `muster.json` lists both Nodes, entry IDs in open order, the new size, and no titles, paths or window IDs. | G-MUSTER-1, G-MUSTER-5 |
-| <a id="f-muster-2"></a>F-MUSTER-2 Offer | The roll from F-MUSTER-1; Ask | Start a session | Home shows the Muster board with Dev · 3 apps and Ops · 1 app; nothing has launched. Uncheck Ops and press Enter: only Dev's apps start. | G-MUSTER-2 |
-| <a id="f-muster-3"></a>F-MUSTER-3 Rebuild | As F-MUSTER-2 with both checked | Muster; open Slash on Home meanwhile | Dev returns with two Ghostty and Files in the saved order and sizes; Ops returns with Brave. Slash works throughout. | G-MUSTER-3 |
-| <a id="f-muster-4"></a>F-MUSTER-4 Honest | Ark uninstalled since the roll; Brave restores three of its own windows | Muster | One notice names Ark as not installed. All three Brave windows join Ops. | G-MUSTER-4 |
-| <a id="f-muster-5"></a>F-MUSTER-5 Off | A roll exists | On the Muster board choose **Off** under **At login** | `muster.json` is deleted and no new roll is written; the next login shows no board. | G-MUSTER-5 |
+| <a id="f-muster-1"></a>F-MUSTER-1 Record | Nodes Dev (Ghostty, Ghostty, Files in Flow) and Ops (Brave) | Resize a Ghostty; wait 10 s; kill the session with SIGKILL | `muster.json` lists both Nodes, entry IDs in open order, the new size, and no titles, paths or window IDs. | G-NODE-MUSTER-1, G-NODE-MUSTER-5 |
+| <a id="f-muster-2"></a>F-MUSTER-2 Offer | The roll from F-MUSTER-1; Ask | Start a session | Home shows the Muster board with Dev · 3 apps and Ops · 1 app; nothing has launched. Uncheck Ops and press Enter: only Dev's apps start. | G-NODE-MUSTER-2 |
+| <a id="f-muster-3"></a>F-MUSTER-3 Rebuild | As F-MUSTER-2 with both checked | Muster; open Slash on Home meanwhile | Dev returns with two Ghostty and Files in the saved order and sizes; Ops returns with Brave. Slash works throughout. | G-NODE-MUSTER-3 |
+| <a id="f-muster-4"></a>F-MUSTER-4 Honest | Ark uninstalled since the roll; Brave restores three of its own windows | Muster | One notice names Ark as not installed. All three Brave windows join Ops. | G-NODE-MUSTER-4 |
+| <a id="f-muster-5"></a>F-MUSTER-5 Off | A roll exists | On the Muster board choose **Off** under **At login** | `muster.json` is deleted and no new roll is written; the next login shows no board. | G-NODE-MUSTER-5 |
 
 ## Decisions
 

@@ -1,7 +1,7 @@
 # Control devices from the Systems board
 
 **Status:** design approved by the owner 2026-11-27 (with the projector unfold, signal beam and radar scan, and a Systems glyph instead of the speaker); implemented the same day in candidate `build-5P0nY5Vw`, awaiting native acceptance. The Home map devices (sonar scan, Nearby bubbles, paired planets; [preview](../system/bluetooth-map-preview.html)) were approved by the owner 2026-11-28 (the sonar replaced the first fan design the same day; the planet motion and the pulse-only link followed the same day) and await native acceptance.
-Supports [Control sound and Bluetooth devices from the shell](../goals/control-devices.md).
+Supports [Control sound and Bluetooth devices from the shell](../goals/control-system-from-panel.md#control-sound-and-bluetooth-devices-from-the-shell).
 Original design: [Systems preview](../system/systems-preview.html). The
 transition below supersedes the preview's projector storyboard.
 

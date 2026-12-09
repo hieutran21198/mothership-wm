@@ -1,7 +1,7 @@
 # Join Wi-Fi from the Systems board and the Home map
 
 **Status:** design approved by the owner 2026-11-28 (sonar scan, Wi-Fi green and Bluetooth purple, beacons at random free spots, relay satellite connect, burst-ring relay beacon, motion at 0.35× the first draft). Implemented in the working tree the same day (`apps/panel/systems-wifi.c`, `map-wifi.c`, `map-wifi-detail.c`, the Network module in `systems-board.c`, Slash in `slash-ui.c`); awaiting native acceptance.
-Supports [Join Wi-Fi networks from the shell](../goals/control-wifi.md).
+Supports [Join Wi-Fi networks from the shell](../goals/control-system-from-panel.md#join-wi-fi-networks-from-the-shell).
 Preview: [Wi-Fi map preview](../system/wifi-map-preview.html). Map rules: [Wi-Fi networks](../system/center-map-ui.md#wi-fi-networks).
 
 Trigger and preconditions: the user is on Home, NetworkManager runs on the
@@ -38,10 +38,10 @@ with no On control. A polkit refusal is shown as returned.
 
 | Scenario | Given | When | Then | Covers |
 | --- | --- | --- | --- | --- |
-| <a id="f-wifi-1"></a>F-WIFI-1 | Wi-Fi on, several networks in reach | Press Scan in Network | Green sonar rings leave Mothership; each named network appears as a row and a beacon; hidden networks are counted; the sonar stops once every found network is shown; the disconnected saved Hangar beacon leaves when sonar stops and its card closes. Unsaved scan results fade after 30 s unless selected. On a frame under 480 px tall there is no channel ruler | G-WIFI-1 |
-| <a id="f-wifi-2"></a>F-WIFI-2 | A new WPA2 network in reach | Connect, enter a wrong password, then the right one | **Wrong password** after the first try with the field focused and the satellite gone; after the second, **Connected** only once ACTIVATED is reported, and the satellite docks into the relay beacon. Disconnect shrinks the relay beacon and it leaves outside a scan. Forget asks first and removes the saved network | G-WIFI-2, G-WIFI-5 |
-| <a id="f-wifi-3"></a>F-WIFI-3 | Connected, motion on | Load a page, play a video, then start a large download | Each page load sends a burst ring; the video sends one about every chunk; the download sends soft rings about every 3.4 s. When traffic stops, the rings stop. Unfocused Home freezes them. Motion Off shows no rings | G-WIFI-3 |
-| <a id="f-wifi-4"></a>F-WIFI-4 | A café network with a captive portal | Connect | **Connected · sign-in required**, an amber relay beacon and **Sign in…**. With no internet, the relay beacon goes dark. Stop NetworkManager: the module names it and Sound and Bluetooth still work. Block the radio with rfkill: the blocked message replaces the On control | G-WIFI-4 |
+| <a id="f-wifi-1"></a>F-WIFI-1 | Wi-Fi on, several networks in reach | Press Scan in Network | Green sonar rings leave Mothership; each named network appears as a row and a beacon; hidden networks are counted; the sonar stops once every found network is shown; the disconnected saved Hangar beacon leaves when sonar stops and its card closes. Unsaved scan results fade after 30 s unless selected. On a frame under 480 px tall there is no channel ruler | G-PANEL-WIFI-1 |
+| <a id="f-wifi-2"></a>F-WIFI-2 | A new WPA2 network in reach | Connect, enter a wrong password, then the right one | **Wrong password** after the first try with the field focused and the satellite gone; after the second, **Connected** only once ACTIVATED is reported, and the satellite docks into the relay beacon. Disconnect shrinks the relay beacon and it leaves outside a scan. Forget asks first and removes the saved network | G-PANEL-WIFI-2, G-PANEL-WIFI-5 |
+| <a id="f-wifi-3"></a>F-WIFI-3 | Connected, motion on | Load a page, play a video, then start a large download | Each page load sends a burst ring; the video sends one about every chunk; the download sends soft rings about every 3.4 s. When traffic stops, the rings stop. Unfocused Home freezes them. Motion Off shows no rings | G-PANEL-WIFI-3 |
+| <a id="f-wifi-4"></a>F-WIFI-4 | A café network with a captive portal | Connect | **Connected · sign-in required**, an amber relay beacon and **Sign in…**. With no internet, the relay beacon goes dark. Stop NetworkManager: the module names it and Sound and Bluetooth still work. Block the radio with rfkill: the blocked message replaces the On control | G-PANEL-WIFI-4 |
 
 ## Implementation notes
 

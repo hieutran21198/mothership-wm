@@ -1,6 +1,6 @@
 # Navigate Home and lay out a Node
 
-Supports [Connect to Nodes from Home and choose a layout](../goals/view-node-layouts.md).
+Supports [Connect to Nodes from Home and choose a layout](../goals/use-home-fleet.md#connect-to-nodes-from-home-and-choose-a-layout).
 
 Shell displays Nodes and requests explicit actions. desktopd resolves named
 Nodes and membership, remembers the acknowledged mode for each Node in the

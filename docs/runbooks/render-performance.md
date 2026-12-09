@@ -154,7 +154,7 @@ before compositor release. Preserve the fallback path.
   requested proof needs target access or work outside the authorized scope.
 
 Report the check, change, before/after and remaining gap in the issue
-linked from the [owning Goal](../software-knowledges/goals/show-center-map.md).
+linked from the [owning Goal](../software-knowledges/goals/use-home-fleet.md#see-and-use-the-fleet-on-home).
 Keep measurements and captures out of the runbook.
 
 ## Reference: choose the next tool

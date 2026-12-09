@@ -1,6 +1,6 @@
 # Use Mothership Dev
 
-Supports [Use a native Mothership developer session](../goals/use-native-dev-session.md).
+Supports [Use a native Mothership developer session](../goals/run-mothership-session.md#use-a-native-mothership-developer-session).
 The existing nested mode remains available and does not claim the local
 seat. The native slice publishes one DRM output. It does not implement
 screen locking, XWayland, or multi-output management.
@@ -79,5 +79,5 @@ not treat a headless result as a DRM test.
 A headless smoke test can prove startup, shell mapping, Node selection
 and clean teardown without touching an existing desktop. It cannot
 prove DRM/Modesetting, physical input, VT switching, or greeter launch.
-G-DEV-1 and login/logout acceptance require the physical TTY and greeter
+G-SESSION-DEV-1 and login/logout acceptance require the physical TTY and greeter
 checks above. Do not make this the default session from headless evidence.

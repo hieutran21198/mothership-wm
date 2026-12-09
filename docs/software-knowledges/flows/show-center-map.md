@@ -1,6 +1,6 @@
 # Use the fleet on Home
 
-Supports [See and use the fleet on Home](../goals/show-center-map.md).
+Supports [See and use the fleet on Home](../goals/use-home-fleet.md#see-and-use-the-fleet-on-home).
 The [fleet UI contract](../system/center-map-ui.md) owns its appearance.
 
 ### F-MAP-1

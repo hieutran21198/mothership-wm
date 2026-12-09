@@ -1,6 +1,6 @@
 # Create a Node, move a window and Connect
 
-Supports [Organize open windows from Slash](../goals/use-command-center.md).
+Supports [Organize open windows from Slash](../goals/manage-windows.md#organize-open-windows-from-slash).
 The Panel reads live state from desktopd. WM owns visible windows and
 keyboard input; the shell itself is not assignable to a Node. Slash is the
 entry point. The earlier Command Center form is retired and is no longer a
