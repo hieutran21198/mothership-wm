@@ -380,15 +380,17 @@ static void action_bank(cairo_t *cr,const struct window_chrome *c,unsigned base)
 }
 
 static void draw_outline(cairo_t *cr,const struct window_chrome *c) {
+	// A focused frame whose header tone already differs needs no focus marks.
+	const bool marked=c->focused && shell.active_header==shell.header;
 	if(shell.machined) {
-		if(c->focused) draw_focus_inlay(cr,c);
+		if(marked) draw_focus_inlay(cr,c);
 		return;
 	}
 	const bool member=group_member(c);
 	const double cut=member?6:CUT;
 	const double arm=member?12:CORNER_ARM;
 	// Keep the whole stroke inside the 12px chrome edge.
-	const double line=c->focused?2.25:1.5;
+	const double line=marked?2.25:1.5;
 	const double dt=line/2+.6;
 	for(int y=0;y<2;y++) for(int x=0;x<2;x++) {
 		cairo_save(cr);
@@ -403,10 +405,10 @@ static void draw_outline(cairo_t *cr,const struct window_chrome *c) {
 	cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_BUTT);
 	cairo_set_line_width(cr,line);
-	const double alpha=c->focused?(member?.61:.96):(member?.30:.48);
-	shell_ink(cr,c->focused?shell.focus:shell.member_edge,alpha);
+	const double alpha=marked?(member?.61:.96):(member?.30:.48);
+	shell_ink(cr,marked?shell.focus:shell.member_edge,alpha);
 	cairo_stroke(cr);
-	if(!c->focused) return;
+	if(!marked) return;
 
 	const double inset=dt+arm;
 	const double pattern[]={FOCUS_DASH,FOCUS_DASH};

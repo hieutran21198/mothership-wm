@@ -442,7 +442,9 @@ size and spacing: rise over 350 ms with an ease-out, settle back over
 the clipped, painted preview, not empty gaps.
 The rail never moves, and the compositor stops scheduling
 extra frames when the transition settles. Click focuses that window using
-the Node's normal focus policy. Hover alone does not acquire keyboard focus. On focus change, scroll only
+the Node's normal focus policy. Clicking the already focused window's card
+minimizes it, or its whole group when it is a group member; the card stays
+in the tray and a later click restores it. Hover alone does not acquire keyboard focus. On focus change, scroll only
 enough to reveal the selected preview; leave its position in the order
 unchanged.
 

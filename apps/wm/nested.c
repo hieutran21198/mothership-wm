@@ -3469,6 +3469,7 @@ static void map_pointer_set_video_frost_tray(struct wl_client *client,struct wl_
 }
 
 static void strip_focus_view(struct nested *wm,struct xdg_view *v);
+static bool request_view_minimize(struct xdg_view *,bool);
 static void map_pointer_set_node_strip(struct wl_client *client,struct wl_resource *resource,
 		int32_t x,int32_t y,int32_t w,int32_t h,uint32_t motion) {
 	(void)client;
@@ -5454,7 +5455,10 @@ static void group_drag_update(struct nested *wm,enum nested_move_phase phase,dou
 		wm->group_grab.source=wm->group_grab.target=0;
 		wm->drag=NULL;
 		if(join)group_join_views(wm,source,target,from);
-		else if(!moved && wm->focused!=source) strip_focus_view(wm,source);
+		else if(!moved && (wm->focused!=source || source->minimized)) strip_focus_view(wm,source);
+		// Clicking the focused tray card minimizes it, or its group in Flow.
+		else if(!moved && tray &&
+				!request_view_minimize(source,false)) request_view_minimize(source,true);
 	}
 	wlr_output_schedule_frame(wm->output);
 }

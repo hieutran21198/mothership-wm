@@ -86,9 +86,9 @@ int main(int argc, char **argv) {
    // The focused frame is the lit title metal; an unfocused one is the dark header.
    double title=tone(sample(strip,c.w/2,20,scale));
    assert(focused?title>.6:title<.45);
-   // One centered dash run inlaid on the edge marks focus. Gaps show the metal.
-   assert((sample(strip,c.w/2,3.4,scale)==mark)==(focused!=0));
-   assert(sample(strip,c.w/2-6,3.4,scale)!=mark);
+   // The lit title metal already marks focus, so no inlay is drawn.
+   assert(sample(strip,c.w/2,3.4,scale)!=mark);
+   assert(sample(strip,7,7,scale)!=mark);
    // The member cut is drawn, not scaled: equal runs on both axes at every
    // output scale, mirrored on both top corners.
    for(int side=0;side<2;side++) {
@@ -98,6 +98,20 @@ int main(int argc, char **argv) {
    wlr_buffer_drop(&strip->buffer);
   }
  }
+ // A pack whose focused and unfocused frames share one tone keeps the inlay:
+ // a centered dash run on the edge, with gaps showing the metal.
+ const unsigned lit=shell.active_header;
+ shell.active_header=shell.header;
+ for(int focused=0;focused<2;focused++) {
+  struct window_chrome c={.w=360,.h=720,.scale=1,.small_actions=true,.focused=focused,
+   .title="Atlas",.hints="Meta+Q Close"};
+  struct chrome_pixels *strip=draw_strip(&c,(struct wlr_box){0,0,c.w,WINDOW_CONTENT_TOP},TOP);
+  assert(strip);
+  assert((sample(strip,c.w/2,3.4,1)==mark)==(focused!=0));
+  assert(sample(strip,c.w/2-6,3.4,1)!=mark);
+  wlr_buffer_drop(&strip->buffer);
+ }
+ shell.active_header=lit;
  check_group_minimize();
  check_chrome_hit();
  puts("Verified member frames at 1x and 2x, and Atlas group key hit bounds at 1x, 1.5x and 2x.");
