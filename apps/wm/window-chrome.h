@@ -18,6 +18,8 @@ enum {
 	WINDOW_CONTENT_EDGE=WINDOW_CHROME_EDGE+WINDOW_CONTENT_PAD,
 	WINDOW_PIN_TILE_CUT=4,
 	WINDOW_RETURN_PAD=10, WINDOW_RETURN_FOOTER=40,
+	// The media deck adds a row above the key guide in the footer.
+	WINDOW_MEDIA_DECK=40, WINDOW_MEDIA_BANDS=24,
 };
 
 enum window_chrome_hit {
@@ -30,6 +32,22 @@ enum window_chrome_hit {
 	WINDOW_CHROME_CLOSE,
 	WINDOW_CHROME_RESIZE,
 	WINDOW_CHROME_RETURN_MAXIMIZED,
+	WINDOW_CHROME_MEDIA_TOGGLE,
+	WINDOW_CHROME_MEDIA_PREVIOUS,
+	WINDOW_CHROME_MEDIA_NEXT,
+	WINDOW_CHROME_MEDIA_SEEK,
+};
+
+enum { WINDOW_MEDIA_CAN_TOGGLE=1, WINDOW_MEDIA_CAN_PREVIOUS=2, WINDOW_MEDIA_CAN_NEXT=4, WINDOW_MEDIA_CAN_SEEK=8 };
+
+// One window's player, shown as a deck in its footer. position_ms was read at
+// sampled_ms on CLOCK_MONOTONIC; a playing deck advances it.
+struct window_media {
+	bool shown, playing;
+	unsigned caps;
+	const char *title, *artist;
+	unsigned position_ms, length_ms;
+	long long sampled_ms;
 };
 
 struct window_chrome *window_chrome_create(struct wlr_scene_tree *);
@@ -41,6 +59,18 @@ void window_chrome_transmit(struct window_chrome *,bool);
 void window_chrome_update(struct window_chrome *,int width,int height,double scale,
 	const char *title,bool focused,bool pinned,bool float_action,bool floating,bool maximized,
 	bool small_actions,bool minimize,bool resizable,bool header,const char *hints);
+// Set the deck before the next update. Showing or hiding it changes the
+// footer height, so the caller must place the client again.
+void window_chrome_media(struct window_chrome *,const struct window_media *);
+// Premultiplied ARGB8888 with stride width*4; NULL or a zero size clears it.
+void window_chrome_media_art(struct window_chrome *,const unsigned char *pixels,int width,int height);
+// Up to WINDOW_MEDIA_BANDS levels, 0-255. Zero count clears the spectrum.
+void window_chrome_media_levels(struct window_chrome *,const unsigned char *levels,int count);
+// Repaint only the deck, for the running clock.
+void window_chrome_media_tick(struct window_chrome *);
+// Seek fraction (0-1) for a frame-local x on the deck's seek strip.
+double window_chrome_media_seek(const struct window_chrome *,double x);
+long long window_chrome_now_ms(void);
 // header=false draws the bezel-only frame: no title or controls, and a top
 // bezel as thin as the sides. The client draws its own header inside.
 // Hints are "Key Label" items separated by '|'. Each item splits at its

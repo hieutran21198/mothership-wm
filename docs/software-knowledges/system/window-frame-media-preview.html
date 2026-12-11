@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Frame media deck</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600&display=swap">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:13px/1.45 var(--font-sans,system-ui,sans-serif);color:var(--foreground,#1d2a33)}
+.tools{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.row>span{min-width:84px;color:var(--muted-foreground,#5b6b76);font-size:12px}
+.row button{font:inherit;font-size:12px;padding:3px 9px;border:1px solid var(--border,#b9c4cc);background:var(--secondary,#eef2f4);color:inherit;border-radius:calc(var(--radius,6px) - 2px);cursor:pointer}
+.row button[aria-pressed=true]{background:var(--primary,#1d5b63);color:var(--primary-foreground,#fff);border-color:var(--primary,#1d5b63)}
+.row button:focus-visible,.scene button:focus-visible{outline:2px solid var(--ring,#8adce6);outline-offset:2px}
+h3{margin:14px 0 6px;font-size:13px}
+.view{position:relative;overflow:hidden;border-radius:var(--radius,6px)}
+.status{margin:6px 0 0;font-size:12px;color:var(--muted-foreground,#5b6b76)}
+.notes{margin:10px 0 0;padding-left:18px;font-size:12.5px}
+.notes li{margin:3px 0}
+.scene{position:absolute;left:0;top:0;transform-origin:0 0;font-family:"Chakra Petch",sans-serif;overflow:hidden}
+.scene.desk{width:1280px;height:800px;background:radial-gradient(ellipse at 58% 83%,#27536a 0,#10283b 24%,transparent 51%),radial-gradient(ellipse at 50% 140%,#326578 0,#122e40 36%,#091521 70%)}
+.scene.crop{background:#0c1a24}
+.rail{position:absolute;left:290px;bottom:22px;width:700px;height:62px;background:linear-gradient(#2c3a40,#141c21);clip-path:polygon(0 18px,18px 18px,36px 0,664px 0,682px 18px,100% 18px,100% 100%,0 100%);color:#9fb4bd;font-size:11px;letter-spacing:.14em;display:flex;align-items:center;justify-content:center;padding-top:14px}
+/* frame */
+.fr{position:absolute;--cut:9px}
+.oct{clip-path:polygon(var(--c) 0,calc(100% - var(--c)) 0,100% var(--c),100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,var(--c) 100%,0 calc(100% - var(--c)),0 var(--c))}
+.rim{position:absolute;inset:0;--c:9px}
+.atlas .rim{background:#46524F;box-shadow:inset 0 0 0 1px #2b3331}
+.atlas .on .rim{background:linear-gradient(180deg,#f3ecdb 0,#E3DAC3 12%,#ddd3ba 70%,#c9bea3 100%);box-shadow:inset 0 1px 0 #fffaf0,inset 0 0 0 1px #9d937a}
+.classic .rim{background:#0b1822e0;backdrop-filter:blur(8px)}
+.classic .on .rim{background:#0e202be8}
+.hd{position:absolute;left:0;right:0;top:0;height:44px;display:flex;align-items:center;padding:0 14px 0 14px;gap:8px;font-size:12px;font-weight:600}
+.atlas .hd{color:#F2F3E8}.atlas .on .hd{color:#242B25}
+.classic .hd{color:#C0DBE4;border-bottom:.75px solid #7895A58c;left:12px;right:12px;padding-left:2px;padding-right:2px}
+.classic .on .hd{color:#D6EDFA}
+.ttl{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bank{display:flex;gap:5px;padding:2px;--c:3px}
+.atlas .bank{background:#2a302e}
+.key{width:22px;height:22px;display:grid;place-items:center;font-size:11px;--c:3px}
+.atlas .key{background:linear-gradient(#56605d,#353d3b);color:#e9e5d6}
+.atlas .on .key{background:linear-gradient(#59605a,#2e3431)}
+.classic .key{color:#b1cbd5}
+.open{position:absolute;left:12px;right:12px}
+.atlas .open{background:#1A201F;box-shadow:inset 1px 2px 4px #000c,inset -1px -1px 0 #fff3}
+.classic .open{background:#071119}
+.client{position:absolute;inset:4px;overflow:hidden}
+.video{background:#050607;display:flex;flex-direction:column}
+.appbar{height:34px;flex:none;background:#26292e;color:#eceef0;display:flex;align-items:center;justify-content:space-between;padding:0 10px;font:600 12px system-ui,sans-serif}
+.appbar i{font-style:normal;letter-spacing:.5em;color:#aeb3b8}
+.vid{flex:1;position:relative;background:radial-gradient(ellipse at 35% 40%,#3d2236 0,#140d18 45%,#050607 80%)}
+.vid span{position:absolute;left:14px;bottom:10px;color:#ffffff70;font:11px system-ui,sans-serif}
+.term{background:#121b24;padding:12px;font:11.5px/1.8 ui-monospace,monospace;color:#aabdc6;white-space:pre}
+.term b{color:#81d5d6;font-weight:500}
+.ft{position:absolute;left:0;right:0;bottom:0}
+.classic .ft{border-top:.75px solid #7895A58c;left:12px;right:12px}
+.hints{position:absolute;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:600;white-space:nowrap}
+.hints .lbl{margin-right:8px}
+.cap{height:17px;line-height:16px;padding:0 6px;min-width:19px;text-align:center;--c:4px}
+.atlas .cap{background:linear-gradient(#f4eee0,#cbbfa4);color:#28291F;box-shadow:inset 0 -2px 0 #6f6853}
+.atlas .lbl{color:#242B25}
+.classic .cap{background:#132532;color:#D9F0F4;outline:1px solid #7895A5;outline-offset:-1px}
+.classic .lbl{color:#D8EDF8}
+.grip{position:absolute;right:0;bottom:0;width:24px;height:24px;pointer-events:none}
+.marks{position:absolute;inset:0;pointer-events:none;overflow:visible}
+/* media pocket: an analog glass display seated in a milled recess */
+.pocket{position:absolute;--c:5px;padding:1px}
+.atlas .pocket{background:linear-gradient(180deg,#0b0e0c 0,#2a2f2b 60%,#f6efdc 100%)}
+.atlas .fr:not(.on) .pocket{background:linear-gradient(180deg,#101413 0,#2a302e 60%,#7f8b87 100%)}
+.classic .pocket{background:#7895A570}
+.glass{position:relative;height:100%;--c:4px;display:flex;align-items:center;gap:8px;padding:0 6px 0 4px;overflow:hidden}
+.atlas .glass{background:#23261C;box-shadow:inset 0 2px 4px #000b}
+.classic .glass{background:#102331}
+.glass canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.art{flex:none;width:26px;height:26px;--c:3px;background:conic-gradient(from 200deg at 60% 40%,#7b3651,#1d1530,#3a5f6e,#7b3651);position:relative}
+.meta{flex:1;min-width:0;position:relative;line-height:1.15}
+.meta b{display:block;font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta small{display:block;font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.04em}
+.atlas .meta b,.atlas .time{color:#F5E3BB}.atlas .meta small{color:#b3a685}
+.classic .meta b,.classic .time{color:#D8EDF8}.classic .meta small{color:#9db7c3}
+.tx{display:flex;gap:2px;position:relative;flex:none}
+.tx button{width:24px;height:24px;padding:0;border:0;background:none;display:grid;place-items:center;cursor:pointer;--c:4px}
+.tx button:hover{background:#ffffff14}
+.tx svg{width:13px;height:13px}
+.time{flex:none;font-size:10px;font-variant-numeric:tabular-nums;position:relative;letter-spacing:.03em}
+.seek{position:absolute;bottom:3px;height:7px;cursor:pointer}
+.seek i{position:absolute;left:0;right:0;bottom:2px;height:1px;background:#f5e3bb38}
+.seek em{position:absolute;left:0;bottom:2px;height:1px;background:var(--sig)}
+.seek u{position:absolute;bottom:0;width:5px;height:5px;margin-left:-2.5px;transform:rotate(45deg);background:var(--sig)}
+.atlas{--sig:#99DBD4}.classic{--sig:#82E6EB}
+.paused-tag{font-size:9px;letter-spacing:.14em;color:#b3a685;flex:none;position:relative}
+</style>
+</head>
+<body>
+<div class="tools" id="tools"></div>
+<div class="view" id="deskView"><div class="scene desk" id="desk"></div></div>
+<p class="status" id="status"></p>
+<h3>Close-up of the media window footer</h3>
+<div class="view" id="cropView"><div class="scene crop" id="crop"></div></div>
+<ul class="notes">
+<li><b>A · Deck row:</b> the footer gains a second row (28 → 68 px). The glass deck spans the client opening; the key guide keeps its usual row underneath.</li>
+<li><b>B · Inline deck:</b> the footer grows less (28 → 46 px). The key guide stays left and the deck sits right, clear of the resize corner. Key hints drop from the end first.</li>
+<li>The deck shows on focused and unfocused frames, because playback does not follow focus. The app shrinks once when the deck appears and once when it goes. The outer frame never moves.</li>
+<li>Recommended: keep the deck while the track is paused, so pause and play do not resize the app. Remove it when the player stops or exits. Try <i>Collapse on pause</i> and watch the configure count.</li>
+<li>Approved 2026-12-11: layout A, keep the deck on pause, a faint spectrum, and the most recently focused window of a multi-window app. While the focused window shows a deck, the Panel's Now Playing hides and returns when focus leaves. The native deck repaints on its own buffer.</li>
+<li>Sample track, artwork, video and terminal content. Playback and seeking are simulated.</li>
+</ul>
+<script>
+const S={variant:'A',state:'playing',focus:'media',width:'wide',finish:'atlas',pauseRule:'keep',spectrum:true,header:'full',pos:115,len:310,configures:0,last:null};
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const opts=[
+ ['Layout','variant',[['A','A · Deck row (approved)'],['B','B · Inline deck']]],
+ ['Player','state',[['playing','Playing'],['paused','Paused'],['stopped','Stopped / none']]],
+ ['On pause','pauseRule',[['keep','Keep deck (approved)'],['collapse','Collapse on pause']]],
+ ['Focus','focus',[['media','Media window'],['term','Terminal']]],
+ ['Frame width','width',[['wide','Wide 820'],['medium','Medium 560'],['narrow','Narrow 360']]],
+ ['Frame','header',[['full','Full frame'],['bezel','Bezel-only (app header)']]],
+ ['Finish','finish',[['atlas','Atlas'],['classic','Classic']]],
+ ['Spectrum','spectrum',[[false,'Off'],[true,'Faint, animated (approved)']]],
+];
+const tools=document.getElementById('tools');
+function drawTools(){tools.innerHTML=opts.map(([l,k,v])=>`<div class="row"><span>${l}</span>${v.map(([val,t])=>`<button data-k="${k}" data-v="${val}" aria-pressed="${S[k]===val}">${t}</button>`).join('')}</div>`).join('')}
+tools.onclick=e=>{const b=e.target.closest('button');if(!b)return;let v=b.dataset.v;if(v==='true')v=true;if(v==='false')v=false;S[b.dataset.k]=v;render()};
+const ctx=document.createElement('canvas').getContext('2d');
+function tw(t){ctx.font='600 10px "Chakra Petch", sans-serif';return Math.ceil(ctx.measureText(t).width)}
+const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+const ICON={prev:'<path d="M2 1.5v10M12 1.5 4 6.5l8 5z"/>',next:'<path d="M12 1.5v10M2 1.5l8 5-8 5z"/>',play:'<path d="M3 1.5 12 6.5 3 11.5z"/>',pause:'<path d="M3.5 1.5h2.2v10H3.5zM8.3 1.5h2.2v10H8.3z"/>'};
+function icon(n,color){return `<svg viewBox="0 0 14 13" fill="${color}" stroke="${color}" stroke-width="1.4" stroke-linejoin="miter">${ICON[n]}</svg>`}
+function deckOn(){return S.state==='playing'||(S.state==='paused'&&S.pauseRule==='keep')}
+function footerH(media){if(!media||!deckOn())return 28;return S.variant==='A'?68:46}
+
+function hintsHTML(x,right,yMid){
+ const items=[['Meta + Q','Close'],['Meta + P','Pin'],['Meta + Shift + Arrows','Move']];let w=0,out='';
+ for(const [k,l] of items){const kw=Math.max(19,tw(k)+12),need=kw+6+tw(l)+14;if(x+w+kw+6+tw(l)>right)break;out+=`<span class="cap oct">${k}</span><span class="lbl">${l}</span>`;w+=need}
+ return `<div class="hints" style="left:${x}px;top:${yMid-8.5}px">${out}</div>`;
+}
+function pocketHTML(left,top,pw){
+ const tier=pw>=360?3:pw>=250?2:pw>=150?1:0, sig=S.finish==='atlas'?'#99DBD4':'#82E6EB', cream=S.finish==='atlas'?'#F5E3BB':'#D8EDF8';
+ const playing=S.state==='playing';
+ const art=tier>=2?'<span class="art oct" aria-label="Artwork"></span>':'';
+ const meta=tier>=1?`<span class="meta"><b>Cold Signal // Night Relay</b>${tier>=3?'<small>SAMPLE ARTIST</small>':''}</span>`:'';
+ const tx=`<span class="tx">${tier>=2?`<button class="oct" data-act="prev" aria-label="Previous">${icon('prev',cream)}</button>`:''}<button class="oct" data-act="toggle" aria-label="${playing?'Pause':'Play'}">${icon(playing?'pause':'play',sig)}</button>${tier>=2?`<button class="oct" data-act="next" aria-label="Next">${icon('next',cream)}</button>`:''}</span>`;
+ const time=tier>=3?`<span class="time" data-time>${mmss(S.pos)} / ${mmss(S.len)}</span>`:'';
+ const seekLeft=tier>=2?38:6, p=(S.pos/S.len*100).toFixed(2);
+ const seek=tier>=1?`<span class="seek" data-act="seek" style="left:${seekLeft}px;right:6px"><i></i><em data-fill style="width:${p}%"></em><u data-head style="left:${p}%"></u></span>`:'';
+ return `<div class="pocket oct" style="left:${left}px;top:${top}px;width:${pw}px;height:34px"><div class="glass oct">${S.spectrum?'<canvas data-spec></canvas>':''}${art}${meta}${tx}${time}${seek}</div></div>`;
+}
+function frameHTML(o){
+ const top=S.header==='full'?44:12, F=footerH(o.media), on=o.focused, w=o.w, h=o.h;
+ const deck=o.media&&deckOn();
+ let ft='', hintsRight=w-24;
+ if(deck&&S.variant==='A'){ft+=pocketHTML(12,h-F+6,w-24);}
+ if(deck&&S.variant==='B'){const avail=(w-26)-17, pw=Math.min(440,Math.floor(avail*.6));ft+=pocketHTML(w-26-pw,h-F+6,pw);hintsRight=w-26-pw-14;}
+ const hintsMid=(deck&&S.variant==='B')?h-F+6+17:h-28+Math.floor((28-3-17)/2)+8.5;
+ if(on)ft+=hintsHTML(17,hintsRight,hintsMid);
+ const header=S.header==='full'?`<div class="hd"><span class="ttl">${o.title}</span><span class="bank oct">${['⇱','□','–','×'].map(g=>`<span class="key oct">${g}</span>`).join('')}</span></div>`:'';
+ const client=o.media?`<div class="client video">${S.header==='bezel'?'<div class="appbar">Video app <i>– □ ×</i></div>':''}<div class="vid"><span>Video client · sample</span></div></div>`
+  :`<div class="client term"><b>cirius@ship</b> ~/mothership $ task wm:test
+ok  frame/decoration    0.41s
+ok  frame/footer        0.18s
+ok  strip/motion        0.33s
+<b>cirius@ship</b> ~/mothership $ _</div>`;
+ const ink=S.finish==='atlas'?(on?'#242B25':'#F2F3E8'):(on?'#82E6EB':'#7794A3');
+ const grip=`<svg class="grip" viewBox="0 0 24 24"><path d="M4 17 17 4M10 17 17 10" stroke="${ink}" stroke-opacity="${S.finish==='atlas'?.5:(on?.82:.55)}" stroke-width="1.25"/></svg>`;
+ let marks='';
+ if(S.finish==='classic'){const lw=on?2.25:1.5,d=lw/2+.6,c=9,a=17,col=on?'#82E6EB':'#7794A3',al=on?.96:.48;
+  const corner=(x,y,sx,sy)=>`<path transform="translate(${x} ${y}) scale(${sx} ${sy})" d="M0 ${a}V${c}L${c} 0H${a}" fill="none" stroke="${col}" stroke-opacity="${al}" stroke-width="${lw}"/>`;
+  marks=`<svg class="marks" width="${w}" height="${h}">${corner(d,d,1,1)}${corner(w-d,d,-1,1)}${corner(w-d,h-d,-1,-1)}${corner(d,h-d,1,-1)}${on?`<g stroke="#82E6EB" stroke-opacity=".67" stroke-width="${lw}" stroke-dasharray="6 6"><path d="M${d+a+6} ${d}H${w-d-a-6}M${d+a+6} ${h-d}H${w-d-a-6}M${d} ${d+a+6}V${h-d-a-6}M${w-d} ${d+a+6}V${h-d-a-6}"/></g>`:''}</svg>`;}
+ return `<div class="fr ${on?'on':''}" style="left:${o.x}px;top:${o.y}px;width:${w}px;height:${h}px"><div class="rim oct"></div>${header}<div class="open" style="top:${top}px;bottom:${F}px">${client}</div><div class="ft" style="height:${F}px"></div>${ft}${marks}${grip}</div>`;
+}
+const desk=document.getElementById('desk'),crop=document.getElementById('crop'),deskView=document.getElementById('deskView'),cropView=document.getElementById('cropView');
+function render(){
+ drawTools();
+ const mw={wide:820,medium:560,narrow:360}[S.width], x0=16,y0=16,H=690;
+ desk.className='scene desk '+S.finish;crop.className='scene crop '+S.finish;
+ const media={x:x0,y:y0,w:mw,h:H,media:true,focused:S.focus==='media',title:'Video app — Sample video'};
+ const term={x:x0+mw+12,y:y0,w:1248-mw-12,h:H,media:false,focused:S.focus==='term',title:'Terminal — ~/mothership'};
+ desk.innerHTML=frameHTML(media)+frameHTML(term)+'<div class="rail">PANEL RAIL · UNCHANGED</div>';
+ // client size and configure count
+ const top=S.header==='full'?44:12, cw=mw-32, ch=H-top-footerH(true)-8, key=cw+'x'+ch;
+ if(S.last&&S.last!==key)S.configures++;S.last=key;
+ document.getElementById('status').textContent=`Media client ${cw} × ${ch} logical px · configures sent since load: ${S.configures} · frame ${mw} × ${H} (fixed)`;
+ const ch2=180;crop.innerHTML=frameHTML({...media,x:0,y:-(H-ch2),h:H});crop.style.width=mw+'px';crop.style.height=ch2+'px';
+ fit();
+}
+function fit(){
+ const W=deskView.clientWidth||728,s=W/1280;desk.style.transform=`scale(${s})`;deskView.style.height=800*s+'px';
+ const mw=parseFloat(crop.style.width),cs=Math.min(1.6,(cropView.clientWidth||728)/mw);crop.style.transform=`scale(${cs})`;cropView.style.height=180*cs+'px';
+}
+new ResizeObserver(fit).observe(deskView);
+document.body.addEventListener('click',e=>{
+ const t=e.target.closest('[data-act]');if(!t)return;const a=t.dataset.act;
+ if(a==='toggle')S.state=S.state==='playing'?'paused':'playing';
+ if(a==='prev')S.pos=0;
+ if(a==='next')S.pos=0;
+ if(a==='seek'){const r=t.getBoundingClientRect();S.pos=Math.round(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*S.len);}
+ render();
+});
+setInterval(()=>{if(S.state!=='playing')return;S.pos=(S.pos+1)%S.len;const p=(S.pos/S.len*100).toFixed(2);
+ document.querySelectorAll('[data-time]').forEach(n=>n.textContent=`${mmss(S.pos)} / ${mmss(S.len)}`);
+ document.querySelectorAll('[data-fill]').forEach(n=>n.style.width=p+'%');document.querySelectorAll('[data-head]').forEach(n=>n.style.left=p+'%');},1000);
+const lv=new Array(24).fill(0);
+(function spec(t){requestAnimationFrame(spec);if(!S.spectrum)return;
+ const live=S.state==='playing'&&!reduce;
+ for(let i=0;i<24;i++){const target=live?(.25+.5*Math.abs(Math.sin(t/(260+i*31)+i))*(1-i/34)):lv[i]*.92;lv[i]+=(target-lv[i])*.18}
+ document.querySelectorAll('[data-spec]').forEach(c=>{const r=c.getBoundingClientRect(),dpr=devicePixelRatio||1;c.width=Math.max(1,r.width*dpr);c.height=Math.max(1,r.height*dpr);
+  const g=c.getContext('2d'),w=c.width,h=c.height,bw=w/24;g.clearRect(0,0,w,h);const head=S.pos/S.len*w;
+  for(let i=0;i<24;i++){const x=i*bw,bh=lv[i]*h*.8;g.fillStyle=x<head?'rgba(153,219,212,.20)':'rgba(245,227,187,.09)';g.fillRect(x+bw*.3,h-bh,bw*.4,bh)}});
+})(0);
+render();
+</script>
+</body>
+</html>

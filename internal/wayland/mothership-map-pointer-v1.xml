@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="46">
+  <interface name="mothership_map_pointer_v1" version="47">
     <description summary="nested Home fleet and shell input">
       Route primary-button sequences inside the focused Home frame to the
       shell. Coordinates are logical and local to the viewport. Arcade can
@@ -704,6 +704,75 @@
       <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
       <arg name="app_id" type="string"/>
       <arg name="title" type="string"/>
+    </event>
+    <event name="focused_window" since="47">
+      <description summary="the keyboard-focused app window and whether its frame shows a media deck">
+        Sent to the watched Panel when either value changes and replayed on
+        watch. A zero ID means no app window has focus. deck is nonzero
+        while that window's frame shows the deck from set_window_media.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="deck" type="uint"/>
+    </event>
+    <enum name="window_media_state" since="47">
+      <entry name="none" value="0" summary="no deck; the frame returns to its plain footer"/>
+      <entry name="playing" value="1"/>
+      <entry name="paused" value="2"/>
+    </enum>
+    <enum name="window_media_caps" bitfield="true" since="47">
+      <entry name="toggle" value="1" summary="play or pause is available"/>
+      <entry name="previous" value="2"/>
+      <entry name="next" value="4"/>
+      <entry name="seek" value="8"/>
+    </enum>
+    <request name="set_window_media" since="47">
+      <description summary="show, update or remove the media deck in one window's frame">
+        Only the authenticated Panel. The deck shows in Flow and Stage frames
+        that have room for it; adding or removing it sends the client one new
+        size. position_ms is the position now; while playing the compositor
+        advances it. A zero length hides the time and the seek strip.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="state" type="uint" enum="window_media_state"/>
+      <arg name="caps" type="uint" enum="window_media_caps"/>
+      <arg name="title" type="string"/>
+      <arg name="artist" type="string"/>
+      <arg name="position_ms" type="uint"/>
+      <arg name="length_ms" type="uint"/>
+    </request>
+    <request name="set_window_media_art" since="47">
+      <description summary="artwork for a window's deck">
+        A premultiplied ARGB8888 image of width by height pixels with a
+        stride of width * 4, at most 128 x 128. A zero width clears it and
+        the deck draws its placeholder disc. The compositor closes the fd.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="fd" type="fd"/>
+      <arg name="width" type="uint"/><arg name="height" type="uint"/>
+    </request>
+    <request name="set_window_media_levels" since="47">
+      <description summary="spectrum levels for a window's deck">
+        Up to 24 bytes, one band each from low to high, 0 to 255. An empty
+        array clears the spectrum. The Panel sends at most 30 per second and
+        only while the source plays.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="levels" type="array"/>
+    </request>
+    <enum name="window_media_action" since="47">
+      <entry name="toggle" value="1"/>
+      <entry name="previous" value="2"/>
+      <entry name="next" value="3"/>
+      <entry name="seek" value="4"/>
+    </enum>
+    <event name="window_media_action" since="47">
+      <description summary="a deck control was pressed">
+        position_ms is the seek target for seek and zero otherwise. The
+        Panel sends the request to the window's player.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="action" type="uint" enum="window_media_action"/>
+      <arg name="position_ms" type="uint"/>
     </event>
   </interface>
 </protocol>

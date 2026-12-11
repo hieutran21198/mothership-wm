@@ -53,6 +53,8 @@ into available output space before sharing the existing bay. The full section is
 expanded player, which offers a source chooser when several players are
 available. When the last eligible source clears, the rail returns to its base
 width. Source windows stay in their Nodes and appear in the normal preview lane.
+While the focused window shows its own [media deck](window-frame.md#media-deck),
+Now Playing is hidden and the rail keeps its base width.
 
 The section fills the 51 px display height. Use the Ambient design
 (owner-approved 2026-11-30):

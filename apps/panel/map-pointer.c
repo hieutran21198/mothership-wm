@@ -13,6 +13,9 @@
 #include "systems-power.h"
 #include "theme-switcher.h"
 #include "window-rules.h"
+#include "window-media.h"
+#include <fcntl.h>
+#include <unistd.h>
 
 extern void panel_refresh_theme_availability(void);
 extern void panel_refresh_dock_gap_availability(void);
@@ -312,6 +315,51 @@ static void window_rule_pick_result(void *d,struct mothership_map_pointer_v1 *p,
 	window_rules_pick_result(serial,status,((uint64_t)hi<<32)|lo,app,title);
 }
 
+// Media decks: window players drawn by the WM in the frame footer.
+gboolean map_pointer_media_available(void) {
+	return pointer && panel_authenticated && mothership_map_pointer_v1_get_version(pointer)>=
+		MOTHERSHIP_MAP_POINTER_V1_SET_WINDOW_MEDIA_SINCE_VERSION;
+}
+// Repairs a player string and trims it to 512 bytes on a character boundary.
+// g_utf8_make_valid's length is the input size, so it must see the whole string.
+static char *media_text(const char *value) {
+	char *text=g_utf8_make_valid(value?value:"",-1);
+	if(strlen(text)>512) *g_utf8_find_prev_char(text,text+513)='\0';
+	return text;
+}
+void map_pointer_set_window_media(uint64_t id,uint32_t state,uint32_t caps,const char *title,const char *artist,
+		uint32_t position_ms,uint32_t length_ms) {
+	if(!map_pointer_media_available() || !id) return;
+	g_autofree char *t=media_text(title),*a=media_text(artist);
+	mothership_map_pointer_v1_set_window_media(pointer,id>>32,(uint32_t)id,state,caps,t,a,position_ms,length_ms);
+}
+void map_pointer_set_window_media_art(uint64_t id,int fd,uint32_t width,uint32_t height) {
+	if(!map_pointer_media_available() || !id) return;
+	// The request always carries an fd; a cleared image sends /dev/null.
+	int sent=fd>=0?fd:open("/dev/null",O_RDONLY|O_CLOEXEC);
+	if(sent<0) return;
+	mothership_map_pointer_v1_set_window_media_art(pointer,id>>32,(uint32_t)id,sent,fd>=0?width:0,fd>=0?height:0);
+	if(fd<0) close(sent);
+}
+void map_pointer_set_window_media_levels(uint64_t id,const uint8_t *levels,size_t count) {
+	if(!map_pointer_media_available() || !id) return;
+	struct wl_array array;
+	wl_array_init(&array);
+	if(count && levels) {
+		void *data=wl_array_add(&array,count);
+		if(data) memcpy(data,levels,count);
+	}
+	mothership_map_pointer_v1_set_window_media_levels(pointer,id>>32,(uint32_t)id,&array);
+	wl_array_release(&array);
+}
+static void focused_window(void *d,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo,uint32_t deck) {
+	(void)d;(void)p;window_media_focus(((uint64_t)hi<<32)|lo,deck!=0);
+}
+static void window_media_action_event(void *d,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo,
+		uint32_t action,uint32_t position_ms) {
+	(void)d;(void)p;window_media_action(((uint64_t)hi<<32)|lo,action,position_ms);
+}
+
 static void node_switch_step(void *d,struct mothership_map_pointer_v1 *p,int32_t direction) {
 	(void)d;(void)p;panel_node_switch_step(direction);
 }
@@ -489,6 +537,7 @@ static void screenshot_available(void *d,struct mothership_map_pointer_v1 *p,uin
 	panel_refresh_dock_gap_availability();
 	panel_refresh_theme_availability();
 	window_rules_push();
+	if(panel_authenticated) window_media_connected();
 }
 
 static void screenshot_open(void *d,struct mothership_map_pointer_v1 *p) {
@@ -552,6 +601,7 @@ static const struct mothership_map_pointer_v1_listener events={
 	.transmit_window=transmit_window,.transmit_window_gone=transmit_window_gone,
 	.transmit_session=transmit_session,.transmit_end=transmit_end,
 	.layout_row=layout_row,.layout_end=layout_end,
+	.focused_window=focused_window,.window_media_action=window_media_action_event,
 };
 
 static void apply_aim(void) {
@@ -675,6 +725,7 @@ static void removed(void *data,struct wl_registry *r,uint32_t name) {
 		panel_window_count(0);
 		panel_window_attention_reset();
 		window_rules_disconnected();
+		window_media_disconnected();
 		sent_tile_count=0;
 		map_hud_pin_reset();
 	}

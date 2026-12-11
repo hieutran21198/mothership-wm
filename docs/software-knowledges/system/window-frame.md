@@ -71,6 +71,36 @@ material.
 
 Under the machined finish the group has a recessed dark well and each member has an opaque rim and title bar. Focus changes the title surface and lettering and adds the inlaid corner and edge marks. The frame is drawn from geometry, so its cuts and edges keep their logical size at every window size and output scale. [Shell design](shell-design.md#theme-ownership)
 
+## Media deck
+
+**Status:** Layout A approved by the owner on 2026-12-11 in the
+[concept](window-frame-media-preview.html); implemented the same day,
+awaiting native acceptance. The [Now Playing flow](../flows/control-media-playback.md#f-media-6)
+owns which window gets a player.
+
+- While a window's player is playing or paused, its footer grows by one
+  40 px row above the key guide (28 → 68 px). The outer frame keeps its
+  bounds; the client gets one smaller size when the deck appears and one
+  larger size when the player stops or exits. Pausing never resizes it.
+- Seat an analog glass deck in a milled pocket that spans the client
+  opening, 6 px below it and 34 px tall. Left to right: 26 px artwork (a
+  disc without art), track and artist, previous, play or pause in cyan,
+  next, then elapsed and total time. A seek line runs along the lower edge
+  from the start of the labels with a 45° diamond playhead.
+- Narrow decks drop the time, then the artwork, artist and skip keys,
+  then the title. Play or pause always stays. Unavailable controls are
+  dimmed and inert; a player without seeking shows the progress line only.
+- The faint spectrum paints behind the labels, brighter before the
+  playhead, while the metered source plays. It settles on pause and stays
+  still with reduced motion. The deck repaints on its own buffer, so the
+  clock and spectrum never redraw the frame metal.
+- Show the deck on focused and unfocused frames, full and bezel-only, in
+  Flow and Stage. A frame too short for a useful client keeps its plain
+  footer. Deck presses go to that window's player and do not move focus.
+- The WM draws the deck from what the Panel sends; the Panel owns players,
+  artwork loading and audio levels. See the
+  [frame media boundary](../../architecture/README.md#frame-media-decks).
+
 ## Picture-in-picture frame
 
 Use the compact Open Corners bezel from the [PiP preview](pip-preview.html).
@@ -103,7 +133,12 @@ Home uses a fixed frame with the same client controls. Follow the
    frame and a group member. Verify that they follow keyboard focus,
    that the client keeps its size when focus changes, and that a changed
    close key appears without reopening the window.
-7. Capture the maximized return preview beside a real focused app at 100%
+7. Play media in a Flow window beside another app at 100% and 150%.
+   Record the client's configure sizes as the deck appears, as you pause
+   and resume, and when the player stops. Check each deck control, a seek,
+   a narrow frame, an app without artwork or seeking, and that Now Playing
+   hides only while the deck window has focus.
+8. Capture the maximized return preview beside a real focused app at 100%
    and 150%. Compare its chamfers, outline and readable labels at matched
    zoom. Verify that the thumbnail stays within its recess and that
    overlapping floating windows keep their own input.

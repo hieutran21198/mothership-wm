@@ -14,6 +14,8 @@
 void media_player_init(GtkOverlay *root, GtkFixed *dock, void (*toggle)(void), void (*changed)(void));
 void media_player_context(gboolean home, const char *node);
 void media_player_changed(void);
+// The keyboard-focused window shows a media deck: hide Now Playing.
+void media_player_deck_focus(gboolean focused);
 void media_player_error(guint id);
 void media_player_levels(guint generation, const double *levels);
 void media_player_art(guint generation, const guint8 *bytes, gsize length);

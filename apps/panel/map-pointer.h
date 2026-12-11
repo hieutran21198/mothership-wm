@@ -79,4 +79,10 @@ void map_pointer_float_rules_commit(void);
 gboolean map_pointer_window_rule_pick(uint32_t serial);
 void map_pointer_window_rule_pick_cancel(void);
 gboolean map_pointer_float_window(uint32_t serial,uint64_t id);
+gboolean map_pointer_media_available(void);
+void map_pointer_set_window_media(uint64_t id,uint32_t state,uint32_t caps,const char *title,const char *artist,
+	uint32_t position_ms,uint32_t length_ms);
+// A negative fd or zero size clears the artwork.
+void map_pointer_set_window_media_art(uint64_t id,int fd,uint32_t width,uint32_t height);
+void map_pointer_set_window_media_levels(uint64_t id,const uint8_t *levels,size_t count);
 #endif

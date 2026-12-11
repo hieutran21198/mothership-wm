@@ -11,7 +11,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -426,6 +428,11 @@ struct nested {
 	} pin;
 	// Coarse idle for the Mission Log: no input for IDLE_SECONDS.
 	struct wl_event_source *idle_timer;
+	// Media decks: the clock that advances playing decks, and the focus
+	// report last sent to the Panel.
+	struct wl_event_source *media_timer;
+	uint64_t media_focus_sent;
+	int media_focus_deck;
 	int64_t last_input_ms;
 	bool idle_reported;
 	struct wl_listener backend_destroy;
@@ -489,6 +496,15 @@ struct xdg_view {
 	struct wl_listener request_maximize, request_minimize, request_move, request_resize;
 	struct wl_listener set_parent;
 	struct screencast_window *cast;
+	// The Panel's player for this window, shown as a deck in its footer.
+	struct {
+		uint32_t state,caps,position,length;
+		long long sampled;
+		char *title,*artist;
+		unsigned char *art;
+		int art_w,art_h;
+		bool shown,art_dirty;
+	} media;
 };
 
 struct shell_panel {
@@ -881,6 +897,8 @@ static struct xdg_view *find_view(struct nested *,uint64_t);
 static void request_window_close(struct xdg_view *);
 static void strip_focus_view(struct nested *,struct xdg_view *);
 static void focus_shown_view(struct nested *);
+static void place_view(struct xdg_view *);
+static void send_focused_window(struct nested *);
 static void strip_reveal_window(struct nested *,struct xdg_view *);
 static void group_frame(struct nested *,struct timespec);
 static void flow_reorder_finish(struct nested *);
@@ -2121,6 +2139,7 @@ static void on_frame(struct wl_listener *listener, void *data) {
 	struct nested *wm = wl_container_of(listener, wm, frame);
 	if(wm->hw_session && !wm->hw_session->active) return;
 	send_dock_gap(wm);
+	send_focused_window(wm);
 	rule_pick_frame(wm);
 	if(wm->display_request.pending && wm->map_pointer && !wm->output->frame_pending) {
 		wm->display_request.pending=false;
@@ -2443,6 +2462,22 @@ static const char *frame_hints(struct nested *wm,struct xdg_view *view,bool mova
 	return out;
 }
 
+// Hand the view's player to its chrome; the deck paints on its own buffer.
+static void apply_view_media(struct xdg_view *view) {
+	if(!view->chrome) return;
+	const struct window_media m={
+		.shown=view->media.shown,
+		.playing=view->media.state==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_PLAYING,
+		.caps=view->media.caps,.title=view->media.title,.artist=view->media.artist,
+		.position_ms=view->media.position,.length_ms=view->media.length,.sampled_ms=view->media.sampled,
+	};
+	window_chrome_media(view->chrome,&m);
+	if(view->media.art_dirty) {
+		view->media.art_dirty=false;
+		window_chrome_media_art(view->chrome,view->media.art,view->media.art_w,view->media.art_h);
+	}
+}
+
 static void place_view(struct xdg_view *view) {
 	if (view == NULL || view->slot < 0 || view->tree == NULL || view->wm->output == NULL ||
 			view->minimized || (!view->frame->node.enabled && view->wm->maximize.view!=view)) {
@@ -2507,6 +2542,11 @@ static void place_view(struct xdg_view *view) {
 	bool framed=kind!=FRAME_NONE;
 	int bar=framed?frame_top(kind):(!flow && floating)?FLOAT_BAR:0;
 	int edge=frame_edge(kind),bottom=frame_bottom(kind);
+	// A window that owns a player grows its footer by the deck row. The
+	// outer frame stays put, so the client gets one smaller size.
+	view->media.shown=framed && view->media.state!=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE &&
+		r.width>=200 && r.height-bar-bottom-WINDOW_MEDIA_DECK>=80;
+	if(view->media.shown) bottom+=WINDOW_MEDIA_DECK;
 	if(wm->mode_slide_view==view){r.x+=wm->mode_slide_x;r.y+=wm->mode_slide_y;}
 	if(wm->reorder.active) {
 		r.x+=(int)round(view->reorder_x*wm->reorder.remaining);
@@ -2526,6 +2566,7 @@ static void place_view(struct xdg_view *view) {
 	}
 	if (view->chrome) {
 		char hints[96];
+		apply_view_media(view);
 		if (framed) window_chrome_update(view->chrome,r.width,r.height,(double)wm->parent_window.scale_120/120,
 			view->toplevel->title,wm->focused==view,!wl_list_empty(&view->pin_link),flow && !grouped,floating,maximized,
 			stage || grouped,!grouped,!grouped && !maximized,kind==FRAME_FULL,
@@ -2779,6 +2820,7 @@ static struct nested_hit hit_view(void *data, double x, double y) {
 			hit.toplevel=v->toplevel->base->surface;
 			hit.decoration=v;
 			hit.chrome_action=action;
+			if(action==WINDOW_CHROME_MEDIA_SEEK) {hit.x=x-v->placement.x;hit.y=y-v->placement.y;}
 			if (action==WINDOW_CHROME_RESIZE && wm->mode_slide_view!=v &&
 					view_resizes_in_layout(v)) {
 				hit.handle=v;
@@ -3150,6 +3192,10 @@ static void screenshot_auth_result(struct nested *wm) {
 	struct wl_resource *resource = wm->screenshot.resource;
 	if (resource)
 		mothership_map_pointer_v1_send_screenshot_available(resource, screenshot_allowed(wm, resource));
+	// A newly authenticated Panel learns the focused window at once.
+	wm->media_focus_sent=UINT64_MAX;
+	wm->media_focus_deck=-1;
+	send_focused_window(wm);
 }
 
 static void screenshot_pid_cleanup(struct nested *wm) {
@@ -3401,6 +3447,9 @@ static void map_pointer_watch(struct wl_client *client, struct wl_resource *reso
 		pin_replay(wm);
 		attention_replay(wm);
 		pip_home_event(wm);
+		wm->media_focus_sent=UINT64_MAX;
+		wm->media_focus_deck=-1;
+		send_focused_window(wm);
 		if(wm->focused) place_view(wm->focused);
 		wm->last_window_count=wm->last_window_overflow=-1;
 		notify_window_count(wm);
@@ -3725,6 +3774,158 @@ static void map_pointer_window_rule_pick(struct wl_client *,struct wl_resource *
 static void map_pointer_window_rule_pick_cancel(struct wl_client *,struct wl_resource *);
 static void rule_pick_finish(struct nested *,uint32_t,struct xdg_view *);
 
+// Media decks (window-frame.md#media-deck). The Panel owns the players and
+// sends each window's deck; the compositor draws it and reports presses.
+static bool media_events(struct nested *wm) {
+	return wm->map_pointer && authenticated_panel(wm,wm->map_pointer) &&
+		wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_FOCUSED_WINDOW_SINCE_VERSION;
+}
+
+static void send_focused_window(struct nested *wm) {
+	if(!media_events(wm)) return;
+	struct xdg_view *v=wm->focused;
+	const uint64_t id=v && v->mapped?v->id:0;
+	const int deck=v && v->media.shown && v->chrome && v->slot>=0 && !v->minimized &&
+		node_view(wm) && view_has_frame(wm);
+	if(id==wm->media_focus_sent && deck==wm->media_focus_deck) return;
+	wm->media_focus_sent=id;
+	wm->media_focus_deck=deck;
+	mothership_map_pointer_v1_send_focused_window(wm->map_pointer,id>>32,(uint32_t)id,deck);
+}
+
+static int media_tick(void *data) {
+	struct nested *wm=data;
+	bool playing=false;
+	struct xdg_view *v;
+	wl_list_for_each(v,&wm->views,link) {
+		if(!v->chrome || !v->media.shown ||
+				v->media.state!=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_PLAYING) continue;
+		window_chrome_media_tick(v->chrome);
+		playing=true;
+	}
+	if(playing) wl_event_source_timer_update(wm->media_timer,1000);
+	return 0;
+}
+
+static void media_clock(struct nested *wm) {
+	if(!wm->media_timer)
+		wm->media_timer=wl_event_loop_add_timer(wl_display_get_event_loop(wm->server),media_tick,wm);
+	if(wm->media_timer) wl_event_source_timer_update(wm->media_timer,1000);
+}
+
+static void media_text(char **slot,const char *value) {
+	free(*slot);
+	*slot=strndup(value?value:"",512);
+}
+
+static void media_forget(struct xdg_view *v) {
+	v->media.state=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE;
+	free(v->media.art);
+	v->media.art=NULL;
+	v->media.art_w=v->media.art_h=0;
+	v->media.art_dirty=true;
+}
+
+static void media_place(struct xdg_view *v,bool had) {
+	if(had!=(v->media.state!=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE)) place_view(v);
+	else apply_view_media(v);
+}
+
+// A replaced or missing Panel leaves no deck behind.
+static void media_clear_all(struct nested *wm) {
+	struct xdg_view *v;
+	wl_list_for_each(v,&wm->views,link) {
+		if(v->media.state==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE && !v->media.art) continue;
+		const bool had=v->media.state!=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE;
+		media_forget(v);
+		media_place(v,had);
+	}
+	wm->media_focus_sent=UINT64_MAX;
+	wm->media_focus_deck=-1;
+}
+
+static void map_pointer_set_window_media(struct wl_client *client,struct wl_resource *resource,
+		uint32_t hi,uint32_t lo,uint32_t state,uint32_t caps,const char *title,const char *artist,
+		uint32_t position,uint32_t length) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!authenticated_panel(wm,resource)) return;
+	struct xdg_view *v=find_view(wm,((uint64_t)hi<<32)|lo);
+	if(!v) return;
+	const bool had=v->media.state!=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE;
+	if(state>MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_PAUSED) state=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE;
+	if(state==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE) media_forget(v);
+	v->media.state=state;
+	v->media.caps=caps&(WINDOW_MEDIA_CAN_TOGGLE|WINDOW_MEDIA_CAN_PREVIOUS|WINDOW_MEDIA_CAN_NEXT|WINDOW_MEDIA_CAN_SEEK);
+	v->media.position=position;
+	v->media.length=length;
+	v->media.sampled=window_chrome_now_ms();
+	media_text(&v->media.title,title);
+	media_text(&v->media.artist,artist);
+	media_place(v,had);
+	if(state==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_PLAYING) media_clock(wm);
+}
+
+static void map_pointer_set_window_media_art(struct wl_client *client,struct wl_resource *resource,
+		uint32_t hi,uint32_t lo,int32_t fd,uint32_t width,uint32_t height) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	struct xdg_view *v=authenticated_panel(wm,resource)?find_view(wm,((uint64_t)hi<<32)|lo):NULL;
+	unsigned char *pixels=NULL;
+	if(v && width && height && width<=128 && height<=128) {
+		const size_t size=(size_t)width*height*4;
+		struct stat st;
+		if(fstat(fd,&st)==0 && st.st_size>=(off_t)size) {
+			void *map=mmap(NULL,size,PROT_READ,MAP_PRIVATE,fd,0);
+			if(map!=MAP_FAILED) {
+				pixels=malloc(size);
+				if(pixels) memcpy(pixels,map,size);
+				munmap(map,size);
+			}
+		}
+	}
+	close(fd);
+	if(!v) return;
+	free(v->media.art);
+	v->media.art=pixels;
+	v->media.art_w=pixels?(int)width:0;
+	v->media.art_h=pixels?(int)height:0;
+	v->media.art_dirty=true;
+	apply_view_media(v);
+}
+
+static void map_pointer_set_window_media_levels(struct wl_client *client,struct wl_resource *resource,
+		uint32_t hi,uint32_t lo,struct wl_array *levels) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!authenticated_panel(wm,resource)) return;
+	struct xdg_view *v=find_view(wm,((uint64_t)hi<<32)|lo);
+	if(!v || !v->chrome) return;
+	const size_t count=levels->size<WINDOW_MEDIA_BANDS?levels->size:WINDOW_MEDIA_BANDS;
+	window_chrome_media_levels(v->chrome,levels->data,(int)count);
+}
+
+static void media_action(struct nested *wm,struct xdg_view *v,struct nested_hit hit) {
+	if(!media_events(wm) || v->media.state==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE) return;
+	uint32_t action,position=0;
+	switch(hit.chrome_action) {
+	case WINDOW_CHROME_MEDIA_TOGGLE: action=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_ACTION_TOGGLE;break;
+	case WINDOW_CHROME_MEDIA_PREVIOUS: action=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_ACTION_PREVIOUS;break;
+	case WINDOW_CHROME_MEDIA_NEXT: action=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_ACTION_NEXT;break;
+	default: {
+		const double t=window_chrome_media_seek(v->chrome,hit.x);
+		if(t<0) return;
+		action=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_ACTION_SEEK;
+		position=(uint32_t)(t*v->media.length);
+		// Show the target at once; the Panel confirms with the player's position.
+		v->media.position=position;
+		v->media.sampled=window_chrome_now_ms();
+		apply_view_media(v);
+	}
+	}
+	mothership_map_pointer_v1_send_window_media_action(wm->map_pointer,v->id>>32,(uint32_t)v->id,action,position);
+}
+
 static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.destroy=map_pointer_destroy,
 	.display_query=display_query,.display_apply=display_apply,
@@ -3763,12 +3964,16 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.float_rules_commit=map_pointer_float_rules_commit,
 	.window_rule_pick=map_pointer_window_rule_pick,
 	.window_rule_pick_cancel=map_pointer_window_rule_pick_cancel,
+	.set_window_media=map_pointer_set_window_media,
+	.set_window_media_art=map_pointer_set_window_media_art,
+	.set_window_media_levels=map_pointer_set_window_media_levels,
 };
 
 // Reset the Panel-only state the map pointer carried. A replacement Panel
 // gets pins, attention marks and counts again from map_pointer_watch.
 static void map_pointer_detach(struct nested *wm) {
 	rule_pick_finish(wm,MOTHERSHIP_MAP_POINTER_V1_WINDOW_RULE_PICK_STATUS_CANCELLED,NULL);
+	media_clear_all(wm);
 	wm->float_pending_open=false;
 	wm->pip_home_covered=false;
 	wm->home_close_id=0;
@@ -6392,6 +6597,10 @@ static void activate_chrome(void *data,struct nested_hit hit) {
 	}
 	struct xdg_view *v=hit.decoration;
 	if (!v || v->slot<0 || !view_has_frame(wm) || wm->revealing) return;
+	if(hit.chrome_action>=WINDOW_CHROME_MEDIA_TOGGLE && hit.chrome_action<=WINDOW_CHROME_MEDIA_SEEK) {
+		media_action(wm,v,hit);
+		return;
+	}
 	if(hit.chrome_action==WINDOW_CHROME_RETURN_MAXIMIZED) {
 		if(flow_return_available(v)) strip_focus_view(wm,v);
 		return;
@@ -7284,6 +7493,9 @@ static void on_view_destroy(struct wl_listener *listener, void *data) {
 	if (view->chrome) window_chrome_destroy(view->chrome);
 	window_return_preview_destroy(view->return_preview);
 	wlr_scene_node_destroy(&view->frame->node);
+	free(view->media.title);
+	free(view->media.artist);
+	free(view->media.art);
 	free(view);
 }
 
@@ -8001,6 +8213,10 @@ done:
 	nested_seat_set_render_debug(wm.seat,NULL);
 	render_debug_destroy(wm.render_debug);
 	wm.render_debug=NULL;
+	if (wm.media_timer != NULL) {
+		wl_event_source_remove(wm.media_timer);
+		wm.media_timer=NULL;
+	}
 	if (wm.idle_timer != NULL) {
 		wl_event_source_remove(wm.idle_timer);
 		wm.idle_timer=NULL;
@@ -8009,6 +8225,10 @@ done:
 	if (wm.server != NULL) {
 		wl_display_destroy_clients(wm.server);
 	}
+	// Clients are gone, so every cast window is already removed; the capture
+	// manager asserts that its listeners are gone when the display dies.
+	screencast_destroy(wm.screencast);
+	wm.screencast=NULL;
 	nested_seat_input_method_bind(wm.seat,NULL);
 	input_method_relay_destroy(wm.input_method);
 	wm.input_method=NULL;

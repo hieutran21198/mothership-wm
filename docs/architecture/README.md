@@ -120,6 +120,18 @@ Escape or a scope change, and `window_rule_pick_result` returns the window
 ID, app ID and title to the Panel only. `window_action` kind `float` floats
 without toggling. Rule text never reaches desktopd or logs.
 
+### Frame media decks
+
+Implemented 2026-12-11, map-pointer v47. The Panel keeps MPRIS, artwork
+and audio capture; the WM keeps the frame and its hit targets. The WM sends
+`focused_window` with whether that window shows a deck. The authenticated
+Panel sends `set_window_media` (track, state, controls and position, which
+the WM advances while playing), `set_window_media_art` (a premultiplied
+image of at most 128 px in an fd) and `set_window_media_levels` (24 bytes,
+at most 30 per second while playing). Deck presses return as
+`window_media_action`. A Panel that leaves takes its decks with it. Levels
+are a meter, not frame data; pointer events stay in the WM.
+
 ### Home Comms
 
 The supply of work is the conversation inside the left side of Home. The

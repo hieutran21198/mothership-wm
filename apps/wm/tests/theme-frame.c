@@ -73,6 +73,56 @@ static void check_chrome_hit(void) {
  wlr_scene_node_destroy(&scene->tree.node);
 }
 
+// The media deck grows the footer by one row; its controls hit inside the
+// pocket and hiding it returns the footer to the plain key guide.
+static void check_media_deck(void) {
+ struct wlr_scene *scene=wlr_scene_create();
+ assert(scene);
+ struct window_chrome *chrome=window_chrome_create(&scene->tree);
+ assert(chrome);
+ const long long now=window_chrome_now_ms();
+ struct window_media m={.shown=true,.playing=true,.caps=15,.title="Track",.artist="Artist",
+  .position_ms=60000,.length_ms=300000,.sampled_ms=now};
+ window_chrome_media(chrome,&m);
+ const double scales[]={1,1.5,2};
+ for(size_t i=0;i<sizeof scales/sizeof scales[0];i++) {
+  window_chrome_update(chrome,600,400,scales[i],"Player",true,false,true,false,false,false,true,true,true,"Meta + Q Close");
+  window_chrome_show(chrome,true);
+  assert(chrome->strips[DECK].pixels_w==(int)ceil(576*scales[i]));
+  // Pocket: x 12..588, y 338..372. Keys sit left of the time slot.
+  assert(window_chrome_hit_at(chrome,440,354)==WINDOW_CHROME_MEDIA_PREVIOUS);
+  assert(window_chrome_hit_at(chrome,466,354)==WINDOW_CHROME_MEDIA_TOGGLE);
+  assert(window_chrome_hit_at(chrome,492,354)==WINDOW_CHROME_MEDIA_NEXT);
+  assert(window_chrome_hit_at(chrome,200,369)==WINDOW_CHROME_MEDIA_SEEK);
+  assert(window_chrome_hit_at(chrome,200,350)==WINDOW_CHROME_FRAME);
+  assert(window_chrome_hit_at(chrome,200,330)==WINDOW_CHROME_FRAME);
+  assert(window_chrome_hit_at(chrome,200,320)==WINDOW_CHROME_NONE);
+  assert(window_chrome_hit_at(chrome,590,390)==WINDOW_CHROME_RESIZE);
+  assert(window_chrome_media_seek(chrome,50)==0 && window_chrome_media_seek(chrome,582)==1);
+  const unsigned char levels[WINDOW_MEDIA_BANDS]={255,128,64};
+  window_chrome_media_levels(chrome,levels,WINDOW_MEDIA_BANDS);
+  window_chrome_media_tick(chrome);
+ }
+ // A source without skip or seek keeps play and pause only.
+ m.caps=WINDOW_MEDIA_CAN_TOGGLE;
+ window_chrome_media(chrome,&m);
+ assert(window_chrome_hit_at(chrome,440,354)==WINDOW_CHROME_FRAME);
+ assert(window_chrome_hit_at(chrome,200,369)==WINDOW_CHROME_FRAME);
+ assert(window_chrome_media_seek(chrome,200)<0);
+ // A narrow frame keeps the play key.
+ window_chrome_update(chrome,200,400,1,"Player",true,false,true,false,false,false,true,true,true,NULL);
+ assert(window_chrome_hit_at(chrome,12+176-6-12,354)==WINDOW_CHROME_MEDIA_TOGGLE);
+ // Hiding the deck returns the footer to the key guide.
+ m.shown=false;
+ window_chrome_media(chrome,&m);
+ window_chrome_update(chrome,600,400,1,"Player",true,false,true,false,false,false,true,true,true,NULL);
+ assert(chrome->strips[DECK].pixels_w==0);
+ assert(window_chrome_hit_at(chrome,440,354)==WINDOW_CHROME_NONE);
+ assert(window_chrome_hit_at(chrome,200,380)==WINDOW_CHROME_FRAME);
+ window_chrome_destroy(chrome);
+ wlr_scene_node_destroy(&scene->tree.node);
+}
+
 int main(int argc, char **argv) {
  if(argc!=5) return 2;
  shell=(struct shell_palette){.machined=true,.fasteners=true,.grain=true,
@@ -132,5 +182,6 @@ int main(int argc, char **argv) {
  }
  check_group_minimize();
  check_chrome_hit();
- puts("Verified member frames at 1x and 2x, and Atlas group key hit bounds at 1x, 1.5x and 2x.");
+ check_media_deck();
+ puts("Verified member frames at 1x and 2x, Atlas group key hit bounds and media deck hits at 1x, 1.5x and 2x.");
 }

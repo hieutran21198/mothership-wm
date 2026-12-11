@@ -4,6 +4,7 @@
 #include "media-bus.h"
 #include "analog-button.h"
 #include "home-panel.h"
+#include "window-media.h"
 #include "../../internal/shellpaint/paint.h"
 #include <math.h>
 #include <string.h>
@@ -44,6 +45,11 @@ static struct transport board_controls,wide_controls;
 static void (*on_toggle)(void),(*on_changed)(void);
 static gboolean showing,source_selected,alternate,animations=TRUE,frozen_sample;
 static gboolean home_scope,home_source_selected;
+// The focused window shows its own deck, so the tray steps aside.
+static gboolean deck_focused;
+// The source whose audio the monitor reads: the focused deck's, else the
+// tray's selection.
+static guint metered;
 static int strip_width;
 static guint selected,media_count,monitor_generation,art_generation,clock_timer,close_timer,spectrum_tick;
 static guint home_selected;
@@ -296,12 +302,17 @@ static void start_spectrum(void) {
 }
 
 static void refresh_monitor(gboolean changed_source) {
-	struct media_source *s=current();
+	const guint deck_source=window_media_focused_source();
+	struct media_source *s=deck_source?media_bus_find(deck_source):current();
 	gboolean visible=showing || wide_visible();
-	if(changed_source || !visible || !s || !s->playing)frozen_sample=FALSE;
-	gint pid=visible && s && s->playing && !frozen_sample?media_bus_audio_pid(s):0;
-	if(changed_source || pid!=monitor_pid) {
-		monitor_pid=pid;
+	// A source with a deck is metered even when the tray is hidden.
+	gboolean shown=visible || (s && window_media_shows(s->id));
+	if(changed_source || !shown || !s || !s->playing)frozen_sample=FALSE;
+	gint pid=shown && s && s->playing && !frozen_sample?media_bus_audio_pid(s):0;
+	const guint source=pid?s->id:0;
+	if(changed_source || pid!=monitor_pid || source!=metered) {
+		monitor_pid=pid;metered=source;
+		window_media_levels(source,NULL);
 		panelMediaMonitor(pid,++monitor_generation);
 	}
 	if(changed_source || !visible || (!animations && !frozen_sample) || (s && s->playing && !pid && !frozen_sample))clear_levels();
@@ -309,7 +320,10 @@ static void refresh_monitor(gboolean changed_source) {
 }
 
 void media_player_levels(guint generation,const double *sample) {
-	if(generation!=monitor_generation || !monitor_pid || (!showing && !wide_visible()))return;
+	if(generation!=monitor_generation || !monitor_pid)return;
+	window_media_levels(metered,sample);
+	// The tray paints only its own source.
+	if((!showing && !wide_visible()) || metered!=selected)return;
 	if(!sample) {clear_levels();return;}
 	level_time=g_get_monotonic_time();
 	for(int i=0;i<MEDIA_BANDS;i++)sample_levels[i]=CLAMP(sample[i],0.,1.);
@@ -335,9 +349,15 @@ static void update_toggle(GtkWidget *button,struct media_source *s) {
 	gtk_accessible_update_property(GTK_ACCESSIBLE(button),GTK_ACCESSIBLE_PROPERTY_LABEL,s && s->playing?"Pause":"Play",-1);
 }
 
+// Media keys follow the focused window's deck, then the tray's selection.
+static struct media_source *transport_source(void) {
+	const guint deck=window_media_focused_source();
+	return deck?media_bus_find(deck):current();
+}
+
 static gboolean transport_command(enum media_command command) {
-	struct media_source *s=current();
-	if(!source_in_scope(s)) return FALSE;
+	struct media_source *s=transport_source();
+	if(!s || !s->available || (!window_media_focused_source() && !source_in_scope(s))) return FALSE;
 	switch(command) {
 	case MEDIA_PLAY: if(!s->play) return FALSE; break;
 	case MEDIA_PAUSE: if(!s->pause) return FALSE; break;
@@ -360,7 +380,7 @@ gboolean media_player_transport(const char *action) {
 	if(strcmp(action,"previous")==0) return transport_command(MEDIA_PREVIOUS);
 	if(strcmp(action,"next")==0) return transport_command(MEDIA_NEXT);
 	if(strcmp(action,"toggle")==0) {
-		const struct media_source *s=current();
+		const struct media_source *s=transport_source();
 		return s && transport_command(s->playing?MEDIA_PAUSE:MEDIA_PLAY);
 	}
 	return FALSE;
@@ -510,6 +530,7 @@ static void sync_sources(GPtrArray *sources) {
 
 void media_player_changed(void) {
 	if(!pane)return;
+	window_media_sync();
 	GPtrArray *sources=media_bus_sources();
 	g_autoptr(GPtrArray) scoped=g_ptr_array_new();
 	struct media_source *choice=NULL,*first=NULL,*playing=NULL;
@@ -952,7 +973,7 @@ static void set_board_input(gboolean active) {
 }
 
 gboolean media_player_open(void) {
-	if(showing || !strip_width || !source_in_scope(current()))return FALSE;
+	if(showing || deck_focused || !strip_width || !source_in_scope(current()))return FALSE;
 	showing=TRUE;
 	reset_motion();
 	if(animations) {
@@ -982,8 +1003,17 @@ gboolean media_player_close(void) {
 
 int media_player_tray_width(void) {return strip_width;}
 
+void media_player_deck_focus(gboolean focused) {
+	if(deck_focused==focused)return;
+	deck_focused=focused;
+	if(focused)media_player_close();
+	// Return the rail to its base width, or bring Now Playing back.
+	if(media_count && on_changed)on_changed();
+	refresh_monitor(FALSE);
+}
+
 int media_player_width(gboolean node,int output,int spare,int shareable) {
-	if(!media_count || (node?!node_scope:!home_scope))return 0;
+	if(!media_count || deck_focused || (node?!node_scope:!home_scope))return 0;
 	const int full_room=spare+MIN(72,shareable);
 	if(full_room>=MEDIA_FULL_WIDTH)
 		return MIN(full_room,MEDIA_FULL_WIDTH+CLAMP((output-1280)/16,0,40));
