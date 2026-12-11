@@ -8,6 +8,7 @@
 #define ADAPTER "org.bluez.Adapter1"
 #define DEVICE "org.bluez.Device1"
 #define AGENT_PATH "/org/mothership/systems/agent"
+extern void panelHomeNotice(char *,char *);
 enum { SCAN_SECONDS=30, PROMPT_SECONDS=30, CONNECT_TIMEOUT=30000, PAIR_TIMEOUT=60000 };
 
 static GDBusObjectManager *manager;
@@ -21,6 +22,8 @@ static enum bt_state state=BT_LOADING;
 static GPtrArray *paired_list,*nearby_list,*unnamed_list;
 static int unnamed_count;
 static GHashTable *busy,*errors,*seen,*settling;
+// Connected flag of each paired device at the last change, for notices.
+static GHashTable *linked;
 static guint scan_timer,changed_timer,prompt_timer,agent_id;
 static gint64 scan_end;
 static struct bt_pairing pairing;
@@ -144,11 +147,34 @@ static void rebuild(void) {
 	g_list_free_full(objects,g_object_unref);
 }
 
+static void notice(const char *title,const char *body) {
+	char *t=g_strdup(title),*b=g_strdup(body);
+	panelHomeNotice(t,b);
+	g_free(t);g_free(b);
+}
+// One notice when a paired device connects or disconnects while the adapter
+// stays on. The first report, power changes and a lost bluetoothd only
+// reset the baseline; a newly paired device that connects counts.
+static void announce_links(void) {
+	if(state!=BT_ON) {g_clear_pointer(&linked,g_hash_table_unref);return;}
+	GHashTable *now=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
+	for(guint i=0;i<paired_list->len;i++) {
+		const struct bt_device *d=g_ptr_array_index(paired_list,i);
+		g_hash_table_insert(now,g_strdup(d->path),GINT_TO_POINTER(d->connected));
+		if(!linked || d->connected==GPOINTER_TO_INT(g_hash_table_lookup(linked,d->path))) continue;
+		g_autofree char *body=d->connected && d->battery>=0?g_strdup_printf("%s · %d%%",d->name,d->battery):g_strdup(d->name);
+		notice(d->connected?"Bluetooth connected":"Bluetooth disconnected",body);
+	}
+	if(linked) g_hash_table_unref(linked);
+	linked=now;
+}
+
 static gboolean emit_changed(gpointer unused) {
 	(void)unused;
 	changed_timer=0;
 	settle_device_actions();
 	rebuild();
+	announce_links();
 	if(scan_adapter && (state!=BT_ON || g_strcmp0(scan_adapter,adapter_path)!=0)) bt_scan(FALSE);
 	if(active && on_changed) on_changed();
 	if(watching && on_watch) on_watch();
@@ -577,6 +603,7 @@ static void client_stop(void) {
 	if(busy) g_hash_table_remove_all(busy);
 	if(errors) g_hash_table_remove_all(errors);
 	g_hash_table_remove_all(seen);
+	g_clear_pointer(&linked,g_hash_table_unref);
 	discovering=FALSE;
 	rebuild();
 	state=BT_LOADING;

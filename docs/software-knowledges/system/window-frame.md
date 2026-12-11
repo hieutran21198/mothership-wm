@@ -13,10 +13,11 @@ material.
 - Blur the live scene behind standalone bezels. Group members use clear
   bezels over the shared Group blur. Keep the client area and frame ink sharp.
 - Mark each pinned window with short amber 45° stripes inset along the
-  upper-left header edge. Keep the mark visible across focus changes and
+  upper-left header edge, or the upper-left top bezel of a
+  [bezel-only frame](#app-decorations). Keep the mark visible across focus changes and
   clear it when that window is unpinned. See the
   [window pin flow](../flows/pin-comms-window.md).
-- Left-align the title on the flat header. Ellipsize it before the action
+- Left-align the title on the flat header of a full frame. Ellipsize it before the action
   icons. Do not draw placeholder agent badges.
 - Reuse the existing **Float**, **Maximize/Restore**, **Minimize** and
   **Close** actions where the current layout supports them. Keep the
@@ -31,7 +32,8 @@ material.
   for the keyboard-focused window. Do not force-kill the app, close its
   other windows, or handle the shortcut while an overlay owns focus.
   A held key sends one request.
-- Give every frame a flat footer band that mirrors the header separator.
+- Give every frame a flat footer band. On a full frame its separator
+  mirrors the header separator.
   Only the keyboard-focused frame lists its window chords there, left-aligned:
   **Meta + Q Close** (with the configured close key), **Meta + P Pin**, and
   **Meta + Shift + Arrows Move** while the window can reorder in Flow. Use
@@ -114,18 +116,40 @@ from the spec.
 
 ## App decorations
 
-When a Wayland client negotiates xdg-decoration and Mothership draws the
-outer Flow or Stage frame, select server-side decorations so the client
-can remove its duplicate window border and window controls. If Mothership
-does not draw a frame, keep client-side decorations. Do not crop client
-pixels, alter application settings, or hide in-app controls and toolbars.
-A client that does not negotiate decorations, or puts its title bar inside
-its content, can still draw that header.
+Choose the frame from what the client negotiates, so a window never
+shows two title bars. See the [approved concept](window-frame-decorations-preview.html).
 
-In a private test session, open a client that negotiates decorations and
-verify that the outer controls work, while its own toolbar or menu still
-does. Verify the no-frame fallback and an application that draws its own
-header without protocol negotiation.
+| Client in Flow or Stage | Decoration mode | Frame |
+| --- | --- | --- |
+| Negotiates xdg-decoration and does not request client-side mode | Server-side | **Full frame**: header, title, actions and footer as above |
+| Requests client-side mode, or never negotiates decorations | Client-side | **Bezel-only frame** |
+| Any client in Tiling, Stack, Float layout, Home, or a dialog | Client-side | No Mothership frame |
+
+The bezel-only frame keeps the corner marks, focus dashes, footer band and
+resize corner. Its top bezel has the side-bezel thickness and draws no
+title, separator or action. The client's own header carries the title and
+window controls. Float stays on the keyboard. The pin stripes sit near the
+upper-left of the top bezel. The Transmit lamp sits near the upper-right,
+with short marks at both top corners, clear of the centered focus dash. A frame that is too small for its bezels
+draws no frame.
+
+When a client creates, changes or destroys its decoration object, place
+the window again with the matching frame and size. Do not crop client
+pixels, alter application settings, or hide in-app controls and toolbars.
+
+Clients that keep client-side decorations can ask to move or resize from
+their own header. Honor these requests where the WM already offers the
+same gesture: a Float window moves, and resizes from its lower or right
+edge. Ignore them for tiled Flow, Stage, maximized and
+group windows; layout owns their placement.
+
+In a private test session, run each client with `WAYLAND_DEBUG=1` and
+record what it negotiates. Check a client that negotiates server-side mode,
+a libadwaita client that never negotiates, and a client that requests
+client-side mode. Verify one header per window, working outer or client
+controls, its own toolbar and menu, and stable configure sizes when focus
+changes. Switch between Tiling, Flow and Stage. Drag a Float window by the
+client header. Repeat in a group at 100% and 150%.
 
 ## Default Node
 

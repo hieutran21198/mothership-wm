@@ -43,3 +43,11 @@ Node 2, and the existing tab, window and playback stay in Node 3. If the
 user selects another Node before the browser window appears, the launch
 still targets Node 2 and leaves the newly selected view active. A full
 Node uses the existing Inbox fallback.
+
+### F-APPS-5
+
+From a terminal opened inside Mothership, run a standard Secret Service
+client such as `pass-cli info`. The app reaches the user's existing desktop
+keyring using the inherited environment. A locked collection uses the
+provider's unlock prompt. A missing provider returns an app error and the
+session stays usable. See the [Secret Service integration](../../architecture/secret-service.md).

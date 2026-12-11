@@ -57,6 +57,16 @@ tasks:
         cc -std=c11 -Wall -Wextra -Werror apps/wm/tests/flow-order.c -o "$out"
         "$out"
 
+  wm:test-decoration:
+    desc: Test window frame choice from negotiated decorations
+    cmds:
+      - |
+        set -eu
+        out="$(mktemp)"
+        trap 'rm -f "$out"' EXIT
+        cc -std=c11 -Wall -Wextra -Werror apps/wm/tests/window-decoration.c -o "$out"
+        "$out"
+
   wm:test-strip-motion:
     desc: Test Node Panel preview tray easing and marker choices
     cmds:
@@ -186,6 +196,9 @@ tasks:
     cmds:
       - ./internal/wayland/generate-map-pointer.sh panel
       - CGO_ENABLED=1 go build -tags panel -o "${MOTHERSHIP_BUILD_DIR:-bin}/mothership-command-center" ./apps/panel
+      - |
+        cc -std=c11 -Wall -Wextra -Werror internal/appbus/secret-service/main.c \
+          $(pkg-config --cflags --libs gio-2.0) -o "${MOTHERSHIP_BUILD_DIR:-bin}/mothership-secret-service"
       # Transmit: keep the profile's ScreenCast backend beside the build, so a
       # login session without the devenv environment still finds it.
       - if [ -n "${MOTHERSHIP_XDPW:-}" ]; then ln -sfn "$MOTHERSHIP_XDPW" "${MOTHERSHIP_BUILD_DIR:-bin}/xdg-desktop-portal-wlr"; fi
@@ -277,7 +290,7 @@ tasks:
         candidate="$(mktemp -d "$PWD/bin/candidates/build-XXXXXXXX")"
         trap 'rm -rf -- "$candidate"' EXIT
         export MOTHERSHIP_BUILD_DIR="$candidate"
-        devenv shell --offline --profile wm-native -- task wm:test wm:test-frost wm:test-theme wm:test-flow-group wm:test-flow-order wm:test-strip-motion wm:test-attention wm:test-panel-identity wm:test-night-watch wm:test-input-popup desktopd:test wm:build desktopd:build
+        devenv shell --offline --profile wm-native -- task wm:test wm:test-frost wm:test-theme wm:test-flow-group wm:test-flow-order wm:test-decoration wm:test-strip-motion wm:test-attention wm:test-panel-identity wm:test-night-watch wm:test-input-popup desktopd:test wm:build desktopd:build
         devenv shell --offline --profile panel-native -- task panel:test panel:test-native panel:test-slash panel:test-map-drift panel:build theme:build
         go test ./cmd/mothership ./internal/appbus
         go build -o "$candidate/mothership" ./cmd/mothership

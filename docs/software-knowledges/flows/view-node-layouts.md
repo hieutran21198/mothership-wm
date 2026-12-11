@@ -354,3 +354,19 @@ Observe that the app pixels keep their scale and the window folds inward
 from both sides. Confirm keyboard focus moves to an eligible window at
 unmap and the next Stage presentation appears only after the clip clears.
 Repeat with motion disabled and while switching away during a clip.
+
+### F-VIEW-10
+
+An app that draws its own header inside a [bezel-only frame](../system/window-frame.md#app-decorations)
+can start a move or resize from that header. A Float window follows the
+drag as it does from a Mothership header and stays where it is released.
+A resize from the lower or right edge grows or shrinks it from its
+lower-right corner; other edges are ignored. Tiled Flow, Stage, maximized
+and group windows ignore the request and keep their layout. The app
+receives the pointer again after release.
+
+In a private test session, drag a libadwaita window by its header while it
+floats in Flow, then while tiled, in Stage, and as a group member. Verify in
+the Wayland trace that only the Float drag changes placement and that no
+pointer button stays pressed for the app after release. Press **Esc** during
+a Float drag and check that the drag ends and the app takes input again.

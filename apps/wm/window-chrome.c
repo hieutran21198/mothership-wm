@@ -36,7 +36,7 @@ struct window_chrome {
 	double scale;
 	unsigned theme_generation;
 	bool focused,float_action,floating,maximized,clipped,small_actions,minimize,resizable;
-	bool pinned,transmit;
+	bool pinned,transmit,header;
 	char *title,*hints;
 	struct wlr_box aperture;
 };
@@ -66,13 +66,19 @@ static bool group_member(const struct window_chrome *c) {
 	return c->small_actions && !c->minimize;
 }
 
+// A bezel-only frame leaves the title and window controls to the client's
+// own header, so its top bezel matches the sides.
+static int chrome_top(const struct window_chrome *c) {
+	return c->header?WINDOW_CHROME_TOP:WINDOW_CHROME_EDGE;
+}
+
 static int first_control(const struct window_chrome *c) {
 	return c->small_actions?(c->minimize?2:1):c->float_action?0:1;
 }
 
 static struct wlr_box control(const struct window_chrome *c,int index) {
 	const int first=first_control(c);
-	if(index<first) return (struct wlr_box){0};
+	if(!c->header || index<first) return (struct wlr_box){0};
 	int count=4-first,position=index-first;
 	if(group_member(c)) {
 		if(index==2)return (struct wlr_box){0};
@@ -204,6 +210,33 @@ static void transmit_marks(cairo_t *cr,const struct window_chrome *c) {
 	cairo_move_to(cr,w-in-arm,in);cairo_line_to(cr,w-in-cut,in);cairo_line_to(cr,w-in,in+cut);cairo_line_to(cr,w-in,in+arm);
 	shell_ink(cr,transmit_ink(),1);cairo_set_line_width(cr,2.6);cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);cairo_stroke(cr);
 }
+// The bezel-only lamp sits on the top bezel's upper right, inside the
+// corner mark, so the client header below stays untouched.
+static void transmit_lamp(cairo_t *cr,const struct window_chrome *c) {
+	if(!c->transmit) return;
+	const unsigned ink=transmit_ink();
+	PangoLayout *layout=pango_cairo_create_layout(cr);
+	PangoFontDescription *font=pango_font_description_new();
+	pango_font_description_set_family(font,shell_ui_font);
+	pango_font_description_set_weight(font,PANGO_WEIGHT_SEMIBOLD);
+	pango_font_description_set_absolute_size(font,8*PANGO_SCALE);
+	pango_layout_set_font_description(layout,font);
+	pango_layout_set_text(layout,"TX",-1);
+	int tw,th;pango_layout_get_pixel_size(layout,&tw,&th);
+	const double cy=WINDOW_CHROME_EDGE*.5,right=c->w-CORNER_ARM-10;
+	const double cx=right-tw-7;
+	if(cx-5>CORNER_ARM+60) {
+		cairo_pattern_t *glow=cairo_pattern_create_radial(cx,cy,0,cx,cy,5);
+		shell_stop(glow,0,ink,.7);shell_stop(glow,1,ink,0);
+		cairo_arc(cr,cx,cy,5,0,2*G_PI);cairo_set_source(cr,glow);cairo_fill(cr);cairo_pattern_destroy(glow);
+		cairo_arc(cr,cx,cy,2.4,0,2*G_PI);shell_ink(cr,ink,1);cairo_fill(cr);
+		cairo_move_to(cr,right-tw,cy-th*.5);
+		pango_cairo_show_layout(cr,layout);
+	}
+	pango_font_description_free(font);
+	g_object_unref(layout);
+}
+
 static void title(cairo_t *cr,const struct window_chrome *c) {
 	const int x=transmit_badge(cr,c,CUT+8);
 	const int space=title_end(c)-x;
@@ -436,8 +469,8 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 		const unsigned base=c->focused?shell.active_header:shell.header;
 		struct shell_point outer[8],open[4];
 		shell_octagon(outer,.75,.75,c->w-1.5,c->h-1.5,member?6:CUT);
-		shell_box(open,WINDOW_CHROME_EDGE,WINDOW_CHROME_TOP,c->w-2*WINDOW_CHROME_EDGE,
-			c->h-WINDOW_CHROME_TOP-WINDOW_CHROME_BOTTOM);
+		shell_box(open,WINDOW_CHROME_EDGE,chrome_top(c),c->w-2*WINDOW_CHROME_EDGE,
+			c->h-chrome_top(c)-WINDOW_CHROME_BOTTOM);
 		shell_metal(cr,outer,8,open,4,base,2.6,c->focused?0:SHELL_FLAT|SHELL_NO_GRAIN);
 		// The opening's floor shows in the frame-owned padding around the client.
 		shell_contour(cr,open,4,0);
@@ -448,7 +481,7 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 	} else if(!member) {
 		shell_ink(cr,shell.well,.57);
 		cairo_paint(cr);
-		if(strip==TOP || strip==BOTTOM) {
+		if((strip==TOP && c->header) || strip==BOTTOM) {
 			double top=strip==TOP?0:c->h-WINDOW_CHROME_BOTTOM;
 			int height=strip==TOP?WINDOW_CHROME_TOP:WINDOW_CHROME_BOTTOM;
 			cairo_rectangle(cr,0,top,c->w,height);
@@ -458,14 +491,14 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 	}
 	if(shell.machined) {
 		// The opening's own bevel separates the header and footer.
-	} else if(strip==TOP) {
+	} else if(strip==TOP && c->header) {
 		shell_ink(cr,shell.edge,member?.35:.55);
 		cairo_set_line_width(cr,.75);
 		cairo_move_to(cr,WINDOW_CHROME_EDGE,WINDOW_CHROME_TOP-.5);
 		cairo_line_to(cr,c->w-WINDOW_CHROME_EDGE,WINDOW_CHROME_TOP-.5);
 		cairo_stroke(cr);
 	} else if(strip==BOTTOM) {
-		// The footer mirrors the header band and its separator.
+		// The footer mirrors the header band and its separator, if any.
 		const double top=c->h-WINDOW_CHROME_BOTTOM;
 		shell_ink(cr,shell.edge,member?.35:.55);
 		cairo_set_line_width(cr,.75);
@@ -499,9 +532,11 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 		}
 		cairo_stroke(cr);
 	}
-	for(int i=0;i<4;i++) button(cr,control(c,i),i,c->focused,
-		(i==0&&c->floating)||(i==1&&c->maximized));
-	title(cr,c);
+	if(c->header) {
+		for(int i=0;i<4;i++) button(cr,control(c,i),i,c->focused,
+			(i==0&&c->floating)||(i==1&&c->maximized));
+		title(cr,c);
+	} else transmit_lamp(cr,c);
 	transmit_marks(cr,c);
 }
 
@@ -910,8 +945,9 @@ void window_chrome_clip(struct window_chrome *c,const struct wlr_box *clip) {
 
 void window_chrome_update(struct window_chrome *c,int w,int h,double scale,
 		const char *name,bool focused,bool pinned,bool float_action,bool floating,bool maximized,bool small_actions,bool minimize,
-		bool resizable,const char *hints) {
-	if (!c || w<2*CUT+26 || h<WINDOW_CONTENT_TOP+WINDOW_CONTENT_BOTTOM+1 || w>16384 || h>16384) return;
+		bool resizable,bool header,const char *hints) {
+	const int top=(header?WINDOW_CHROME_TOP:WINDOW_CHROME_EDGE)+WINDOW_CONTENT_PAD;
+	if (!c || w<2*CUT+26 || h<top+WINDOW_CONTENT_BOTTOM+1 || w>16384 || h>16384) return;
 	scale=isfinite(scale)?fmax(1,fmin(4,scale)):1;
 	if (!name) name="";
 	if (!hints) hints="";
@@ -920,26 +956,26 @@ void window_chrome_update(struct window_chrome *c,int w,int h,double scale,
 	if (same_theme&&c->w==w&&c->h==h&&c->scale==scale&&c->focused==focused&&c->pinned==pinned&&
 			c->float_action==float_action&&c->floating==floating&&c->maximized==maximized&&
 			c->small_actions==small_actions&&c->minimize==minimize&&c->resizable==resizable&&
-			c->title&&strncmp(c->title,name,4096)==0&&
+			c->header==header&&c->title&&strncmp(c->title,name,4096)==0&&
 			same_hints) return;
 	struct window_chrome next=*c;
 	next.theme_generation=shell_generation;
 	next.w=w;next.h=h;next.scale=scale;next.title=strndup(name,4096);next.hints=strndup(hints,1024);
 	next.focused=focused;next.float_action=float_action;next.floating=floating;next.maximized=maximized;
-	next.pinned=pinned;
+	next.pinned=pinned;next.header=header;
 	next.small_actions=small_actions;next.minimize=minimize;next.resizable=resizable;
 	if (!next.title || !next.hints) {
 		free(next.title);
 		free(next.hints);
 		return;
 	}
-	const int top=WINDOW_CONTENT_TOP,bottom=WINDOW_CONTENT_BOTTOM,edge=WINDOW_CONTENT_EDGE;
+	const int bottom=WINDOW_CONTENT_BOTTOM,edge=WINDOW_CONTENT_EDGE;
 	struct wlr_box boxes[STRIPS]={{0,0,w,top},{0,h-bottom,w,bottom},
 		{0,top,edge,h-top-bottom},{w-edge,top,edge,h-top-bottom}};
 	// Focus changes the outline on every strip. Title and controls affect
 	// the header; hints and the resize corner affect the footer.
 	int dirty=same_theme&&c->w==w&&c->h==h&&c->scale==scale&&c->focused==focused&&
-		group_member(c)==group_member(&next)?
+		c->header==header&&group_member(c)==group_member(&next)?
 		(same_hints&&c->resizable==resizable?1:2):STRIPS;
 	struct chrome_pixels *pixels[STRIPS]={0};
 	for (int i=0;i<dirty;i++) {
@@ -975,8 +1011,8 @@ enum window_chrome_hit window_chrome_hit_at(const struct window_chrome *c,double
 		if (inside(control(c,i),x,y)) return (enum window_chrome_hit)(WINDOW_CHROME_FLOAT+i);
 	if (c->resizable&&x>=c->w-2*WINDOW_CHROME_EDGE&&y>=c->h-2*WINDOW_CHROME_EDGE) return WINDOW_CHROME_RESIZE;
 	if (!painted(c,x,y)) return WINDOW_CHROME_NONE;
-	if (y<WINDOW_CHROME_TOP) return WINDOW_CHROME_TITLE;
-	if (y<WINDOW_CONTENT_TOP || y>=c->h-WINDOW_CONTENT_BOTTOM ||
+	if (y<chrome_top(c)) return c->header?WINDOW_CHROME_TITLE:WINDOW_CHROME_FRAME;
+	if (y<chrome_top(c)+WINDOW_CONTENT_PAD || y>=c->h-WINDOW_CONTENT_BOTTOM ||
 			x<WINDOW_CONTENT_EDGE || x>=c->w-WINDOW_CONTENT_EDGE) return WINDOW_CHROME_FRAME;
 	return WINDOW_CHROME_NONE;
 }

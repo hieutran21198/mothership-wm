@@ -24,12 +24,3 @@ func panelSaveNightWatch(mode, kelvin C.int) *C.char {
 	}
 	return nil
 }
-
-// panelPowerNotice logs one Mothership · System notice from the power watch.
-//
-//export panelPowerNotice
-func panelPowerNotice(title, body *C.char) {
-	state := notificationSnapshot()
-	receiveNotification(notification{Source: noticeHome, App: "System", Title: C.GoString(title),
-		Body: C.GoString(body)}, state)
-}

@@ -590,10 +590,9 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
 	wlr_seat_pointer_notify_button(seat->child, time, button, state);
 }
 
-bool nested_seat_pip_grab(struct nested_seat *seat,struct wlr_surface *surface,
-		struct wl_resource *resource,uint32_t serial,bool resize) {
+bool nested_seat_client_grab(struct nested_seat *seat,struct wlr_surface *surface,
+		struct wlr_seat_client *client,uint32_t serial,struct nested_hit hit) {
 	if(!seat || seat->moving || !seat->pointer_inside || !seat->buttons_held[BTN_LEFT]) return false;
-	struct wlr_seat_client *client=wlr_seat_client_from_resource(resource);
 	struct wlr_surface *focused=seat->child->pointer_state.focused_surface;
 	if(!client || client->seat!=seat->child || !focused ||
 			wlr_surface_get_root_surface(focused)!=surface ||
@@ -602,9 +601,15 @@ bool nested_seat_pip_grab(struct nested_seat *seat,struct wlr_surface *surface,
 	wlr_seat_pointer_clear_focus(seat->child);
 	seat->child->pointer_state.button_count=0;
 	seat->child->pointer_state.grab_serial=0;
-	seat->start_move(seat->data,(struct nested_hit){.pip=true,.resize=resize},seat->x,seat->y);
+	seat->start_move(seat->data,hit,seat->x,seat->y);
 	seat->moving=true;
 	return true;
+}
+
+bool nested_seat_pip_grab(struct nested_seat *seat,struct wlr_surface *surface,
+		struct wl_resource *resource,uint32_t serial,bool resize) {
+	return nested_seat_client_grab(seat,surface,wlr_seat_client_from_resource(resource),serial,
+		(struct nested_hit){.pip=true,.resize=resize});
 }
 
 static void flush_axis(struct nested_seat *seat,unsigned orientation) {

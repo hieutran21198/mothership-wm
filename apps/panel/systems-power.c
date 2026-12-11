@@ -7,7 +7,7 @@
 #include <string.h>
 
 extern char *panelSaveNightWatch(int,int);
-extern void panelPowerNotice(char *,char *);
+extern void panelHomeNotice(char *,char *);
 void map_pointer_night_watch(unsigned kelvin,unsigned ramp_ms);
 
 #define UPOWER "org.freedesktop.UPower"
@@ -67,7 +67,7 @@ static gboolean prop_bool(GDBusProxy *p,const char *name) {
 }
 static void notice(const char *title,const char *body) {
 	char *t=g_strdup(title),*b=g_strdup(body);
-	panelPowerNotice(t,b);
+	panelHomeNotice(t,b);
 	g_free(t);g_free(b);
 }
 // One notice when discharging crosses 20% and 10%; plugging in or charging

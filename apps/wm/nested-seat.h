@@ -8,6 +8,7 @@ struct wl_display;
 struct wl_resource;
 struct wl_surface;
 struct wlr_surface;
+struct wlr_seat_client;
 struct nested_seat;
 struct render_debug;
 
@@ -104,6 +105,10 @@ struct wlr_surface *nested_seat_map_position(struct nested_seat *,double *x,doub
 void nested_seat_refresh(struct nested_seat *seat);
 bool nested_seat_pip_grab(struct nested_seat *,struct wlr_surface *,struct wl_resource *,
 	uint32_t serial,bool resize);
+// Turns a client's validated move or resize request into a WM drag that
+// starts with the given hit, as if the press had landed on WM chrome.
+bool nested_seat_client_grab(struct nested_seat *,struct wlr_surface *,struct wlr_seat_client *,
+	uint32_t serial,struct nested_hit hit);
 void nested_seat_dialog_bind(struct nested_seat *,struct wlr_surface *(*target)(void *,struct wlr_surface *));
 void nested_seat_refresh_dialog(struct nested_seat *);
 // Cryosleep: frozen(data, surface) reports a held client. It gets no

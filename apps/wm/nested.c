@@ -26,7 +26,9 @@
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_damage_ring.h>
+#include <wlr/types/wlr_data_control_v1.h>
 #include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_ext_data_control_v1.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_output.h>
@@ -58,6 +60,7 @@
 enum { WINDOW_CHROME_GROUP_MINIMIZE=100,
 	WINDOW_CHROME_GROUP_COLUMNS,WINDOW_CHROME_GROUP_ROWS };
 #include "window-chrome.h"
+#include "window-decoration.h"
 #include "video-frost.h"
 #include "scene-glass.h"
 #include "render-debug.h"
@@ -453,6 +456,7 @@ struct xdg_view {
 	struct owned_preview preview_copy;
 	uint64_t preview_generation;
 	int content_top, content_bottom, content_edge, flow_width, flow_height;
+	enum frame_kind frame_kind;
 	// A recorded Flow size from Muster, applied when the Node next lays it out.
 	int muster_width, muster_height;
 	bool flowed_out, maximized, configured_maximized, configured_stage;
@@ -482,7 +486,7 @@ struct xdg_view {
 	struct window_unfold opening;
 	struct wl_list link, pin_link;
 	struct wl_listener map, unmap, capture_unmap, commit, configure, destroy, tree_destroy, app_id, title;
-	struct wl_listener request_maximize, request_minimize;
+	struct wl_listener request_maximize, request_minimize, request_move, request_resize;
 	struct wl_listener set_parent;
 	struct screencast_window *cast;
 };
@@ -2199,6 +2203,18 @@ static bool is_stage(struct nested *wm) {
 	return node_view(wm) && wm->layout==STAGE;
 }
 static bool view_has_frame(struct nested *wm) {return is_flow(wm) || is_stage(wm);}
+static enum frame_client view_frame_client(const struct xdg_view *view) {
+	if(!view->decoration) return FRAME_CLIENT_NONE;
+	switch(view->decoration->requested_mode) {
+	case WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE: return FRAME_CLIENT_SERVER;
+	case WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE: return FRAME_CLIENT_CLIENT;
+	default: return FRAME_CLIENT_ANY;
+	}
+}
+// Frame this window would get in a Flow or Stage slot of any size.
+static enum frame_kind view_frame_style(const struct xdg_view *view) {
+	return frame_kind_for(true,INT_MAX,INT_MAX,view_frame_client(view));
+}
 static void set_view_decoration(struct xdg_view *view,bool framed) {
 	struct wlr_xdg_toplevel_decoration_v1 *d=view->decoration;
 	// Clients commonly create decorations before xdg_shell's first commit.
@@ -2209,11 +2225,14 @@ static void set_view_decoration(struct xdg_view *view,bool framed) {
 	if(d->scheduled_mode!=mode)wlr_xdg_toplevel_decoration_v1_set_mode(d,mode);
 }
 
+// A change in what the client negotiated changes the frame and the client
+// size, so place the window again. Placement sends the decoration mode.
 static void view_decoration_requested(struct wl_listener *listener,void *data) {
 	(void)data;
 	struct xdg_view *view=wl_container_of(listener,view,decoration_request);
-	set_view_decoration(view,view->slot>=0 && view_has_frame(view->wm) &&
-		view->chrome && view->content_top==WINDOW_CONTENT_TOP);
+	if(view->slot>=0 && !view->dialog) place_view(view);
+	set_view_decoration(view,view->slot>=0 && !view->dialog && view_has_frame(view->wm) &&
+		view->chrome && frame_server_side(view->frame_kind));
 }
 
 static void detach_view_decoration(struct xdg_view *view) {
@@ -2227,6 +2246,8 @@ static void view_decoration_destroyed(struct wl_listener *listener,void *data) {
 	(void)data;
 	struct xdg_view *view=wl_container_of(listener,view,decoration_destroy);
 	detach_view_decoration(view);
+	// Without the object the client draws its own header again.
+	if(view->slot>=0 && !view->dialog && !view->wm->cleaning) place_view(view);
 }
 
 static void on_new_decoration(struct wl_listener *listener,void *data) {
@@ -2313,8 +2334,10 @@ static struct rect layout_flow(struct nested *wm,struct xdg_view *center,
 			int requested_width=v->flow_width,requested_height=v->flow_height;
 			if (!requested_width) {
 				struct wlr_box g=v->toplevel->base->geometry;
-				requested_width=g.width>0 && g.width<w ? g.width+2*WINDOW_CONTENT_EDGE : 720+2*WINDOW_CONTENT_EDGE;
-				requested_height=g.height>0 && g.height<h ? g.height+WINDOW_CONTENT_TOP+WINDOW_CONTENT_BOTTOM : 520+WINDOW_CONTENT_TOP+WINDOW_CONTENT_BOTTOM;
+				enum frame_kind kind=view_frame_style(v);
+				int fw=2*frame_edge(kind),fh=frame_top(kind)+frame_bottom(kind);
+				requested_width=g.width>0 && g.width<w ? g.width+fw : 720+fw;
+				requested_height=g.height>0 && g.height<h ? g.height+fh : 520+fh;
 			}
 			int vw=clamp_int(v==preview?proposed.width:requested_width,w<180?w:180,w);
 			int vh=clamp_int(v==preview?proposed.height:requested_height,h<100?h:100,h);
@@ -2462,8 +2485,9 @@ static void place_view(struct xdg_view *view) {
 			// in the work area above the rail.
 			int work = node_dock_top(wm);
 			if (work <= 0 || work > height) work = height;
-			int fw = view->rule_w + 2*WINDOW_CONTENT_EDGE;
-			int fh = view->rule_h + WINDOW_CONTENT_TOP + WINDOW_CONTENT_BOTTOM;
+			enum frame_kind kind = view_frame_style(view);
+			int fw = view->rule_w + 2*frame_edge(kind);
+			int fh = view->rule_h + frame_top(kind) + frame_bottom(kind);
 			if (fw > width) fw = width;
 			if (fh > work) fh = work;
 			view->floating = (struct rect){(width - fw)/2, (work - fh)/2, fw, fh};
@@ -2479,15 +2503,17 @@ static void place_view(struct xdg_view *view) {
 	} else {
 		r = tile_rect(view->slot, wm->visible_count, width, height);
 	}
-	bool framed=(flow||stage) && r.width>2*WINDOW_CONTENT_EDGE && r.height>WINDOW_CONTENT_TOP+WINDOW_CONTENT_BOTTOM;
-	int bar=framed?WINDOW_CONTENT_TOP:(!flow && floating)?FLOAT_BAR:0;
-	int edge=framed?WINDOW_CONTENT_EDGE:0,bottom=framed?WINDOW_CONTENT_BOTTOM:0;
+	enum frame_kind kind=frame_kind_for(flow||stage,r.width,r.height,view_frame_client(view));
+	bool framed=kind!=FRAME_NONE;
+	int bar=framed?frame_top(kind):(!flow && floating)?FLOAT_BAR:0;
+	int edge=frame_edge(kind),bottom=frame_bottom(kind);
 	if(wm->mode_slide_view==view){r.x+=wm->mode_slide_x;r.y+=wm->mode_slide_y;}
 	if(wm->reorder.active) {
 		r.x+=(int)round(view->reorder_x*wm->reorder.remaining);
 		r.y+=(int)round(view->reorder_y*wm->reorder.remaining);
 	}
 	view->placement=r;
+	view->frame_kind=kind;
 	view->content_top=bar;
 	view->content_bottom=bottom;
 	view->content_edge=edge;
@@ -2502,7 +2528,7 @@ static void place_view(struct xdg_view *view) {
 		char hints[96];
 		if (framed) window_chrome_update(view->chrome,r.width,r.height,(double)wm->parent_window.scale_120/120,
 			view->toplevel->title,wm->focused==view,!wl_list_empty(&view->pin_link),flow && !grouped,floating,maximized,
-			stage || grouped,!grouped,!grouped && !maximized,
+			stage || grouped,!grouped,!grouped && !maximized,kind==FRAME_FULL,
 			frame_hints(wm,view,flow && !floating && !maximized,hints,sizeof(hints)));
 		else window_chrome_show(view->chrome,false);
 	}
@@ -2513,7 +2539,7 @@ static void place_view(struct xdg_view *view) {
 		view->grip = wlr_scene_rect_create(view->frame, FLOAT_GRIP, FLOAT_GRIP, grip_color);
 		wlr_scene_node_raise_to_top(&view->popups->node);
 	}
-	set_view_decoration(view,framed && view->chrome);
+	set_view_decoration(view,frame_server_side(kind) && view->chrome);
 	apply_view_clip(view);
 	if (view->configured_maximized!=maximized) {
 		view->configured_maximized=maximized;
@@ -2928,13 +2954,14 @@ static void resize_update(struct nested *wm,enum nested_move_phase phase,double 
 	}
 	const struct wlr_xdg_toplevel_state *client=&view->toplevel->current;
 	int min_width=client->min_width, min_height=client->min_height;
-	if (min_width<180-2*WINDOW_CONTENT_EDGE) min_width=180-2*WINDOW_CONTENT_EDGE;
-	if (min_height<100-WINDOW_CONTENT_TOP-WINDOW_CONTENT_BOTTOM)
-		min_height=100-WINDOW_CONTENT_TOP-WINDOW_CONTENT_BOTTOM;
+	enum frame_kind kind=view_frame_style(view);
+	int frame_w=2*frame_edge(kind),frame_h=frame_top(kind)+frame_bottom(kind);
+	if (min_width<180-frame_w) min_width=180-frame_w;
+	if (min_height<100-frame_h) min_height=100-frame_h;
 	proposed.width=resized_dimension(start.width,(int)round(x-wm->resize.x),limit.width,
-		min_width,client->max_width,2*WINDOW_CONTENT_EDGE);
+		min_width,client->max_width,frame_w);
 	proposed.height=resized_dimension(start.height,(int)round(y-wm->resize.y),limit.height,
-		min_height,client->max_height,WINDOW_CONTENT_TOP+WINDOW_CONTENT_BOTTOM);
+		min_height,client->max_height,frame_h);
 	bool width_changed=proposed.width!=start.width;
 	bool height_changed=proposed.height!=start.height;
 	if (stage) {
@@ -6907,6 +6934,34 @@ static void on_view_request_minimize(struct wl_listener *listener,void *data) {
 	request_view_minimize(view,false);
 }
 
+// A client header drag follows the gesture the WM already offers for this
+// window. Layout owns every other placement, so those requests are ignored.
+static void view_client_grab(struct xdg_view *view,struct wlr_seat_client *client,
+		uint32_t serial,bool resize) {
+	struct nested *wm=view->wm;
+	if(view->slot<0 || !view->mapped || view->dialog || !node_view(wm)) return;
+	struct xdg_view *members[FLOW_GROUP_MAX];
+	bool grouped=group_members(wm,view,members,true)>=2;
+	if(!frame_honors_client_grab(view_floats(view),view_maximized(view),grouped,true,resize)) return;
+	struct wlr_surface *surface=view->toplevel->base->surface;
+	nested_seat_client_grab(wm->seat,surface,client,serial,
+		(struct nested_hit){.toplevel=surface,.handle=view,.resize=resize});
+}
+
+static void on_view_request_move(struct wl_listener *listener,void *data) {
+	struct xdg_view *view=wl_container_of(listener,view,request_move);
+	const struct wlr_xdg_toplevel_move_event *event=data;
+	view_client_grab(view,event->seat,event->serial,false);
+}
+
+static void on_view_request_resize(struct wl_listener *listener,void *data) {
+	struct xdg_view *view=wl_container_of(listener,view,request_resize);
+	const struct wlr_xdg_toplevel_resize_event *event=data;
+	// The Float resize grows from the lower-right corner only.
+	if(!event->edges || (event->edges&~(WLR_EDGE_BOTTOM|WLR_EDGE_RIGHT))) return;
+	view_client_grab(view,event->seat,event->serial,true);
+}
+
 static void remove_view(struct xdg_view *);
 static void project_new_view(struct xdg_view *);
 
@@ -7215,6 +7270,8 @@ static void on_view_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->commit.link);
 	wl_list_remove(&view->configure.link);
 	wl_list_remove(&view->request_maximize.link);
+	wl_list_remove(&view->request_move.link);
+	wl_list_remove(&view->request_resize.link);
 	wl_list_remove(&view->request_minimize.link);
 	wl_list_remove(&view->set_parent.link);
 	wl_list_remove(&view->app_id.link);
@@ -7280,6 +7337,10 @@ static void on_toplevel(struct wl_listener *listener, void *data) {
 	view->configure.notify=on_view_configure;
 	wl_signal_add(&toplevel->base->events.configure,&view->configure);
 	view->request_maximize.notify=on_view_request_maximize;
+	view->request_move.notify=on_view_request_move;
+	wl_signal_add(&toplevel->events.request_move,&view->request_move);
+	view->request_resize.notify=on_view_request_resize;
+	wl_signal_add(&toplevel->events.request_resize,&view->request_resize);
 	wl_signal_add(&toplevel->events.request_maximize,&view->request_maximize);
 	view->request_minimize.notify=on_view_request_minimize;
 	wl_signal_add(&toplevel->events.request_minimize,&view->request_minimize);
@@ -7639,6 +7700,12 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 			wlr_viewporter_create(wm.server) == NULL ||
 			wlr_fractional_scale_manager_v1_create(wm.server, 1) == NULL) {
 		goto done;
+	}
+	// Terminal and CLI clients (wl-clipboard, arboard) read and write the
+	// clipboard through data-control; without it they fall back to X11.
+	if (wlr_ext_data_control_manager_v1_create(wm.server, 1) == NULL ||
+			wlr_data_control_manager_v1_create(wm.server) == NULL) {
+		fprintf(stderr, "Mothership: could not advertise Wayland data control\n");
 	}
 	const char *presentation=getenv("MOTHERSHIP_EXPERIMENT_PRESENTATION");
 	if ((!presentation || strcmp(presentation,"0")!=0) &&

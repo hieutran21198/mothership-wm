@@ -110,8 +110,9 @@ Panel never starts an app in a frozen leaf; `LaunchDir` falls back to
 `inbox/`. The WM hold drops keyboard and pointer focus for every surface of
 a held client, skips its size configures and Stage frame priming, and clears
 the clipboard when that client set it. The WM records the client that set
-the clipboard as the keyboard client at the time of the request; it does
-not support primary selection.
+the clipboard as the keyboard client at the time of the request, including
+a request from a data-control client such as `wl-copy`; it does not support
+primary selection.
 
 ## Hazards to prove in the spike
 

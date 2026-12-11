@@ -40,7 +40,9 @@ void window_chrome_show(struct window_chrome *,bool);
 void window_chrome_transmit(struct window_chrome *,bool);
 void window_chrome_update(struct window_chrome *,int width,int height,double scale,
 	const char *title,bool focused,bool pinned,bool float_action,bool floating,bool maximized,
-	bool small_actions,bool minimize,bool resizable,const char *hints);
+	bool small_actions,bool minimize,bool resizable,bool header,const char *hints);
+// header=false draws the bezel-only frame: no title or controls, and a top
+// bezel as thin as the sides. The client draws its own header inside.
 // Hints are "Key Label" items separated by '|'. Each item splits at its
 // last space. Items that do not fit the footer are dropped from the end.
 // The aperture is relative to the outer frame. NULL restores all strips.

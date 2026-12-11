@@ -269,6 +269,15 @@ func panelShellNotification(title *C.char) {
 	receiveNotification(notification{Source: noticeHome, App: "System", Title: C.GoString(title)}, notificationSnapshot())
 }
 
+// panelHomeNotice logs one Mothership · System notice from a machine-wide
+// watch such as power or Bluetooth.
+//
+//export panelHomeNotice
+func panelHomeNotice(title, body *C.char) {
+	receiveNotification(notification{Source: noticeHome, App: "System", Title: C.GoString(title),
+		Body: C.GoString(body)}, notificationSnapshot())
+}
+
 //export panelAppNotification
 func panelAppNotification(id C.uint, pid C.int, name, title, body *C.char) {
 	s := notificationSnapshot()

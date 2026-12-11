@@ -11,6 +11,7 @@ right inside Mothership without falling back to the host desktop.
 | G-APP-OPEN-2 | Apps opened inside a named Node join that Node directly, including apps started by another app. Home launches appear in Inbox. | [F-APPS-2](../flows/open-native-apps.md#f-apps-2) |
 | G-APP-OPEN-3 | A missing or failing app is reported without changing the view, and session exit stops only app instances the Shell started. | [F-APPS-3](../flows/open-native-apps.md#f-apps-3) |
 | G-APP-OPEN-4 | A browser request from a terminal can open a new Brave window in the terminal's Node while an existing Brave window keeps working in another Node. | [F-APPS-4](../flows/open-native-apps.md#f-apps-4) |
+| G-APP-KEYRING-1 | Native apps and terminal commands can use the user's desktop keyring from the session's normal launch environment. | [F-APPS-5](../flows/open-native-apps.md#f-apps-5) |
 | G-APP-CHOOSER-1 | A supported app opens a usable file or folder chooser and receives the selection or cancellation. | [F-CHOOSER-1](../flows/open-app-file-dialog.md#f-chooser-1) |
 | G-APP-CHOOSER-2 | A chooser with a Wayland parent stays with that app in Flow or Stage. Closing the chooser restores input to the parent. | [F-CHOOSER-2](../flows/open-app-file-dialog.md#f-chooser-2) |
 | G-APP-SHOT-1 | **Select.** Choose Area, Window, or Display and see which pixels the capture will cover. | [Selection](../flows/capture-screenshot.md#selection) |

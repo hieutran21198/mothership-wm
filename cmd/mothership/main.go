@@ -171,12 +171,24 @@ func runMode(ctx context.Context, bin string, original []string, out, stderr io.
 	} else {
 		env = append(env, "WAYLAND_DISPLAY="+parent)
 	}
+	userBus := appbus.UserBusAddress(runtime, initial)
+	var keyringReady bool
 	address, stopBus, err := appbus.Start(ctx, owned, initial)
 	if err != nil {
 		fmt.Fprintln(stderr, "mothership:", err)
 	} else {
 		defer stopBus()
 		env = append(env, appbus.AddressEnv+"="+address)
+		relay := filepath.Join(bin, appbus.SecretServiceBinary)
+		if fileExists(relay) {
+			stopSecrets, err := appbus.StartSecretService(ctx, relay, address, userBus, stderr)
+			if err != nil {
+				fmt.Fprintln(stderr, "mothership: desktop keyring unavailable:", err)
+			} else {
+				keyringReady = true
+				defer stopSecrets()
+			}
+		}
 	}
 	s := &session{ctx: ctx, bin: bin, env: env, notices: make(chan notice, 32), err: stderr, out: out,
 		contract: sessionContract(), jobs: make(chan swapJob), quit: make(chan struct{}), panelPGIDs: make(map[int]bool)}
@@ -221,6 +233,14 @@ func runMode(ctx context.Context, bin string, original []string, out, stderr io.
 		return errors.New("WM startup: invalid child socket")
 	}
 	if address != "" {
+		if native && keyringReady && initial["MOTHERSHIP_NATIVE_TEST_HEADLESS"] != "1" {
+			restore, err := appbus.NativePromptEnvironment(runtime, filepath.Join(owned, socket), userBus)
+			if err != nil {
+				fmt.Fprintln(stderr, "mothership: desktop keyring prompt display:", err)
+			} else {
+				defer restore()
+			}
+		}
 		// Transmit: the ScreenCast backend asks the Panel's picker through
 		// this command; the WM offers capture globals to that backend only.
 		chooser := appbus.ShellQuote(filepath.Join(bin, "mothership")) + " transmit-pick " +

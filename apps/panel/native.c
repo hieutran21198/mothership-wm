@@ -1971,11 +1971,10 @@ static void update_dock(void) {
 	if(load_bay_visible() && !bay_room) load_bay_close();
 	// A pinned bay opens whenever Home has room, without taking the keys.
 	else if(load_bay_pinned() && !load_bay_visible() && bay_room && bay_w>0) load_bay_open(FALSE);
-	// The pinned bay owns CPU and RAM wherever Home has room for it, so they do not flash on return.
-	home_dock_hide_load(load_bay_pinned() && split && bay_w>0);
 	const int bay_left=load_bay_reserved_left();
 	const int map_right=bay_left?bay_left:map.x+map.width-18;
-	home_dock_readout_open(HOME_READOUT_LOAD,readout_board_shown()==READOUT_BOARD_LOAD || load_bay_visible());
+	// A pinned bay is part of Home, so its readout stays unlit; an opened bay lights it.
+	home_dock_readout_open(HOME_READOUT_LOAD,readout_board_shown()==READOUT_BOARD_LOAD || (load_bay_visible() && !load_bay_pinned()));
 	coordinator_preview_layout(output_width,output_height,map.x+18,comms_top,
 		map_right,map.y+map.height-15,split);
 	muster_board_layout(map.x+18,comms_top,map.width-36,map.y+map.height-15-comms_top);
@@ -2892,7 +2891,7 @@ static void open_systems(enum systems_module module) {
 }
 static void readout_region_changed(void) {
 	enum readout_board_kind shown=readout_board_shown();
-	home_dock_readout_open(HOME_READOUT_LOAD,shown==READOUT_BOARD_LOAD || load_bay_visible());
+	home_dock_readout_open(HOME_READOUT_LOAD,shown==READOUT_BOARD_LOAD || (load_bay_visible() && !load_bay_pinned()));
 	home_dock_readout_open(HOME_READOUT_CLOCK,shown==READOUT_BOARD_CALENDAR);
 	if(readout_keys && !shown) {
 		readout_keys=FALSE;

@@ -45,7 +45,7 @@ static void check_chrome_hit(void) {
  assert(scene);
  struct window_chrome *chrome=window_chrome_create(&scene->tree);
  assert(chrome);
- window_chrome_update(chrome,420,300,1,"Dev",false,false,true,false,false,false,true,true,NULL);
+ window_chrome_update(chrome,420,300,1,"Dev",false,false,true,false,false,false,true,true,true,NULL);
  window_chrome_show(chrome,true);
  assert(window_chrome_hit_at(chrome,80,22)==WINDOW_CHROME_TITLE);
  assert(window_chrome_hit_at(chrome,80,WINDOW_CHROME_TOP+2)==WINDOW_CHROME_FRAME);
@@ -59,6 +59,16 @@ static void check_chrome_hit(void) {
  window_chrome_clip(chrome,&clip);
  assert(window_chrome_hit_at(chrome,6,150)==WINDOW_CHROME_FRAME);
  assert(window_chrome_hit_at(chrome,414,150)==WINDOW_CHROME_NONE);
+ window_chrome_clip(chrome,NULL);
+ // Bezel-only: the client header starts below a side-width top bezel, and
+ // the WM claims no title or controls above it.
+ window_chrome_update(chrome,420,300,1,"Dev",true,false,true,false,false,false,true,true,false,NULL);
+ assert(window_chrome_hit_at(chrome,80,6)==WINDOW_CHROME_FRAME);
+ assert(window_chrome_hit_at(chrome,80,WINDOW_CHROME_EDGE+2)==WINDOW_CHROME_FRAME);
+ assert(window_chrome_hit_at(chrome,80,22)==WINDOW_CHROME_NONE);
+ assert(window_chrome_hit_at(chrome,392,22)==WINDOW_CHROME_NONE);
+ assert(window_chrome_maximize_box(chrome).width==0);
+ assert(window_chrome_hit_at(chrome,410,290)==WINDOW_CHROME_RESIZE);
  window_chrome_destroy(chrome);
  wlr_scene_node_destroy(&scene->tree.node);
 }
@@ -78,7 +88,7 @@ int main(int argc, char **argv) {
  const uint32_t mark=0xff000000u|shell.focus_metal;
  for(int focused=0;focused<2;focused++) {
   for(int scale=1;scale<=2;scale++) {
-   struct window_chrome c={.w=scale==1?360:1440,.h=720,.scale=scale,
+   struct window_chrome c={.w=scale==1?360:1440,.h=720,.scale=scale,.header=true,
     .small_actions=true,.focused=focused,.title="Atlas",.hints="Meta+Q Close"};
    struct wlr_box top={0,0,c.w,WINDOW_CONTENT_TOP};
    struct chrome_pixels *strip=draw_strip(&c,top,TOP);
@@ -103,7 +113,7 @@ int main(int argc, char **argv) {
  const unsigned lit=shell.active_header;
  shell.active_header=shell.header;
  for(int focused=0;focused<2;focused++) {
-  struct window_chrome c={.w=360,.h=720,.scale=1,.small_actions=true,.focused=focused,
+  struct window_chrome c={.w=360,.h=720,.scale=1,.header=true,.small_actions=true,.focused=focused,
    .title="Atlas",.hints="Meta+Q Close"};
   struct chrome_pixels *strip=draw_strip(&c,(struct wlr_box){0,0,c.w,WINDOW_CONTENT_TOP},TOP);
   assert(strip);
@@ -112,6 +122,14 @@ int main(int argc, char **argv) {
   wlr_buffer_drop(&strip->buffer);
  }
  shell.active_header=lit;
+ // A bezel-only frame shows the opening's well where a header would be lit.
+ for(int focused=0;focused<2;focused++) {
+  struct window_chrome c={.w=360,.h=720,.scale=1,.focused=focused,.title="Atlas"};
+  struct chrome_pixels *strip=draw_strip(&c,(struct wlr_box){0,0,c.w,WINDOW_CONTENT_EDGE},TOP);
+  assert(strip);
+  assert(tone(sample(strip,c.w/2,WINDOW_CHROME_EDGE+2,1))<.45);
+  wlr_buffer_drop(&strip->buffer);
+ }
  check_group_minimize();
  check_chrome_hit();
  puts("Verified member frames at 1x and 2x, and Atlas group key hit bounds at 1x, 1.5x and 2x.");
