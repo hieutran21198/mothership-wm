@@ -68,6 +68,38 @@ func streamPercent(s audioStream) int {
 	return max
 }
 
+func streamWritable(s audioStream) bool {
+	return len(s.Volume) > 0 && (s.HasVolume == nil || *s.HasVolume) && (s.VolumeWritable == nil || *s.VolumeWritable)
+}
+
+// windowVolumeStep moves one window's audio by 5% a step, on the 5% grid.
+// It reports the new level and whether every stream is muted, or false when
+// the window has no stream whose volume can be set.
+func windowVolumeStep(streams []nodeAudioStream, pid, steps int) (next int, muted bool, ok bool) {
+	volume, muted, found := 0, true, false
+	for _, s := range streams {
+		if s.owner != pid {
+			continue
+		}
+		if !streamWritable(s.stream) {
+			return 0, false, false
+		}
+		found = true
+		volume = max(volume, streamPercent(s.stream))
+		muted = muted && s.stream.Mute
+	}
+	if !found {
+		return 0, false, false
+	}
+	target := volume + 5*steps
+	if steps > 0 {
+		target = (target / 5) * 5
+	} else {
+		target = ((target + 4) / 5) * 5
+	}
+	return max(0, min(100, target)), muted, true
+}
+
 const defaultAudioNode = "@default"
 
 func audioNodeSelected(s domainipc.Snapshot) string {
@@ -188,8 +220,7 @@ func audioGroups(streams []nodeAudioStream, node string) []audioGroup {
 		}
 		g := &result[i]
 		g.Mute = g.Mute && s.stream.Mute
-		g.Writable = g.Writable && len(s.stream.Volume) > 0 &&
-			(s.stream.HasVolume == nil || *s.stream.HasVolume) && (s.stream.VolumeWritable == nil || *s.stream.VolumeWritable)
+		g.Writable = g.Writable && streamWritable(s.stream)
 		g.Volume = max(g.Volume, streamPercent(s.stream))
 		g.Streams = append(g.Streams, s)
 	}

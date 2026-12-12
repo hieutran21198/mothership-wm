@@ -31,8 +31,12 @@ and square outputs, vertical in portrait. The layout commands
 `flow-horizontal` and `flow-vertical` override the axis for this Node's live
 session independently; `flow` restores automatic orientation.
 
-Wheel on empty workspace or window chrome pans along the strip without
-changing app size or focus. Wheel over app content remains app input.
+Wheel or touchpad scroll on empty workspace or window chrome steps focus
+to the neighbouring window along the strip, without changing app size, and
+slides it to the centre. Each wheel notch is one step; a touchpad swipe
+along the strip is one step however far it travels, and a pause or a
+reversal starts the next. At either end of the strip scrolling only
+recentres the focused window. Wheel over app content remains app input.
 If the parent delivers Alt+Tab, switch only within the active Node. A tap
 returns to the previously used eligible window. Further Tab presses with
 Alt held step through the captured recent order and project the selected
@@ -44,8 +48,9 @@ The preview-tray `+N` button opens a separate grid of offscreen window
 previews even if the parent intercepts Alt+Tab. Click a thumbnail to focus
 that exact window. Commit in Flow centers the selected member without resizing it.
 Clicking another Flow window or its preview uses the same transition. A new
-focus redirects from the current slide position; manual wheel scrolling
-cancels it. Longer moves have more time, while short hops stay quick.
+focus, including a further wheel step, redirects from the current slide
+position without easing in from rest. Longer moves have more time, while
+short hops stay quick.
 Reduced motion centers immediately. For an independent Float,
 raise it without moving the strip.
 

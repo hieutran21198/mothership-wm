@@ -50,3 +50,31 @@ func TestMediaFocusOrderPrunes(t *testing.T) {
 		t.Fatalf("kept %v", order.at)
 	}
 }
+
+func TestWindowVolumeStepUsesFivePercentGrid(t *testing.T) {
+	yes := true
+	stream := func(owner int, percent string, mute bool) nodeAudioStream {
+		return nodeAudioStream{stream: audioStream{Mute: mute, VolumeWritable: &yes,
+			Volume: map[string]struct {
+				ValuePercent string `json:"value_percent"`
+			}{"front-left": {ValuePercent: percent}}}, owner: owner}
+	}
+	cases := []struct {
+		streams       []nodeAudioStream
+		steps, want   int
+		muted, wantOK bool
+	}{
+		{[]nodeAudioStream{stream(7, "62%", false)}, 1, 65, false, true},
+		{[]nodeAudioStream{stream(7, "62%", false)}, -1, 60, false, true},
+		{[]nodeAudioStream{stream(7, "60%", false), stream(7, "40%", false)}, 2, 70, false, true},
+		{[]nodeAudioStream{stream(7, "98%", true)}, 3, 100, true, true},
+		{[]nodeAudioStream{stream(7, "3%", false)}, -2, 0, false, true},
+		{[]nodeAudioStream{stream(8, "50%", false)}, 1, 0, false, false},
+	}
+	for i, c := range cases {
+		got, muted, ok := windowVolumeStep(c.streams, 7, c.steps)
+		if ok != c.wantOK || (ok && (got != c.want || muted != c.muted)) {
+			t.Errorf("case %d: got %d muted=%v ok=%v, want %d muted=%v ok=%v", i, got, muted, ok, c.want, c.muted, c.wantOK)
+		}
+	}
+}

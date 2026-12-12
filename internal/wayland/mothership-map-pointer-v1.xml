@@ -724,6 +724,7 @@
       <entry name="previous" value="2"/>
       <entry name="next" value="4"/>
       <entry name="seek" value="8"/>
+      <entry name="volume" value="16" summary="the wheel over the deck steps this player's volume"/>
     </enum>
     <request name="set_window_media" since="47">
       <description summary="show, update or remove the media deck in one window's frame">
@@ -752,9 +753,10 @@
     </request>
     <request name="set_window_media_levels" since="47">
       <description summary="spectrum levels for a window's deck">
-        Up to 24 bytes, one band each from low to high, 0 to 255. An empty
-        array clears the spectrum. The Panel sends at most 30 per second and
-        only while the source plays.
+        Up to 24 bytes, one band each from low to high, 0 to 255, then
+        optionally the sub-bass level and the kick lift, 0 to 255 each, both
+        already smoothed. An empty array clears the spectrum. The Panel sends
+        at most 30 per second and only while the source plays.
       </description>
       <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
       <arg name="levels" type="array"/>
@@ -766,13 +768,34 @@
       <entry name="seek" value="4"/>
     </enum>
     <event name="window_media_action" since="47">
-      <description summary="a deck control was pressed">
+      <description summary="a deck control or a media key was pressed">
         position_ms is the seek target for seek and zero otherwise. The
-        Panel sends the request to the window's player.
+        Panel sends the request to the window's player. A zero ID comes from
+        a keyboard media key while the focused window has no deck; the Panel
+        applies it to its selected player.
       </description>
       <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
       <arg name="action" type="uint" enum="window_media_action"/>
       <arg name="position_ms" type="uint"/>
     </event>
+    <event name="window_media_volume" since="47">
+      <description summary="the wheel stepped a deck's volume">
+        steps is positive for louder, one per wheel notch. The Panel changes
+        the volume of that window's audio streams by 5% a step and answers
+        with set_window_media_volume.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="steps" type="int"/>
+    </event>
+    <request name="set_window_media_volume" since="47">
+      <description summary="the volume after a wheel step">
+        Only the authenticated Panel. The deck shows the level briefly in its
+        time readout. It is ignored unless the wheel stepped that deck
+        within the last two seconds.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="percent" type="uint"/>
+      <arg name="muted" type="uint"/>
+    </request>
   </interface>
 </protocol>

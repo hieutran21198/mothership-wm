@@ -38,7 +38,8 @@ enum window_chrome_hit {
 	WINDOW_CHROME_MEDIA_SEEK,
 };
 
-enum { WINDOW_MEDIA_CAN_TOGGLE=1, WINDOW_MEDIA_CAN_PREVIOUS=2, WINDOW_MEDIA_CAN_NEXT=4, WINDOW_MEDIA_CAN_SEEK=8 };
+enum { WINDOW_MEDIA_CAN_TOGGLE=1, WINDOW_MEDIA_CAN_PREVIOUS=2, WINDOW_MEDIA_CAN_NEXT=4, WINDOW_MEDIA_CAN_SEEK=8,
+	WINDOW_MEDIA_CAN_VOLUME=16 };
 
 // One window's player, shown as a deck in its footer. position_ms was read at
 // sampled_ms on CLOCK_MONOTONIC; a playing deck advances it.
@@ -64,12 +65,24 @@ void window_chrome_update(struct window_chrome *,int width,int height,double sca
 void window_chrome_media(struct window_chrome *,const struct window_media *);
 // Premultiplied ARGB8888 with stride width*4; NULL or a zero size clears it.
 void window_chrome_media_art(struct window_chrome *,const unsigned char *pixels,int width,int height);
-// Up to WINDOW_MEDIA_BANDS levels, 0-255. Zero count clears the spectrum.
+// Up to WINDOW_MEDIA_BANDS levels, 0-255, then optional sub-bass and kick
+// bytes. Zero count clears the spectrum.
 void window_chrome_media_levels(struct window_chrome *,const unsigned char *levels,int count);
 // Repaint only the deck, for the running clock.
 void window_chrome_media_tick(struct window_chrome *);
 // Seek fraction (0-1) for a frame-local x on the deck's seek strip.
 double window_chrome_media_seek(const struct window_chrome *,double x);
+// Seek-line pointer: a fraction while hovered or dragged, or -1 for none.
+// A drag moves the playhead to the pointer until it ends.
+void window_chrome_media_pointer(struct window_chrome *,double fraction,bool dragging);
+// Shows the volume in the time readout until window_chrome_now_ms() passes until_ms.
+void window_chrome_media_volume(struct window_chrome *,unsigned percent,bool muted,long long until_ms);
+// Lights one deck key (a WINDOW_CHROME_MEDIA_* hit) until until_ms.
+void window_chrome_media_flash(struct window_chrome *,int key,long long until_ms);
+// Frame-local point inside the deck glass.
+bool window_chrome_media_contains(const struct window_chrome *,double x,double y);
+// Repaints a shown deck, for readouts and key lights that have expired.
+void window_chrome_media_refresh(struct window_chrome *);
 long long window_chrome_now_ms(void);
 // header=false draws the bezel-only frame: no title or controls, and a top
 // bezel as thin as the sides. The client draws its own header inside.

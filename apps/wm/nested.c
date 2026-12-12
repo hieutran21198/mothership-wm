@@ -321,7 +321,12 @@ struct nested {
 	int flow_offset, flow_low, flow_high;
 	int flow_slide_from, flow_slide_to, flow_slide_duration;
 	int64_t flow_slide_start;
-	bool flow_sliding;
+	bool flow_sliding, flow_slide_redirect;
+	// Wheel stepping: travel since the last step, and the direction this
+	// touchpad swipe has already stepped (0 before its first step).
+	double flow_wheel;
+	long long flow_wheel_at;
+	int flow_wheel_spent;
 	struct {
 		bool active, strip_only;
 		int64_t start;
@@ -433,6 +438,14 @@ struct nested {
 	struct wl_event_source *media_timer;
 	uint64_t media_focus_sent;
 	int media_focus_deck;
+	// The deck under a seek-line hover or drag, wheel steps toward one deck's
+	// volume, and the timer that clears readouts and key lights.
+	uint64_t media_aim;
+	bool media_scrubbing;
+	uint64_t media_wheel_view;
+	long long media_wheel_at,media_readout_at;
+	double media_wheel;
+	struct wl_event_source *media_readout;
 	int64_t last_input_ms;
 	bool idle_reported;
 	struct wl_listener backend_destroy;
@@ -898,6 +911,10 @@ static void request_window_close(struct xdg_view *);
 static void strip_focus_view(struct nested *,struct xdg_view *);
 static void focus_shown_view(struct nested *);
 static void place_view(struct xdg_view *);
+static void media_scrub_start(struct nested *,struct xdg_view *,double x);
+static void media_scrub(struct nested *,enum nested_move_phase,double x,double y);
+static void media_hover(struct nested *,bool inside,double x,double y);
+static bool media_wheel(struct nested *,double x,double y,unsigned axis,double delta);
 static void send_focused_window(struct nested *);
 static void strip_reveal_window(struct nested *,struct xdg_view *);
 static void group_frame(struct nested *,struct timespec);
@@ -2457,7 +2474,11 @@ static const char *frame_hints(struct nested *wm,struct xdg_view *view,bool mova
 	const char *close=nested_seat_close_key_name(wm->seat);
 	if(wm->focused!=view || !close) return NULL;
 	const char *pin=pin_ready(wm)?(wl_list_empty(&view->pin_link)?"|Meta + P Pin":"|Meta + P Unpin"):"";
-	snprintf(out,size,"Meta + %s Close%s%s",close,pin,
+	// A deck adds its keys before Move, which drops first on narrow frames.
+	const char *media=!view->media.shown?"":
+		view->media.state==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_PLAYING?
+		"|Meta + . Pause|Meta + [ ] Track":"|Meta + . Play|Meta + [ ] Track";
+	snprintf(out,size,"Meta + %s Close%s%s%s",close,pin,media,
 		movable?"|Meta + Shift + Arrows Move":"");
 	return out;
 }
@@ -2565,7 +2586,7 @@ static void place_view(struct xdg_view *view) {
 		wlr_scene_node_raise_to_top(&view->popups->node);
 	}
 	if (view->chrome) {
-		char hints[96];
+		char hints[160];
 		apply_view_media(view);
 		if (framed) window_chrome_update(view->chrome,r.width,r.height,(double)wm->parent_window.scale_120/120,
 			view->toplevel->title,wm->focused==view,!wl_list_empty(&view->pin_link),flow && !grouped,floating,maximized,
@@ -2820,7 +2841,12 @@ static struct nested_hit hit_view(void *data, double x, double y) {
 			hit.toplevel=v->toplevel->base->surface;
 			hit.decoration=v;
 			hit.chrome_action=action;
-			if(action==WINDOW_CHROME_MEDIA_SEEK) {hit.x=x-v->placement.x;hit.y=y-v->placement.y;}
+			// The seek line is a scrub handle; it never moves focus.
+			if(action==WINDOW_CHROME_MEDIA_SEEK) {
+				hit.x=x-v->placement.x;hit.y=y-v->placement.y;
+				hit.handle=v;hit.defer_move_focus=true;
+				return hit;
+			}
 			if (action==WINDOW_CHROME_RESIZE && wm->mode_slide_view!=v &&
 					view_resizes_in_layout(v)) {
 				hit.handle=v;
@@ -3042,6 +3068,10 @@ static void resize_update(struct nested *wm,enum nested_move_phase phase,double 
 static void start_view_move(void *data, struct nested_hit hit, double x, double y) {
 	struct nested *wm = data;
 	if(hit.pip) {pip_shell_start_drag(wm->pip,hit.resize,x,y);return;}
+	if(hit.chrome_action==WINDOW_CHROME_MEDIA_SEEK && hit.decoration) {
+		media_scrub_start(wm,hit.decoration,hit.x);
+		return;
+	}
 	if(hit.pin) {
 		wm->pin.grabbed_id=pin_at(wm,x,y);
 		wm->pin.moved=false;
@@ -3104,6 +3134,7 @@ static void update_view_move(void *data, enum nested_move_phase phase, double x,
 		pip_shell_drag(wm->pip,phase!=MOVE_UPDATE,phase==MOVE_CANCEL,x,y);
 		return;
 	}
+	if(wm->media_scrubbing) {media_scrub(wm,phase,x,y);return;}
 	if (wm->resize.divider!=GROUP_DIVIDER_NONE) {group_resize_update(wm,phase,x,y);return;}
 	if (wm->resize.view) {resize_update(wm,phase,x,y);return;}
 	if(wm->pin.grabbed_id) {pin_grab(wm,phase,x,y);return;}
@@ -3826,8 +3857,10 @@ static void media_forget(struct xdg_view *v) {
 	v->media.art_dirty=true;
 }
 
-static void media_place(struct xdg_view *v,bool had) {
-	if(had!=(v->media.state!=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE)) place_view(v);
+// Adding or removing the deck resizes the client once; a play state change
+// only relabels the focused frame's keys. place_view sends no repeat size.
+static void media_place(struct xdg_view *v,bool had,bool relabel) {
+	if(had!=(v->media.state!=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE) || relabel) place_view(v);
 	else apply_view_media(v);
 }
 
@@ -3838,7 +3871,7 @@ static void media_clear_all(struct nested *wm) {
 		if(v->media.state==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE && !v->media.art) continue;
 		const bool had=v->media.state!=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE;
 		media_forget(v);
-		media_place(v,had);
+		media_place(v,had,false);
 	}
 	wm->media_focus_sent=UINT64_MAX;
 	wm->media_focus_deck=-1;
@@ -3853,16 +3886,18 @@ static void map_pointer_set_window_media(struct wl_client *client,struct wl_reso
 	struct xdg_view *v=find_view(wm,((uint64_t)hi<<32)|lo);
 	if(!v) return;
 	const bool had=v->media.state!=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE;
+	const uint32_t was=v->media.state;
 	if(state>MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_PAUSED) state=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE;
 	if(state==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE) media_forget(v);
 	v->media.state=state;
-	v->media.caps=caps&(WINDOW_MEDIA_CAN_TOGGLE|WINDOW_MEDIA_CAN_PREVIOUS|WINDOW_MEDIA_CAN_NEXT|WINDOW_MEDIA_CAN_SEEK);
+	v->media.caps=caps&(WINDOW_MEDIA_CAN_TOGGLE|WINDOW_MEDIA_CAN_PREVIOUS|WINDOW_MEDIA_CAN_NEXT|WINDOW_MEDIA_CAN_SEEK|
+		WINDOW_MEDIA_CAN_VOLUME);
 	v->media.position=position;
 	v->media.length=length;
 	v->media.sampled=window_chrome_now_ms();
 	media_text(&v->media.title,title);
 	media_text(&v->media.artist,artist);
-	media_place(v,had);
+	media_place(v,had,wm->focused==v && was!=state);
 	if(state==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_PLAYING) media_clock(wm);
 }
 
@@ -3901,7 +3936,7 @@ static void map_pointer_set_window_media_levels(struct wl_client *client,struct 
 	if(!authenticated_panel(wm,resource)) return;
 	struct xdg_view *v=find_view(wm,((uint64_t)hi<<32)|lo);
 	if(!v || !v->chrome) return;
-	const size_t count=levels->size<WINDOW_MEDIA_BANDS?levels->size:WINDOW_MEDIA_BANDS;
+	const size_t count=levels->size<WINDOW_MEDIA_BANDS+2?levels->size:WINDOW_MEDIA_BANDS+2;
 	window_chrome_media_levels(v->chrome,levels->data,(int)count);
 }
 
@@ -3924,6 +3959,135 @@ static void media_action(struct nested *wm,struct xdg_view *v,struct nested_hit 
 	}
 	}
 	mothership_map_pointer_v1_send_window_media_action(wm->map_pointer,v->id>>32,(uint32_t)v->id,action,position);
+}
+
+// Clears key lights and volume readouts once they expire.
+static int media_readout_tick(void *data) {
+	struct nested *wm=data;
+	const long long now=window_chrome_now_ms();
+	struct xdg_view *v;
+	wl_list_for_each(v,&wm->views,link) if(v->chrome && v->media.shown) window_chrome_media_refresh(v->chrome);
+	if(wm->media_readout_at>now) wl_event_source_timer_update(wm->media_readout,(int)(wm->media_readout_at-now)+10);
+	else wm->media_readout_at=0;
+	return 0;
+}
+
+static void media_readout_until(struct nested *wm,long long until) {
+	if(!wm->media_readout)
+		wm->media_readout=wl_event_loop_add_timer(wl_display_get_event_loop(wm->server),media_readout_tick,wm);
+	if(!wm->media_readout) return;
+	const long long now=window_chrome_now_ms();
+	// One timer: keep the earliest pending wake, then tick on to the latest.
+	if(!wm->media_readout_at || until<wm->media_readout_at || wm->media_readout_at<=now)
+		wl_event_source_timer_update(wm->media_readout,(int)(until-now)+10);
+	if(until>wm->media_readout_at) wm->media_readout_at=until;
+}
+
+// Moves the seek-line pointer to one deck and clears it from the last.
+static void media_aim_at(struct nested *wm,struct xdg_view *v,double fraction,bool dragging) {
+	struct xdg_view *old=wm->media_aim?find_view(wm,wm->media_aim):NULL;
+	if(old && old!=v && old->chrome) window_chrome_media_pointer(old->chrome,-1,false);
+	wm->media_aim=v && fraction>=0?v->id:0;
+	if(v && v->chrome) window_chrome_media_pointer(v->chrome,fraction,dragging);
+}
+
+static void media_hover(struct nested *wm,bool inside,double x,double y) {
+	if(wm->media_scrubbing || !media_events(wm)) return;
+	struct xdg_view *v=NULL;
+	double fraction=-1;
+	if(inside && view_has_frame(wm)) {
+		bool decks=false;
+		for(int i=0;i<wm->visible_count && !decks;i++) decks=wm->slots[i] && wm->slots[i]->media.shown;
+		if(!decks && !wm->media_aim) return;
+		const struct nested_hit hit=decks?hit_view(wm,x,y):(struct nested_hit){0};
+		if(hit.chrome_action==WINDOW_CHROME_MEDIA_SEEK && hit.decoration) {
+			v=hit.decoration;
+			fraction=window_chrome_media_seek(v->chrome,hit.x);
+		}
+	}
+	if(!v && !wm->media_aim) return;
+	media_aim_at(wm,v,fraction,false);
+}
+
+// A press on the seek line scrubs: the playhead follows the pointer and the
+// release seeks once.
+static void media_scrub_start(struct nested *wm,struct xdg_view *v,double x) {
+	const double fraction=v->chrome?window_chrome_media_seek(v->chrome,x):-1;
+	if(fraction<0 || !media_events(wm)) return;
+	wm->media_scrubbing=true;
+	media_aim_at(wm,v,fraction,true);
+}
+
+static void media_scrub(struct nested *wm,enum nested_move_phase phase,double x,double y) {
+	struct xdg_view *v=wm->media_aim?find_view(wm,wm->media_aim):NULL;
+	const double fraction=v && v->chrome?window_chrome_media_seek(v->chrome,x-v->placement.x):-1;
+	if(phase==MOVE_UPDATE && fraction>=0) {media_aim_at(wm,v,fraction,true);return;}
+	wm->media_scrubbing=false;
+	if(phase==MOVE_DROP && fraction>=0)
+		media_action(wm,v,(struct nested_hit){.chrome_action=WINDOW_CHROME_MEDIA_SEEK,.x=x-v->placement.x});
+	media_aim_at(wm,NULL,-1,false);
+	media_hover(wm,phase==MOVE_DROP,x,y);
+}
+
+// The wheel over a deck steps that player's volume; the Panel answers with
+// the new level, shown in the time readout.
+static bool media_wheel(struct nested *wm,double x,double y,unsigned axis,double delta) {
+	if(axis!=WL_POINTER_AXIS_VERTICAL_SCROLL || !delta || !media_events(wm) || !view_has_frame(wm)) return false;
+	const struct nested_hit hit=hit_view(wm,x,y);
+	struct xdg_view *v=hit.decoration;
+	if(!v || hit.pip || !v->chrome || !v->media.shown || !(v->media.caps&WINDOW_MEDIA_CAN_VOLUME) ||
+			!window_chrome_media_contains(v->chrome,x-v->placement.x,y-v->placement.y)) return false;
+	const long long now=window_chrome_now_ms();
+	if(v->id!=wm->media_wheel_view || now-wm->media_wheel_at>500) wm->media_wheel=0;
+	wm->media_wheel_view=v->id;
+	wm->media_wheel+=delta;
+	// One step per wheel notch (10-15 units), or per 8 units of finger scroll.
+	if(fabs(wm->media_wheel)>=8) {
+		const int steps=wm->media_wheel<0?1:-1;
+		wm->media_wheel=0;
+		wm->media_wheel_at=now;
+		mothership_map_pointer_v1_send_window_media_volume(wm->map_pointer,v->id>>32,(uint32_t)v->id,steps);
+	}
+	return true;
+}
+
+static void map_pointer_set_window_media_volume(struct wl_client *client,struct wl_resource *resource,
+		uint32_t hi,uint32_t lo,uint32_t percent,uint32_t muted) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!authenticated_panel(wm,resource)) return;
+	const uint64_t id=((uint64_t)hi<<32)|lo;
+	struct xdg_view *v=find_view(wm,id);
+	const long long now=window_chrome_now_ms();
+	if(!v || !v->chrome || id!=wm->media_wheel_view || now-wm->media_wheel_at>2000) return;
+	window_chrome_media_volume(v->chrome,percent>999?999:percent,muted!=0,now+1200);
+	media_readout_until(wm,now+1200);
+}
+
+// Keyboard media keys act on the focused window's deck; without one, the
+// plain keys go to the Panel's selected player and Meta chords reach the app.
+static bool media_key(void *data,int key,bool chord) {
+	struct nested *wm=data;
+	if(!media_events(wm)) return false;
+	static const struct { uint32_t action; int hit; unsigned cap; } keys[]={
+		{MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_ACTION_TOGGLE,WINDOW_CHROME_MEDIA_TOGGLE,WINDOW_MEDIA_CAN_TOGGLE},
+		{MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_ACTION_PREVIOUS,WINDOW_CHROME_MEDIA_PREVIOUS,WINDOW_MEDIA_CAN_PREVIOUS},
+		{MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_ACTION_NEXT,WINDOW_CHROME_MEDIA_NEXT,WINDOW_MEDIA_CAN_NEXT},
+	};
+	if(key<1 || key>3) return false;
+	struct xdg_view *v=wm->focused;
+	if(v && v->chrome && v->media.shown && v->slot>=0 && view_has_frame(wm)) {
+		if(!(v->media.caps&keys[key-1].cap)) return true;
+		const long long until=window_chrome_now_ms()+220;
+		window_chrome_media_flash(v->chrome,keys[key-1].hit,until);
+		media_readout_until(wm,until);
+		mothership_map_pointer_v1_send_window_media_action(wm->map_pointer,v->id>>32,(uint32_t)v->id,
+			keys[key-1].action,0);
+		return true;
+	}
+	if(chord) return false;
+	mothership_map_pointer_v1_send_window_media_action(wm->map_pointer,0,0,keys[key-1].action,0);
+	return true;
 }
 
 static const struct mothership_map_pointer_v1_interface map_pointer_requests={
@@ -3967,6 +4131,7 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.set_window_media=map_pointer_set_window_media,
 	.set_window_media_art=map_pointer_set_window_media_art,
 	.set_window_media_levels=map_pointer_set_window_media_levels,
+	.set_window_media_volume=map_pointer_set_window_media_volume,
 };
 
 // Reset the Panel-only state the map pointer carried. A replacement Panel
@@ -4047,6 +4212,7 @@ static void move_cursor(void *data, bool inside, double x, double y) {
 		map_aim(wm,inside,x,y);
 		home_hover(wm,inside,x,y);
 		update_return_hover(wm);
+		media_hover(wm,inside,x,y);
 	}
 	if (wm->cursor == NULL || wm->cursor_image == NULL || wm->cleaning) {
 		return;
@@ -5001,9 +5167,12 @@ static void flow_focus(struct nested *wm,struct xdg_view *view) {
 	}
 	int to=clamp_int(flow_center(wm,view),wm->flow_low,wm->flow_high);
 	if(wm->flow_sliding && wm->flow_slide_to==to)return;
+	// A redirect keeps the strip moving instead of easing in from rest.
+	bool redirect=wm->flow_sliding;
 	wm->flow_sliding=false;
 	if(to==wm->flow_offset)return;
 	if(!wm->strip_motion) {wm->flow_offset=to;present_flow(wm);return;}
+	wm->flow_slide_redirect=redirect;
 	wm->flow_slide_from=wm->flow_offset;wm->flow_slide_to=to;
 	// Long jumps with the short-hop timing skip too much distance
 	// per frame, even when presentation keeps up with refresh.
@@ -5018,7 +5187,7 @@ static void flow_slide_frame(struct nested *wm,struct timespec now) {
 	int64_t ms=now.tv_sec*1000LL+now.tv_nsec/1000000;
 	if(wm->flow_slide_start<0)wm->flow_slide_start=ms;
 	double t=fmin(1,(ms-wm->flow_slide_start)/(double)wm->flow_slide_duration);
-	double e=t*t*(3-2*t);
+	double e=wm->flow_slide_redirect?t*(2-t):t*t*(3-2*t);
 	int next=(int)round(wm->flow_slide_from+(wm->flow_slide_to-wm->flow_slide_from)*e);
 	int delta=next-wm->flow_offset;
 	wm->flow_offset=next;
@@ -5985,21 +6154,77 @@ static void map_pointer_window_pick(struct wl_client *client,struct wl_resource 
 	if(target && target!=wm->focused) strip_focus_view(wm,target);
 }
 
-static bool scroll_flow(void *data,double x,double y,unsigned axis,double delta) {
+// One wheel notch is 10-15 units; a light touchpad flick passes 24.
+// A pause longer than the rest starts a new gesture.
+#define FLOW_WHEEL_NOTCH 8.
+#define FLOW_WHEEL_SWIPE 24.
+#define FLOW_WHEEL_REST_MS 220
+
+// Strip order as drawn: the unit along the axis, then the member's own tile.
+static bool flow_wheel_before(struct xdg_view *a,struct xdg_view *b,bool vertical) {
+	int ka[3]={vertical?a->flow_unit.y:a->flow_unit.x,vertical?a->flow_base.y:a->flow_base.x,
+		vertical?a->flow_base.x:a->flow_base.y};
+	int kb[3]={vertical?b->flow_unit.y:b->flow_unit.x,vertical?b->flow_base.y:b->flow_base.x,
+		vertical?b->flow_base.x:b->flow_base.y};
+	for(int i=0;i<3;i++) if(ka[i]!=kb[i]) return ka[i]<kb[i];
+	return a->slot<b->slot;
+}
+
+// The next window along the strip from the focused one. Without a focused
+// strip window, take the nearest window at or past the view's centre.
+static struct xdg_view *flow_wheel_target(struct nested *wm,int direction) {
+	bool vertical=flow_vertical(wm->layout,wm->parent_window.width,wm->parent_window.height);
+	struct xdg_view *from=wm->focused;
+	bool anchored=from && from->slot>=0 && from->mapped && group_visible(from);
+	struct xdg_view *best=NULL;
+	int best_distance=INT_MAX;
+	for(int i=0;i<wm->visible_count;i++) {
+		struct xdg_view *v=wm->slots[i];
+		if(v==from || !v->mapped || !group_visible(v)) continue;
+		if(anchored) {
+			bool ahead=direction>0?flow_wheel_before(from,v,vertical):flow_wheel_before(v,from,vertical);
+			if(!ahead) continue;
+			if(!best || (direction>0?flow_wheel_before(v,best,vertical):flow_wheel_before(best,v,vertical))) best=v;
+		} else {
+			// A smaller offset brings later windows into view.
+			int shift=(wm->flow_offset-clamp_int(flow_center(wm,v),wm->flow_low,wm->flow_high))*direction;
+			if(shift<0 || shift>=best_distance) continue;
+			best=v;best_distance=shift;
+		}
+	}
+	return best;
+}
+
+// Wheel or touchpad on empty workspace or window chrome steps focus to the
+// neighbouring window, which slides to the centre: one step per wheel notch,
+// and one per touchpad swipe.
+static bool scroll_flow(void *data,double x,double y,unsigned axis,double delta,bool wheel) {
 	struct nested *wm=data;
+	if(media_wheel(wm,x,y,axis,delta)) return true;
+	if(!delta && !wheel) {wm->flow_wheel=0;wm->flow_wheel_spent=0;}
 	if (!is_flow(wm) || wm->revealing || !delta || (wm->focused && wm->focused->maximized)) return false;
 	if(wm->maximize.view) return true;
-	if (axis==WL_POINTER_AXIS_HORIZONTAL_SCROLL &&
-		flow_vertical(wm->layout,wm->parent_window.width,wm->parent_window.height)) return false;
+	bool vertical=flow_vertical(wm->layout,wm->parent_window.width,wm->parent_window.height);
+	if (axis==WL_POINTER_AXIS_HORIZONTAL_SCROLL && vertical) return false;
+	// A touchpad steps only along the strip, so a diagonal swipe cannot
+	// mix two axes into one step. A plain wheel steps either way.
+	if(!wheel && (axis==WL_POINTER_AXIS_VERTICAL_SCROLL)!=vertical) return true;
 	flow_reorder_finish(wm);
-	wm->flow_sliding=false;
-	int move=(int)fmax(-200,fmin(200,delta*3));
-	int next=clamp_int(wm->flow_offset-move,wm->flow_low,wm->flow_high);
-	if (next!=wm->flow_offset) {
-		wm->flow_offset=next;
-		present_flow(wm);
-		nested_seat_refresh(wm->seat);
-	}
+	const long long now=window_chrome_now_ms();
+	if(now-wm->flow_wheel_at>FLOW_WHEEL_REST_MS) {wm->flow_wheel=0;wm->flow_wheel_spent=0;}
+	wm->flow_wheel_at=now;
+	const int direction=delta>0?1:-1;
+	// The rest of a swipe that already stepped is ignored; only a full
+	// swipe's travel the other way steps back, so finger jitter cannot.
+	if(wm->flow_wheel_spent==direction) {wm->flow_wheel=0;return true;}
+	if(wm->flow_wheel*direction<0) wm->flow_wheel=0;
+	wm->flow_wheel+=delta;
+	if(fabs(wm->flow_wheel)<(wheel?FLOW_WHEEL_NOTCH:FLOW_WHEEL_SWIPE)) return true;
+	wm->flow_wheel=0;
+	wm->flow_wheel_spent=wheel?0:direction;
+	struct xdg_view *target=flow_wheel_target(wm,direction);
+	if(target) strip_focus_view(wm,target);
+	else if(wm->focused && group_visible(wm->focused)) flow_focus(wm,wm->focused);
 	return true;
 }
 
@@ -7678,6 +7903,7 @@ static bool create_input_seat(struct nested *wm,struct wl_display *parent) {
 		node_switch,close_focused_window,reorder_focused_window,render_capture_key,wm);
 	if (!wm->seat) return false;
 	nested_seat_set_frozen(wm->seat,client_frozen);
+	nested_seat_media_bind(wm->seat,media_key);
 	nested_seat_dialog_bind(wm->seat,dialog_keyboard_target);
 	nested_seat_screenshot_bind(wm->seat, screenshot_key, screenshot_abort, wm);
 	nested_seat_move_bind(wm->seat, move_focused_window);
@@ -8213,6 +8439,10 @@ done:
 	nested_seat_set_render_debug(wm.seat,NULL);
 	render_debug_destroy(wm.render_debug);
 	wm.render_debug=NULL;
+	if (wm.media_readout != NULL) {
+		wl_event_source_remove(wm.media_readout);
+		wm.media_readout=NULL;
+	}
 	if (wm.media_timer != NULL) {
 		wl_event_source_remove(wm.media_timer);
 		wm.media_timer=NULL;

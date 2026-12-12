@@ -127,9 +127,14 @@ and audio capture; the WM keeps the frame and its hit targets. The WM sends
 `focused_window` with whether that window shows a deck. The authenticated
 Panel sends `set_window_media` (track, state, controls and position, which
 the WM advances while playing), `set_window_media_art` (a premultiplied
-image of at most 128 px in an fd) and `set_window_media_levels` (24 bytes,
-at most 30 per second while playing). Deck presses return as
-`window_media_action`. A Panel that leaves takes its decks with it. Levels
+image of at most 128 px in an fd) and `set_window_media_levels` (24 band
+bytes, then smoothed sub-bass and kick bytes, at most 30 per second while
+playing). Deck presses and keyboard media keys return as
+`window_media_action`; a zero ID means no deck had focus and the Panel uses
+its selected player. Wheel steps over a deck return as `window_media_volume`;
+the Panel sets that window's streams with pactl and answers with
+`set_window_media_volume` for the readout. The WM picks the artwork tint
+from the image it already holds. A Panel that leaves takes its decks with it. Levels
 are a meter, not frame data; pointer events stay in the WM.
 
 ### Home Comms

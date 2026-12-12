@@ -341,6 +341,10 @@ void map_pointer_set_window_media_art(uint64_t id,int fd,uint32_t width,uint32_t
 	mothership_map_pointer_v1_set_window_media_art(pointer,id>>32,(uint32_t)id,sent,fd>=0?width:0,fd>=0?height:0);
 	if(fd<0) close(sent);
 }
+void map_pointer_set_window_media_volume(uint64_t id,uint32_t percent,gboolean muted) {
+	if(!map_pointer_media_available() || !id) return;
+	mothership_map_pointer_v1_set_window_media_volume(pointer,id>>32,(uint32_t)id,percent,muted?1:0);
+}
 void map_pointer_set_window_media_levels(uint64_t id,const uint8_t *levels,size_t count) {
 	if(!map_pointer_media_available() || !id) return;
 	struct wl_array array;
@@ -358,6 +362,10 @@ static void focused_window(void *d,struct mothership_map_pointer_v1 *p,uint32_t 
 static void window_media_action_event(void *d,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo,
 		uint32_t action,uint32_t position_ms) {
 	(void)d;(void)p;window_media_action(((uint64_t)hi<<32)|lo,action,position_ms);
+}
+
+static void window_media_volume_event(void *d,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo,int32_t steps) {
+	(void)d;(void)p;window_media_volume(((uint64_t)hi<<32)|lo,steps);
 }
 
 static void node_switch_step(void *d,struct mothership_map_pointer_v1 *p,int32_t direction) {
@@ -601,7 +609,7 @@ static const struct mothership_map_pointer_v1_listener events={
 	.transmit_window=transmit_window,.transmit_window_gone=transmit_window_gone,
 	.transmit_session=transmit_session,.transmit_end=transmit_end,
 	.layout_row=layout_row,.layout_end=layout_end,
-	.focused_window=focused_window,.window_media_action=window_media_action_event,
+	.focused_window=focused_window,.window_media_action=window_media_action_event,.window_media_volume=window_media_volume_event,
 };
 
 static void apply_aim(void) {

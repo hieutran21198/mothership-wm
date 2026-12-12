@@ -32,7 +32,7 @@ typedef void (*nested_move_start)(void *data, struct nested_hit hit, double x, d
 enum nested_move_phase { MOVE_CANCEL, MOVE_UPDATE, MOVE_DROP };
 typedef void (*nested_move_update)(void *data, enum nested_move_phase phase, double x, double y);
 typedef void (*nested_chrome_action)(void *data,struct nested_hit hit);
-typedef bool (*nested_flow_scroll)(void *data,double x,double y,unsigned axis,double delta);
+typedef bool (*nested_flow_scroll)(void *data,double x,double y,unsigned axis,double delta,bool wheel);
 typedef bool (*nested_strip_scroll)(void *data,struct wlr_surface *surface,double x,double y,
 	double delta,bool wheel);
 enum cycle_phase { CYCLE_BEGIN, CYCLE_PREVIEW, CYCLE_COMMIT, CYCLE_CANCEL };
@@ -65,6 +65,9 @@ void nested_seat_move_bind(struct nested_seat *,bool (*move)(void *,struct wlr_s
 void nested_seat_activity_bind(struct nested_seat *,void (*activity)(void *));
 // Meta+P toggles the focused window's pin.
 void nested_seat_pin_bind(struct nested_seat *,bool (*pin)(void *,struct wlr_surface *));
+// Media keys for decks: action 1 toggle, 2 previous, 3 next. chord marks
+// Meta + . [ ], which reach the client when the callback returns false.
+void nested_seat_media_bind(struct nested_seat *,bool (*media)(void *,int,bool));
 // Brightness keys (step +1 or -1) for the Panel; false leaves the key to clients.
 void nested_seat_brightness_bind(struct nested_seat *,bool (*brightness)(void *,int));
 // Middle and secondary presses on a Node lane card (hit.tray). The press

@@ -85,4 +85,5 @@ void map_pointer_set_window_media(uint64_t id,uint32_t state,uint32_t caps,const
 // A negative fd or zero size clears the artwork.
 void map_pointer_set_window_media_art(uint64_t id,int fd,uint32_t width,uint32_t height);
 void map_pointer_set_window_media_levels(uint64_t id,const uint8_t *levels,size_t count);
+void map_pointer_set_window_media_volume(uint64_t id,uint32_t percent,gboolean muted);
 #endif

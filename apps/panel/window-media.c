@@ -16,6 +16,7 @@
 extern uint64_t panelMediaWindow(int);
 extern void panelFocusedWindow(uint64_t);
 extern void panelWindowMediaArtwork(char *,unsigned int);
+extern void panelWindowMediaVolume(uint64_t,int);
 
 enum { DECK_ART=64, LEVEL_INTERVAL_US=33000 };
 
@@ -34,7 +35,7 @@ static gboolean focus_deck;
 static guint art_counter;
 // Spectrum smoothing for the metered source.
 static guint level_source;
-static double level_shown[MEDIA_BANDS];
+static double level_shown[MEDIA_BANDS],bass_shown,kick_shown;
 static gint64 level_time,level_sent;
 static gboolean level_still;
 
@@ -72,6 +73,8 @@ static uint32_t deck_caps(const struct media_source *s) {
 	if(s->previous)caps|=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_CAPS_PREVIOUS;
 	if(s->next)caps|=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_CAPS_NEXT;
 	if(s->seek)caps|=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_CAPS_SEEK;
+	// The wheel needs the audio stream's process to find the volume.
+	if(media_bus_audio_pid(s)>1)caps|=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_CAPS_VOLUME;
 	return caps;
 }
 
@@ -166,6 +169,13 @@ guint window_media_focused_source(void) {
 gboolean window_media_shows(guint source) {return find_source(source)!=NULL;}
 
 void window_media_action(uint64_t id,uint32_t action,uint32_t position_ms) {
+	// A keyboard media key with no deck in focus: the selected player.
+	if(!id) {
+		media_player_transport(action==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_ACTION_TOGGLE?"toggle":
+			action==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_ACTION_PREVIOUS?"previous":
+			action==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_ACTION_NEXT?"next":"");
+		return;
+	}
 	struct deck *d=find_window(decks,id);
 	struct media_source *s=d?media_bus_find(d->source):NULL;
 	if(!s)return;
@@ -182,6 +192,16 @@ void window_media_action(uint64_t id,uint32_t action,uint32_t position_ms) {
 		d->position=position_ms;d->sent_at=g_get_monotonic_time();
 		media_bus_command(s->id,MEDIA_SEEK,s->track,(gint64)position_ms*1000);break;
 	}
+}
+
+void window_media_volume(uint64_t id,int32_t steps) {
+	if(!steps || !find_window(decks,id))return;
+	panelWindowMediaVolume(id,CLAMP(steps,-20,20));
+}
+
+void window_media_volume_result(uint64_t id,int percent,gboolean muted) {
+	if(percent<0 || !find_window(decks,id))return;
+	map_pointer_set_window_media_volume(id,(uint32_t)percent,muted);
 }
 
 static void art_size(GdkPixbufLoader *loader,int w,int h,gpointer data) {
@@ -237,11 +257,11 @@ void window_media_levels(guint source,const double *levels) {
 		struct deck *old=find_source(level_source);
 		if(old)map_pointer_set_window_media_levels(old->window,NULL,0);
 		level_source=source;level_time=level_sent=0;level_still=FALSE;
-		memset(level_shown,0,sizeof level_shown);
+		memset(level_shown,0,sizeof level_shown);bass_shown=kick_shown=0;
 	}
 	if(!d)return;
 	if(!levels) {
-		memset(level_shown,0,sizeof level_shown);level_still=FALSE;
+		memset(level_shown,0,sizeof level_shown);bass_shown=kick_shown=0;level_still=FALSE;
 		map_pointer_set_window_media_levels(d->window,NULL,0);
 		return;
 	}
@@ -255,11 +275,20 @@ void window_media_levels(guint source,const double *levels) {
 		const double target=CLAMP(levels[i],0.,1.);
 		level_shown[i]=target>=level_shown[i]?target:MAX(target,level_shown[i]-dt*2.6);
 	}
+	// The tray's bass rules: sub-bass rises at once and falls over about
+	// 0.6 s; a kick lifts the low bars and fades in 0.35 s. Reduced motion
+	// sends no glow.
+	const gboolean still=reduced_motion();
+	const double sub=still?0.:CLAMP(levels[MEDIA_SUB],0.,1.);
+	bass_shown=sub>bass_shown?bass_shown+(sub-bass_shown)*MIN(1.,dt*30.):MAX(sub,bass_shown-dt/.6);
+	kick_shown=still?0.:MAX(MAX(0.,kick_shown-dt/.35),CLAMP(levels[MEDIA_KICK],0.,1.));
 	if(level_sent && now-level_sent<LEVEL_INTERVAL_US)return;
 	level_sent=now;
-	uint8_t bytes[MEDIA_BANDS];
+	uint8_t bytes[MEDIA_BANDS+2];
 	for(int i=0;i<MEDIA_BANDS;i++)bytes[i]=(uint8_t)lround(level_shown[i]*255.);
-	map_pointer_set_window_media_levels(d->window,bytes,MEDIA_BANDS);
+	bytes[MEDIA_BANDS]=(uint8_t)lround(bass_shown*255.);
+	bytes[MEDIA_BANDS+1]=(uint8_t)lround(kick_shown*255.);
+	map_pointer_set_window_media_levels(d->window,bytes,sizeof bytes);
 	level_still=reduced_motion();
 }
 

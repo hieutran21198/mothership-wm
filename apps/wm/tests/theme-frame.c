@@ -99,10 +99,34 @@ static void check_media_deck(void) {
   assert(window_chrome_hit_at(chrome,200,320)==WINDOW_CHROME_NONE);
   assert(window_chrome_hit_at(chrome,590,390)==WINDOW_CHROME_RESIZE);
   assert(window_chrome_media_seek(chrome,50)==0 && window_chrome_media_seek(chrome,582)==1);
-  const unsigned char levels[WINDOW_MEDIA_BANDS]={255,128,64};
-  window_chrome_media_levels(chrome,levels,WINDOW_MEDIA_BANDS);
+  // Bands, then sub-bass and kick bytes.
+  const unsigned char levels[WINDOW_MEDIA_BANDS+2]={255,128,64,[WINDOW_MEDIA_BANDS]=200,[WINDOW_MEDIA_BANDS+1]=255};
+  window_chrome_media_levels(chrome,levels,WINDOW_MEDIA_BANDS+2);
+  assert(chrome->media.level_count==WINDOW_MEDIA_BANDS && chrome->media.kick==1);
+  assert(chrome->media.bass>.78 && chrome->media.bass<.79);
   window_chrome_media_tick(chrome);
+  // Hover and drag on the seek line, a volume readout and a key light all
+  // repaint the deck alone.
+  window_chrome_media_pointer(chrome,.5,false);
+  window_chrome_media_pointer(chrome,1.4,true);
+  assert(chrome->media.pointer==1 && chrome->media.dragging);
+  window_chrome_media_pointer(chrome,-3,true);
+  assert(chrome->media.pointer==-1 && !chrome->media.dragging);
+  window_chrome_media_volume(chrome,64,false,now+1200);
+  window_chrome_media_flash(chrome,WINDOW_CHROME_MEDIA_NEXT,now+220);
+  window_chrome_media_refresh(chrome);
+  assert(window_chrome_media_contains(chrome,200,350) && !window_chrome_media_contains(chrome,200,330));
  }
+ // Vivid artwork tints the glass; grey artwork does not.
+ unsigned char art[4*4*4];
+ for(int i=0;i<16;i++) {art[i*4]=0x30;art[i*4+1]=0x20;art[i*4+2]=0xa0;art[i*4+3]=0xff;}
+ window_chrome_media_art(chrome,art,4,4);
+ assert(chrome->media.tinted && (chrome->media.tint>>16)>(chrome->media.tint&255));
+ for(int i=0;i<16;i++) art[i*4]=art[i*4+1]=art[i*4+2]=0x80;
+ window_chrome_media_art(chrome,art,4,4);
+ assert(!chrome->media.tinted);
+ window_chrome_media_art(chrome,NULL,0,0);
+ assert(!chrome->media.tinted);
  // A source without skip or seek keeps play and pause only.
  m.caps=WINDOW_MEDIA_CAN_TOGGLE;
  window_chrome_media(chrome,&m);

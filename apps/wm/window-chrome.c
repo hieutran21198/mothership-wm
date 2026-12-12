@@ -40,6 +40,18 @@ struct chrome_media {
 	cairo_surface_t *art;
 	unsigned char levels[WINDOW_MEDIA_BANDS];
 	int level_count;
+	// Smoothed sub-bass and kick lift from the Panel, 0-1.
+	double bass,kick;
+	// Main artwork colour for the glass tint, when the artwork has one.
+	unsigned tint;
+	bool tinted;
+	// Seek-line pointer fraction, or -1; a drag moves the playhead.
+	double pointer;
+	bool dragging;
+	unsigned volume;
+	bool muted;
+	long long volume_until,flash_until;
+	int flash;
 };
 
 struct window_chrome {
@@ -472,10 +484,15 @@ static void draw_deck(cairo_t *cr,const struct window_chrome *c,int width) {
 	const struct deck_layout l=deck_layout(m,width);
 	struct shell_point glass[8];
 	shell_octagon(glass,0,0,width,DECK_H,DECK_CUT);
-	if(shell.machined) shell_well(cr,glass,8,shell.glass,true,false);
+	// The artwork's colour washes the glass; the seek line and keys keep the
+	// signal colour.
+	const unsigned glass_ink=m->tinted?shell_mix(shell.glass,m->tint,.14):shell.glass;
+	const unsigned played=m->tinted?shell_mix(m->tint,0xffffff,.25):shell.focus;
+	const long long now=window_chrome_now_ms();
+	if(shell.machined) shell_well(cr,glass,8,glass_ink,true,false);
 	else {
 		shell_contour(cr,glass,8,0);
-		shell_ink(cr,shell.glass,.94);
+		shell_ink(cr,glass_ink,.94);
 		cairo_fill(cr);
 		shell_contour(cr,glass,8,.5);
 		shell_ink(cr,shell.edge,.6);
@@ -486,7 +503,25 @@ static void draw_deck(cairo_t *cr,const struct window_chrome *c,int width) {
 	shell_contour(cr,glass,8,1);
 	cairo_clip(cr);
 	const unsigned position=deck_position(m);
-	const double head=l.seek_l+(m->length?(l.seek_r-l.seek_l)*position/(double)m->length:0);
+	const bool aiming=l.seekable && m->pointer>=0;
+	const double head=l.seek_l+(aiming && m->dragging?(l.seek_r-l.seek_l)*m->pointer:
+		m->length?(l.seek_r-l.seek_l)*position/(double)m->length:0);
+	// Sub-bass lights the floor of the glass, faded at both ends as in the tray.
+	if(m->level_count>1 && l.tier>=1 && m->bass>.01) {
+		const unsigned glow=m->tinted?shell_mix(m->tint,0xffffff,.2):shell.focus;
+		const double r=((glow>>16)&255)/255.,g=((glow>>8)&255)/255.,b=(glow&255)/255.,a=.05+.17*m->bass;
+		cairo_pattern_t *floor=cairo_pattern_create_linear(0,DECK_H,0,DECK_H*.25);
+		cairo_pattern_add_color_stop_rgba(floor,0,r,g,b,a);
+		cairo_pattern_add_color_stop_rgba(floor,1,r,g,b,0);
+		cairo_pattern_t *ends=cairo_pattern_create_linear(l.text_x,0,l.seek_r,0);
+		cairo_pattern_add_color_stop_rgba(ends,0,0,0,0,0);
+		cairo_pattern_add_color_stop_rgba(ends,.12,0,0,0,1);
+		cairo_pattern_add_color_stop_rgba(ends,.88,0,0,0,1);
+		cairo_pattern_add_color_stop_rgba(ends,1,0,0,0,0);
+		cairo_set_source(cr,floor);
+		cairo_mask(cr,ends);
+		cairo_pattern_destroy(ends);cairo_pattern_destroy(floor);
+	}
 	// The spectrum paints faintly behind the labels; bars before the playhead
 	// are brighter, as in the Panel tray.
 	// Bars keep a fixed pitch, like the Panel tray, and interpolate the bands
@@ -503,14 +538,16 @@ static void draw_deck(cairo_t *cr,const struct window_chrome *c,int width) {
 				if(pass!=(l.seek_line && x+bar*.5<head)) continue;
 				const double band=c*(m->level_count-1.)/(columns>1?columns-1.:1.);
 				const int i=MIN(m->level_count-2,(int)band);
-				const double f=band-i,level=(m->levels[i]*(1-f)+m->levels[i+1]*f)/255.;
+				const double f=band-i,low=1-band/(m->level_count-1.);
+				// A kick briefly lifts the low bars.
+				const double level=fmin(1,(m->levels[i]*(1-f)+m->levels[i+1]*f)/255.+m->kick*.4*low*low);
 				const double h=round(level*(DECK_H-10));
 				if(h<1) continue;
 				cairo_rectangle(cr,x,base-h,bar,h);
 				any=true;
 			}
 			if(!any) continue;
-			shell_ink(cr,pass?shell.focus:shell.text,pass?.30:.13);
+			shell_ink(cr,pass?played:shell.text,pass?.30:.13);
 			cairo_fill(cr);
 		}
 	}
@@ -570,23 +607,43 @@ static void draw_deck(cairo_t *cr,const struct window_chrome *c,int width) {
 	for(size_t i=0;i<3;i++) {
 		if(!keys[i].box.width) continue;
 		const bool on=m->caps&keys[i].cap;
+		// A media key press briefly lights its deck key.
+		if(on && m->flash==keys[i].which && now<m->flash_until) {
+			struct shell_point lit[8];
+			const struct wlr_box k=keys[i].box;
+			shell_octagon(lit,k.x,k.y,k.width,k.height,4);
+			shell_contour(cr,lit,8,0);
+			shell_ink(cr,shell.text,.18);
+			cairo_fill(cr);
+		}
 		// Play keeps its cyan glyph; the skip keys use the display ink.
 		shell_ink(cr,keys[i].which==WINDOW_CHROME_MEDIA_TOGGLE?shell.focus:shell.text,on?1:.35);
 		deck_glyph(cr,keys[i].box,keys[i].which,m->playing);
 	}
 	if(l.time_r>l.time_x) {
-		char now[16],total[16],text[40];
-		deck_time(now,sizeof now,position);
+		// After a wheel step the time readout shows the volume for a moment.
+		const bool volume=now<m->volume_until;
+		char elapsed[16],total[16],text[40];
+		deck_time(elapsed,sizeof elapsed,aiming && m->dragging?(unsigned)(m->pointer*m->length):position);
 		deck_time(total,sizeof total,m->length);
-		snprintf(text,sizeof text,"%s / %s",now,total);
+		if(volume && m->muted) snprintf(text,sizeof text,"MUTED");
+		else if(volume) snprintf(text,sizeof text,"VOL %u%%",m->volume);
+		else snprintf(text,sizeof text,"%s / %s",elapsed,total);
 		PangoLayout *time=deck_text(cr,10,true);
 		pango_layout_set_text(time,text,-1);
 		int tw,th;
 		pango_layout_get_pixel_size(time,&tw,&th);
-		shell_ink(cr,shell.text,.85);
+		if(volume) shell_ink(cr,shell.focus,1);
+		else shell_ink(cr,shell.text,.85);
 		cairo_move_to(cr,l.time_r-tw,(DECK_H-th)*.5-1);
 		pango_cairo_show_layout(cr,time);
 		g_object_unref(time);
+		if(volume && !m->muted) {
+			const double span=l.time_r-l.time_x,level=fmin(m->volume,100)/100.;
+			cairo_rectangle(cr,l.time_r-span,DECK_H*.5+th*.5+1,span*level,1);
+			shell_ink(cr,shell.focus,.8);
+			cairo_fill(cr);
+		}
 	}
 	if(l.seek_line) {
 		const double y=DECK_H-3.5;
@@ -602,6 +659,35 @@ static void draw_deck(cairo_t *cr,const struct window_chrome *c,int width) {
 			cairo_line_to(cr,head,y+3);cairo_line_to(cr,head-3,y);
 			cairo_close_path(cr);
 			cairo_fill(cr);
+		}
+		// Hover marks the target with a tick and a time chip above the
+		// pointer; a drag keeps the chip with the playhead.
+		if(aiming) {
+			const double x=l.seek_l+(l.seek_r-l.seek_l)*m->pointer;
+			if(!m->dragging) {
+				cairo_rectangle(cr,round(x)-.5,y-3.5,1,7);
+				shell_ink(cr,shell.text,.9);
+				cairo_fill(cr);
+			}
+			char text[16];
+			deck_time(text,sizeof text,(unsigned)(m->pointer*m->length));
+			PangoLayout *chip=deck_text(cr,9.5,true);
+			pango_layout_set_text(chip,text,-1);
+			int tw,th;
+			pango_layout_get_pixel_size(chip,&tw,&th);
+			const double cw=tw+10,ch=14,cy=DECK_H-10-ch;
+			const double cx=fmax(l.seek_l,fmin(l.seek_r-cw,x-cw*.5));
+			struct shell_point plate[8];
+			shell_octagon(plate,cx,cy,cw,ch,3);
+			shell_contour(cr,plate,8,0);
+			shell_ink(cr,shell_mix(glass_ink,0x000000,.55),1);
+			cairo_fill_preserve(cr);
+			shell_ink(cr,shell.focus,1);
+			cairo_set_line_width(cr,1);
+			cairo_stroke(cr);
+			cairo_move_to(cr,cx+5,cy+(ch-th)*.5);
+			pango_cairo_show_layout(cr,chip);
+			g_object_unref(chip);
 		}
 	}
 	cairo_restore(cr);
@@ -1180,6 +1266,7 @@ static void crop(struct window_chrome *c) {
 struct window_chrome *window_chrome_create(struct wlr_scene_tree *parent) {
 	struct window_chrome *c=calloc(1,sizeof(*c));
 	if (!c) return NULL;
+	c->media.pointer=-1;
 	c->tree=wlr_scene_tree_create(parent);
 	if (!c->tree) { free(c);return NULL; }
 	wlr_scene_node_set_enabled(&c->tree->node,false);
@@ -1248,6 +1335,7 @@ void window_chrome_media(struct window_chrome *c,const struct window_media *m) {
 		c->theme_generation=0;
 		if(!shown) {
 			d->level_count=0;
+			d->pointer=-1;d->dragging=false;d->volume_until=d->flash_until=0;
 			c->strips[DECK].pixels_w=c->strips[DECK].pixels_h=0;
 			crop(c);
 		}
@@ -1258,6 +1346,30 @@ void window_chrome_media(struct window_chrome *c,const struct window_media *m) {
 	replace_text(&d->title,m->title);
 	replace_text(&d->artist,m->artist);
 	if(shown && c->theme_generation) paint_deck(c);
+}
+
+// The artwork's main colour: the mean of its vivid, mid-bright pixels,
+// weighted by saturation. Dull or grey artwork gives no tint.
+static bool art_tint(const unsigned char *pixels,int width,int height,unsigned *out) {
+	double r=0,g=0,b=0,weight=0;
+	for(int i=0;i<width*height;i++) {
+		const unsigned char *p=pixels+(size_t)i*4;
+		const double a=p[3]/255.;
+		if(a<.5) continue;
+		// Premultiplied BGRA in memory on little-endian ARGB32.
+		const double pb=p[0]/255./a,pg=p[1]/255./a,pr=p[2]/255./a;
+		const double hi=fmax(pr,fmax(pg,pb)),lo=fmin(pr,fmin(pg,pb));
+		if(hi<.15 || lo>.92) continue;
+		const double sat=(hi-lo)/hi,w=sat*sat;
+		r+=pr*w;g+=pg*w;b+=pb*w;weight+=w;
+	}
+	if(weight<width*height*.02) return false;
+	r/=weight;g/=weight;b/=weight;
+	// Lift dark results so the tint reads on the dark glass.
+	const double hi=fmax(r,fmax(g,b));
+	if(hi<.55) {const double k=.55/hi;r*=k;g*=k;b*=k;}
+	*out=((unsigned)lround(fmin(r,1)*255)<<16)|((unsigned)lround(fmin(g,1)*255)<<8)|(unsigned)lround(fmin(b,1)*255);
+	return true;
 }
 
 void window_chrome_media_art(struct window_chrome *c,const unsigned char *pixels,int width,int height) {
@@ -1275,17 +1387,52 @@ void window_chrome_media_art(struct window_chrome *c,const unsigned char *pixels
 			c->media.art=art;
 		} else cairo_surface_destroy(art);
 	}
+	c->media.tinted=c->media.art && art_tint(pixels,width,height,&c->media.tint);
 	if(c->media.shown && c->theme_generation) paint_deck(c);
 }
 
 void window_chrome_media_levels(struct window_chrome *c,const unsigned char *levels,int count) {
 	if(!c || !c->media.shown) return;
 	if(count<0) count=0;
+	const double bass=count>WINDOW_MEDIA_BANDS?levels[WINDOW_MEDIA_BANDS]/255.:0;
+	const double kick=count>WINDOW_MEDIA_BANDS+1?levels[WINDOW_MEDIA_BANDS+1]/255.:0;
 	if(count>WINDOW_MEDIA_BANDS) count=WINDOW_MEDIA_BANDS;
-	if(count==c->media.level_count && (!count || memcmp(c->media.levels,levels,(size_t)count)==0)) return;
+	if(count==c->media.level_count && bass==c->media.bass && kick==c->media.kick &&
+			(!count || memcmp(c->media.levels,levels,(size_t)count)==0)) return;
 	if(count) memcpy(c->media.levels,levels,(size_t)count);
 	c->media.level_count=count;
+	c->media.bass=count?bass:0;c->media.kick=count?kick:0;
 	if(c->theme_generation) paint_deck(c);
+}
+
+void window_chrome_media_pointer(struct window_chrome *c,double fraction,bool dragging) {
+	if(!c || !c->media.shown) return;
+	if(fraction<0) {fraction=-1;dragging=false;}
+	else if(fraction>1) fraction=1;
+	if(fraction==c->media.pointer && dragging==c->media.dragging) return;
+	c->media.pointer=fraction;c->media.dragging=dragging;
+	if(c->theme_generation) paint_deck(c);
+}
+
+void window_chrome_media_volume(struct window_chrome *c,unsigned percent,bool muted,long long until_ms) {
+	if(!c || !c->media.shown) return;
+	c->media.volume=percent;c->media.muted=muted;c->media.volume_until=until_ms;
+	if(c->theme_generation) paint_deck(c);
+}
+
+void window_chrome_media_flash(struct window_chrome *c,int key,long long until_ms) {
+	if(!c || !c->media.shown) return;
+	c->media.flash=key;c->media.flash_until=until_ms;
+	if(c->theme_generation) paint_deck(c);
+}
+
+bool window_chrome_media_contains(const struct window_chrome *c,double x,double y) {
+	const struct wlr_box b=c?deck_box(c):(struct wlr_box){0};
+	return b.width && x>=b.x && y>=b.y && x<b.x+b.width && y<b.y+b.height;
+}
+
+void window_chrome_media_refresh(struct window_chrome *c) {
+	if(c && c->media.shown && c->theme_generation) paint_deck(c);
 }
 
 void window_chrome_media_tick(struct window_chrome *c) {

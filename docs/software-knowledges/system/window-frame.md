@@ -91,9 +91,30 @@ owns which window gets a player.
   then the title. Play or pause always stays. Unavailable controls are
   dimmed and inert; a player without seeking shows the progress line only.
 - The faint spectrum paints behind the labels, brighter before the
-  playhead, while the metered source plays. It settles on pause and stays
+  playhead, while the metered source plays. Bars keep a fixed pitch and
+  spread the bands across the deck, so a wide window gets more bars, not
+  wider gaps. It settles on pause and stays
   still with reduced motion. The deck repaints on its own buffer, so the
   clock and spectrum never redraw the frame metal.
+- Deck extras, approved 2026-12-11 in the
+  [extras concept](window-frame-media-extras-preview.html):
+  - Vivid artwork mixes about 14% of its main colour into the glass and
+    colours the bars before the playhead. The seek line and keys keep the
+    signal colour; dull or missing artwork leaves the glass plain.
+  - Sub-bass lights the floor of the glass and each kick lifts the low bars,
+    with the tray's timing. Reduced motion shows no glow.
+  - Hovering the seek line shows a tick and a time chip above the pointer.
+    A press scrubs: the playhead and chip follow the pointer, and the
+    release seeks once.
+  - Each wheel notch over the deck changes that player's volume by 5%; the
+    time readout shows `VOL 64%` (or `MUTED`) with a short level line for
+    1.2 s. Players without a known audio stream leave the wheel to the
+    layout.
+  - The focused frame with a deck lists **Meta + .** Play/Pause and
+    **Meta + [ ]** Track in its key row before Move. Those chords and the
+    keyboard's play, previous and next keys act on the focused deck and
+    briefly light its key. Without a deck, the keyboard keys control the
+    Panel's selected player and the Meta chords reach the app.
 - Show the deck on focused and unfocused frames, full and bezel-only, in
   Flow and Stage. A frame too short for a useful client keeps its plain
   footer. Deck presses go to that window's player and do not move focus.
@@ -137,7 +158,10 @@ Home uses a fixed frame with the same client controls. Follow the
    Record the client's configure sizes as the deck appears, as you pause
    and resume, and when the player stops. Check each deck control, a seek,
    a narrow frame, an app without artwork or seeking, and that Now Playing
-   hides only while the deck window has focus.
+   hides only while the deck window has focus. Check the artwork tint, the
+   bass glow, a hover and a drag on the seek line, wheel volume, and
+   **Meta + .**, **Meta + [**, **Meta + ]** and the keyboard media keys with
+   and without a deck in focus.
 8. Capture the maximized return preview beside a real focused app at 100%
    and 150%. Compare its chamfers, outline and readable labels at matched
    zoom. Verify that the thumbnail stays within its recess and that

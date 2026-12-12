@@ -74,6 +74,8 @@ struct nested_seat {
 	void (*focus_target)(void *,struct wlr_surface *);
 	bool (*render_capture)(void *);
 	bool (*brightness_key)(void *,int);
+	// Media keys: 1 toggle, 2 previous, 3 next; chord is true for Meta chords.
+	bool (*media_key)(void *,int,bool);
 	bool (*screenshot_open)(void *);
 	void (*screenshot_abort)(void *);
 	void *screenshot_data;
@@ -617,10 +619,10 @@ static void flush_axis(struct nested_seat *seat,unsigned orientation) {
 	seat->axes[orientation]=(struct pending_axis){0};
 	if (!e.pending || !seat->pointer_inside || seat->moving) return;
 	struct nested_hit hit=pointer_focus(seat);
-	if(hit.surface && !seat->screenshot_panel && seat->strip_scroll(seat->data,hit.surface,seat->x,seat->y,e.delta,
-			seat->axis_source==WL_POINTER_AXIS_SOURCE_WHEEL ||
-			seat->axis_source==WL_POINTER_AXIS_SOURCE_WHEEL_TILT)) return;
-	if (!hit.surface && !hit.pip && seat->flow_scroll(seat->data,seat->x,seat->y,orientation,e.delta)) return;
+	bool wheel=seat->axis_source==WL_POINTER_AXIS_SOURCE_WHEEL ||
+		seat->axis_source==WL_POINTER_AXIS_SOURCE_WHEEL_TILT;
+	if(hit.surface && !seat->screenshot_panel && seat->strip_scroll(seat->data,hit.surface,seat->x,seat->y,e.delta,wheel)) return;
+	if (!hit.surface && !hit.pip && seat->flow_scroll(seat->data,seat->x,seat->y,orientation,e.delta,wheel)) return;
 	if (hit.surface)
 		wlr_seat_pointer_notify_axis(seat->child,e.time,orientation,e.delta,e.discrete,
 			seat->axis_source,WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
@@ -775,6 +777,9 @@ void nested_seat_activity_bind(struct nested_seat *seat,void (*activity)(void *)
 }
 void nested_seat_pin_bind(struct nested_seat *seat,bool (*pin)(void *,struct wlr_surface *)) {
 	if(seat) seat->pin_window=pin;
+}
+void nested_seat_media_bind(struct nested_seat *seat,bool (*media)(void *,int,bool)) {
+	if(seat) seat->media_key=media;
 }
 void nested_seat_brightness_bind(struct nested_seat *seat,bool (*brightness)(void *,int)) {
 	if(seat) seat->brightness_key=brightness;
@@ -1012,6 +1017,27 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 		seat->keys_blocked[key]=true;
 		seat->blocked_count++;
 		return;
+	}
+	// Keyboard media keys always go to the shell; Meta + . [ ] act only on the
+	// focused window's deck and otherwise reach the client.
+	if(seat->media_key && seat->keys_held[key] && !was_held && !seat->moving &&
+			!seat->cycle_active && !seat->blocked_count) {
+		int action=0;
+		bool chord=false;
+		if(key==KEY_PLAYPAUSE || key==KEY_PLAYCD || key==KEY_PAUSECD) action=1;
+		else if(key==KEY_PREVIOUSSONG) action=2;
+		else if(key==KEY_NEXTSONG) action=3;
+		else if((key==KEY_DOT || key==KEY_LEFTBRACE || key==KEY_RIGHTBRACE) && meta_alone_chord(seat,key) &&
+				seat->selected && !seat->panel_focus &&
+				seat->child->keyboard_state.focused_surface==seat->selected) {
+			action=key==KEY_DOT?1:key==KEY_LEFTBRACE?2:3;
+			chord=true;
+		}
+		if(action && seat->media_key(seat->data,action,chord)) {
+			seat->keys_blocked[key]=true;
+			seat->blocked_count++;
+			return;
+		}
 	}
 	// Meta+P pins or unpins the focused app window.
 	if(key==KEY_P && seat->pin_window && seat->keys_held[key] && !was_held &&
