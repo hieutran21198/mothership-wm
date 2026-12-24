@@ -259,7 +259,9 @@
       <arg name="message" type="string"/><arg name="terminal" type="uint"/>
     </event>
     <request name="set_strip_hover_scale" since="25">
-      <description summary="set the Node preview strip's hover zoom percentage"/>
+      <description summary="unused: hovered cards no longer change size">
+        Kept for older Panels. The compositor ignores it.
+      </description>
       <arg name="percent" type="uint"/>
     </request>
     <event name="node_switch_step" since="26">
@@ -800,8 +802,8 @@
     <request name="set_preview_height" since="48">
       <description summary="set the resting height of Node tray cards">
         Logical pixels, 28 to 96. Both sides limit it to the output with the
-        shared rule in map-frame.h. Above 40 the center bay rises and the
-        Node work area shrinks by the same amount.
+        shared rule in map-frame.h. Above 40 the cards stand past the
+        rail's top and the Node work area shrinks by the same amount.
       </description>
       <arg name="height" type="uint"/>
     </request>

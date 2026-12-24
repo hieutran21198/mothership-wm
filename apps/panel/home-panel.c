@@ -113,60 +113,33 @@ static void box(cairo_t *cr,double x,double y,double w,double h,int cut,unsigned
 	housing(cr,p,G_N_ELEMENTS(p),fill,rim,seam);
 }
 
-// The rail's one outline, clockwise. The wings keep the base height at the
-// bottom. The bay's 45° shoulder keeps its cut; a raised bay continues it
-// with a straight wall, wall px outside the shoulder's foot, so the metal
-// beside the display stays as thick as along the diagonal.
-static int dock_outline(struct point p[14],int w,int left,int right,int rise,double wall) {
-	const double y=10+rise,run=MIN(rise,wall);
-	const double l=left-10-run,r=right+10+run,foot=10+run;
-	int n=0;
-	p[n++]=(struct point){13,y};
-	p[n++]=(struct point){l,y};
-	if(foot<y) p[n++]=(struct point){l,foot};
-	p[n++]=(struct point){left,0};
-	p[n++]=(struct point){right,0};
-	if(foot<y) p[n++]=(struct point){r,foot};
-	p[n++]=(struct point){r,y};
-	p[n++]=(struct point){w-13,y};
-	p[n++]=(struct point){w,y+13};
-	p[n++]=(struct point){w,y+39};
-	p[n++]=(struct point){w-13,y+52};
-	p[n++]=(struct point){13,y+52};
-	p[n++]=(struct point){0,y+39};
-	p[n++]=(struct point){0,y+13};
-	return n;
-}
-
-void home_node_dock_face(cairo_t *cr,int w,int tray_x,int tray_width,int rise) {
+void home_node_dock_face(cairo_t *cr,int w,int tray_x,int tray_width) {
 	if(tray_x<25 || tray_width<30) return;
 	int left=tray_x,right=tray_x+tray_width;
 	if(shell.machined) {
 		// One machined plate carries both wings and the bay. The readout sits in a
 		// pocket milled one seam inside the bay, diagonals included.
-		const double seam=5,join=seam*(sqrt(2.)-1.),top=seam+1,floor=HOME_HEIGHT+rise-seam-1;
-		struct point p[14];
-		struct shell_point plate[14];
-		const int n=dock_outline(p,w,left,right,rise,seam-join);
-		for(int i=0;i<n;i++) plate[i]=(struct shell_point){p[i].x,p[i].y};
+		const struct shell_point plate[]={{13,10},{left-10,10},{left,0},{right,0},{right+10,10},
+			{w-13,10},{w,23},{w,49},{w-13,62},{13,62},{0,49},{0,23}};
+		const double seam=5,join=seam*(sqrt(2.)-1.),top=seam+1,floor=HOME_HEIGHT-seam-1;
 		const double l=left-10+join,r=right+10-join;
 		const struct shell_point pocket[]={{l+10,top},{r-10,top},{r,top+10},{r,floor-9},
 			{r-9,floor},{l+9,floor},{l,floor-9},{l,top+10}};
-		shell_metal(cr,plate,n,NULL,0,shell.metal,0,0);
+		shell_metal(cr,plate,G_N_ELEMENTS(plate),NULL,0,shell.metal,0,0);
 		shell_well(cr,pocket,G_N_ELEMENTS(pocket),shell.glass,FALSE,TRUE);
 		return;
 	}
 	// The wings climb straight into the preview bay. One continuous
 	// outline supplies both outside strokes; the bay is not a second box.
-	const double join=HOUSING_SEAM_INSET*(sqrt(2.)-1.);
-	struct point p[14];
-	const int n=dock_outline(p,w,left,right,rise,HOUSING_SEAM_INSET-join);
+	struct point p[]={{13,10},{left-10,10},{left,0},{right,0},{right+10,10},
+		{w-13,10},{w,23},{w,49},{w-13,62},{13,62},{0,49},{0,23}};
 	cairo_save(cr);
-	contour(cr,p,n,.5);cairo_clip(cr);
+	contour(cr,p,G_N_ELEMENTS(p),.5);cairo_clip(cr);
 	ink(cr,shell.metal);cairo_paint(cr);
 	// This opening belongs to the analog display, not the metal outline.
 	// Keep its paint inside the chamfers and the existing housing seam.
-	const double floor=HOME_HEIGHT+rise-HOUSING_SEAM_INSET;
+	const double floor=HOME_HEIGHT-HOUSING_SEAM_INSET;
+	const double join=HOUSING_SEAM_INSET*(sqrt(2.)-1.);
 	const double top=HOUSING_SEAM_INSET+1.;
 	const double l=left-10+join,r=right+10-join;
 	const struct point recess[]={{l+10,top},{r-10,top},{r,top+10},{r,floor-9},
@@ -200,19 +173,19 @@ void home_node_dock_face(cairo_t *cr,int w,int tray_x,int tray_width,int rise) {
 	cairo_set_source(cr,reflection);cairo_paint(cr);cairo_pattern_destroy(reflection);
 	cairo_restore(cr);
 	cairo_restore(cr);
-	housing_strokes(cr,p,n,shell.edge,shell.well);
+	housing_strokes(cr,p,G_N_ELEMENTS(p),shell.edge,shell.well);
 }
 static void paint_rail(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user) {
 	(void)a;(void)h;(void)user;
 	if(w<100 || drawn_wing<25) return;
 	// Home and Node share this housing. Only a settled Node adds the
 	// divider between its telemetry and preview lane.
-	home_node_dock_face(cr,w,drawn_wing,drawn_tray,drawn_rise);
+	home_node_dock_face(cr,w,drawn_wing,drawn_tray);
 	if(node_divider>0 && home_dock_node_settled()) {
 		ink(cr,shell_mix(shell.edge,shell.glass,.6));
 		cairo_set_line_width(cr,1);
 		cairo_move_to(cr,node_divider+.5,9);
-		cairo_line_to(cr,node_divider+.5,HOME_HEIGHT+drawn_rise-9);
+		cairo_line_to(cr,node_divider+.5,HOME_HEIGHT-9);
 		cairo_stroke(cr);
 	}
 }
@@ -987,8 +960,7 @@ static void place_slot(GtkWidget *b,int side,int slot,double alpha,double sink,c
 	place(b,x,drawn_rise+18+(int)lround(8*sink),face,HOME_BUTTON_HEIGHT);
 }
 int home_dock_rise(void) {return drawn_rise;}
-void home_dock_bay(int *left,int *width) {*left=drawn_wing-10;*width=drawn_tray+20;}
-int home_dock_display_top(void) {return HOME_DISPLAY_TOP+drawn_rise/2;}
+int home_dock_display_top(void) {return HOME_DISPLAY_TOP+drawn_rise;}
 static void apply_shape(void) {
 	if(!dock) return;
 	double e=ease(mode_pos);
@@ -1011,7 +983,7 @@ static void apply_shape(void) {
 	drawn_x=MAX(0,(output-drawn_tray)/2-drawn_wing);
 	drawn_bell_center=drawn_x+w-(int)lround(drawn.inset)-(int)lround(drawn.face)/2;
 	gtk_widget_set_margin_start(dock,drawn_x);
-	place(rail,0,0,w,HOME_HEIGHT+drawn_rise);
+	place(rail,0,drawn_rise,w,HOME_HEIGHT);
 	gtk_widget_queue_draw(rail);
 
 	// A settled Node shows telemetry on its own small paint-only layer.
@@ -1035,7 +1007,7 @@ static void apply_shape(void) {
 	gboolean status_home=status && home_shown && mode_target==0 && mode_pos==0;
 	gtk_widget_set_visible(status_paint,status);
 	if(status) {
-		place(status_paint,drawn_wing,drawn_rise/2,HOME_DISPLAY_INSET+status_w,HOME_HEIGHT);
+		place(status_paint,drawn_wing,drawn_rise,HOME_DISPLAY_INSET+status_w,HOME_HEIGHT);
 		gtk_widget_queue_draw(status_paint);
 	}
 	gtk_widget_set_visible(status_opener,status_home);

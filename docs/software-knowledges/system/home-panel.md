@@ -426,21 +426,20 @@ windows and their existing top-level buffers, without requesting new sizes
 or repainting hidden apps for the strip. A missing buffer uses a neutral
 placeholder. Thumbnails start at the left inset of the preview area and use stable
 horizontal cells with visible clearance above the rim and below the
-baseline. Unused space stays on the right. Growing gaps extend to the
-right without recentering the row.
+baseline. Unused space stays on the right.
 When the fixed-size row exceeds its lane, clip it at the lane edges.
 Wheel or trackpad scroll over the preview lane moves only that row
 horizontally. App content, telemetry, and the rail do not move. A new
-Node starts at the left edge. Hover enlarges the
-target and, by a smaller amount, each immediate neighbor. **Hover zoom** in
-Node Panel Settings sets 100–300% (default 100%) for the fully hovered card,
-saved under `node_panel.hover_zoom_percent`. At 100% a hovered card keeps
-clearance from the bay rim. At higher zoom the card rises from the same
-baseline, stays in front of its neighbors, and the gaps widen with it. Hover is
-still tracked only over the lane. The visible gaps
-expand in proportion to the lift on either side, with one easing curve for
-size and spacing: rise over 350 ms with an ease-out, settle back over
-500 ms with an ease-in-out. Feet stay on the same baseline. Hover uses stable cells; clicks follow
+Node starts at the left edge.
+
+Hovering a card does not move or resize any card (owner decision,
+2026-12-24). It shows the hovered window in the
+[Alt+Tab projection](#alt-tab-projection) above the rail, at the same
+**Preview zoom**. The preview opens after the pointer rests on the tray for
+100 ms, pans when it moves to another card, and fades over 120 ms when it
+leaves. A click dismisses it until the pointer leaves that card. It stays
+closed while a card menu, the `+N` grid, a drag or a Stage switch is active.
+Hover is tracked only over the lane and uses stable cells; clicks follow
 the clipped, painted preview, not empty gaps.
 The rail never moves, and the compositor stops scheduling
 extra frames when the transition settles. Click focuses that window using
@@ -487,7 +486,7 @@ or press **M**, **Menu** or **Shift + F10** on a selected grid tile, to open
 a small analog menu centered over the card, 16 logical px above the dock:
 **Move to Node…**, **Pin to Home** or **Unpin**, and **Close**, with the
 [analog item highlight](shell-design.md#analog-item-highlights) and a
-W/S, Enter and Esc key guide. The card stays lifted while its menu is open.
+W/S, Enter and Esc key guide. The card's edge stays lit while its menu is open.
 A pinned card shows a small cyan 45° diamond in its lower-left corner.
 When a window leaves the Node, its card sinks 4 px and fades over 300 ms
 (ease-in) from its last thumbnail, then the remaining cards close the gap
@@ -503,7 +502,8 @@ tile; `+N` is described as, for example, **3 more windows, 1 needs
 attention**. A new mark sweeps once, then holds still; Motion Off and a
 silent Node show only the mark. Focusing the window clears it.
 
-Use the level projection during held Alt+Tab. A quick swap does not start it.
+<a id="alt-tab-projection"></a>
+Use the level projection during held Alt+Tab and for a hovered card. A quick swap does not start it.
 On further Tab presses while holding Alt, scroll the carousel only
 far enough to reveal the selection. Project a straight, read-only copy of
 the selected preview above the rail, including when its window already
@@ -517,7 +517,7 @@ change, from the last painted position, with no animation queue.
 Only start the projection when the source thumbnail is visible.
 **Preview zoom** in Node Panel Settings sets 100–300% (default 150%).
 Save it under `node_panel.preview_zoom_percent`. At 100% leave only the
-selection marker. With system motion off, place the preview immediately.
+selection marker, and show nothing on hover. With system motion off, place the preview immediately.
 Ending the gesture clears all projection paint before focus changes.
 Escape or loss of parent focus restores the prior carousel offset.
 Use the **Baseline shelf** (owner-approved 2026-12-09, from the
@@ -526,12 +526,13 @@ durations; the owner removed its shelf line and asked for taller cards on
 2026-12-24). A resting card is 66 × 40 logical px by default, centered
 vertically in the bay; [Preview height](#preview-height) changes it. Card
 feet share a baseline, but no line is drawn along the lane. Each card has
-the well as backing and a dark 1 px edge instead of an outline; a lifted card
-at Hover zoom above 100% brightens that edge toward the member edge. A group
+the well as backing and a thin 1 px edge, halfway from the well to the member
+edge, so dark windows separate from the bay; the edge brightens while the
+card's menu is open. Cards that stand above the rail use a
+[plate](#preview-height) instead. A group
 tile has a faint shared member-edge outline. Mark the focused preview in the
 active pack’s focus color with four short corners (5 px legs) and a lit
-2 px bar under the card, as wide as the card; the bar widens with a
-hovered card. On a focus change the marker travels from where it is drawn
+2 px bar under the card, as wide as the card. On a focus change the marker travels from where it is drawn
 to the new card over 450 ms with `cubic-bezier(.2,.7,.2,1)`, interpolating
 position and width; new input retargets from the drawn position. When the
 jump is more than three cards or the source card is clipped, crossfade the
@@ -546,20 +547,23 @@ cards, 28–96 logical px (default 40), saved under
 `node_panel.preview_height`. Save applies it at once. Cards keep their
 1.65:1 shape, so taller cards are also wider and fewer fit before `+N`.
 
-- Up to 40 px the rail keeps its 62 px height.
-- Above 40 px the center bay rises by the difference, following the
-  [shell sizing rule](shell-design.md#shell-sizing-and-mounted-modules). The
-  wings, their buttons and the bottom anchor stay put. The 45° shoulder keeps
-  its cut and continues down to the wing as a straight wall. Telemetry, Now
-  Playing and the Status slot stay centered in the bay.
+- The rail stays 62 px high at every size, with its outline, buttons and
+  readouts unchanged.
+- Above 40 px the cards use the **Standing cards** form (owner choice,
+  2026-12-24, from the [concept](../../explorations/node-dock-raised/README.md)).
+  They keep the 40 px card's baseline and rise past the rail's top edge. Each
+  stands in a well-colored plate, 4 px larger on every side, with one 1 px
+  edge. A group shares one plate. A plate cut by the end of the lane keeps a
+  closing edge there.
 - The Node work area, the keyboard guide and the boards above the dock move
-  up by the same amount. Home keeps the base rail; entering or leaving a Node
-  eases between the two with the [shared dock motion](#shared-dock-motion).
-- Tiling still fills the output and runs under the dock, so a raised bay
-  covers more of its lowest window.
+  up by the amount the cards exceed 40 px, so cards never cover a window in
+  Flow or Stage. Home keeps the normal clearance.
+- Tiling still fills the output and runs under the dock, so standing cards
+  cover more of its lowest window.
 - On a short output the card is limited to one eighth of the output height,
   but never below 40 px by that rule. The saved value does not change.
-- The space above the wings, beside a raised bay, passes input through.
+- Above the rail only the span of the cards takes input. The rest passes
+  through to the windows and wallpaper behind it.
 
 The Panel and the WM derive the size from the same rule in
 `internal/wayland/map-frame.h`. With a WM that lacks the setting, the row is

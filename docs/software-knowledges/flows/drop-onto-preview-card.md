@@ -35,7 +35,7 @@ hit-tests the lane itself.
 | Step | Executor | Operation and outcome |
 | --- | --- | --- |
 | Accept | App → WM | The WM validates the press serial and starts a pointer drag. It draws the app's drag icon above the scene at the pointer and routes enter, motion and leave to the app window under the pointer. Shell surfaces are never drop targets. |
-| Hover | WM | When the pointer is over the lane, the WM hit-tests the painted cards with its own pointer position and gives the card under it the normal hover lift. Wheel over the lane scrolls it as usual. `+N`, the rail and its buttons do not react. |
+| Hover | WM | When the pointer is over the lane, the WM hit-tests the painted cards with its own pointer position and shows the normal hover preview for the card under it. Wheel over the lane scrolls it as usual. `+N`, the rail and its buttons do not react. |
 | Dwell | WM | After the pointer rests on the same card for about 600 ms, the WM focuses that window as a card click would: Flow slides it into view, Stage presents it, a minimized window restores, a group member focuses its group. The focus marker moves with its normal crossfade. Leaving the card earlier resets the timer. A card that is already focused does nothing. |
 | Carry | User → WM | The user moves the drag up out of the lane into the revealed window. The WM gives the drag focus to the window under the pointer; the target app shows its own drop feedback. |
 | Drop | App → App | Releasing over an app window that accepted the offer completes the transfer through the data device. The WM changes no size or membership. |
@@ -71,7 +71,7 @@ receives a new size from the reveal beyond the normal Flow or Stage rules.
 - Whether app-to-app drag and drop (step **Accept**) is approved as part of
   this feature or as its own slice first.
 - Whether the dwell shows a one-shot progress cue on the card or relies on
-  the hover lift alone (this draft).
+  the hover preview alone (this draft).
 - Whether hovering `+N` during a drag should open the grid; this draft
   leaves it inert. Drags from the host desktop into the nested session are
   out of scope.

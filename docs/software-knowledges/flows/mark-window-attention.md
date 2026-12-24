@@ -39,7 +39,7 @@ the session.
 | Notify | App → Panel → WM | An app notification arrives on the Panel's private bus. When [Ingress](show-notifications.md#ingress) resolves it to exactly one mapped window, the Panel asks the WM to mark that window ID. Mothership notices, **From the Void** and multi-window senders mark nothing. The WM ignores the request for a focused, unmapped or unknown window. |
 | Hold | WM | The flag records when it started. It survives Node moves, layout and Flow/Stage switches, minimize, reorder and group changes. A second request while marked changes nothing and does not pulse again. |
 | Report | WM → Panel | On the private shell connection the WM sends each change with the window ID and state, and replays current marks when the Panel starts watching. With the existing `+N` count it sends how many hidden windows are marked. No pixels or pointer positions are sent. |
-| Draw card | WM | On a visible card of the active Node, draw a solid amber 45° triangle filling the card's top-right corner, inside its clipped painted bounds. It scales with hover lift, rides reorder and Stage motion, and clips with the card at the lane edges. In a group tile, mark only the member that asked. The focus corners and underline stay cyan and unchanged. |
+| Draw card | WM | On a visible card of the active Node, draw a solid amber 45° triangle filling the card's top-right corner, inside its clipped painted bounds. It scales with the card height, rides reorder and Stage motion, and clips with the card at the lane edges. In a group tile, mark only the member that asked. The focus corners and underline stay cyan and unchanged. |
 | Pulse card | WM | When the flag starts while the card is visible, one amber sweep crosses the card once (about 700 ms) and the corner mark holds still. With motion off, show only the mark. Entering a Node whose windows are already marked shows steady marks without a pulse. |
 | Draw `+N` | Panel | While any hidden window is marked, `+N` shows the same amber corner on its face and its accessible description adds **N need attention**. One sweep plays when a hidden window starts attention, not when a marked card scrolls out of view. In the `+N` grid the WM draws the corner on the marked tile and the Panel adds **Needs attention** to that tile's accessible description. |
 | Clear | WM → Panel | Any path that gives the window keyboard focus clears the flag: a card or grid click, Alt+Tab commit, a toast or Slash connect, a pin tile, or focus restored on Node entry. Unmap or close removes it. The mark fades with the focus-marker crossfade (150 ms), immediately with motion off. |
@@ -54,7 +54,7 @@ In Node Ops with three windows, focus the editor. Run a terminal command
 that rings the bell through `xdg_activation_v1` in the second window. Its
 card pulses once and then shows a still amber corner. The editor keeps
 keyboard focus and the lane does not scroll. Hover the marked card: the
-corner scales with the card. Swap the order with **Meta + Shift + Left**:
+card and its corner stay still. Swap the order with **Meta + Shift + Left**:
 the mark rides the card. Repeat with Motion Off: no pulse, mark only.
 
 ### F-ATTN-2

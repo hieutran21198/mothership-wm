@@ -36,7 +36,7 @@ static void check_corner(int x, int y, int w, int h) {
 static void corner_geometry(void) {
 	check_corner(10, 20, 66, 46);
 	assert(attention_corner(0, 0, 66, 46, (struct attention_row[ATTENTION_ROWS]){0}) == 12);
-	// It scales with the hover lift and uses wider steps when large.
+	// It scales with the card height and uses wider steps when large.
 	check_corner(-30, 5, 200, 138);
 	check_corner(0, 0, 30, 20);
 	struct attention_row rows[ATTENTION_ROWS];

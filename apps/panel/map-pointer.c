@@ -31,7 +31,7 @@ static int video_frost_tray=-1;
 static uint32_t pointer_name;
 static int node_x,node_y,node_w,node_h;
 static gboolean node_motion;
-static int picker_scale=150,strip_hover_scale=100,preview_height=SHELL_PREVIEW_HEIGHT_DEFAULT,cursor_size=24;
+static int picker_scale=150,preview_height=SHELL_PREVIEW_HEIGHT_DEFAULT,cursor_size=24;
 static struct glass_state {int x,y,w,h;unsigned alpha;} glass[SCENE_GLASS_COUNT];
 static unsigned glass_slots;
 
@@ -646,14 +646,6 @@ void panel_set_picker_scale(int percent) {
 	picker_scale=CLAMP(percent,100,300);
 	apply_picker_scale();
 }
-static void apply_strip_hover_scale(void) {
-	if(pointer && mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_SET_STRIP_HOVER_SCALE_SINCE_VERSION)
-		mothership_map_pointer_v1_set_strip_hover_scale(pointer,strip_hover_scale);
-}
-void panel_set_strip_hover_scale(int percent) {
-	strip_hover_scale=CLAMP(percent,100,300);
-	apply_strip_hover_scale();
-}
 gboolean map_pointer_preview_height_supported(void) {
 	return pointer && mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_SET_PREVIEW_HEIGHT_SINCE_VERSION;
 }
@@ -701,7 +693,6 @@ static void watch(void) {
 	apply_video_frost();
 	apply_node_strip();
 	apply_picker_scale();
-	apply_strip_hover_scale();
 	apply_preview_height();
 	apply_cursor_size();
 	apply_attention_quiet();

@@ -59,7 +59,7 @@ extern char *panelWallpaperSlideshow(char *);
 extern char *panelWallpaperSummary(void);
 extern void panelCommandFromUI(char *,char *);
 extern void panelDeleteNode(char *, int, int);
-extern char *panelSaveNodePreferences(int,int,int,int,int);
+extern char *panelSaveNodePreferences(int,int,int,int);
 extern void panelSilentView(char *);
 extern char *panelSaveSilentRunning(int);
 extern char *panelToggleSilentRunning(void);
@@ -143,9 +143,9 @@ static gboolean picker_card_menu(void);
 static char *card_menu_node;
 static gboolean saved_node_telemetry,notice_log_keys,node_volume_keys,media_keys;
 static int notice_top_clearance=24;
-static GtkWidget *node_preview_height,*node_preview_zoom,*node_hover_zoom;
-enum { NODE_PREVIEW_ZOOM_MIN=100, NODE_PREVIEW_ZOOM_MAX=300, NODE_HOVER_ZOOM_MIN=100, NODE_HOVER_ZOOM_MAX=300 };
-static int saved_node_preview_height=SHELL_PREVIEW_HEIGHT_DEFAULT,saved_node_preview_zoom=150,saved_node_hover_zoom=100;
+static GtkWidget *node_preview_height,*node_preview_zoom;
+enum { NODE_PREVIEW_ZOOM_MIN=100, NODE_PREVIEW_ZOOM_MAX=300 };
+static int saved_node_preview_height=SHELL_PREVIEW_HEIGHT_DEFAULT,saved_node_preview_zoom=150;
 static GtkWidget *node_layout_row,*node_layout_flow,*node_layout_stage;
 static void node_stage_settings_sync(void);
 static gboolean systems_keys,readout_keys,transmit_keys,muster_keys;
@@ -153,6 +153,8 @@ static gboolean tray_keys,map_tray_ready;
 static gboolean saved_node_guide=TRUE;
 enum { NODE_GUIDE_WIDTH=413, PICKER_BUTTON_SIZE=36 };
 static int node_strip_x,node_strip_width,node_left;
+// Width of the resting cards from node_strip_x; 0 while previews are hidden.
+static int node_cards_width;
 // Logical dock modes. The shared dock widget can still be drawing the
 // previous mode while it eases between them.
 static gboolean home_dock_shown,node_dock_shown_flag;
@@ -384,11 +386,9 @@ static gboolean set_input_region(gpointer data) {
 				(int)bounds.size.width,(int)bounds.size.height};
 			const int rise=w==dock?home_dock_rise():0;
 			if(rise>0) {
-				// Only the raised bay takes input above the wings.
-				int left=0,width=0;
-				home_dock_bay(&left,&width);
-				cairo_rectangle_int_t bay={r.x+left,r.y,width,rise};
-				cairo_region_union_rectangle(region,&bay);
+				// Only the cards standing above the rail take input there.
+				cairo_rectangle_int_t cards={r.x+node_strip_x,r.y,node_cards_width,rise};
+				if(home_dock_node_settled() && cards.width>0) cairo_region_union_rectangle(region,&cards);
 				r.y+=rise;r.height-=rise;
 			}
 			cairo_region_union_rectangle(region,&r);
@@ -2128,13 +2128,11 @@ void panel_set_saved_cursor_size(int size) {
 	saved_cursor_size=CLAMP(size,CURSOR_SIZE_MIN,CURSOR_SIZE_MAX);
 	map_pointer_set_cursor_size(saved_cursor_size);
 }
-void panel_set_node_preferences(int enabled,int telemetry,int zoom,int hover,int height) {
+void panel_set_node_preferences(int enabled,int telemetry,int zoom,int height) {
 	saved_node_guide=enabled!=0;
 	saved_node_telemetry=telemetry!=0;
 	saved_node_preview_zoom=CLAMP(zoom,NODE_PREVIEW_ZOOM_MIN,NODE_PREVIEW_ZOOM_MAX);
 	panel_set_picker_scale(saved_node_preview_zoom);
-	saved_node_hover_zoom=CLAMP(hover,NODE_HOVER_ZOOM_MIN,NODE_HOVER_ZOOM_MAX);
-	panel_set_strip_hover_scale(saved_node_hover_zoom);
 	saved_node_preview_height=CLAMP(height,SHELL_PREVIEW_HEIGHT_MIN,SHELL_PREVIEW_HEIGHT_MAX);
 	panel_set_preview_height(saved_node_preview_height);
 	update_dock();
@@ -2521,7 +2519,6 @@ static void open_node_settings(void) {
 	gtk_spin_button_set_value(GTK_SPIN_BUTTON(node_preview_height),saved_node_preview_height);
 	gtk_widget_set_sensitive(node_preview_height,map_pointer_preview_height_supported());
 	gtk_spin_button_set_value(GTK_SPIN_BUTTON(node_preview_zoom),saved_node_preview_zoom);
-	gtk_spin_button_set_value(GTK_SPIN_BUTTON(node_hover_zoom),saved_node_hover_zoom);
 	gtk_widget_set_visible(node_guide_error,FALSE);
 	if(silent_input[0]) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(silent_input[saved_silent_mode]),TRUE);
 	if(loadout_result) gtk_widget_set_visible(loadout_result,FALSE);
@@ -2616,11 +2613,9 @@ static void node_save(GtkButton *unused,gpointer data) {
 	GtkSpinButton *spin=GTK_SPIN_BUTTON(node_preview_zoom);
 	gtk_spin_button_update(spin);
 	int zoom=gtk_spin_button_get_value_as_int(spin);
-	gtk_spin_button_update(GTK_SPIN_BUTTON(node_hover_zoom));
-	int hover=gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(node_hover_zoom));
 	gtk_spin_button_update(GTK_SPIN_BUTTON(node_preview_height));
 	int height=gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(node_preview_height));
-	char *err=panelSaveNodePreferences(show,telemetry,zoom,hover,height);
+	char *err=panelSaveNodePreferences(show,telemetry,zoom,height);
 	if(err){
 		gtk_label_set_text(GTK_LABEL(node_guide_error),err);
 		gtk_widget_set_visible(node_guide_error,TRUE);
@@ -2630,9 +2625,7 @@ static void node_save(GtkButton *unused,gpointer data) {
 	saved_node_guide=show;
 	saved_node_telemetry=telemetry;
 	saved_node_preview_zoom=zoom;
-	saved_node_hover_zoom=hover;
 	panel_set_picker_scale(zoom);
-	panel_set_strip_hover_scale(hover);
 	saved_node_preview_height=height;
 	panel_set_preview_height(height);
 	int silent_mode=saved_silent_mode;
@@ -2715,7 +2708,7 @@ static void node_keycaps(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer data
 }
 static void node_motion_at(GtkEventControllerMotion *motion,double x,double y,gpointer data) {
 	(void)motion;(void)y;(void)data;
-	// The WM keeps the menu's card lifted; others stay at rest meanwhile.
+	// The WM lights the menu's card and shows no hover preview meanwhile.
 	if(card_menu_visible()) return;
 	panel_node_strip_pointer(node_left+node_strip_x+x,FALSE);
 }
@@ -3143,7 +3136,7 @@ static void node_panel_update(void) {
 	// Home and Node share one dock. The preview lane and readout layer wait
 	// until the housing has settled into this shape.
 	const int card=node_card_height(),rise=shell_preview_rise(card),pitch=shell_preview_pitch(card);
-	const int card_center=(HOME_HEIGHT+rise)/2,dock_top=shell_dock_top(output_height,panel_gap()+rise);
+	const int rail_center=rise+HOME_HEIGHT/2,dock_top=shell_dock_top(output_height,panel_gap()+rise);
 	home_dock_node_shape(g,readout,telemetry_visible?start-gap/2:0,status,rise);
 	home_dock_show_node(shown);
 	gboolean settled=home_dock_node_settled();
@@ -3158,7 +3151,7 @@ static void node_panel_update(void) {
 		g_autofree char *label=g_strdup_printf("+%d",hidden);
 		gtk_label_set_text(GTK_LABEL(picker_button_label),label);
 		if(hidden!=picker_hidden_shown) picker_button_describe(hidden);
-		gtk_fixed_move(GTK_FIXED(node_dock),picker_button,start+strip+4,card_center-PICKER_BUTTON_SIZE/2);
+		gtk_fixed_move(GTK_FIXED(node_dock),picker_button,start+strip+4,rail_center-PICKER_BUTTON_SIZE/2);
 	}
 	gtk_widget_set_visible(picker_button,list_available);
 	picker_fit();
@@ -3173,7 +3166,7 @@ static void node_panel_update(void) {
 		int x=start+(node_window_count?used+8:0);
 		int limit=start+strip-(list_available?PICKER_BUTTON_SIZE+8:0);
 		offer=x+offer_w<=limit;
-		if(offer) gtk_fixed_move(GTK_FIXED(node_dock),loadout_offer,x,card_center-PICKER_BUTTON_SIZE/2);
+		if(offer) gtk_fixed_move(GTK_FIXED(node_dock),loadout_offer,x,rail_center-PICKER_BUTTON_SIZE/2);
 	}
 	if(loadout_offer) gtk_widget_set_visible(loadout_offer,offer);
 	if(moved || node_strip_x!=start || node_strip_width!=strip) {
@@ -3182,9 +3175,14 @@ static void node_panel_update(void) {
 		node_strip_x=start;
 		node_strip_width=strip;
 	}
+	const int cards=previews?MIN(strip,(int)node_window_count*pitch):0;
+	if(cards!=node_cards_width || (cards>0 && start!=node_strip_x)) {
+		node_cards_width=cards;
+		schedule_region();
+	}
 	if(telemetry_visible) {
 		gtk_layer_set_margin(node_telemetry_layer,LEFT_EDGE,node_left+g.left_wing+inset+status);
-		gtk_layer_set_margin(node_telemetry_layer,TOP_EDGE,dock_top+rise/2+4);
+		gtk_layer_set_margin(node_telemetry_layer,TOP_EDGE,dock_top+rise+4);
 		gtk_widget_set_size_request(node_readout,readout,NODE_TELEMETRY_SCREEN_HEIGHT);
 	}
 	gtk_widget_set_visible(GTK_WIDGET(node_telemetry_layer),shown && settled && telemetry_visible);
@@ -3884,7 +3882,7 @@ static void node_panel_init(GtkOverlay *overlay) {
 	gtk_editable_set_width_chars(GTK_EDITABLE(node_preview_height),3);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(node_preview_height),GTK_ACCESSIBLE_PROPERTY_LABEL,"Preview height",-1);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(node_preview_height),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
-		"Height of the window previews in the dock, in pixels. Above 40 the dock grows taller.",-1);
+		"Height of the window previews in the dock, in pixels. Above 40 the cards stand above the dock.",-1);
 	gtk_box_append(GTK_BOX(row),node_preview_height);
 	GtkSizeGroup *units=gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
 	gtk_box_append(GTK_BOX(row),node_unit_label(units,"px"));
@@ -3899,22 +3897,8 @@ static void node_panel_init(GtkOverlay *overlay) {
 	gtk_editable_set_width_chars(GTK_EDITABLE(node_preview_zoom),3);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(node_preview_zoom),GTK_ACCESSIBLE_PROPERTY_LABEL,"Preview zoom",-1);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(node_preview_zoom),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
-		"Alt+Tab thumbnail zoom, in percent",-1);
+		"Size of the Alt+Tab and hover preview, in percent. At 100 neither shows.",-1);
 	gtk_box_append(GTK_BOX(row),node_preview_zoom);
-	gtk_box_append(GTK_BOX(row),node_unit_label(units,"%"));
-	gtk_box_append(GTK_BOX(body),row);
-	row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
-	label=gtk_label_new("Hover zoom");
-	gtk_label_set_xalign(GTK_LABEL(label),0);gtk_widget_set_hexpand(label,TRUE);
-	gtk_box_append(GTK_BOX(row),label);
-	node_hover_zoom=gtk_spin_button_new_with_range(NODE_HOVER_ZOOM_MIN,NODE_HOVER_ZOOM_MAX,5);
-	gtk_widget_add_css_class(node_hover_zoom,"home-mechanical-spin");
-	gtk_spin_button_set_numeric(GTK_SPIN_BUTTON(node_hover_zoom),TRUE);
-	gtk_editable_set_width_chars(GTK_EDITABLE(node_hover_zoom),3);
-	gtk_accessible_update_property(GTK_ACCESSIBLE(node_hover_zoom),GTK_ACCESSIBLE_PROPERTY_LABEL,"Hover zoom",-1);
-	gtk_accessible_update_property(GTK_ACCESSIBLE(node_hover_zoom),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
-		"Preview strip hover zoom, in percent",-1);
-	gtk_box_append(GTK_BOX(row),node_hover_zoom);
 	gtk_box_append(GTK_BOX(row),node_unit_label(units,"%"));
 	gtk_box_append(GTK_BOX(body),row);
 	g_object_unref(units);

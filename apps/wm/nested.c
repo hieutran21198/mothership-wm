@@ -215,11 +215,9 @@ struct nested {
 		uint64_t id;
 		int painted_left,painted_right,painted_top,painted_height;
 		struct wlr_box painted, reorder_from;
-		double lift, lift_from, lift_to;
 		double focus_ink,focus_from,focus_to;
 		double attention_ink,attention_from,attention_to;
-		int64_t lift_start_ms,focus_start_ms,attention_start_ms;
-		bool lift_rise;
+		int64_t focus_start_ms,attention_start_ms;
 		// A new window's card fades in; a closed window's card is kept
 		// as a fading copy until it has sunk out of the tray.
 		int64_t enter_start_ms,leave_start_ms;
@@ -235,11 +233,13 @@ struct nested {
 		struct strip_box from,drawn;
 		bool drawn_valid;
 	} strip_focus;
-	uint64_t strip_hover;
-	// The shell's open card menu keeps its card lifted; a card press waits
+	// The hovered card, and the one whose preview a click has dismissed until
+	// the pointer leaves it.
+	uint64_t strip_hover,strip_hover_done;
+	// The shell's open card menu lights its card's edge; a card press waits
 	// for its release over the same card.
 	uint64_t card_menu_id;
-	bool card_menu_lift;
+	bool card_menu_lit;
 	struct { uint64_t id; double x, y; } card_press;
 	double strip_cursor_y;
 	double return_cursor_x;
@@ -265,10 +265,12 @@ struct nested {
 	struct wlr_box picker_focus_from,picker_focus_now;
 	struct preview_projection picker_beam;
 	double picker_rail_before,picker_rail_from,picker_rail_to;
-	int64_t picker_rail_started,picker_opened_at;
+	int64_t picker_rail_started,picker_light_start;
+	double picker_light,picker_light_from;
+	bool picker_lit;
 	bool picker_rail_sliding;
 	uint64_t picker_focus_id;
-	int picker_scale,strip_hover_scale,preview_height;
+	int picker_scale,preview_height;
 	int64_t picker_focus_started;
 	uint32_t picker_serial;
 	bool picker_keyboard;
@@ -400,7 +402,7 @@ struct nested {
 		struct rect from;
 	} group_join;
 	struct wlr_scene_buffer *group_ghost;
-	struct wlr_scene_rect *group_marks[9],*group_tray_ring[NODE_WINDOWS][4];
+	struct wlr_scene_rect *group_marks[9],*group_tray_ring[NODE_WINDOWS][4],*strip_plate[NODE_WINDOWS][2];
 	struct {
 		struct group_chrome *chrome;
 		struct scene_glass *glass;
@@ -989,7 +991,7 @@ static int effective_dock_gap(struct nested *wm) {
 static int strip_card_height(struct nested *wm) {
 	return shell_preview_height(wm->preview_height,wm->parent_window.height);
 }
-// Tall tray cards raise the Node dock's center bay; Home keeps the base rail.
+// Tall tray cards stand above the Node rail; the work area ends above them.
 static int node_dock_rise(struct nested *wm) {
 	return node_view(wm)?shell_preview_rise(strip_card_height(wm)):0;
 }
@@ -1122,27 +1124,14 @@ static void notify_window_overflow(struct nested *wm) {
 		mothership_map_pointer_v1_send_window_overflow_attention(wm->map_pointer,marked,pulse);
 	}
 }
-enum { STRIP_LIFT_RESERVE=30, STRIP_HOVER_GROW=7, STRIP_HOVER_SPREAD=9 };
+enum { STRIP_PLATE=4 };
 
 static int strip_pitch(struct nested *wm) {
 	return shell_preview_pitch(strip_card_height(wm));
 }
 
-// Hover zoom scales the fully lifted card. At 100% it reaches the lane
-// height; larger values rise above the rail from the same baseline.
-static double strip_hover_scale(struct nested *wm) {
-	return wm->strip_hover_scale>100?wm->strip_hover_scale*.01:1.;
-}
-// Center spacing added per unit of lift. Grow it by half the extra width
-// so the visible gap next to a zoomed card matches the 100% gap.
-static double strip_hover_spread(struct nested *wm) {
-	double rest=strip_pitch(wm)-SHELL_PREVIEW_CELL_GAP,hover=rest+STRIP_HOVER_GROW;
-	return STRIP_HOVER_SPREAD+(hover*strip_hover_scale(wm)-hover)*.5;
-}
-
 static double strip_limit_for(struct nested *wm,double count) {
-	double reserve=STRIP_LIFT_RESERVE*strip_hover_spread(wm)/STRIP_HOVER_SPREAD;
-	return fmax(0,count*strip_pitch(wm)+(count>1?reserve:0)-wm->node_strip.width);
+	return fmax(0,count*strip_pitch(wm)-wm->node_strip.width);
 }
 
 static double stage_ease(double t) {
@@ -1286,7 +1275,7 @@ static void strip_clear(struct nested *wm) {
 	flow_reorder_finish(wm);
 	wm->strip_hover=0;
 	for(int i=0;i<NODE_WINDOWS;i++) {
-		wm->preview[i].id=0;wm->preview[i].lift=0;
+		wm->preview[i].id=0;
 		wm->preview[i].enter_start_ms=wm->preview[i].leave_start_ms=0;
 		if(wm->preview[i].image && wm->preview[i].image->buffer)
 			wlr_scene_buffer_set_buffer(wm->preview[i].image,NULL);
@@ -1358,15 +1347,30 @@ static void strip_outline_hide(struct wlr_scene_rect *edge[4]) {
 	for(int i=0;i<4;i++) wlr_scene_node_set_enabled(&edge[i]->node,false);
 }
 
-// The card's dark edge, brightened toward the member edge while a zoomed
-// card is lifted so it separates from its neighbours.
-static void strip_card_edge(float ink[4],double lift,double alpha) {
-	float dark[4],light[4];
-	shell_premultiplied_rgba(dark,shell.well,alpha);
-	for(int i=0;i<3;i++) dark[i]*=.35f;
-	shell_premultiplied_rgba(light,shell.member_edge,alpha);
-	const float k=(float)(.45*lift);
-	for(int i=0;i<4;i++) ink[i]=dark[i]+(light[i]-dark[i])*k;
+// A card or group taller than the rail stands in a framed plate, so the part
+// above the rail reads as one body over any wallpaper.
+static bool strip_standing(struct nested *wm) {
+	return shell_preview_rise(strip_card_height(wm))>0;
+}
+static void strip_plate_hide(struct wlr_scene_rect *plate[2]) {
+	for(int i=0;i<2;i++) wlr_scene_node_set_enabled(&plate[i]->node,false);
+}
+static void strip_plate_paint(struct wlr_scene_rect *plate[2],const struct wlr_box *lane,
+		int x,int y,int w,int h,bool lit,double alpha) {
+	float ink[4];
+	shell_premultiplied_rgba(ink,shell_mix(shell.well,shell.edge,lit?1.:.7),alpha);
+	wlr_scene_rect_set_color(plate[0],ink);
+	strip_rect(plate[0],lane,x-STRIP_PLATE,y-STRIP_PLATE,w+2*STRIP_PLATE,h+2*STRIP_PLATE);
+	shell_premultiplied_rgba(ink,shell.well,alpha);
+	wlr_scene_rect_set_color(plate[1],ink);
+	const struct wlr_box inside={lane->x+1,lane->y,lane->width-2,lane->height};
+	strip_rect(plate[1],&inside,x-STRIP_PLATE+1,y-STRIP_PLATE+1,w+2*STRIP_PLATE-2,h+2*STRIP_PLATE-2);
+}
+
+// The card's thin edge separates dark windows from the bay. It brightens
+// while the card's menu is open.
+static void strip_card_edge(float ink[4],bool lit,double alpha) {
+	shell_premultiplied_rgba(ink,shell_mix(shell.well,shell.member_edge,lit?1.:.5),alpha);
 }
 
 static bool strip_image(struct wlr_scene_buffer *image,struct xdg_view *view,
@@ -1481,18 +1485,18 @@ static bool card_menu_ready(const struct nested *wm) {
 // Open the shell's window actions menu for one card, or dismiss it with
 // NULL. Only the window ID, a resting box and its labels leave the WM.
 static void card_menu_send(struct nested *wm,struct xdg_view *view) {
-	if(!card_menu_ready(wm)) {wm->card_menu_id=0;wm->card_menu_lift=false;return;}
+	if(!card_menu_ready(wm)) {wm->card_menu_id=0;wm->card_menu_lit=false;return;}
 	if(!view) {
 		if(!wm->card_menu_id) return;
 		wm->card_menu_id=0;
-		wm->card_menu_lift=false;
+		wm->card_menu_lit=false;
 		mothership_map_pointer_v1_send_strip_card_menu(wm->map_pointer,0,0,0,0,0,0,0,"","");
 		if(wm->output) wlr_output_schedule_frame(wm->output);
 		return;
 	}
 	struct wlr_box box={0};
 	for(int i=0;i<wm->picker_count;i++) if(wm->picker_ids[i]==view->id) box=wm->picker_tiles[i];
-	wm->card_menu_lift=box.width<=0 && preview_on_panel(wm,view);
+	wm->card_menu_lit=box.width<=0 && preview_on_panel(wm,view);
 	if(box.width<=0) box=strip_rest_tile(wm,view,fmin(wm->strip_offset,strip_limit(wm)));
 	wm->card_menu_id=view->id;
 	mothership_map_pointer_v1_send_strip_card_menu(wm->map_pointer,view->id>>32,(uint32_t)view->id,
@@ -1566,13 +1570,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 	wm->strip_offset=fmin(wm->strip_offset,strip_limit(wm));
 	int count=wm->visible_count,pitch=strip_pitch(wm),start=strip_origin(wm);
 	bool compact=strip_has_group(wm);
-	int hot=-10;
-	uint64_t hover=wm->card_menu_id && wm->card_menu_lift?wm->card_menu_id:wm->strip_hover;
-	if(!wm->stage_flight_count && !wm->group_grab.source)
-		for(int i=0;i<count;i++) if(wm->slots[i]->id==hover) {hot=i;break;}
 	bool moving=false;
-	double spread[NODE_WINDOWS]={0};
-	const double zoom=strip_hover_scale(wm),lift_spread=strip_hover_spread(wm);
 	// The focus marker travels from where it is drawn to the new card; a far
 	// or clipped source crossfades on the cards instead.
 	uint64_t mark=wm->picker_keyboard?wm->picker_mark_id:(wm->focused?wm->focused->id:0);
@@ -1601,33 +1599,12 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 		if(p->id!=id) {
 			p->id=id;
 			p->reorder_from=(struct wlr_box){0};
-			p->lift=p->lift_from=p->lift_to=0;
-			p->lift_start_ms=ms;
 			p->focus_ink=p->focus_from=p->focus_to=focus;
 			p->focus_start_ms=ms;
 			// Entering a Node shows existing marks steady, without fading in.
 			p->attention_ink=p->attention_from=p->attention_to=wm->slots[i]->attention!=0;
 			p->attention_start_ms=ms;
 			p->enter_start_ms=p->leave_start_ms=0;
-		}
-		bool hovered=hot==i;
-		if(compact && hot>=0 && wm->slots[i]->group_id &&
-			wm->slots[hot]->group_id==wm->slots[i]->group_id)hovered=true;
-		double goal=hovered?1:abs(hot-i)==1?.42:0;
-		if(!wm->strip_motion || wm->stage_flight_count){p->lift=p->lift_from=p->lift_to=goal;}
-		else {
-			if(p->lift_to!=goal){
-				p->lift_from=p->lift;
-				p->lift_to=goal;
-				p->lift_start_ms=ms;
-				p->lift_rise=goal>p->lift;
-			}
-			// Rise quickly and settle slowly, so sweeping across the row
-			// does not drop each neighbour before it lifts again.
-			double t=strip_progress(ms,p->lift_start_ms,p->lift_rise?STRIP_HOVER_RISE_MS:STRIP_HOVER_SETTLE_MS);
-			double eased=p->lift_rise?strip_ease_out(t):strip_ease_in_out(t);
-			p->lift=p->lift_from+(p->lift_to-p->lift_from)*eased;
-			moving|=t<1 && p->lift_from!=p->lift_to;
 		}
 		if(!wm->strip_motion || marker->mode!=STRIP_MARKER_FADE)
 			p->focus_ink=p->focus_from=p->focus_to=travel?0:focus;
@@ -1655,34 +1632,14 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			p->attention_ink=p->attention_from+(p->attention_to-p->attention_from)*t*t*(3-2*t);
 			moving|=t<1 && p->attention_from!=p->attention_to;
 		}
-		// Increase the center distances faster than the width grows,
-		// so the visible gap increases in proportion to both neighbors.
-		if(i>0)spread[i]=spread[i-1]+lift_spread*(wm->preview[i-1].lift+p->lift);
 	}
-	// Cards grow around their slot centers. When the first card zooms past
-	// its slot, move the row right by that overflow so the lane's left edge
-	// never clips it. At rest, and at 100% hover zoom, this stays 0.
-	int lead=0;
-	if(count>0) {
-		int part=0,members=1;
-		if(compact) strip_group_slot(wm,0,&part,&members);
-		if(members>=2) {
-			struct xdg_view *views[FLOW_GROUP_MAX];
-			double lift=0;
-			for(int k=0,num=group_members(wm,wm->slots[0],views,false);k<num;k++)
-				lift=fmax(lift,wm->preview[views[k]->slot].lift);
-			const int rest_gw=(int)round(GROUP_PITCH*pitch)-10;
-			lead=(int)round(((rest_gw+6)*zoom-rest_gw)*lift)/2-5;
-		} else {
-			const int rest_w=pitch-SHELL_PREVIEW_CELL_GAP;
-			int w=(int)fmax(1,round(rest_w+((rest_w+STRIP_HOVER_GROW)*zoom-rest_w)*wm->preview[0].lift));
-			lead=-((pitch-w)/2);
-		}
-		if(lead<0) lead=0;
-	}
-	start+=lead;
 	wlr_scene_node_set_enabled(&wm->node_strip_tree->node,true);
-	const struct wlr_box *lane=&wm->node_strip;
+	// A plate cut by the lane's end keeps a closing edge there: above the rail
+	// there is no bay to hide the cut.
+	const bool standing=strip_standing(wm);
+	struct wlr_box card_lane=wm->node_strip;
+	if(standing) {card_lane.x+=1;card_lane.width-=2;}
+	const struct wlr_box *lane=&card_lane;
 	// Card feet share this line. Only the focused card's lit bar is drawn on it.
 	const int baseline=lane->y+lane->height-SHELL_PREVIEW_BOTTOM;
 	struct strip_box target={0};
@@ -1691,6 +1648,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 		__typeof__(wm->preview[0]) *p=&wm->preview[i];
 		if(!p->image) continue;
 		strip_outline_hide(wm->group_tray_ring[i]);
+		strip_plate_hide(wm->strip_plate[i]);
 		struct xdg_view *v=i<count?wm->slots[i]:NULL;
 		if(!v) {
 			// A closed window's card sinks and fades from its last drawn box.
@@ -1700,10 +1658,12 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 				const struct wlr_box b=p->painted;
 				const int sink=(int)round(STRIP_LEAVE_SINK*e);
 				const double alpha=1-e;
+				if(standing) strip_plate_paint(wm->strip_plate[i],&wm->node_strip,b.x,b.y+sink,b.width,b.height,false,alpha);
 				float ink[4];
-				strip_card_edge(ink,0,alpha);
+				strip_card_edge(ink,false,alpha);
 				wlr_scene_rect_set_color(p->ring,ink);
-				strip_rect(p->ring,lane,b.x-1,b.y-1+sink,b.width+2,b.height+2);
+				if(standing) wlr_scene_node_set_enabled(&p->ring->node,false);
+				else strip_rect(p->ring,lane,b.x-1,b.y-1+sink,b.width+2,b.height+2);
 				shell_premultiplied_rgba(ink,shell.well,alpha);
 				wlr_scene_rect_set_color(p->background,ink);
 				strip_rect(p->background,lane,b.x,b.y+sink,b.width,b.height);
@@ -1721,7 +1681,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 				moving=true;
 				continue;
 			}
-			p->id=0;p->lift=0;p->painted_left=p->painted_right=0;
+			p->id=0;p->painted_left=p->painted_right=0;
 			p->painted=(struct wlr_box){0};
 			p->enter_start_ms=p->leave_start_ms=0;
 			wlr_scene_node_set_enabled(&p->ring->node.parent->node,false);
@@ -1734,32 +1694,25 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 		// Fit the live contents inside it; a maximized app must not
 		// shorten or lower the rim of its preview.
 		const int rest_w=pitch-SHELL_PREVIEW_CELL_GAP,rest_h=strip_card_height(wm);
-		int w=(int)fmax(1,round(rest_w+((rest_w+STRIP_HOVER_GROW)*zoom-rest_w)*p->lift));
-		int h=(int)fmax(1,round(rest_h+((rest_h+2)*zoom-rest_h)*p->lift));
+		int w=rest_w,h=rest_h;
 		double ratio=buffer && s->current.width>0 && s->current.height>0?
 			(double)s->current.width/s->current.height:1.60;
 		int part=0,members=1;
 		double position=compact?strip_group_slot(wm,i,&part,&members):strip_slot(wm,i);
-		int x=start+(int)round(position*pitch+(compact?0:spread[i]))+(pitch-w)/2;
+		int x=start+(int)round(position*pitch)+(pitch-w)/2;
 		int y=wm->node_strip.y+wm->node_strip.height-SHELL_PREVIEW_BOTTOM-h;
 		if(members>=2) {
-			// Fly the shared outline as one tile: all four member hit boxes
-			// use exactly the same lift, split and spacing.
-			struct xdg_view *views[FLOW_GROUP_MAX];
-			double lift=0;
-			for(int k=0,num=group_members(wm,v,views,false);k<num;k++)
-				lift=fmax(lift,wm->preview[views[k]->slot].lift);
-			const int rest_gw=(int)round(GROUP_PITCH*pitch)-10,rest_gh=rest_h;
-			int grow=(int)round(((rest_gw+6)*zoom-rest_gw)*lift);
-			h=rest_gh+(int)round(((rest_gh+2)*zoom-rest_gh)*lift);
-			y=wm->node_strip.y+wm->node_strip.height-SHELL_PREVIEW_BOTTOM-h;
-			struct rect box={start+(int)round(position*pitch)+5-grow/2,y,
-				(int)round(GROUP_PITCH*pitch)-10+grow,h};
+			// The group is one tile split between its members.
+			struct rect box={start+(int)round(position*pitch)+5,y,
+				(int)round(GROUP_PITCH*pitch)-10,h};
 			if(part==0) {
 				int shift=wm->reorder.active?(int)round((wm->strip_offset-wm->reorder.strip_from)*wm->reorder.remaining):0;
-				float ink[4];
-				shell_premultiplied_rgba(ink,shell.member_edge,.35);
-				strip_outline(wm->group_tray_ring[i],lane,box.x-2+shift,box.y-2,box.width+4,box.height+4,ink);
+				if(standing) strip_plate_paint(wm->strip_plate[i],&wm->node_strip,box.x+shift,box.y,box.width,box.height,false,1);
+				else {
+					float ink[4];
+					shell_premultiplied_rgba(ink,shell.member_edge,.35);
+					strip_outline(wm->group_tray_ring[i],lane,box.x-2+shift,box.y-2,box.width+4,box.height+4,ink);
+				}
 			}
 			struct rect slots[FLOW_GROUP_MAX];
 			flow_group_tiles(box,members,v->group_sx,v->group_sy,3,16,11,slots);
@@ -1790,11 +1743,13 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 		bool visible=x-1<lane->x+lane->width && x+w+1>lane->x && alpha>0;
 		wlr_scene_node_set_enabled(&p->ring->node.parent->node,visible);
 		if(!visible)continue;
-		// A zoomed card may overlap its neighbors; keep it in front.
-		if(i==hot && zoom>1) wlr_scene_node_raise_to_top(&p->ring->node.parent->node);
+		const bool lit=wm->card_menu_lit && v->id==wm->card_menu_id;
+		if(standing && members<2) strip_plate_paint(wm->strip_plate[i],&wm->node_strip,x,y,w,h,lit,alpha);
 		float ink[4];
-		strip_card_edge(ink,zoom>1?p->lift:0,alpha);
-		strip_rect(p->ring,lane,x-1,y-1,w+2,h+2);
+		strip_card_edge(ink,lit,alpha);
+		// A single card's plate is its frame; group members keep their edges.
+		if(standing && members<2) wlr_scene_node_set_enabled(&p->ring->node,false);
+		else strip_rect(p->ring,lane,x-1,y-1,w+2,h+2);
 		wlr_scene_rect_set_color(p->ring,ink);
 		strip_marker_paint(p->focus_marks,lane,x,y,w,h,baseline,p->focus_ink);
 		shell_premultiplied_rgba(ink,shell.well,alpha);
@@ -1868,18 +1823,45 @@ static void picker_draw(struct nested *wm) {
 
 static void picker_focus_clear(struct nested *wm) {
 	wm->picker_focus_id=0;
-	wm->picker_opened_at=-1;
+	wm->picker_lit=false;
+	wm->picker_light=wm->picker_light_from=0;
 	if(wm->picker_focus_tree) wlr_scene_node_set_enabled(&wm->picker_focus_tree->node,false);
 	preview_projection_clear(&wm->picker_beam);
 	for(int i=0;i<FLOW_GROUP_MAX;i++) if(wm->picker_focus_image[i] && wm->picker_focus_image[i]->buffer)
 		wlr_scene_buffer_set_buffer(wm->picker_focus_image[i],NULL);
 }
+// The window whose card projects a preview: the Alt+Tab selection, otherwise
+// the hovered card while nothing else is using the tray.
+static uint64_t picker_focus_target(struct nested *wm) {
+	if(wm->picker_keyboard) return wm->picker_mark_id;
+	if(wm->picker_count || wm->card_menu_id || wm->stage_flight_count || wm->reorder.active ||
+			wm->group_grab.source || wm->strip_hover==wm->strip_hover_done) return 0;
+	return wm->strip_hover;
+}
 static void picker_focus_draw(struct nested *wm,struct timespec now) {
-	if(!wm->picker_focus_tree || !wm->picker_keyboard || wm->picker_scale<=100 || !node_strip_active(wm)) {
+	enum { LIGHT_IN_MS=150, LIGHT_OUT_MS=120, HOVER_REST_MS=100 };
+	if(!wm->picker_focus_tree || wm->picker_scale<=100 || !node_strip_active(wm)) {
 		if(wm->picker_focus_id) picker_focus_clear(wm);
 		return;
 	}
-	struct xdg_view *v=picker_view(wm,wm->picker_mark_id);
+	const uint64_t target=picker_focus_target(wm);
+	if(!target && !wm->picker_focus_id) return;
+	const int64_t ms=now.tv_sec*1000LL+now.tv_nsec/1000000;
+	if(wm->picker_lit!=(target!=0)) {
+		wm->picker_lit=target!=0;
+		wm->picker_light_from=wm->picker_light;
+		wm->picker_light_start=ms;
+		// A pointer crossing the tray does not flash a preview.
+		if(target && !wm->picker_keyboard && wm->picker_light<=0) wm->picker_light_start+=HOVER_REST_MS;
+	}
+	const double run=fmax(0,ms-wm->picker_light_start);
+	wm->picker_light=!wm->strip_motion?wm->picker_lit:
+		wm->picker_lit?fmin(1,wm->picker_light_from+run/LIGHT_IN_MS):
+		fmax(0,wm->picker_light_from-run/LIGHT_OUT_MS);
+	if(!wm->picker_lit && wm->picker_light<=0) {picker_focus_clear(wm);return;}
+	if(wm->picker_light<1) wlr_output_schedule_frame(wm->output);
+	// A leaving preview fades from the window it last showed.
+	struct xdg_view *v=picker_view(wm,target?target:wm->picker_focus_id);
 	struct wlr_surface *surface=v?v->toplevel->base->surface:NULL;
 	if(!surface || !surface->buffer ||
 			surface->current.width<=0 || surface->current.height<=0) {
@@ -1915,16 +1897,15 @@ static void picker_focus_draw(struct nested *wm,struct timespec now) {
 	int w=(int)fmin(max_w,scale*(count>1?336:164)),h=(int)fmin(max_h,scale*(count>1?180:100));
 	int x=source.x+(source.width-w)/2;
 	struct wlr_box goal={(int)fmax(margin,fmin(x,wm->parent_window.width-margin-w)),low-h,w,h};
-	int64_t ms=now.tv_sec*1000LL+now.tv_nsec/1000000;
-	if(wm->picker_opened_at<0) wm->picker_opened_at=ms;
 	if(wm->picker_focus_id!=v->id) {
-		wm->picker_focus_from=wm->picker_focus_id?wm->picker_focus_now:goal;
+		wm->picker_focus_from=wm->picker_focus_id && wm->picker_light>0?wm->picker_focus_now:goal;
 		wm->picker_focus_id=v->id;
 		wm->picker_focus_started=ms;
 	}
 	double pan=wm->strip_motion?fmin(1,(ms-wm->picker_focus_started)/120.):1.;
 	double ease=pan*(2.-pan);
-	double opened=wm->strip_motion?fmin(1,(ms-wm->picker_opened_at)/150.):1.;
+	if(pan<1) wlr_output_schedule_frame(wm->output);
+	const double opened=wm->picker_light;
 	double opacity=opened*(2.-opened);
 	struct wlr_box from=wm->picker_focus_from;
 	struct wlr_box box={preview_mix(from.x,goal.x,ease),goal.y,goal.width,goal.height};
@@ -3629,6 +3610,7 @@ static void map_pointer_strip_hover(struct wl_client *client,struct wl_resource 
 	struct xdg_view *v=strip_has_group(wm) || wm->reorder.active?
 		strip_hit(wm,px,wm->strip_cursor_y):strip_at(wm,px);
 	uint64_t id=v?v->id:0;
+	if(id!=wm->strip_hover_done) wm->strip_hover_done=0;
 	if(id==wm->strip_hover) return;
 	wm->strip_hover=id;
 	if(wm->output)wlr_output_schedule_frame(wm->output);
@@ -3641,6 +3623,7 @@ static void map_pointer_strip_focus(struct wl_client *client,struct wl_resource 
 		// The panel reports the saved click X. A newer pointer Y can belong
 		// to a different surface by the time this request arrives.
 		struct xdg_view *v=strip_hit(wm,wl_fixed_to_double(x),NAN);
+		if(v) wm->strip_hover_done=v->id;
 		// Clicking an already selected thumbnail preserves a manual Flow pan.
 		if(v && v!=wm->focused) strip_focus_view(wm,v);
 	}
@@ -3676,12 +3659,9 @@ static void map_pointer_set_picker_scale(struct wl_client *client,struct wl_reso
 	if(wm->picker_keyboard) wlr_output_schedule_frame(wm->output);
 }
 
+// Older Panels still send a hover zoom. Cards no longer change size.
 static void map_pointer_set_strip_hover_scale(struct wl_client *client,struct wl_resource *resource,uint32_t percent) {
-	(void)client;
-	struct nested *wm=wl_resource_get_user_data(resource);
-	if(resource!=wm->map_pointer || percent<100 || percent>300 || wm->strip_hover_scale==(int)percent) return;
-	wm->strip_hover_scale=percent;
-	if(wm->output) wlr_output_schedule_frame(wm->output);
+	(void)client;(void)resource;(void)percent;
 }
 
 static void map_pointer_highlight_redraw(struct wl_client *client,struct wl_resource *resource,uint32_t enabled) {
@@ -4176,7 +4156,7 @@ static void map_pointer_detach(struct nested *wm) {
 	wm->pip_home_covered=false;
 	wm->home_close_id=0;
 	wm->card_menu_id=0;
-	wm->card_menu_lift=false;
+	wm->card_menu_lit=false;
 	wm->attention_quiet=wm->attention_overflow_pulse=false;
 	pin_reset_layout(wm);
 	nested_seat_cancel_node_switch(wm->seat);
@@ -4671,7 +4651,7 @@ static void map_pointer_card_menu(struct wl_client *client,struct wl_resource *r
 	if(!hi && !lo) {
 		if(!wm->card_menu_id) return;
 		wm->card_menu_id=0;
-		wm->card_menu_lift=false;
+		wm->card_menu_lit=false;
 		if(wm->output) wlr_output_schedule_frame(wm->output);
 		return;
 	}
@@ -5536,8 +5516,6 @@ static void strip_departure_finish(struct nested *wm,const struct strip_departur
 		__typeof__(wm->preview[0]) *p=&wm->preview[k];
 		p->id=ids[i];
 		p->reorder_from=(struct wlr_box){0};
-		p->lift=p->lift_from=p->lift_to=0;
-		p->lift_start_ms=ms;
 		p->focus_ink=p->focus_from=p->focus_to=0;
 		p->focus_start_ms=ms;
 		p->attention_ink=p->attention_from=p->attention_to=wm->slots[i]->attention!=0;
@@ -8275,6 +8253,12 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 	const float preview_mark[4]=SHELL_RGBA_F(shell.member_edge,1);
 	const float pin_ink[4]=SHELL_RGBA_F(shell.focus,1);
 	const float warning_ink[4]=SHELL_RGBA_F(shell.warn,1);
+	// Plates stay below every card, whichever card is raised.
+	for(int i=0;i<NODE_WINDOWS;i++) for(int j=0;j<2;j++) {
+		wm.strip_plate[i][j]=wlr_scene_rect_create(wm.node_strip_tree,1,1,preview_fallback);
+		if(!wm.strip_plate[i][j])goto done;
+		wlr_scene_node_set_enabled(&wm.strip_plate[i][j]->node,false);
+	}
 	for(int i=0;i<NODE_WINDOWS;i++) for(int j=0;j<4;j++) {
 		wm.group_tray_ring[i][j]=wlr_scene_rect_create(wm.node_strip_tree,1,1,preview_mark);
 		if(!wm.group_tray_ring[i][j])goto done;
@@ -8331,11 +8315,9 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 		}
 	}
 	wm.picker_scale=150;
-	wm.strip_hover_scale=100;
 	wm.picker_focus_tree=wlr_scene_tree_create(&wm.scene->tree);
 	if(!wm.picker_focus_tree) goto done;
 	wlr_scene_node_set_enabled(&wm.picker_focus_tree->node,false);
-	wm.picker_opened_at=-1;
 	wm.picker_beam.scene=wlr_scene_buffer_create(wm.picker_focus_tree,NULL);
 	if(!wm.picker_beam.scene) goto done;
 	const float focus_background[4]=SHELL_RGBA_F(shell.glass,1);

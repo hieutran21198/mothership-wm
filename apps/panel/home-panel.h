@@ -6,8 +6,8 @@ enum home_action { HOME_RELOAD, HOME_AUDIO, HOME_LOCK, HOME_NOTIFICATIONS, HOME_
 enum { HOME_HEIGHT=SHELL_DOCK_HEIGHT };
 int panel_gap(void);
 int panel_home_gap(void);
-// Output bottom to the dock's painted top in the current view, including a
-// Node bay raised for tall tray cards.
+// Output bottom to the top of the dock in the current view, including Node
+// tray cards that stand above the rail.
 int panel_dock_clear(void);
 enum { NODE_TELEMETRY_SCREEN_HEIGHT=51, NODE_TELEMETRY_FULL_WIDTH=380,
 	NODE_TELEMETRY_PREFERRED_WIDTH=478,
@@ -35,9 +35,9 @@ void home_dock_show_home(gboolean shown);
 void home_dock_media_changed(void);
 void home_dock_show_node(gboolean shown);
 void home_dock_node_shape(struct home_dock_geometry geometry,int tel_w,int divider,int status,int rise);
-// The drawn bay's height above the base rail, and the y of its readouts.
+// Clear space above the rail for standing tray cards, and the y of the
+// rail's readouts below it.
 int home_dock_rise(void);
-void home_dock_bay(int *left,int *width);
 int home_dock_display_top(void);
 void home_dock_node_buttons(GtkWidget *const left[3],GtkWidget *const right[3]);
 void home_dock_morph_handlers(void (*settled)(void),void (*resized)(void));
@@ -89,6 +89,6 @@ void home_dock_sample(int,const int *,int,double,double,double,double,gboolean,i
 void home_dock_node_reactor(gboolean known,double cpu_percent,double ram_gib);
 void home_apps_glyph(cairo_t *);
 void home_mechanical_button(GtkWidget *,gboolean primary);
-void home_node_dock_face(cairo_t *,int w,int tray_x,int tray_width,int rise);
+void home_node_dock_face(cairo_t *,int w,int tray_x,int tray_width);
 GtkWidget *home_node_telemetry_new(void);
 #endif

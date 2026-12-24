@@ -206,6 +206,8 @@ caret uses accent.
 - A maximized standalone Node window or the outer frame of a group with a
   maximized member meets the top edge of the resting rail. The dock uses
   [zero bottom gap](home-panel.md#home-panel-settings) in this state.
+  With [standing tray cards](home-panel.md#preview-height) it stops at the
+  cards' top edge instead, so they never cover it.
   Hover animations do not reserve workspace height.
   The Node keyboard guide is painted behind app windows. It is
   noninteractive and never covers an app, even if their bounds overlap.

@@ -9,8 +9,6 @@
 // 2026-12-09 at 2.5x the concept's proposed durations. Flow reorder keeps
 // its own 190 ms because it moves the desktop frames on the same frames.
 enum {
-	STRIP_HOVER_RISE_MS = 350,
-	STRIP_HOVER_SETTLE_MS = 500,
 	STRIP_FOCUS_TRAVEL_MS = 450,
 	STRIP_FOCUS_FADE_MS = 375,
 	// A longer jump, or one from a clipped card, crossfades instead.

@@ -35,7 +35,7 @@ Panel-owned GTK buttons with WM-drawn thumbnails at Panel-given boxes.
 | Resolve | WM | A middle or secondary press on the lane is resolved with the same painted-card hit test as a click, at press time. The action runs on release over the same card with less than 6 px of movement; otherwise it is dropped. Presses during a beam or window move stay blocked. In a group tile, the hit member is the target. |
 | Close (middle) | WM | Middle release sends the app's normal close request, the same as **Close focused window**, without changing focus. The window folds away under [F-VIEW-9](view-node-layouts.md#f-view-9). An app that keeps itself open stays, card included. A group with one member left dissolves under [F-VIEW-5](view-node-layouts.md#f-view-5). |
 | Open menu (secondary) | WM → Panel | Secondary release sends the window ID, the card's resting box, its title and app ID, and its pin state over the private shell connection. No pointer stream is sent. |
-| Show menu | Panel | The Panel opens a small analog glass menu centered over the card, 16 logical px above the dock and clamped to the output. It takes keyboard focus on demand like the `+N` grid. The rows are **Move to Node…**, **Pin to Home** (or **Unpin** when pinned) and **Close**, using the [analog item highlight](../system/shell-design.md#analog-item-highlights). The accessible name is **Window actions: <title>**; each row has its visible label as its name. The card keeps its hover lift while the menu is open. |
+| Show menu | Panel | The Panel opens a small analog glass menu centered over the card, 16 logical px above the dock and clamped to the output. It takes keyboard focus on demand like the `+N` grid. The rows are **Move to Node…**, **Pin to Home** (or **Unpin** when pinned) and **Close**, using the [analog item highlight](../system/shell-design.md#analog-item-highlights). The accessible name is **Window actions: <title>**; each row has its visible label as its name. The card's edge stays lit while the menu is open. |
 | Keys | Panel | The first row has focus. **W** or **A** moves up, **S** or **D** moves down, without wrapping. **Enter** runs the row. **Escape**, a click outside, a Node change, or the target unmapping dismisses the menu without acting. |
 | Move | Panel → desktopd → WM | **Move to Node…** replaces the rows with the destinations from the beam: Default Node (Inbox) when enabled, then named Nodes. The window's own Node is marked **Current** and a Node with eight windows **Full · 8/8**; neither can be chosen. Click or **Enter** submits the existing [`assign`](use-command-center.md#f-command-2), or `unassign` for Inbox, then the window settles as in [Tractor-beam a window](tractor-beam-window.md). |
 | Pin | Panel → WM | **Pin to Home** toggles that window's pin by ID with the rules of **Meta + P** in [Pin windows to the Home fleet](pin-comms-window.md): it logs **Window pinned** on addition and the frame stripes follow. The window need not be focused. |
@@ -84,7 +84,7 @@ Private shell protocol version 36:
   dismisses the menu when its window unmaps or leaves the active Node.
 - Request `card_menu` (window ID high/low): asks for `strip_card_menu`
   for a `+N` tile; zero reports that the Panel closed its menu, which
-  ends the card's held lift.
+  ends the card's lit edge.
 - Request `close_node_window` (window ID high/low): normal close for a
   mapped member of the active projection. `close_home_window` keeps its
   unassigned-only rule.

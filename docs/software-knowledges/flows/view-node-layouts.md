@@ -151,8 +151,8 @@ Both layouts retain stored groups on compact outputs and present their
 members individually.
 
 A tiled group occupies one stop on the Flow strip or the main area on
-Stage. Its members share an outline in the preview tray. Hover enlarges
-the shared tile. Alt+Tab selects an individual window for keyboard focus
+Stage. Its members share an outline in the preview tray. Hover projects
+the whole group. Alt+Tab selects an individual window for keyboard focus
 and commits to its group as a unit. Flow centers the group when switching
 to it. A focus change within the group leaves its tiles in place. Animate
 the joining app in Flow using a preview and apply the final size when

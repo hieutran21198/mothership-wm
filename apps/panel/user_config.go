@@ -14,9 +14,6 @@ const (
 	minPreviewZoom     = 100
 	defaultPreviewZoom = 150
 	maxPreviewZoom     = 300
-	minHoverZoom       = 100
-	defaultHoverZoom   = 100
-	maxHoverZoom       = 300
 	// Keep in step with SHELL_PREVIEW_HEIGHT_* in internal/wayland/map-frame.h.
 	minPreviewHeight     = 28
 	defaultPreviewHeight = 40
@@ -42,7 +39,6 @@ type panelPreferences struct {
 	nodeGuide         bool
 	nodeTelemetry     bool
 	nodePreviewZoom   int
-	nodeHoverZoom     int
 	nodePreviewHeight int
 	toastMode         int
 	defaultNode       bool
@@ -61,7 +57,7 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 	base := defaultMapSettings()
 	p := panelPreferences{
 		theme: theme, settings: base, wallpaper: wall, iconSource: paths.theme,
-		wallpaperSource: paths.wallpaper, settingsBase: base, cursorSize: userconfig.CursorSizeDefault, dockGap: defaultDockGap, homeGuide: true, nodeGuide: true, nodePreviewZoom: defaultPreviewZoom, nodeHoverZoom: defaultHoverZoom, nodePreviewHeight: defaultPreviewHeight, defaultNode: true,
+		wallpaperSource: paths.wallpaper, settingsBase: base, cursorSize: userconfig.CursorSizeDefault, dockGap: defaultDockGap, homeGuide: true, nodeGuide: true, nodePreviewZoom: defaultPreviewZoom, nodePreviewHeight: defaultPreviewHeight, defaultNode: true,
 		nightWatch: defaultNightWatch(), loadBay: defaultLoadBayPrefs(),
 	}
 	doc, exists, err := userconfig.Read(paths.user)
@@ -117,14 +113,6 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 				warn("node_panel.preview_zoom_percent must be an integer between %d and %d", minPreviewZoom, maxPreviewZoom)
 			} else {
 				p.nodePreviewZoom = zoom
-			}
-		}
-		if raw, ok := node["hover_zoom_percent"]; ok {
-			var zoom int
-			if err := json.Unmarshal(raw, &zoom); err != nil || zoom < minHoverZoom || zoom > maxHoverZoom {
-				warn("node_panel.hover_zoom_percent must be an integer between %d and %d", minHoverZoom, maxHoverZoom)
-			} else {
-				p.nodeHoverZoom = zoom
 			}
 		}
 		if raw, ok := node["preview_height"]; ok {
@@ -293,12 +281,9 @@ func (p *panelPreferences) saveMap(path string, wanted mapSettings) error {
 	return nil
 }
 
-func (p *panelPreferences) saveNodePanel(path string, show, telemetry bool, zoom, hover, height int) error {
+func (p *panelPreferences) saveNodePanel(path string, show, telemetry bool, zoom, height int) error {
 	if zoom < minPreviewZoom || zoom > maxPreviewZoom {
 		return fmt.Errorf("Preview zoom must be between %d%% and %d%%", minPreviewZoom, maxPreviewZoom)
-	}
-	if hover < minHoverZoom || hover > maxHoverZoom {
-		return fmt.Errorf("Hover zoom must be between %d%% and %d%%", minHoverZoom, maxHoverZoom)
 	}
 	if height < minPreviewHeight || height > maxPreviewHeight {
 		return fmt.Errorf("Preview height must be between %d and %d px", minPreviewHeight, maxPreviewHeight)
@@ -320,9 +305,6 @@ func (p *panelPreferences) saveNodePanel(path string, show, telemetry bool, zoom
 	if err := module.Set("preview_zoom_percent", zoom); err != nil {
 		return err
 	}
-	if err := module.Set("hover_zoom_percent", hover); err != nil {
-		return err
-	}
 	if err := module.Set("preview_height", height); err != nil {
 		return err
 	}
@@ -332,7 +314,7 @@ func (p *panelPreferences) saveNodePanel(path string, show, telemetry bool, zoom
 	if err := userconfig.Write(path, doc); err != nil {
 		return err
 	}
-	p.nodeGuide, p.nodeTelemetry, p.nodePreviewZoom, p.nodeHoverZoom, p.nodePreviewHeight = show, telemetry, zoom, hover, height
+	p.nodeGuide, p.nodeTelemetry, p.nodePreviewZoom, p.nodePreviewHeight = show, telemetry, zoom, height
 	return nil
 }
 
