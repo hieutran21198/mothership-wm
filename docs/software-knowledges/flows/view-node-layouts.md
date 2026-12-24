@@ -55,7 +55,9 @@ Reduced motion centers immediately. For an independent Float,
 raise it without moving the strip.
 
 When an app requests Minimize, WM hides its main window and keeps its
-preview, membership and geometry. It leaves the Flow strip without leaving
+tray card, membership and geometry. The card shows a
+[parked icon](../system/home-panel.md#minimized-windows) until the window is
+restored. It leaves the Flow strip without leaving
 a gap. In Stage, minimizing the active window shows the most recently
 used non-minimized window, or leaves Stage empty. Click the preview or
 commit Alt+Tab to restore it. Use the Minimize button on the Mothership

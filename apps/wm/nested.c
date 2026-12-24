@@ -223,6 +223,10 @@ struct nested {
 		// as a fading copy until it has sunk out of the tray.
 		int64_t enter_start_ms,leave_start_ms;
 		int leave_image_y,leave_icon_y;
+		// How far the card has parked: 0 shows the live preview with the icon
+		// in its corner, 1 only the large centered icon.
+		double park,park_from,park_to;
+		int64_t park_start_ms;
 		// Which received icon the node holds; 0 for none.
 		uint64_t icon_serial;
 	} preview[NODE_WINDOWS];
@@ -260,7 +264,8 @@ struct nested {
 	bool cycle_has_origin;
 	struct wlr_scene_tree *picker_tree;
 	struct wlr_box picker_tiles[NODE_WINDOWS];
-	struct wlr_scene_buffer *picker_preview[NODE_WINDOWS];
+	struct wlr_scene_buffer *picker_preview[NODE_WINDOWS],*picker_icon[NODE_WINDOWS];
+	uint64_t picker_icon_serial[NODE_WINDOWS];
 	struct wlr_scene_rect *picker_attention[NODE_WINDOWS][ATTENTION_ROWS];
 	struct wlr_scene_tree *picker_focus_tree;
 	struct wlr_scene_rect *picker_focus_face,*picker_focus_marks[9];
@@ -1139,8 +1144,10 @@ static void notify_window_overflow(struct nested *wm) {
 }
 enum { STRIP_PLATE=4 };
 // App icon on a card: two fifths of its height within these limits, or no icon
-// where a tile leaves less room than the least size.
-enum { STRIP_ICON_MIN=12, STRIP_ICON_MAX=24, STRIP_ICON_LEAST=8, STRIP_ICON_INSET=3 };
+// where a tile leaves less room than the least size. A minimized window's
+// parked icon is three fifths of the card height.
+enum { STRIP_ICON_MIN=12, STRIP_ICON_MAX=24, STRIP_ICON_LEAST=8, STRIP_ICON_INSET=3,
+	STRIP_PARKED_MIN=16, STRIP_PARKED_MAX=40 };
 
 static int strip_pitch(struct nested *wm) {
 	return shell_preview_pitch(strip_card_height(wm));
@@ -1446,31 +1453,55 @@ static void strip_icon_ask(struct nested *wm,struct xdg_view *v,int pixels) {
 	mothership_map_pointer_v1_send_window_icon_wanted(wm->map_pointer,v->id>>32,(uint32_t)v->id,app,(uint32_t)pixels);
 }
 
-// The app icon sits in the card's lower-left corner, over the live preview.
-// It grows with the card and shrinks to fit a narrow group tile.
-static void strip_icon(struct nested *wm,int slot,struct xdg_view *v,
-		const struct wlr_box *lane,int x,int y,int w,int h,double alpha) {
-	struct wlr_scene_buffer *icon=wm->preview[slot].icon;
-	const int rest=clamp_int(strip_card_height(wm)*2/5,STRIP_ICON_MIN,STRIP_ICON_MAX);
-	strip_icon_ask(wm,v,clamp_int((int)lround(rest*wm->output->scale),1,WINDOW_ICON_MAX));
-	const int room=(w<h?w:h)-2*STRIP_ICON_INSET,size=rest<room?rest:room;
-	const int left=x+STRIP_ICON_INSET;
+static int preview_mix(int from,int to,double progress) {
+	return from+(int)round((to-from)*progress);
+}
+
+static int icon_pixels(struct nested *wm,int size) {
+	return clamp_int((int)lround(size*wm->output->scale),1,WINDOW_ICON_MAX);
+}
+
+// Paint a window's icon in a scene node, clipped to the lane. held is the
+// serial of the icon the node already holds.
+static void icon_paint(struct wlr_scene_buffer *icon,uint64_t *held,struct xdg_view *v,
+		const struct wlr_box *lane,int left,int top,int size,double alpha) {
 	const int from=left>lane->x?left:lane->x;
 	const int to=left+size<lane->x+lane->width?left+size:lane->x+lane->width;
 	const bool shown=v->icon.buffer && size>=STRIP_ICON_LEAST && to>from;
 	wlr_scene_node_set_enabled(&icon->node,shown);
 	if(!shown) return;
 	// The scene may release an uploaded buffer, so compare serials, not pointers.
-	if(wm->preview[slot].icon_serial!=v->icon.serial) {
+	if(*held!=v->icon.serial) {
 		wlr_scene_buffer_set_buffer(icon,v->icon.buffer);
-		wm->preview[slot].icon_serial=v->icon.serial;
+		*held=v->icon.serial;
 	}
 	const double texels=(double)v->icon.buffer->width/size;
 	const struct wlr_fbox source={(from-left)*texels,0,(to-from)*texels,v->icon.buffer->height};
 	wlr_scene_buffer_set_source_box(icon,&source);
 	wlr_scene_buffer_set_dest_size(icon,to-from,size);
 	wlr_scene_buffer_set_opacity(icon,(float)alpha);
-	wlr_scene_node_set_position(&icon->node,from,y+h-STRIP_ICON_INSET-size);
+	wlr_scene_node_set_position(&icon->node,from,top);
+}
+
+// The app icon sits in the card's lower-left corner, over the live preview.
+// It grows with the card and shrinks to fit a narrow group tile. When the
+// window is minimized it moves to the center at the parked size.
+static void strip_icon(struct nested *wm,int slot,struct xdg_view *v,
+		const struct wlr_box *lane,int x,int y,int w,int h,double alpha) {
+	const int rest=clamp_int(strip_card_height(wm)*2/5,STRIP_ICON_MIN,STRIP_ICON_MAX);
+	const int parked=clamp_int(strip_card_height(wm)*3/5,STRIP_PARKED_MIN,STRIP_PARKED_MAX);
+	strip_icon_ask(wm,v,icon_pixels(wm,v->minimized?parked:rest));
+	const double park=wm->preview[slot].park;
+	const int room=(w<h?w:h)-2*STRIP_ICON_INSET,large=preview_mix(rest,parked,park);
+	const int size=large<room?large:room;
+	const int left=x+preview_mix(STRIP_ICON_INSET,(w-size)/2,park);
+	const int top=y+preview_mix(h-STRIP_ICON_INSET-size,(h-size)/2,park);
+	icon_paint(wm->preview[slot].icon,&wm->preview[slot].icon_serial,v,lane,left,top,size,alpha);
+}
+
+// Without an icon to show, a minimized window keeps its preview.
+static bool strip_parked(const struct xdg_view *v) {
+	return v->minimized && v->icon.buffer;
 }
 
 static bool flow_maximized_exclusive(const struct nested *wm) {
@@ -1534,10 +1565,6 @@ static bool draw_flow_return_previews(struct nested *wm) {
 		shown=true;
 	}
 	return shown;
-}
-
-static int preview_mix(int from,int to,double progress) {
-	return from+(int)round((to-from)*progress);
 }
 
 static bool card_menu_ready(const struct nested *wm) {
@@ -1668,6 +1695,19 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			p->attention_ink=p->attention_from=p->attention_to=wm->slots[i]->attention!=0;
 			p->attention_start_ms=ms;
 			p->enter_start_ms=p->leave_start_ms=0;
+			p->park=p->park_from=p->park_to=strip_parked(wm->slots[i]);
+		}
+		const double parked=strip_parked(wm->slots[i]);
+		if(!wm->strip_motion) p->park=p->park_from=p->park_to=parked;
+		else {
+			if(p->park_to!=parked) {
+				p->park_from=p->park;
+				p->park_to=parked;
+				p->park_start_ms=ms+(parked?STRIP_PARK_DELAY_MS:0);
+			}
+			const double t=strip_progress(ms,p->park_start_ms,STRIP_PARK_MS);
+			p->park=p->park_from+(p->park_to-p->park_from)*strip_ease_in_out(t);
+			moving|=t<1 && p->park_from!=p->park_to;
 		}
 		if(!wm->strip_motion || marker->mode!=STRIP_MARKER_FADE)
 			p->focus_ink=p->focus_from=p->focus_to=travel?0:focus;
@@ -1732,7 +1772,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 				strip_rect(p->background,lane,b.x,b.y+sink,b.width,b.height);
 				if(p->image->buffer) {
 					wlr_scene_node_set_position(&p->image->node,p->image->node.x,p->leave_image_y+sink);
-					wlr_scene_buffer_set_opacity(p->image,(float)alpha);
+					wlr_scene_buffer_set_opacity(p->image,(float)(alpha*(1-p->park)));
 				}
 				// Its closed window's buffer may be gone; the scene keeps the texture.
 				wlr_scene_node_set_position(&p->icon->node,p->icon->node.x,p->leave_icon_y+sink);
@@ -1824,8 +1864,13 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 		strip_rect(p->background,lane,x,y,w,h);
 		shell_premultiplied_rgba(ink,shell.member_edge,alpha);
 		wlr_scene_rect_set_color(p->placeholder,ink);
-		wlr_scene_buffer_set_opacity(p->image,(float)alpha);
-		if(buffer) {
+		wlr_scene_buffer_set_opacity(p->image,(float)(alpha*(1-p->park)));
+		if(p->park>=1) {
+			// Release the app's buffer; hovering borrows a fresh one.
+			wlr_scene_node_set_enabled(&p->placeholder->node,false);
+			wlr_scene_node_set_enabled(&p->image->node,false);
+			if(p->image->buffer) wlr_scene_buffer_set_buffer(p->image,NULL);
+		} else if(buffer) {
 			wlr_scene_node_set_enabled(&p->placeholder->node,false);
 			int image_w=(int)fmax(1,fmin(w,h*ratio));
 			int image_h=(int)fmax(1,fmin(h,w/ratio));
@@ -1870,6 +1915,21 @@ static void picker_draw(struct nested *wm) {
 		struct xdg_view *v=active && i<wm->picker_count?picker_view(wm,wm->picker_ids[i]):NULL;
 		const struct wlr_box *box=&wm->picker_tiles[i];
 		struct wlr_surface *surface=v?v->toplevel->base->surface:NULL;
+		if(v && v->minimized && box->width>0 && box->height>0 && !preview_on_panel(wm,v)) {
+			strip_icon_ask(wm,v,icon_pixels(wm,STRIP_PARKED_MAX));
+			if(strip_parked(v)) {
+				const int fit=(box->width<box->height?box->width:box->height)*3/5;
+				const int size=clamp_int(fit,1,STRIP_PARKED_MAX);
+				wlr_scene_node_set_enabled(&image->node,false);
+				if(image->buffer) wlr_scene_buffer_set_buffer(image,NULL);
+				icon_paint(wm->picker_icon[i],&wm->picker_icon_serial[i],v,box,
+					box->x+(box->width-size)/2,box->y+(box->height-size)/2,size,1);
+				attention_corner_paint(wm->picker_attention[i],box,
+					box->x,box->y,box->width,box->height,v->attention?1:0);
+				continue;
+			}
+		}
+		wlr_scene_node_set_enabled(&wm->picker_icon[i]->node,false);
 		if(!surface || !surface->buffer ||
 			box->width<=0 || box->height<=0 ||
 			surface->current.width<=0 || surface->current.height<=0 || preview_on_panel(wm,v)) {
@@ -5151,7 +5211,6 @@ static void present_flow(struct nested *wm) {
 		wlr_scene_node_raise_to_top(&wm->focused->frame->node);
 }
 
-
 static size_t glass_below(struct nested *wm,struct wlr_scene_node *anchor,
 		struct wlr_scene_node *list[NODE_WINDOWS+2]) {
 	size_t n=0;
@@ -5617,6 +5676,7 @@ static void strip_departure_finish(struct nested *wm,const struct strip_departur
 		p->attention_start_ms=ms;
 		p->enter_start_ms=ms;
 		p->leave_start_ms=0;
+		p->park=p->park_from=p->park_to=strip_parked(wm->slots[i]);
 		next[i]=*p;
 	}
 	for(int i=0,k=count;i<NODE_WINDOWS;i++) if(!used[i]) {
@@ -6184,6 +6244,8 @@ static void picker_show(struct nested *wm,const uint64_t *ids,int count) {
 		struct xdg_view *v=picker_view(wm,ids[i]);
 		if(!v || (overflow_only && preview_on_panel(wm,v))) continue;
 		wm->picker_ids[wm->picker_count++]=ids[i];
+		// Ask before the tiles are placed, so a parked tile opens as an icon.
+		if(v->minimized) strip_icon_ask(wm,v,icon_pixels(wm,STRIP_PARKED_MAX));
 		char title[513],app[257];
 		snprintf(title,sizeof(title),"%s",v->toplevel->title?v->toplevel->title:"");
 		snprintf(app,sizeof(app),"%s",v->toplevel->app_id?v->toplevel->app_id:"");
@@ -8408,6 +8470,9 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 	for(int i=0;i<NODE_WINDOWS;i++) {
 		wm.picker_preview[i]=wlr_scene_buffer_create(wm.picker_tree,NULL);
 		if(!wm.picker_preview[i]) goto done;
+		wm.picker_icon[i]=wlr_scene_buffer_create(wm.picker_tree,NULL);
+		if(!wm.picker_icon[i]) goto done;
+		wlr_scene_node_set_enabled(&wm.picker_icon[i]->node,false);
 		for(int j=0;j<ATTENTION_ROWS;j++) {
 			wm.picker_attention[i][j]=wlr_scene_rect_create(wm.picker_tree,1,1,warning_ink);
 			if(!wm.picker_attention[i][j]) goto done;
@@ -8451,7 +8516,6 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 		wm.new_panel.notify = on_new_panel;
 		wl_signal_add(&layer->events.new_surface, &wm.new_panel);
 	}
-
 
 	wm.video_frost=video_frost_create(wm.wallpaper_tree,wm.output);
 	const char *scene_glass_opt_in=getenv("MOTHERSHIP_EXPERIMENT_GRID_FROST");

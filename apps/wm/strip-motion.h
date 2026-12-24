@@ -26,6 +26,11 @@ enum {
 	// Minimize shrinks the window into its card; restore grows it back.
 	STRIP_MINIMIZE_MS = 350,
 	STRIP_RESTORE_MS = 350,
+	// A minimized window's card parks: once the window has mostly landed, the
+	// preview fades out while the app icon moves to the center. Restore
+	// starts at once.
+	STRIP_PARK_DELAY_MS = 150,
+	STRIP_PARK_MS = 250,
 	// In Flow the other windows slide to their new places meanwhile.
 	FLOW_SHIFT_MS = 350,
 	// A resized Stage window glides back to the center of the work area.

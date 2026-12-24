@@ -555,6 +555,25 @@ scale; the WM asks once per card and again when the app ID, size, scale or
 icon theme changes (private shell protocol v49). An older Panel or WM shows
 no icons.
 
+### Minimized windows
+
+A minimized window's card keeps its size, place and frame, but its live
+preview goes away and its app icon stands alone in the center (**Parked
+icon**, owner choice, 2026-12-24). The parked icon is three fifths of the
+card height, 16–40 logical px (24 px on the default card), and shrinks to
+fit a narrow group tile. When a group is minimized, each member shows its
+own parked icon.
+
+After Minimize, once the window has mostly landed in its card (150 ms), the
+preview fades out over 250 ms while the icon moves from the corner to the
+center. Restore plays this back at once. A toggle partway reverses from the
+drawn state. With motion off the change is immediate. Hovering the card
+still shows the full window, and the pin and attention marks stay. Without
+an icon (an older Panel), the card keeps its preview.
+
+The `+N` grid shows a minimized window the same way: only its parked icon,
+centered in the tile, up to 40 logical px (owner request, 2026-12-24).
+
 ### Preview height
 
 **Preview height** in Node Panel Settings sets the resting height of the tray
