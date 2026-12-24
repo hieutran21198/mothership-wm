@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="47">
+  <interface name="mothership_map_pointer_v1" version="48">
     <description summary="nested Home fleet and shell input">
       Route primary-button sequences inside the focused Home frame to the
       shell. Coordinates are logical and local to the viewport. Arcade can
@@ -796,6 +796,14 @@
       <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
       <arg name="percent" type="uint"/>
       <arg name="muted" type="uint"/>
+    </request>
+    <request name="set_preview_height" since="48">
+      <description summary="set the resting height of Node tray cards">
+        Logical pixels, 28 to 96. Both sides limit it to the output with the
+        shared rule in map-frame.h. Above 40 the center bay rises and the
+        Node work area shrinks by the same amount.
+      </description>
+      <arg name="height" type="uint"/>
     </request>
   </interface>
 </protocol>

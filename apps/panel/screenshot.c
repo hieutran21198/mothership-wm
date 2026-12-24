@@ -803,7 +803,7 @@ void panel_screenshot_frame(int fd, int width, int height, int stride, int logic
     active = TRUE;
     prepare_session(FALSE);
     area = (struct rectangle){0};
-    gtk_widget_set_margin_bottom(cluster, panel_gap() + HOME_HEIGHT + 16);
+    gtk_widget_set_margin_bottom(cluster, panel_dock_clear() + 16);
     gtk_widget_set_visible(surface, TRUE);
     gboolean missing_target = opening_mode == CAPTURE_WINDOW && targets->len == 0;
     set_mode(missing_target ? CAPTURE_AREA : opening_mode);

@@ -225,8 +225,8 @@ struct nested {
 		int64_t enter_start_ms,leave_start_ms;
 		int leave_image_y;
 	} preview[NODE_WINDOWS];
-	// The Baseline shelf and the focus marker while it travels between cards.
-	struct wlr_scene_rect *strip_baseline,*strip_marker[9];
+	// The focus marker while it travels between cards.
+	struct wlr_scene_rect *strip_marker[9];
 	struct wlr_scene_tree *strip_marker_tree;
 	struct {
 		uint64_t to;
@@ -268,7 +268,7 @@ struct nested {
 	int64_t picker_rail_started,picker_opened_at;
 	bool picker_rail_sliding;
 	uint64_t picker_focus_id;
-	int picker_scale,strip_hover_scale;
+	int picker_scale,strip_hover_scale,preview_height;
 	int64_t picker_focus_started;
 	uint32_t picker_serial;
 	bool picker_keyboard;
@@ -986,13 +986,23 @@ static int effective_dock_gap(struct nested *wm) {
 	return wm->dock_gap;
 }
 
+static int strip_card_height(struct nested *wm) {
+	return shell_preview_height(wm->preview_height,wm->parent_window.height);
+}
+// Tall tray cards raise the Node dock's center bay; Home keeps the base rail.
+static int node_dock_rise(struct nested *wm) {
+	return node_view(wm)?shell_preview_rise(strip_card_height(wm)):0;
+}
+static int node_dock_top_at(struct nested *wm,int height,int gap) {
+	return shell_dock_top(height,gap+node_dock_rise(wm));
+}
 static int node_dock_top(struct nested *wm) {
-	return shell_dock_top(wm->parent_window.height,effective_dock_gap(wm));
+	return node_dock_top_at(wm,wm->parent_window.height,effective_dock_gap(wm));
 }
 
 static struct rect stage_bounds(struct nested *wm) {
 	int height=wm->parent_window.height;
-	int work=shell_dock_top(height,wm->dock_gap)-SHELL_NODE_GUIDE_HEIGHT-SHELL_NODE_GUIDE_GAP;
+	int work=node_dock_top_at(wm,height,wm->dock_gap)-SHELL_NODE_GUIDE_HEIGHT-SHELL_NODE_GUIDE_GAP;
 	return stage_rect(wm->parent_window.width,work>120?work:height);
 }
 
@@ -1112,7 +1122,11 @@ static void notify_window_overflow(struct nested *wm) {
 		mothership_map_pointer_v1_send_window_overflow_attention(wm->map_pointer,marked,pulse);
 	}
 }
-enum { STRIP_PITCH=SHELL_PREVIEW_PITCH, STRIP_LIFT_RESERVE=30, STRIP_HOVER_GROW=7, STRIP_HOVER_SPREAD=9 };
+enum { STRIP_LIFT_RESERVE=30, STRIP_HOVER_GROW=7, STRIP_HOVER_SPREAD=9 };
+
+static int strip_pitch(struct nested *wm) {
+	return shell_preview_pitch(strip_card_height(wm));
+}
 
 // Hover zoom scales the fully lifted card. At 100% it reaches the lane
 // height; larger values rise above the rail from the same baseline.
@@ -1122,13 +1136,13 @@ static double strip_hover_scale(struct nested *wm) {
 // Center spacing added per unit of lift. Grow it by half the extra width
 // so the visible gap next to a zoomed card matches the 100% gap.
 static double strip_hover_spread(struct nested *wm) {
-	double rest=STRIP_PITCH-12,hover=rest+STRIP_HOVER_GROW;
+	double rest=strip_pitch(wm)-SHELL_PREVIEW_CELL_GAP,hover=rest+STRIP_HOVER_GROW;
 	return STRIP_HOVER_SPREAD+(hover*strip_hover_scale(wm)-hover)*.5;
 }
 
 static double strip_limit_for(struct nested *wm,double count) {
 	double reserve=STRIP_LIFT_RESERVE*strip_hover_spread(wm)/STRIP_HOVER_SPREAD;
-	return fmax(0,count*STRIP_PITCH+(count>1?reserve:0)-wm->node_strip.width);
+	return fmax(0,count*strip_pitch(wm)+(count>1?reserve:0)-wm->node_strip.width);
 }
 
 static double stage_ease(double t) {
@@ -1201,10 +1215,10 @@ static struct wlr_box strip_rest_tile(struct nested *wm,struct xdg_view *v,doubl
 	struct wlr_box lane=wm->node_strip;
 	int part=0,count=1;
 	double position=group_large(wm)?strip_group_slot(wm,v->slot,&part,&count):v->slot;
-	int h=lane.height-SHELL_PREVIEW_REST_INSET;
+	const int h=strip_card_height(wm),pitch=strip_pitch(wm);
 	if(h<1 || lane.width<24 || v->slot<0)return (struct wlr_box){0};
-	int w=count>1?(int)round(GROUP_PITCH*STRIP_PITCH)-10:STRIP_PITCH-12;
-	int x=lane.x-(int)round(offset)+(int)round(position*STRIP_PITCH)+(count>1?5:(STRIP_PITCH-w)/2);
+	int w=count>1?(int)round(GROUP_PITCH*pitch)-10:pitch-SHELL_PREVIEW_CELL_GAP;
+	int x=lane.x-(int)round(offset)+(int)round(position*pitch)+(count>1?5:(pitch-w)/2);
 	struct rect box={x,lane.y+lane.height-SHELL_PREVIEW_BOTTOM-h,w,h};
 	struct rect tiles[FLOW_GROUP_MAX];
 	flow_group_tiles(box,count,v->group_sx,v->group_sy,3,16,11,tiles);
@@ -1216,7 +1230,7 @@ static double strip_goal(struct nested *wm,struct xdg_view *v,double offset) {
 	if(!v || v->slot<0 || wm->node_strip.width<=0) return offset;
 	int part=0,count=1;
 	double slot=group_large(wm)?strip_group_slot(wm,v->slot,&part,&count):v->slot;
-	double left=slot*STRIP_PITCH,right=left+(count>=2?GROUP_PITCH:1)*STRIP_PITCH;
+	double left=slot*strip_pitch(wm),right=left+(count>=2?GROUP_PITCH:1)*strip_pitch(wm);
 	if(count>=2 && right-left>wm->node_strip.width) {
 		struct wlr_box tile=strip_rest_tile(wm,v,0);
 		if(tile.width>0) {
@@ -1246,8 +1260,8 @@ static struct xdg_view *strip_at(struct nested *wm,double x) {
 		x>=wm->node_strip.x+wm->node_strip.width) return NULL;
 	for(int i=0;i<wm->visible_count;i++) {
 		struct xdg_view *v=wm->slots[i];
-		double left=strip_origin(wm)+strip_slot(wm,i)*STRIP_PITCH;
-		if(x>=left && x<left+STRIP_PITCH) return v;
+		double left=strip_origin(wm)+strip_slot(wm,i)*strip_pitch(wm);
+		if(x>=left && x<left+strip_pitch(wm)) return v;
 	}
 	return NULL;
 }
@@ -1309,8 +1323,8 @@ static void strip_focus_marks(struct wlr_scene_rect *marks[9],const struct wlr_b
 	}
 }
 
-// Baseline shelf focus: four short corners and a lit stretch of the
-// baseline as wide as the card.
+// Tray focus: four short corners and a lit bar under the card, as wide as
+// the card.
 static void strip_marker_paint(struct wlr_scene_rect *marks[9],const struct wlr_box *lane,
 		int x,int y,int w,int h,int baseline,double opacity) {
 	const int short_edge=w<h?w:h;
@@ -1550,7 +1564,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 	int64_t ms=now.tv_sec*1000LL+now.tv_nsec/1000000;
 	picker_rail_frame(wm,ms);
 	wm->strip_offset=fmin(wm->strip_offset,strip_limit(wm));
-	int count=wm->visible_count,pitch=STRIP_PITCH,start=strip_origin(wm);
+	int count=wm->visible_count,pitch=strip_pitch(wm),start=strip_origin(wm);
 	bool compact=strip_has_group(wm);
 	int hot=-10;
 	uint64_t hover=wm->card_menu_id && wm->card_menu_lift?wm->card_menu_id:wm->strip_hover;
@@ -1660,7 +1674,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			const int rest_gw=(int)round(GROUP_PITCH*pitch)-10;
 			lead=(int)round(((rest_gw+6)*zoom-rest_gw)*lift)/2-5;
 		} else {
-			const int rest_w=pitch-12;
+			const int rest_w=pitch-SHELL_PREVIEW_CELL_GAP;
 			int w=(int)fmax(1,round(rest_w+((rest_w+STRIP_HOVER_GROW)*zoom-rest_w)*wm->preview[0].lift));
 			lead=-((pitch-w)/2);
 		}
@@ -1669,10 +1683,10 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 	start+=lead;
 	wlr_scene_node_set_enabled(&wm->node_strip_tree->node,true);
 	const struct wlr_box *lane=&wm->node_strip;
-	// Cards stand on one faint shelf line; the focus lights part of it.
+	// Card feet share this line. Only the focused card's lit bar is drawn on it.
 	const int baseline=lane->y+lane->height-SHELL_PREVIEW_BOTTOM;
 	struct strip_box target={0};
-	bool target_found=false,shelf=false;
+	bool target_found=false;
 	for(int i=0;i<NODE_WINDOWS;i++) {
 		__typeof__(wm->preview[0]) *p=&wm->preview[i];
 		if(!p->image) continue;
@@ -1704,7 +1718,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 				wlr_scene_node_set_enabled(&p->attention_sweep->node,false);
 				wlr_scene_node_set_enabled(&p->ring->node.parent->node,true);
 				p->painted_left=p->painted_right=0;
-				shelf=moving=true;
+				moving=true;
 				continue;
 			}
 			p->id=0;p->lift=0;p->painted_left=p->painted_right=0;
@@ -1714,13 +1728,12 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			if(p->image->buffer) wlr_scene_buffer_set_buffer(p->image,NULL);
 			continue;
 		}
-		shelf=true;
 		struct wlr_surface *s=v->toplevel->base->surface;
 		struct wlr_buffer *buffer=s->buffer?&s->buffer->base:NULL;
 		// The outside card is stable regardless of app aspect ratio.
 		// Fit the live contents inside it; a maximized app must not
 		// shorten or lower the rim of its preview.
-		const int rest_w=pitch-12,rest_h=wm->node_strip.height-SHELL_PREVIEW_REST_INSET;
+		const int rest_w=pitch-SHELL_PREVIEW_CELL_GAP,rest_h=strip_card_height(wm);
 		int w=(int)fmax(1,round(rest_w+((rest_w+STRIP_HOVER_GROW)*zoom-rest_w)*p->lift));
 		int h=(int)fmax(1,round(rest_h+((rest_h+2)*zoom-rest_h)*p->lift));
 		double ratio=buffer && s->current.width>0 && s->current.height>0?
@@ -1736,7 +1749,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			double lift=0;
 			for(int k=0,num=group_members(wm,v,views,false);k<num;k++)
 				lift=fmax(lift,wm->preview[views[k]->slot].lift);
-			const int rest_gw=(int)round(GROUP_PITCH*pitch)-10,rest_gh=wm->node_strip.height-SHELL_PREVIEW_REST_INSET;
+			const int rest_gw=(int)round(GROUP_PITCH*pitch)-10,rest_gh=rest_h;
 			int grow=(int)round(((rest_gw+6)*zoom-rest_gw)*lift);
 			h=rest_gh+(int)round(((rest_gh+2)*zoom-rest_gh)*lift);
 			y=wm->node_strip.y+wm->node_strip.height-SHELL_PREVIEW_BOTTOM-h;
@@ -1804,12 +1817,6 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 		strip_pin_mark(p->pin_mark,lane,x,y,w,h,alpha>=1 && !wl_list_empty(&v->pin_link));
 		moving|=strip_attention(wm,i,v,ms,x,y,w,h);
 	}
-	if(shelf) {
-		float ink[4];
-		shell_premultiplied_rgba(ink,shell.member_edge,.22);
-		wlr_scene_rect_set_color(wm->strip_baseline,ink);
-		strip_rect(wm->strip_baseline,lane,lane->x,baseline+2,lane->width,1);
-	} else wlr_scene_node_set_enabled(&wm->strip_baseline->node,false);
 	if(travel && target_found) {
 		double t=strip_ease_out(strip_progress(ms,marker->start,STRIP_FOCUS_TRAVEL_MS));
 		struct strip_box b=strip_box_mix(marker->from,target,t);
@@ -1982,7 +1989,7 @@ static void draw_pip(struct nested *wm,struct timespec now) {
 		wm->screenshot.active || wm->screenshot.opening || wm->screenshot.pending ||
 		(wm->panel && wm->panel->wants_keyboard);
 	struct wlr_box home=pip_shell_render(wm->pip,wm->parent_window.width,
-		wm->parent_window.height,wm->fleet_margin,effective_dock_gap(wm),home_fleet(wm),covered,
+		wm->parent_window.height,wm->fleet_margin,effective_dock_gap(wm)+node_dock_rise(wm),home_fleet(wm),covered,
 		wm->strip_motion,wm->output->scale,(int64_t)now.tv_sec*1000+now.tv_nsec/1000000);
 	if(!wlr_box_equal(&home,&wm->pip_home_area)) {
 		wm->pip_home_area=home;
@@ -2352,7 +2359,7 @@ static struct rect layout_flow(struct nested *wm,struct xdg_view *center,
 		struct rect unit;
 		if(n>=2) {
 			const int pad=12;
-			int bottom=shell_dock_top(h,wm->dock_gap)-SHELL_NODE_GUIDE_HEIGHT-SHELL_NODE_GUIDE_GAP;
+			int bottom=node_dock_top_at(wm,h,wm->dock_gap)-SHELL_NODE_GUIDE_HEIGHT-SHELL_NODE_GUIDE_GAP;
 			int gh=clamp_int(bottom-pad*2,240,h-pad*2);
 			struct rect area={vertical?pad:cursor,vertical?cursor:(h-gh)/2,w-2*pad,gh};
 			if(!vertical) area.y=pad; // Keep the bottom flush with work-area limits.
@@ -3016,7 +3023,7 @@ static void resize_update(struct nested *wm,enum nested_move_phase phase,double 
 	struct rect proposed=start;
 	if (!stage) {
 		// A centered Flow window must keep its lower resize corner above the rail.
-		int rail_safe_height=2*shell_dock_top(limit.height,wm->dock_gap)-limit.height;
+		int rail_safe_height=2*node_dock_top_at(wm,limit.height,wm->dock_gap)-limit.height;
 		if (rail_safe_height>=100)
 			limit.height=rail_safe_height>start.height ? rail_safe_height : start.height;
 	}
@@ -3467,6 +3474,7 @@ static void screenshot_window_frame(struct nested *wm) {
 }
 
 static void update_dock_gap(struct nested *,int,bool);
+static void update_preview_height(struct nested *,int);
 
 static void map_pointer_watch(struct wl_client *client, struct wl_resource *resource, struct wl_resource *surface) {
 	(void)client;
@@ -3475,6 +3483,9 @@ static void map_pointer_watch(struct wl_client *client, struct wl_resource *reso
 		wm->map_pointer=resource;
 		if(wl_resource_get_version(resource)<MOTHERSHIP_MAP_POINTER_V1_DOCK_GAP_SINCE_VERSION)
 			update_dock_gap(wm,SHELL_DOCK_GAP_DEFAULT,false);
+		// An older Panel paints only the base rail.
+		if(wl_resource_get_version(resource)<MOTHERSHIP_MAP_POINTER_V1_SET_PREVIEW_HEIGHT_SINCE_VERSION)
+			update_preview_height(wm,SHELL_PREVIEW_HEIGHT_DEFAULT);
 		pin_replay(wm);
 		attention_replay(wm);
 		pip_home_event(wm);
@@ -3597,7 +3608,7 @@ static void map_pointer_set_node_strip(struct wl_client *client,struct wl_resour
 	struct nested *wm=wl_resource_get_user_data(resource);
 	if(wm->map_pointer!=resource) return;
 	wm->strip_motion=motion!=0;
-	if(w<=0 || h<18 || h>62 || x<0 || y<0 ||
+	if(w<=0 || h<18 || h>shell_preview_lane(SHELL_PREVIEW_HEIGHT_MAX) || x<0 || y<0 ||
 			w>wm->parent_window.width-x || h>wm->parent_window.height-y) {
 		wm->node_strip=(struct wlr_box){0};
 		strip_clear(wm);
@@ -3678,17 +3689,39 @@ static void map_pointer_highlight_redraw(struct wl_client *client,struct wl_reso
 	(void)client;(void)resource;(void)enabled;
 }
 
+// The Node work area follows the dock's painted top.
+static void dock_top_changed(struct nested *wm) {
+	if(is_flow(wm)) {
+		arrange_flow(wm,NULL);
+		present_flow(wm);
+	} else if(is_stage(wm)) present_stage(wm);
+	else if(wm->layout==STACK)
+		for(int i=0;i<wm->visible_count;i++) place_view(wm->slots[i]);
+}
+
+static void update_preview_height(struct nested *wm,int height) {
+	if(wm->preview_height==height) return;
+	const int rise=node_dock_rise(wm);
+	flow_reorder_finish(wm);
+	wm->preview_height=height;
+	wm->strip_offset=fmin(wm->strip_offset,strip_limit(wm));
+	if(rise!=node_dock_rise(wm)) dock_top_changed(wm);
+	if(wm->output) wlr_output_schedule_frame(wm->output);
+}
+
+static void map_pointer_set_preview_height(struct wl_client *client,struct wl_resource *resource,uint32_t height) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(resource!=wm->map_pointer || height<SHELL_PREVIEW_HEIGHT_MIN || height>SHELL_PREVIEW_HEIGHT_MAX) return;
+	update_preview_height(wm,(int)height);
+}
+
 static void update_dock_gap(struct nested *wm,int gap,bool control) {
 	bool changed=wm->dock_gap!=gap || wm->dock_gap_control!=control;
 	wm->dock_gap=gap;
 	wm->dock_gap_control=control;
 	wm->sent_dock_gap=-1;
-	if(changed && is_flow(wm)) {
-		arrange_flow(wm,NULL);
-		present_flow(wm);
-	} else if(changed && is_stage(wm)) present_stage(wm);
-	else if(changed && wm->layout==STACK)
-		for(int i=0;i<wm->visible_count;i++) place_view(wm->slots[i]);
+	if(changed) dock_top_changed(wm);
 	send_dock_gap(wm);
 	if(wm->output) wlr_output_schedule_frame(wm->output);
 }
@@ -4110,7 +4143,7 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.group_query=map_pointer_group_query,.group_action=map_pointer_group_action,
 	.screenshot_auth=screenshot_auth,.screenshot_begin=screenshot_begin,
 	.screenshot_cancel=screenshot_cancel,.screenshot_window=screenshot_window,
-	.set_strip_hover_scale=map_pointer_set_strip_hover_scale,
+	.set_strip_hover_scale=map_pointer_set_strip_hover_scale,.set_preview_height=map_pointer_set_preview_height,
 	.window_list=map_pointer_window_list,
 	.set_pin_map_layout=map_pointer_set_pin_layout,.set_home_preview=map_pointer_set_home_preview,
 	.close_home_window=map_pointer_close_home_window,.set_pip_home_cover=set_pip_home_cover,
@@ -8074,7 +8107,7 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 	}
 	const char *headless=getenv("MOTHERSHIP_NATIVE_TEST_HEADLESS");
 	struct nested wm = { .domain_fd = domain_fd,.native_output=control->parent_fd<0,
-		.video_frost_tray=MAP_TRAY_HIDDEN,.dock_gap=SHELL_DOCK_GAP_DEFAULT,.sent_dock_gap=-1,
+		.video_frost_tray=MAP_TRAY_HIDDEN,.preview_height=SHELL_PREVIEW_HEIGHT_DEFAULT,.dock_gap=SHELL_DOCK_GAP_DEFAULT,.sent_dock_gap=-1,
 		.night={.from=NIGHT_WATCH_MAX_K,.to=NIGHT_WATCH_MAX_K,.shown=NIGHT_WATCH_MAX_K},
 		.screenshot.pid_fd = -1 };
 	wm.headless_test=wm.native_output && headless && !strcmp(headless,"1");
@@ -8242,9 +8275,6 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 	const float preview_mark[4]=SHELL_RGBA_F(shell.member_edge,1);
 	const float pin_ink[4]=SHELL_RGBA_F(shell.focus,1);
 	const float warning_ink[4]=SHELL_RGBA_F(shell.warn,1);
-	wm.strip_baseline=wlr_scene_rect_create(wm.node_strip_tree,1,1,preview_mark);
-	if(!wm.strip_baseline)goto done;
-	wlr_scene_node_set_enabled(&wm.strip_baseline->node,false);
 	for(int i=0;i<NODE_WINDOWS;i++) for(int j=0;j<4;j++) {
 		wm.group_tray_ring[i][j]=wlr_scene_rect_create(wm.node_strip_tree,1,1,preview_mark);
 		if(!wm.group_tray_ring[i][j])goto done;

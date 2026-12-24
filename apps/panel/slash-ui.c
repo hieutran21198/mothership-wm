@@ -1052,8 +1052,8 @@ void slash_ui_window_end(guint32 serial) {
 gboolean slash_ui_composing(void) {return composing;}
 void slash_ui_fit(int width,int height) {
 	gtk_widget_set_size_request(root,MIN(WIDTH_CAP,MAX(1,width-24)),-1);
-	gtk_widget_set_margin_bottom(root,panel_gap()+HOME_HEIGHT+9);
-	int next=CLAMP((height-panel_gap()-HOME_HEIGHT-140)/(ROW_HEIGHT+6),1,ROW_COUNT);
+	gtk_widget_set_margin_bottom(root,panel_dock_clear()+9);
+	int next=CLAMP((height-panel_dock_clear()-140)/(ROW_HEIGHT+6),1,ROW_COUNT);
 	if(next!=limit) {
 		limit=next;
 		if(unfold.target) {

@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Node dock redesign</title>
+<style>
+@font-face{font-family:"Chakra Petch";font-weight:500;src:url(../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-Medium.ttf)}
+@font-face{font-family:"Chakra Petch";font-weight:600;src:url(../../../internal/shellfonts/fonts/chakra-petch/ChakraPetch-SemiBold.ttf)}
+:root{color-scheme:light dark}
+body{margin:0;font:500 14px/1.45 "Chakra Petch",sans-serif;color:var(--foreground,CanvasText)}
+main{max-width:1320px;margin:auto}
+.bar{display:flex;flex-wrap:wrap;gap:10px 20px;margin:0 0 12px}
+.set{display:flex;flex-wrap:wrap;gap:2px;align-items:center}
+.set>span{font-size:12px;opacity:.7;margin-right:6px}
+.set button{font:inherit;font-size:13px;color:inherit;background:none;border:0;border-bottom:2px solid transparent;padding:5px 9px;cursor:pointer}
+.set button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
+.set button[aria-pressed=true]{border-color:currentColor;font-weight:600}
+.set button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+#say{min-height:42px;margin:0 0 10px;max-width:76ch}
+h2{font-size:13px;font-weight:600;margin:18px 0 6px}
+svg{display:block;width:100%;height:auto;touch-action:manipulation;user-select:none}
+svg [data-k]{cursor:pointer;outline:none}
+#full.narrow{max-width:390px}
+.all{display:grid;gap:14px}
+.all p{margin:0 0 4px;font-size:13px}
+.note{font-size:12px;opacity:.75;margin-top:14px;max-width:80ch}
+</style>
+</head>
+<body>
+<main>
+<div class="bar" id="bar"></div>
+<p id="say"></p>
+<div id="full"></div>
+<h2>Close-up, same state</h2>
+<div id="close"></div>
+<h2>The bottom docks at the same scale</h2>
+<div class="all" id="all"></div>
+<p class="note">Concept. Windows, titles and wallpaper are sample drawings; behaviour is simulated. Click a window, or focus the dock and use W/A/S/D or the arrows. Nothing here measures the native shell.</p>
+</main>
+<script>
+const PACK={
+ classic:{metal:'#132532',ink:'#D9F0F4',well:'#071119',glass:'#102331',text:'#D8EDF8',edge:'#7895A5',focus:'#82E6EB',accent:'#F7B057',head:'#152B37',headInk:'#C0DBE4',on:'#1C3947',onInk:'#D6EDFA',badge:'#F7B057',lit:'#82E6EB'},
+ atlas:{metal:'#DED2B9',ink:'#28291F',well:'#1A201F',glass:'#23261C',text:'#F5E3BB',edge:'#A49A81',focus:'#99DBD4',accent:'#FFC766',head:'#46524F',headInk:'#F2F3E8',on:'#E3DAC3',onInk:'#242B25',badge:'#B4480F',lit:'#2C7A76'}};
+const VIEW={wide:[2048,1152],desktop:[1280,800],tablet:[820,1180],mobile:[390,844]};
+const APPS=[['T','Terminal','task check'],['E','Editor','home-panel.c'],['B','Browser','GTK 4 drawing model'],['F','Files','explorations'],['M','Music','Night drive'],['T','Terminal','journalctl'],['E','Editor','nested.c'],['B','Browser','Wayland protocols'],['D','Design','Dock study'],['F','Files','Captures'],['T','Terminal','htop'],['B','Browser','Pull requests'],['E','Editor','paint.h'],['M','Mail','Inbox']];
+const SAY={
+ now:'<b>Current.</b> The bay takes 70% of the output whatever is open, so three windows leave most of it empty. Cards have no app or title, so dark windows look alike.',
+ a:'<b>A · Fitted hull.</b> The metal is only as long as what it holds. Its two ends are the Home and Notices keys. Every card carries its app mark, and the focused card opens to show its title.',
+ b:'<b>B · Low rail.</b> A 40 px strip on the screen edge that gives 36 px of height back to apps at the default panel gap. Windows are named segments that share the full width. The focused one rises to meet its window, and thumbnails appear on hover.',
+ d:'<b>D · Strip chart.</b> The dock is a small map of Flow. Cards keep the relative widths of their windows, in order, and the bracket marks what is on screen now. One readout names the focused or hovered window.',
+ e:'<b>E · Stowed keel.</b> At rest the dock is a 16 px ridge with one tick per window. Point at it and it rises over the apps with large, named previews. Apps never resize when it moves.',
+ f:'<b>F · Side spine.</b> The dock turns upright on the left edge. Apps gain height and give up 76 px of width. At phone width it lies down and uses the form of A.',
+ c:'<b>C · Open shelf.</b> No center rail. Controls sit in two corner blocks, and larger previews stand on a thin line over the wallpaper.'};
+const S={dir:'d',raise:false,n:3,view:'desktop',pack:'classic',foc:1,hover:null,silent:false,unread:2};
+const mc=document.createElement('canvas').getContext('2d');
+const tw=(s,z,w=500)=>{mc.font=`${w} ${z}px "Chakra Petch",sans-serif`;return mc.measureText(s).width};
+const fit=(s,z,max,w)=>{if(max<14)return'';if(tw(s,z,w)<=max)return s;while(s&&tw(s+'…',z,w)>max)s=s.slice(0,-1);return s?s.trimEnd()+'…':''};
+const mix=(a,b,t)=>{const p=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),x=p(a),y=p(b);return'#'+x.map((v,i)=>Math.round(v+(y[i]-v)*t).toString(16).padStart(2,'0')).join('')};
+// Every cut below has equal x and y runs.
+const cutp=(x,y,w,h,c)=>`M${x+c} ${y}H${x+w-c}L${x+w} ${y+c}V${y+h-c}L${x+w-c} ${y+h}H${x+c}L${x} ${y+h-c}V${y+c}Z`;
+const P=(d,f,s,sw=1,x='')=>`<path d="${d}" fill="${f||'none'}"${s?` stroke="${s}" stroke-width="${sw}"`:''} ${x}/>`;
+const T=(x,y,s,z,f,w=500,a='start')=>`<text x="${x}" y="${y}" font-size="${z}" font-weight="${w}" fill="${f}" text-anchor="${a}" font-family="Chakra Petch,sans-serif">${s}</text>`;
+const ICON={
+ home:'M0-8L8 7L0 3L-8 7ZM0-8V3',
+ set:'M-8-5H2M6-5H8M4-7.5V-2.5M-8 0H-5M-1 0H8M-3-2.5V2.5M-8 5H1M5 5H8M3 2.5V7.5',
+ silent:'M3-7A7.5 7.5 0 1 0 7 4A6 6 0 0 1 3-7Z',
+ vol:'M-8-3H-4L0-7V7L-4 3H-8ZM3-3A4 4 0 0 1 3 3M5.5-6A8 8 0 0 1 5.5 6',
+ bell:'M-7 4C-4 2-5-1-4-4C-3-8 3-8 4-4C5-1 4 2 7 4ZM-2 6.5A2 2 0 0 0 2 6.5'};
+const NAME={home:'Return to Home',set:'Node Panel Settings',silent:'Silent running',vol:'Volume for this Node',bell:'Notices'};
+const icon=(k,x,y,c,s=1)=>`<g transform="translate(${x} ${y}) scale(${s})">${P(ICON[k],'',c,1.4/s,'stroke-linecap="round" stroke-linejoin="round"')}</g>`;
+const hit=(k,label,body,pressed)=>`<g data-k="${k}" role="button" tabindex="0" aria-label="${label}"${pressed===undefined?'':` aria-pressed="${pressed}"`}>${body}</g>`;
+let uid=0;
+function plate(d,p,h,y){ // one lip, one seam
+ const id='m'+(++uid),m=S.pack==='atlas';
+ return `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${y}" x2="0" y2="${y+h}"><stop offset="0" stop-color="${mix(p.metal,'#ffffff',m?.35:.1)}"/><stop offset=".12" stop-color="${p.metal}"/><stop offset=".9" stop-color="${mix(p.metal,'#000000',m?.1:.14)}"/><stop offset="1" stop-color="${mix(p.metal,'#000000',.38)}"/></linearGradient></defs>`+P(d,`url(#${id})`,mix(p.metal,p.edge,m?.8:.6));
+}
+function thumb(i,x,y,w,h,p){ // sample app drawing
+ const a=APPS[i][0],k=w/100,c={T:'#0c1013',E:'#1b1e27',B:'#e9ecee',F:'#22303a',M:'#241a33',D:'#d9d5cb'}[a];let o=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+ const r=(X,Y,W,H,f)=>{if(Y+H<=h&&X<w)o+=`<rect x="${x+X}" y="${y+Y}" width="${Math.max(1,Math.min(W,w-X))}" height="${H}" fill="${f}"/>`};
+ const big=h>200,N=big?Math.floor(h/17)-2:7,L=big?17:Math.max(3,h/9),t=Math.max(1,L*.36);
+ if(a=='T')for(let j=0;j<N;j++)r(5*k,L*(j+1),(18+(i*13+j*29)%52)*k,t,j%3?'#7f8f96':'#76d6a0');
+ if(a=='E'){r(0,0,14*k,h,'#14161d');for(let j=0;j<N;j++)r((20+(j%3)*6)*k,L*(j+1),(16+(i*17+j*23)%44)*k,t,['#7aa7e8','#d1a56a','#b48ae0','#8b97a5'][j%4])}
+ if(a=='B'){r(0,0,w,L*1.3,'#b9c4ca');r(8*k,L*2,38*k,big?h*.3:L*4,'#86a9c0');for(let j=0;j<(big?14:4);j++)r(52*k,L*(2.1+j*1.2),(38-(j%4)*6)*k,t,'#7c868c')}
+ if(a=='F'){for(let j=0;j<8;j++)r((8+(j%4)*23)*k,L*(1.5+3.6*Math.floor(j/4)),14*k,L*2,'#6fa6bd')}
+ if(a=='M'){if(APPS[i][1]=='Mail')for(let j=0;j<4;j++){r(6*k,L*(1.2+j*1.9),5*k,L*.9,'#b49af0');r(16*k,L*(1.3+j*1.9),70*k,t,'#a99cc0')}else for(let j=0;j<14;j++){const q=h*(.2+((j*37)%50)/90);r((9+j*6)*k,h*.85-q,3.4*k,q,'#b98af0')}}
+ if(a=='D'){r(14*k,L*1.6,34*k,L*5,'#c96f4a');r(54*k,L*3,30*k,L*3.6,'#3f6c78')}
+ return o;
+}
+const badge=(i,x,y,p,z=15,on)=>P(cutp(x,y,z,z,3),on?p.focus:p.well,on?p.focus:mix(p.well,p.edge,.6),1)+T(x+z/2,y+z*.76,APPS[i][0],z*.7,on?p.well:p.text,600,'middle');
+const WID=[.5,.62,.38,.44,.3,.5,.62,.44,.56,.38,.4,.62,.5,.38];
+const isF=i=>i===S.foc;
+const label=i=>`${APPS[i][1]}, ${APPS[i][2]}${isF(i)?', focused':''}`;
+
+function dock(dir,W,p,up){ if(dir=='f'&&W<600)dir='a'; // draws with y=0 at the dock's bottom edge baseline; returns {h,gap,x,w,svg,top}
+ const sm=W<600,f=Math.min(S.foc,S.n-1),lit=mix(p.glass,p.edge,.28);let o='';
+ const count=Array.from({length:S.n},(_,i)=>i);
+ const window_=(cap)=>{ // keep the focused window visible
+  if(S.n<=cap)return[count,0];const c=Math.max(1,cap),s=Math.max(0,Math.min(f-c+1,S.n-c));return[count.slice(s,s+c),S.n-c]};
+ const more=(k,x,y,w,h)=>hit('more',`${k} more windows`,P(cutp(x,y,w,h,5),lit,'')+T(x+w/2,y+h/2+4.5,'+'+k,13,p.text,600,'middle'));
+ if(dir=='now'){
+  const face=sm?28:44,gap=sm?5:8,ins=sm?6:13,wing=3*face+2*gap+2*ins,rw=2*face+gap+2*ins;
+  const tray=sm?W-24-2*wing+20:Math.min(W-24-2*wing,Math.max(420,W*.7-2*wing+98));
+  const w=wing+tray+rw,x=Math.round((W-tray)/2-wing),l=x+wing,r=l+tray,c=13;
+  o+=plate(`M${x+c} 10H${l-10}L${l} 0H${r}L${r+10} 10H${x+w-c}L${x+w} 23V49L${x+w-c} 62H${x+c}L${x} 49V23Z`,p,62,0);
+  o+=P(cutp(l-6,5,tray+12,52,9),p.glass);
+  const key=(k,X)=>hit(k,NAME[k],P(cutp(X,18,face,36,6),mix(p.metal,p.well,.45),mix(p.edge,p.metal,.2))+icon(k,X+face/2,36,k=='silent'&&S.silent?p.focus:p.ink));
+  ['home','set','silent'].forEach((k,i)=>o+=key(k,x+ins+i*(face+gap)));
+  ['vol','bell'].forEach((k,i)=>o+=key(k,r+ins+i*(face+gap)));
+  if(S.unread)o+=`<circle cx="${r+ins+face+gap+face/2+9}" cy="27" r="2.4" fill="${p.ink}"/>`;
+  const[v,m]=window_(Math.floor((tray-20-(S.n*78>tray-20?44:0))/78));
+  o+=P(`M${l+8} 47.5H${r-8}`,'',mix(p.glass,p.edge,.4));
+  v.forEach((i,j)=>{const X=l+12+j*78;o+=hit('w'+i,label(i),thumb(i,X,14,66,30,p)+(i==f?P(`M${X-2} 47H${X+68}`,'',p.focus,2)+corners(X-2,12,70,34,5,p.focus):''))});
+  if(m)o+=more(m,r-46,14,38,30);
+  return{h:62,gap:22,x,w,svg:o};
+ }
+ if(dir=='a'){
+  // [Home end][settings·silent][cards][volume][Notices end]
+  const H=62,c=14,end=sm?40:56,k=sm?30:40,pad=7,cw=sm?46:84,g=sm?5:8,open=sm?0:122,ch=48;
+  const fixed=2*end+3*k,room=W-24-fixed-2*pad;
+  let cap=Math.floor((room-open+g)/(cw+g));if(S.n>cap)cap=Math.floor((room-open+g-(sm?30:44))/(cw+g));
+  const[v,m]=window_(cap),mw=m?(sm?26:38)+g:0;
+  const bay=Math.max(sm?100:220,v.length*(cw+g)-g+open+mw+2*pad),w=fixed+bay,x=Math.round((W-w)/2);
+  o+=plate(cutp(x,0,w,H,c),p,H,0);
+  // End caps: the hull ends are the Home and Notices keys.
+  const capL=`M${x+c} 5H${x+end-1}V57H${x+c+0}L${x+5} ${57-c+5}V${c}L${x+c} 5Z`;
+  const hov=q=>S.hover==q,ec=p.on;
+  const lcap=`M${x+c+2} 5H${x+end}V57H${x+c+2}L${x+5} ${57-(c-3)}V${5+c-3}Z`,rx=x+w,rcap=`M${rx-c-2} 5H${rx-end}V57H${rx-c-2}L${rx-5} ${57-(c-3)}V${5+c-3}Z`;
+  const capFill=q=>S.pack=='atlas'?mix(p.metal,hov(q)?'#ffffff':'#000000',hov(q)?.3:.07):mix(p.on,'#ffffff',hov(q)?.12:0);
+  o+=hit('home',NAME.home,P(lcap,capFill('home'))+icon('home',x+end/2+2,31,p.ink,sm?1:1.2));
+  const bx=rx-end/2-2;
+  o+=hit('bell',NAME.bell+(S.unread?`, ${S.unread} unread`:''),P(rcap,capFill('bell'))+(S.unread&&!sm?icon('bell',bx-8,31,p.ink,1.1)+T(bx+5,36,S.unread,14,S.pack=='atlas'?p.badge:p.accent,600):icon('bell',bx,31,p.ink)+(S.unread?`<circle cx="${bx+8}" cy="22" r="2.8" fill="${S.pack=='atlas'?p.badge:p.accent}"/>`:'')));
+  const key=(q,X,on)=>hit(q,NAME[q],(hov(q)?P(cutp(X+2,11,k-4,40,5),mix(p.metal,p.ink,.13)):'')+(on?P(cutp(X+2,11,k-4,40,5),p.well):'')+icon(q,X+k/2,31,on?p.focus:mix(p.ink,p.metal,.12)),on);
+  o+=key('set',x+end)+key('silent',x+end+k,S.silent);
+  const b=x+end+2*k;
+  o+=P(cutp(b,5,bay,52,6),p.glass)+P(`M${b+6} 5.5H${b+bay-6}`,'',mix(p.glass,'#000000',.55));
+  o+=key('vol',b+bay);
+  let X=b+pad+Math.max(0,(bay-2*pad-(v.length*(cw+g)-g+open+mw))/2);
+  v.forEach(i=>{const on=i==f,cwid=cw+(on?open:0),y=7;
+   let q=on?P(cutp(X,y,cwid,ch,5),mix(p.glass,p.focus,.17)):'';
+   if(!on&&hov('w'+i))q+=P(cutp(X,y,cwid,ch,5),lit);
+   const tx=X+4,th=40,tww=cw-8;
+   q+=thumb(i,tx,y+4,tww,th,p);
+   if(!on)q+=P(`M${tx} ${y+4}h${tww}v${th}h${-tww}z`,'',mix(p.well,p.edge,.45));
+   q+=badge(i,tx,y+4+th-15,p,15,on);
+   if(on&&open){q+=T(X+cw+4,y+20,fit(APPS[i][2],13,open-12,600),13,p.text,600)+T(X+cw+4,y+36,APPS[i][1],12,mix(p.text,p.glass,.3));}
+   if(on)q+=P(`M${X+5} ${y+ch+.5}H${X+cwid-5}`,'',p.focus,2);
+   o+=hit('w'+i,label(i),q);X+=cwid+g});
+  if(m)o+=more(m,X,13,mw-g,36);
+  return{h:H,gap:22,x,w,svg:o};
+ }
+ if(dir=='b'){
+  const H=40,k=sm?32:44,L=3*k,R=(sm?2:2)*k+(sm?0:12),lift=8,lane=W-L-R-20,min=sm?34:112;
+  let cap=Math.floor(lane/min);if(S.n>cap)cap=Math.floor((lane-40)/min);
+  const[v,m]=window_(cap),avail=lane-(m?40:0),flex=v.length>1?1.5:1,u=avail/(v.length-1+flex);
+  let X=L+10;const seg=v.map(i=>{const w=u*(i==f?flex:1),s=[i,X,w];X+=w;return s}),fs=seg.find(s=>s[0]==f);
+  o+=plate(`M0 0H${fs[1]-lift}L${fs[1]} ${-lift}H${fs[1]+fs[2]}L${fs[1]+fs[2]+lift} 0H${W}V${H}H0Z`,p,H+lift,-lift);
+  o+=P(cutp(L+4,4,lane+12,33,5),p.glass);
+  const key=(q,x,on)=>hit(q,NAME[q],(S.hover==q||on?P(cutp(x+3,5,k-6,31,5),on?p.well:mix(p.metal,p.ink,.13)):'')+icon(q,x+k/2,20.5,on?p.focus:p.ink),on);
+  o+=key('home',0)+key('set',k)+key('silent',2*k,S.silent)+key('vol',W-R)+key('bell',W-R+k);
+  if(S.unread)o+=sm?`<circle cx="${W-R+k+k/2+8}" cy="12" r="2.6" fill="${p.badge}"/>`:T(W-R+2*k-3,25,S.unread,13,p.badge,600);
+  seg.forEach(([i,x,w],j)=>{const on=i==f;let q='';
+   if(on)q=P(`M${x} ${-lift+4}H${x+w}L${x+w+3} ${-lift+7}V34L${x+w} 37H${x}L${x-3} 34V${-lift+7}Z`,mix(p.glass,p.focus,.2))+P(`M${x+1} ${-lift+4.5}H${x+w-1}`,'',p.focus,2);
+   else{q=`<rect x="${x}" y="4" width="${w}" height="33" fill="${S.hover=='w'+i?lit:'transparent'}"/>`;if(j&&seg[j-1][0]!=f)q+=P(`M${x+.5} 12V29`,'',mix(p.glass,p.edge,.35))}
+   const y0=on?-3:0,bx=w<50?x+w/2-9:x+10;q+=badge(i,bx,11.5+y0,p,18,on);
+   const room=w-44;if(room>20){const t=fit(APPS[i][2],14,room,on?600:500);q+=T(x+36,25.5+y0,t,14,on?p.text:mix(p.text,p.glass,.18),on?600:500);
+    const r2=room-tw(t,14,on?600:500)-14;if(r2>tw(APPS[i][1],12))q+=T(x+w-10,25+y0,APPS[i][1],12,mix(p.text,p.glass,.42),500,'end')}
+   o+=hit('w'+i,label(i),q)});
+  if(m)o+=more(m,W-R-10-38,7,34,27);
+  const h=seg.find(s=>'w'+s[0]==S.hover);
+  if(h){const pw=216,x=Math.max(8,Math.min(W-pw-8,h[1]+h[2]/2-pw/2)),y=-lift-12-140;o+=`<g pointer-events="none">${P(cutp(x,y,pw,140,8),p.glass,p.edge)}${thumb(h[0],x+8,y+8,pw-16,124,p)}</g>`}
+  return{h:H,gap:0,x:0,w:W,svg:o,lift};
+ }
+ if(dir=='d'){
+  const H=62,c=14,k=sm?30:42,ro=sm?0:150,pad=12,g=4,all=W-24-5*k-ro-2*pad;
+  const[v,m]=window_(sm?Math.floor((all-30)/36):S.n),mw=m?30:0;
+  const frac=i=>sm?.92:WID[i],sum=v.reduce((a,i)=>a+frac(i),0),sc=Math.min(sm?40:160,(all-mw-(v.length-1)*g)/sum);
+  const strip=sum*sc+(v.length-1)*g,bay=Math.max(sm?110:200,strip+mw+2*pad),w=5*k+ro+bay,x=Math.round((W-w)/2);
+  o+=plate(cutp(x,0,w,H,c),p,H,0);
+  const key=(q,X,on)=>hit(q,NAME[q]+(q=='bell'&&S.unread?`, ${S.unread} unread`:''),`<rect x="${X}" y="6" width="${k}" height="50" fill="transparent"/>`+(S.hover==q||on?P(cutp(X+2,11,k-4,40,5),on?p.well:mix(p.metal,p.ink,.13)):'')+icon(q,X+k/2,31,on?p.focus:p.ink,1.05)+(q=='bell'&&S.unread?`<circle cx="${X+k/2+8}" cy="22" r="2.8" fill="${S.pack=='atlas'?p.badge:p.accent}"/>`:''),on);
+  o+=key('home',x+3)+key('set',x+k+1)+key('silent',x+2*k,S.silent)+key('vol',x+w-2*k-1)+key('bell',x+w-k-3);
+  const b=x+3*k;o+=P(cutp(b,5,bay+ro,52,6),p.glass);
+  let X=b+(bay-strip-mw)/2;const pos={};
+  v.forEach(i=>{const cw=frac(i)*sc,on=i==f;pos[i]=[X,cw];
+   o+=hit('w'+i,label(i),thumb(i,X,14,cw,32,p)+P(`M${X} 14h${cw}v32h${-cw}z`,on?'':S.hover=='w'+i?'':p.glass,on?p.focus:mix(p.well,p.edge,.5),on?1.5:1,on?'':'fill-opacity=".38"')+badge(i,X+2,29,p,15,on));X+=cw+g});
+  // Bracket: the part of Flow that is on screen when the focused window is centered.
+  const mid=pos[f][0]+pos[f][1]/2,half=sc/2,L=Math.max(b+4,mid-half),R=Math.min(b+bay-mw-3,mid+half);
+  o+=`<g pointer-events="none">${P(`M${L+6} 9.5H${L}V50.5H${L+6}M${R-6} 9.5H${R}V50.5H${R-6}`,'',p.focus,2)}</g>`;
+  if(m)o+=more(m,b+bay-mw-4,14,28,32);
+  if(ro){const i=S.hover?.[0]=='w'?+S.hover.slice(1):f,rx=b+bay;o+=P(`M${rx+.5} 13V49`,'',mix(p.glass,p.edge,.45))+T(rx+12,28,fit(APPS[i][2],14,ro-20,600),14,p.text,600)+T(rx+12,45,`${APPS[i][1]} · ${i+1} of ${S.n}`,12,mix(p.text,p.glass,.3))}
+  return{h:H,gap:22,x,w,svg:o};
+ }
+ if(dir=='e'){
+  const H=16,raised=up??(S.raise||!!S.hover);
+  const tick=sm?14:22,rw=Math.max(sm?150:240,S.n*(tick+4)+70),rx=(W-rw)/2;
+  if(!raised){
+   let q=plate(`M${rx} ${H}L${rx+12} 0H${rx+rw-12}L${rx+rw} ${H}Z`,p,H,0),X=rx+(rw-S.n*(tick+4)+4)/2;
+   count.forEach(i=>{q+=`<rect x="${X}" y="${i==f?5:7}" width="${tick}" height="${i==f?6:3}" fill="${i==f?(S.pack=='atlas'?p.lit:p.focus):mix(p.metal,p.ink,.5)}"/>`;X+=tick+4});
+   if(S.unread)q+=P(`M${rx+rw-20} 4l4 4l-4 4l-4-4z`,S.pack=='atlas'?p.badge:p.accent);
+   if(S.silent)q+=icon('silent',rx+20,8.5,p.ink,.55);
+   o+=hit('keel','Raise the dock',`<rect x="${rx-20}" y="-8" width="${rw+40}" height="24" fill="transparent"/>`+q,false);
+   return{h:H,gap:0,x:rx,w:rw,svg:o,rest:1};
+  }
+  const cw=sm?72:148,ch=sm?46:84,g=sm?6:10,kc=sm?0:104,pad=14,room=W-24-2*pad-kc;
+  let cap=Math.floor((room+g)/(cw+g));if(S.n>cap)cap=Math.floor((room+g-46)/(cw+g));
+  const[v,m]=window_(cap),tot=v.length*(cw+g)-g+(m?46:0),w=Math.max(sm?W-24:360,tot+2*pad+kc),x=(W-w)/2,ht=sm?136:134,y=H-ht;
+  o+=`<g data-k="keel" role="button" tabindex="0" aria-label="Lower the dock">${plate(`M${x+14} ${y}H${x+w-14}L${x+w} ${y+14}V${H}H${x}V${y+14}Z`,p,ht,y)}</g>`;
+  o+=`<g data-k="keel">${P(cutp(x+6,y+6,w-kc-12,sm?82:ht-12,8),p.glass)}</g>`;
+  let X=x+(w-kc-tot)/2;
+  v.forEach(i=>{const on=i==f,yy=y+(sm?12:14);let q=on||S.hover=='w'+i?P(cutp(X-3,yy-3,cw+6,ch+(sm?22:29),5),on?mix(p.glass,p.focus,.18):lit):'';
+   q+=`<rect x="${X-3}" y="${yy-3}" width="${cw+6}" height="${ch+22}" fill="transparent"/>`+thumb(i,X,yy,cw,ch,p)+badge(i,X+1,yy+ch+4,p,sm?13:17,on)+T(X+(sm?18:24),yy+ch+(sm?15:17),fit(APPS[i][2],sm?11:13,cw-(sm?18:26),on?600:500),sm?11:13,p.text,on?600:500);
+   if(on)q+=P(`M${X} ${yy-2}h${cw}`,'',p.focus,2);
+   o+=hit('w'+i,label(i),q);X+=cw+g});
+  if(m)o+=more(m,X,y+(sm?20:40),36,34);
+  const ks=['home','bell','set','vol','silent'];
+  ks.forEach((q,i)=>{const kw=sm?56:44,kx=sm?x+(w-5*kw)/2+i*kw:x+w-kc+4+(i%2)*48,ky=sm?y+94:y+9+Math.floor(i/2)*40,full=!sm&&i==4,W2=full?92:kw,on=q=='silent'?S.silent:undefined;
+   o+=hit(q,NAME[q],P(cutp(kx,ky,W2,36,5),on?p.well:S.hover==q?mix(p.metal,p.ink,.16):mix(p.metal,p.well,S.pack=='atlas'?.08:.3))+(full?icon(q,kx+16,ky+18,on?p.focus:p.ink)+T(kx+31,ky+22.5,'Silent',13,on?p.focus:p.ink,600):icon(q,kx+W2/2,ky+18,on?p.focus:p.ink))+(q=='bell'&&S.unread?`<circle cx="${kx+W2/2+9}" cy="${ky+9}" r="2.8" fill="${S.pack=='atlas'?p.badge:p.accent}"/>`:''),on)});
+  return{h:H,gap:0,x,w,svg:o,over:ht-H};
+ }
+ if(dir=='f'){ // origin: output bottom-left; the plate is drawn upward
+  const VH=VIEW[S.view][1],w=64,c=14,end=52,k=38,ch=40,g=8,pad=8,room=VH-24-2*end-3*k-2*pad;
+  let cap=Math.floor((room+g)/(ch+g));if(S.n>cap)cap=Math.floor((room+g-38)/(ch+g));
+  const[v,m]=window_(cap),bay=Math.max(150,v.length*(ch+g)-g+(m?38:0)+2*pad),h=2*end+3*k+bay,x=12,y=-Math.round((VH+h)/2);
+  o+=plate(cutp(x,y,w,h,c),p,h,y);
+  const hov=q=>S.hover==q,fc=q=>S.pack=='atlas'?mix(p.metal,hov(q)?'#ffffff':'#000000',hov(q)?.3:.07):mix(p.on,'#ffffff',hov(q)?.12:0),z=y+h;
+  o+=hit('home',NAME.home,P(`M${x+5} ${y+c+2}L${x+c+2} ${y+5}H${x+w-c-2}L${x+w-5} ${y+c+2}V${y+end}H${x+5}Z`,fc('home'))+icon('home',x+w/2,y+29,p.ink,1.15));
+  o+=hit('bell',NAME.bell,P(`M${x+5} ${z-c-2}L${x+c+2} ${z-5}H${x+w-c-2}L${x+w-5} ${z-c-2}V${z-end}H${x+5}Z`,fc('bell'))+(S.unread?icon('bell',x+w/2-8,z-28,p.ink)+T(x+w/2+5,z-23,S.unread,14,S.pack=='atlas'?p.badge:p.accent,600):icon('bell',x+w/2,z-28,p.ink)));
+  const key=(q,Y,on)=>hit(q,NAME[q],`<rect x="${x+6}" y="${Y}" width="52" height="${k}" fill="transparent"/>`+(hov(q)||on?P(cutp(x+10,Y+2,44,k-4,5),on?p.well:mix(p.metal,p.ink,.13)):'')+icon(q,x+w/2,Y+k/2,on?p.focus:p.ink),on);
+  o+=key('set',y+end)+key('silent',y+end+k,S.silent)+key('vol',z-end-k);
+  const b=y+end+2*k;o+=P(cutp(x+5,b,w-10,bay,6),p.glass);
+  let Y=b+(bay-(v.length*(ch+g)-g+(m?38:0)))/2,flag='';
+  v.forEach(i=>{const on=i==f;o+=hit('w'+i,label(i),(on||hov('w'+i)?`<rect x="${x+5}" y="${Y-4}" width="${w-10}" height="${ch+8}" fill="${on?mix(p.glass,p.focus,.2):lit}"/>`:'')+thumb(i,x+9,Y,46,ch,p)+badge(i,x+10,Y+ch-16,p,15,on)+(on?P(`M${x+w-6} ${Y-4}v${ch+8}`,'',p.focus,2):''));
+   if(hov('w'+i)){const s=APPS[i][2],W2=Math.max(tw(s,14,600),tw(APPS[i][1],12))+28;flag=`<g pointer-events="none">${P(cutp(x+w+8,Y-2,W2,44,6),p.glass,p.edge)}${T(x+w+22,Y+17,s,14,p.text,600)}${T(x+w+22,Y+33,APPS[i][1],12,mix(p.text,p.glass,.3))}</g>`}Y+=ch+g});
+  if(m)o+=more(m,x+10,Y,44,30);
+  return{h:0,gap:0,x,w,svg:o+flag,inset:76,sy:VH+y,sh:h};
+ }
+ // c
+ const H=62,k=sm?38:46,g=sm?6:12,cw=sm?58:112,ch=sm?38:66,Lw=3*k+14,Rw=2*k+14,m0=sm?12:22;
+ const pod=(x,w,right)=>plate(right?`M${x+14} 0H${x+w}V${H}H${x}V14Z`:`M${x} 0H${x+w-14}L${x+w} 14V${H}H${x}Z`,p,H,0);
+ const key=(q,x,on)=>hit(q,NAME[q],P(cutp(x+2,10,k-4,42,6),on?p.well:S.hover==q?mix(p.metal,p.ink,.15):mix(p.metal,p.well,S.pack=='atlas'?.08:.3))+icon(q,x+k/2,31,on?p.focus:p.ink,1.1),on);
+ o+=pod(m0,Lw)+['home','set','silent'].map((q,i)=>key(q,m0+7+i*k-(sm?3:2),q=='silent'?S.silent:undefined)).join('');
+ const rx=W-m0-Rw;o+=pod(rx,Rw,1)+['vol','bell'].map((q,i)=>key(q,rx+9+i*k)).join('');
+ if(S.unread)o+=P(cutp(rx+9+2*k-15,6,17,17,4),p.badge)+T(rx+9+2*k-6.5,19,S.unread,12,S.pack=='atlas'?'#ffffff':p.well,600,'middle');
+ const side=Math.max(Lw,Rw)+m0+20,room=sm?W-24:W-2*side;
+ let cap=Math.floor((room+g)/(cw+g));if(S.n>cap)cap=Math.floor((room+g-50)/(cw+g));
+ const[v,m]=window_(cap),tot=v.length*(cw+g)-g+(m?50:0),base=sm?-16:H-4;let X=(W-tot)/2;const y=base-ch-3;
+ o+=P(`M${X-14} ${base+.5}H${X+tot+14}`,'',p.edge,1,'opacity=".8"');
+ v.forEach(i=>{const on=i==f;let q='';const up=S.hover=='w'+i?4:0;
+  q+=P(`M${X-1} ${y-1-up}h${cw+2}v${ch+2}h${-cw-2}z`,p.well,on?p.focus:mix(p.well,p.edge,.5),on?2:1)+thumb(i,X,y-up,cw,ch,p);
+  if(on&&!sm){const t=fit(APPS[i][2],13,cw-30,600);q+=P(`M${X} ${y+ch-22-up}h${cw}v22h${-cw}z`,p.well,'',0,'opacity=".92"')+T(X+25,y+ch-6.5-up,t,13,p.text,600)}
+  q+=badge(i,X+3,y+ch-19-up,p,16,on);
+  if(on)q+=P(`M${X} ${base+.5}h${cw}`,'',p.focus,3);
+  o+=hit('w'+i,label(i),q);X+=cw+g});
+ if(m)o+=more(m,X,y+ch/2-17,38,34);
+ return{h:H,gap:22,x:m0,w:W-2*m0,svg:o,lift:sm?ch+20:14};
+}
+function corners(x,y,w,h,l,c){return P(`M${x} ${y+l}V${y}H${x+l}M${x+w-l} ${y}H${x+w}V${y+l}M${x+w} ${y+h-l}V${y+h}M${x} ${y+h-l}V${y+h}`,'',c,1.4)}
+function guide(x,y,W,p){
+ const all=[['Meta','Home'],['Alt Tab','Windows'],['Meta Tab','Nodes'],['Meta /','Slash'],['Meta N','Notices'],['Meta ,','Settings']];
+ let X=x+8,o='';for(const[k,c]of all){const kw=tw(k,12,600)+12,w=kw+6+tw(c,12)+14;if(X+w>W-12)break;
+  o+=P(cutp(X,y+4,kw,18,3),mix(p.glass,p.edge,.25))+T(X+kw/2,y+17.2,k,12,p.text,600,'middle')+T(X+kw+6,y+17.2,c,12,mix(p.text,p.glass,.15));X+=w}
+ return P(cutp(x,y,X-x-4,26,5),p.glass,'',0,'opacity=".9"')+o}
+function wall(W,H){const id='w'+(++uid);let o=`<defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="#8ea2c4"/><stop offset="1" stop-color="#c3cde0"/></linearGradient></defs><rect width="${W}" height="${H}" fill="url(#${id})"/>`;
+ for(const[c,b,a,s]of[['#7487a8',.55,.2,3],['#4b5f83',.72,.18,7],['#22344f',.9,.16,5]]){let d=`M0 ${H}`;for(let i=0;i<=12;i++)d+=`L${W*i/12} ${H*(b-a*Math.abs(Math.sin(i*s*.77+s)))}`;o+=P(d+`L${W} ${H}Z`,c)}return o}
+function scene(dir,bare,up){
+ const[W,H]=VIEW[S.view],p=PACK[S.pack],d=dock(dir,W,p,up),I=d.inset||0,top=H-d.gap-d.h,lift=(dir=='b'?8:dir=='c'?d.lift:0);
+ const gy=top-lift-12-26,bot=gy-10,f=Math.min(S.foc,S.n-1);let o=wall(W,H);
+ // Flow: the focused window and its neighbours.
+ const one=W<900||S.n<2,V=W-I,fw=one?V-24:Math.round((V-36)*.62),ow=V-36-fw;
+ const right=f<S.n-1,wins=dir=='d'&&W>=600?(()=>{const z=i=>WID[i]*W-12,x0=(W-z(f))/2,o=[[f,x0,z(f)]];let a=x0;for(let i=f-1;i>=0&&a>0;i--){a-=z(i)+12;o.push([i,a,z(i)])}a=x0+z(f)+12;for(let i=f+1;i<S.n&&a<W;i++){o.push([i,a,z(i)]);a+=z(i)+12}return o})():(one?[[f,12,fw]]:right?[[f,12,fw],[f+1,24+fw,ow]]:[[f-1,12,ow],[f,24+ow,fw]]).map(([i,x,w])=>[i,x+I,w]);
+ for(const[i,x,w]of wins){const on=i==f;o+=P(cutp(x,12,w,bot-12,10),on?p.on:p.head,on?p.focus:mix(p.head,p.edge,.5))+T(x+16,32,APPS[i][2],13,on?p.onInk:p.headInk,600)+thumb(i,x+4,42,w-8,bot-60,p)}
+ const g=guide(dir=='f'&&W>=600?I+12:dir=='e'?12:dir=='now'||dir=='a'&&W<900||dir=='c'||dir=='b'?(dir=='b'?12:Math.max(12,d.x)):Math.max(12,W/2-338),gy,W,p);
+ return{W,H,top,lift,d,svg:o+(bare?'':g)+`<g transform="translate(0 ${top})">${d.svg}</g>`};
+}
+const svg=(x,y,w,h,b,l)=>`<svg viewBox="${x} ${y} ${w} ${h}" role="group" aria-label="${l}">${b}</svg>`;
+function render(){
+ uid=0;const act=document.activeElement?.closest?.('svg [data-k]'),host=act?.closest('#full,#close,#all'),hk=act?.dataset.k;
+ S.foc=Math.min(S.foc,S.n-1);
+ const s=scene(S.dir);full.className=S.view=='mobile'?'narrow':'';
+ full.innerHTML=svg(0,0,s.W,s.H,s.svg,'Full view');
+ const cw=Math.min(s.W,Math.max(360,close_.clientWidth/1.0)),two=S.dir=='b'?112:S.dir=='e'?80:0,sp=s.d.sh;
+ const cx=s.W<=cw||sp?0:'ade'.includes(S.dir)?Math.max(0,Math.min(s.W-cw,s.d.x+s.d.w/2-cw/2)):Math.max(0,s.d.x-12),cy=sp?Math.max(0,s.d.sy-20):s.top-62-two-Math.max(0,s.lift-14);
+ close_.innerHTML=svg(cx,cy,cw,sp?Math.min(s.H-cy,sp+40):s.H-cy,scene(S.dir).svg,'Dock close-up');
+ all.innerHTML=[['now','Current'],['a','A · Fitted hull'],['b','B · Low rail'],['c','C · Open shelf'],['d','D · Strip chart'],['e','E · Stowed keel, at rest',false],['e','E · Stowed keel, raised',true]].map(([k,n,up])=>{const q=scene(k,1,up),y=q.top-(k=='c'?Math.max(20,q.lift+8):up?(q.d.over||0)+12:20);return`<div><p>${n}</p>${svg(0,y,q.W,q.H-y,q.svg,n)}</div>`}).join('');
+ say.innerHTML=SAY[S.dir];
+ document.querySelectorAll('#bar button').forEach(b=>b.setAttribute('aria-pressed',String(S[b.dataset.g])==b.dataset.v));
+ if(hk&&host)host.querySelector(`[data-k="${hk}"]`)?.focus({preventScroll:true});
+}
+const full=document.getElementById('full'),close_=document.getElementById('close'),all=document.getElementById('all'),say=document.getElementById('say');
+document.getElementById('bar').innerHTML=[['dir','Design',[['now','Current'],['a','A Fitted hull'],['b','B Low rail'],['c','C Open shelf'],['d','D Strip chart'],['e','E Stowed keel'],['f','F Side spine']]],['n','Windows',[1,3,8,14].map(v=>[v,v])],['view','Output',[['wide','2048'],['desktop','1280'],['tablet','820'],['mobile','390']]],['pack','Theme',[['classic','Classic'],['atlas','Atlas']]]].map(([g,n,o])=>`<div class="set"><span>${n}</span>${o.map(([v,l])=>`<button data-g="${g}" data-v="${v}">${l}</button>`).join('')}</div>`).join('');
+document.getElementById('bar').onclick=e=>{const b=e.target.closest('button');if(!b)return;S[b.dataset.g]=b.dataset.g=='n'?+b.dataset.v:b.dataset.v;S.hover=null;render()};
+const run=k=>{if(k[0]=='w')S.foc=+k.slice(1);if(k=='silent')S.silent=!S.silent;if(k=='keel')S.raise=!S.raise;if(k=='bell')S.unread=S.unread?0:2;if(k=='more')S.foc=S.foc==S.n-1?0:S.n-1;render()};
+const keyOf=e=>e.target.closest?.('[data-k]')?.dataset.k||null;
+for(const el of[full,close_,all]){
+ el.addEventListener('pointerdown',e=>{const k=keyOf(e);if(k){e.preventDefault();run(k)}});
+ el.addEventListener('pointermove',e=>{const k=e.pointerType=='touch'?null:keyOf(e);if(k!==S.hover){S.hover=k;render()}});
+ el.addEventListener('pointerleave',()=>{if(S.hover){S.hover=null;render()}});
+ el.addEventListener('keydown',e=>{const k=keyOf(e),q=e.key.toLowerCase();if(!k)return;
+  if(q=='enter'||q==' '){e.preventDefault();run(k)}
+  const st={a:-1,arrowleft:-1,w:-1,arrowup:-1,d:1,arrowright:1,s:1,arrowdown:1}[q];if(st){e.preventDefault();S.foc=(S.foc+st+S.n)%S.n;render();el.querySelector(`[data-k=w${S.foc}]`)?.focus({preventScroll:true})}});
+}
+const h=new URLSearchParams(location.search);for(const k of['dir','view','pack'])if(h.get(k))S[k]=h.get(k);if(h.get('n'))S.n=+h.get('n');
+document.fonts.ready.then(render);document.fonts.load('600 13px "Chakra Petch"').then(render,()=>{});addEventListener('resize',render);render();
+</script>
+</body>
+</html>

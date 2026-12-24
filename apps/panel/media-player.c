@@ -1052,7 +1052,7 @@ void media_player_place(int x,int width) {
 		gtk_widget_set_visible(progress,labels && s && s->length>0);
 	}
 	gtk_widget_set_size_request(strip,width,TRAY_HEIGHT);
-	gtk_fixed_move(GTK_FIXED(gtk_widget_get_parent(strip)),strip,x,HOME_DISPLAY_TOP);
+	gtk_fixed_move(GTK_FIXED(gtk_widget_get_parent(strip)),strip,x,home_dock_display_top());
 	gtk_widget_set_visible(strip,TRUE);
 	if(showing)analog_button_on(media_player_opener(),TRUE);
 }

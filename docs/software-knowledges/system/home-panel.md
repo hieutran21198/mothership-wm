@@ -462,7 +462,7 @@ cells as focus changes. Apply the usual clipping and `+N` rules.
 During a [Flow reorder](../flows/view-node-layouts.md#f-view-6), slide the
 desktop frames and tray cards on the same compositor frames, easing over
 about 190 ms. The tray stays horizontal in both Flow orientations. Keep the
-focus corners and lit baseline attached to the moving card. Within a group,
+focus corners and lit bar attached to the moving card. Within a group,
 swap the member previews inside the shared outline. Keep the rail fixed
 and scroll the tray only enough to keep the focused card visible.
 Use the clipped, painted card positions for clicks and overflow throughout
@@ -522,13 +522,15 @@ Ending the gesture clears all projection paint before focus changes.
 Escape or loss of parent focus restores the prior carousel offset.
 Use the **Baseline shelf** (owner-approved 2026-12-09, from the
 [tray concept](node-preview-tray-preview.html), at 2.5× its proposed
-durations). Cards stand on one faint 1 px baseline that runs the length
-of the lane at the member edge color, 2 px below their feet. Each card has
+durations; the owner removed its shelf line and asked for taller cards on
+2026-12-24). A resting card is 66 × 40 logical px by default, centered
+vertically in the bay; [Preview height](#preview-height) changes it. Card
+feet share a baseline, but no line is drawn along the lane. Each card has
 the well as backing and a dark 1 px edge instead of an outline; a lifted card
 at Hover zoom above 100% brightens that edge toward the member edge. A group
 tile has a faint shared member-edge outline. Mark the focused preview in the
 active pack’s focus color with four short corners (5 px legs) and a lit
-2 px stretch of the baseline as wide as the card; the stretch widens with a
+2 px bar under the card, as wide as the card; the bar widens with a
 hovered card. On a focus change the marker travels from where it is drawn
 to the new card over 450 ms with `cubic-bezier(.2,.7,.2,1)`, interpolating
 position and width; new input retargets from the drawn position. When the
@@ -536,6 +538,32 @@ jump is more than three cards or the source card is clipped, crossfade the
 markers on the cards over 375 ms instead. Clip markers to the same horizontal
 bounds as previews. If animations are disabled, the same state change is
 immediate.
+
+### Preview height
+
+**Preview height** in Node Panel Settings sets the resting height of the tray
+cards, 28–96 logical px (default 40), saved under
+`node_panel.preview_height`. Save applies it at once. Cards keep their
+1.65:1 shape, so taller cards are also wider and fewer fit before `+N`.
+
+- Up to 40 px the rail keeps its 62 px height.
+- Above 40 px the center bay rises by the difference, following the
+  [shell sizing rule](shell-design.md#shell-sizing-and-mounted-modules). The
+  wings, their buttons and the bottom anchor stay put. The 45° shoulder keeps
+  its cut and continues down to the wing as a straight wall. Telemetry, Now
+  Playing and the Status slot stay centered in the bay.
+- The Node work area, the keyboard guide and the boards above the dock move
+  up by the same amount. Home keeps the base rail; entering or leaving a Node
+  eases between the two with the [shared dock motion](#shared-dock-motion).
+- Tiling still fills the output and runs under the dock, so a raised bay
+  covers more of its lowest window.
+- On a short output the card is limited to one eighth of the output height,
+  but never below 40 px by that rule. The saved value does not change.
+- The space above the wings, beside a raised bay, passes input through.
+
+The Panel and the WM derive the size from the same rule in
+`internal/wayland/map-frame.h`. With a WM that lacks the setting, the row is
+disabled and cards use the default.
 
 The left wing's fourth control, **Silent running**, latches with the
 toggled cyan edge while the current Node runs silent. Node Panel Settings

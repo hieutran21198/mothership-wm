@@ -11,9 +11,13 @@ enum {
 	SHELL_DOCK_GAP_MAX=64,
 	SHELL_NODE_GUIDE_HEIGHT=23,
 	SHELL_NODE_GUIDE_GAP=16,
-	SHELL_PREVIEW_PITCH=78,
-	SHELL_PREVIEW_REST_INSET=25,
-	SHELL_PREVIEW_BOTTOM=12,
+	// Resting Node tray cards. 40 px is the tallest card the 62 px rail holds;
+	// a taller one raises the center bay by the difference.
+	SHELL_PREVIEW_HEIGHT_MIN=28,
+	SHELL_PREVIEW_HEIGHT_DEFAULT=40,
+	SHELL_PREVIEW_HEIGHT_MAX=96,
+	SHELL_PREVIEW_CELL_GAP=12,
+	SHELL_PREVIEW_BOTTOM=4,
 	MAP_DOCK_CLEARANCE=16,
 };
 
@@ -23,6 +27,30 @@ struct map_frame_box { double x,y,width,height; };
 static inline int shell_dock_top(int height,int gap) {
 	int top=height-SHELL_DOCK_HEIGHT-gap;
 	return top>0?top:0;
+}
+
+// Panel and WM derive the tray from the same saved height and logical output
+// height, so the painted bay, the cards and the work area always agree.
+static inline int shell_preview_height(int requested,int output_height) {
+	int limit=output_height/8;
+	if(limit<SHELL_PREVIEW_HEIGHT_DEFAULT) limit=SHELL_PREVIEW_HEIGHT_DEFAULT;
+	if(limit>SHELL_PREVIEW_HEIGHT_MAX) limit=SHELL_PREVIEW_HEIGHT_MAX;
+	if(requested<SHELL_PREVIEW_HEIGHT_MIN) return SHELL_PREVIEW_HEIGHT_MIN;
+	return requested<limit?requested:limit;
+}
+// How far the center bay stands above the 62 px rail.
+static inline int shell_preview_rise(int card) {
+	return card>SHELL_PREVIEW_HEIGHT_DEFAULT?card-SHELL_PREVIEW_HEIGHT_DEFAULT:0;
+}
+// The lane runs from the dock top to SHELL_PREVIEW_BOTTOM below the cards,
+// which stand centered in the bay.
+static inline int shell_preview_lane(int card) {
+	int dock=SHELL_DOCK_HEIGHT+shell_preview_rise(card);
+	return (dock+card)/2+SHELL_PREVIEW_BOTTOM;
+}
+// Cards keep one 1.65:1 shape at every height; 40 px gives 66 px cards.
+static inline int shell_preview_pitch(int card) {
+	return (card*33+10)/20+SHELL_PREVIEW_CELL_GAP;
 }
 
 static inline bool map_frame_available(int w,int h,int gap) {

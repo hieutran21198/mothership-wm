@@ -1,6 +1,8 @@
 #include "../strip-motion.h"
+#include "../../../internal/wayland/map-frame.h"
 #include <assert.h>
 #include <math.h>
+#include <stdlib.h>
 
 static bool near(double a, double b) { return fabs(a - b) < 1e-3; }
 
@@ -80,7 +82,24 @@ static void stage_switch(void) {
 	assert(stage_switch_amount(true, 0, .3) > .5);
 }
 
+// The bay, cards and lane stay consistent across the whole height setting.
+static void card_height(void) {
+	assert(shell_preview_height(40, 800) == 40 && shell_preview_pitch(40) == 78);
+	assert(shell_preview_lane(40) == 55 && shell_preview_rise(40) == 0);
+	assert(shell_preview_height(10, 800) == SHELL_PREVIEW_HEIGHT_MIN);
+	assert(shell_preview_height(200, 2000) == SHELL_PREVIEW_HEIGHT_MAX);
+	// A short output limits growth but never the default.
+	assert(shell_preview_height(96, 560) == 70 && shell_preview_height(96, 240) == 40);
+	for (int card = SHELL_PREVIEW_HEIGHT_MIN; card <= SHELL_PREVIEW_HEIGHT_MAX; card++) {
+		int dock = SHELL_DOCK_HEIGHT + shell_preview_rise(card);
+		int bottom = shell_preview_lane(card) - SHELL_PREVIEW_BOTTOM, top = bottom - card;
+		int below = dock - bottom;
+		assert(top >= 11 && below >= 11 && abs(top - below) <= 1);
+	}
+}
+
 int main(void) {
+	card_height();
 	easing();
 	progress();
 	marker_mode();

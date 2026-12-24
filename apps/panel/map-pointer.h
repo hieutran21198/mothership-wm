@@ -41,6 +41,9 @@ gboolean panel_request_window_picker(void);
 void panel_pick_window(uint32_t serial,uint64_t id);
 void panel_set_picker_scale(int percent);
 void panel_set_strip_hover_scale(int percent);
+// Resting height of Node tray cards. An older WM draws only the default.
+void panel_set_preview_height(int height);
+gboolean map_pointer_preview_height_supported(void);
 void map_pointer_set_cursor_size(int);
 gboolean map_pointer_dock_gap_available(void);
 void map_pointer_apply_dock_gap(int);

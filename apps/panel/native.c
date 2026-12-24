@@ -59,7 +59,7 @@ extern char *panelWallpaperSlideshow(char *);
 extern char *panelWallpaperSummary(void);
 extern void panelCommandFromUI(char *,char *);
 extern void panelDeleteNode(char *, int, int);
-extern char *panelSaveNodePreferences(int,int,int,int);
+extern char *panelSaveNodePreferences(int,int,int,int,int);
 extern void panelSilentView(char *);
 extern char *panelSaveSilentRunning(int);
 extern char *panelToggleSilentRunning(void);
@@ -143,15 +143,15 @@ static gboolean picker_card_menu(void);
 static char *card_menu_node;
 static gboolean saved_node_telemetry,notice_log_keys,node_volume_keys,media_keys;
 static int notice_top_clearance=24;
-static GtkWidget *node_preview_zoom,*node_hover_zoom;
+static GtkWidget *node_preview_height,*node_preview_zoom,*node_hover_zoom;
 enum { NODE_PREVIEW_ZOOM_MIN=100, NODE_PREVIEW_ZOOM_MAX=300, NODE_HOVER_ZOOM_MIN=100, NODE_HOVER_ZOOM_MAX=300 };
-static int saved_node_preview_zoom=150,saved_node_hover_zoom=100;
+static int saved_node_preview_height=SHELL_PREVIEW_HEIGHT_DEFAULT,saved_node_preview_zoom=150,saved_node_hover_zoom=100;
 static GtkWidget *node_layout_row,*node_layout_flow,*node_layout_stage;
 static void node_stage_settings_sync(void);
 static gboolean systems_keys,readout_keys,transmit_keys,muster_keys;
 static gboolean tray_keys,map_tray_ready;
 static gboolean saved_node_guide=TRUE;
-enum { NODE_PREVIEW_HEIGHT=55, NODE_GUIDE_WIDTH=413, PICKER_BUTTON_SIZE=36 };
+enum { NODE_GUIDE_WIDTH=413, PICKER_BUTTON_SIZE=36 };
 static int node_strip_x,node_strip_width,node_left;
 // Logical dock modes. The shared dock widget can still be drawing the
 // previous mode while it eases between them.
@@ -365,7 +365,7 @@ static gboolean set_input_region(gpointer data) {
 		cairo_rectangle_int_t outside={0,0,gdk_surface_get_width(surface),gdk_surface_get_height(surface)};
 		cairo_region_union_rectangle(region,&outside);
 	}
-	GtkWidget *part[]={dock,node_dock,node_settings,entry_button,form,notice_log_visible()?notice_log_widget():NULL,
+	GtkWidget *part[]={dock,node_settings,entry_button,form,notice_log_visible()?notice_log_widget():NULL,
 		coordinator_preview_visible()?coordinator_preview_widget():NULL,
 		coordinator_preview_detail_widget(),coordinator_preview_opener_widget(),goal_map_widget(),
 		mission_log_visible()?mission_log_widget():NULL,systems_board_visible()?systems_board_widget():NULL,
@@ -382,6 +382,15 @@ static gboolean set_input_region(gpointer data) {
 		if (gtk_widget_compute_bounds(w,GTK_WIDGET(window),&bounds)) {
 			cairo_rectangle_int_t r={(int)bounds.origin.x,(int)bounds.origin.y,
 				(int)bounds.size.width,(int)bounds.size.height};
+			const int rise=w==dock?home_dock_rise():0;
+			if(rise>0) {
+				// Only the raised bay takes input above the wings.
+				int left=0,width=0;
+				home_dock_bay(&left,&width);
+				cairo_rectangle_int_t bay={r.x+left,r.y,width,rise};
+				cairo_region_union_rectangle(region,&bay);
+				r.y+=rise;r.height-=rise;
+			}
 			cairo_region_union_rectangle(region,&r);
 		}
 	}
@@ -1916,6 +1925,15 @@ int panel_home_gap(void) { return home_dock_gap; }
 int panel_gap(void) {
 	return default_node || (current_node && *current_node)?node_dock_gap:home_dock_gap;
 }
+// The card height the WM is drawing: the saved one, limited to this output.
+static int node_card_height(void) {
+	return map_pointer_preview_height_supported()?
+		shell_preview_height(saved_node_preview_height,output_height):SHELL_PREVIEW_HEIGHT_DEFAULT;
+}
+int panel_dock_clear(void) {
+	const gboolean node=default_node || (current_node && *current_node);
+	return HOME_HEIGHT+panel_gap()+(node?shell_preview_rise(node_card_height()):0);
+}
 
 static void update_dock(void) {
 	if(!dock) return;
@@ -1949,14 +1967,14 @@ static void update_dock(void) {
 	}
 	notice_top_clearance=active_corner==MAP_TRAY_TOP_LEFT || active_corner==MAP_TRAY_TOP_RIGHT?
 		MAX(24,mounted.y+mounted.height+8):24;
-	notice_layout(output_width,output_height,home_dock_notice_center(),HOME_HEIGHT+panel_gap()+16,notice_top_clearance);
-	mission_log_layout(output_width,output_height,output_width/2,HOME_HEIGHT+panel_gap()+16);
+	notice_layout(output_width,output_height,home_dock_notice_center(),panel_dock_clear()+16,notice_top_clearance);
+	mission_log_layout(output_width,output_height,output_width/2,panel_dock_clear()+16);
 	// Leave room for the machined frame even while previewing a glass pack.
 	const struct map_frame_box theme_room=map_frame_opening(frame,map_frame_bands(TRUE,tray_corner));
 	theme_switcher_layout(MIN(output_width,theme_room.width+8),output_height,
-		MAX(HOME_HEIGHT+panel_gap()+16,output_height-theme_room.y-theme_room.height+8));
+		MAX(panel_dock_clear()+16,output_height-theme_room.y-theme_room.height+8));
 	wallpaper_picker_layout(MIN(output_width,theme_room.width+8),output_height,
-		MAX(HOME_HEIGHT+panel_gap()+16,output_height-theme_room.y-theme_room.height+8));
+		MAX(panel_dock_clear()+16,output_height-theme_room.y-theme_room.height+8));
 	gboolean split=home_split_comms();
 	// Comms lays out in the map: the frame box, or the machined frame's opening.
 	const struct map_frame_box map=map_frame_opening(frame,map_frame_bands(shell.machined,active_corner));
@@ -1984,12 +2002,12 @@ static void update_dock(void) {
 		!coordinator_preview_visible() && !notice_log_visible() && !map_hud_arcade_active());
 	map_pointer_comms_map(split && (coordinator_preview_visible() || load_bay_visible()));
 	systems_board_layout(output_width,output_height,home_dock_systems_center(),
-		HOME_HEIGHT+panel_gap()+16);
+		panel_dock_clear()+16);
 	// Systems is Mothership scope: it never stays open inside a Node.
 	if(systems_board_visible() && (expanded || slash_open || !visible || in_node))
 		systems_board_close();
 	if(!visible || in_node || expanded || slash_open) mission_log_dismiss();
-	readout_board_layout(output_width,HOME_HEIGHT+panel_gap()+16,home_dock_readout_center(HOME_READOUT_LOAD),
+	readout_board_layout(output_width,panel_dock_clear()+16,home_dock_readout_center(HOME_READOUT_LOAD),
 		home_dock_readout_center(HOME_READOUT_CLOCK));
 	// Readout boards are Home scope: entering a Node closes them.
 	if(!visible || in_node || expanded || slash_open || relay_target) readout_board_close();
@@ -2020,17 +2038,17 @@ static void update_dock(void) {
 		gtk_widget_set_margin_start(form,12);
 		gtk_widget_set_margin_end(form,12);
 		gtk_widget_set_margin_top(form,8);
-		gtk_widget_set_margin_bottom(form,HOME_HEIGHT+panel_gap()+16);
+		gtk_widget_set_margin_bottom(form,panel_dock_clear()+16);
 		int height=gtk_widget_get_visible(display_settings_body)?300:gtk_widget_get_visible(shortcuts_body)?325:
 			gtk_widget_get_visible(home_rules_body)?480:narrow?560:460;
-		gtk_widget_set_size_request(form,width,MIN(height,MAX(1,output_height-HOME_HEIGHT-panel_gap()-24)));
+		gtk_widget_set_size_request(form,width,MIN(height,MAX(1,output_height-panel_dock_clear()-24)));
 	} else {
 		gtk_widget_set_margin_start(form,12);
 		gtk_widget_set_halign(form,visible?GTK_ALIGN_CENTER:GTK_ALIGN_END);
 		gtk_widget_set_valign(form,GTK_ALIGN_END);
 		gtk_widget_set_margin_top(form,8);
 		gtk_widget_set_margin_end(form,12);
-		gtk_widget_set_margin_bottom(form,visible?HOME_HEIGHT+panel_gap()+10:12);
+		gtk_widget_set_margin_bottom(form,visible?panel_dock_clear()+10:12);
 		gtk_widget_set_size_request(form,map_settings_active?MIN(482,MAX(1,output_width-24)):450,
 			map_settings_active?CLAMP(output_height-125,120,565):-1);
 	}
@@ -2039,7 +2057,7 @@ static void update_dock(void) {
 		int height=width>0?home_guide_height(width,home_guide_context()):0;
 		int lift=active_corner==MAP_TRAY_BOTTOM_LEFT?MAP_TRAY_DEPTH:0;
 		gboolean show=saved_home_guide && visible && width>0 &&
-			output_height>=HOME_HEIGHT+panel_gap()+16+height+24+lift &&
+			output_height>=panel_dock_clear()+16+height+24+lift &&
 			!expanded && !slash_open && !theme_switcher_visible() && !wallpaper_picker_visible() &&
 			!mission_log_visible() && !notice_log_visible() && !coordinator_preview_visible() && home_visible;
 		// Reserve the guide's footprint even while a popup temporarily hides it.
@@ -2065,7 +2083,7 @@ static void update_dock(void) {
 			comms?0:guide_space?width:0,MAX(comms,muster_board_right()),bay_left,board_bottom);
 		if(comms) coordinator_preview_position_detail(map_hud_selected());
 		gtk_widget_set_visible(home_guide,show && !map_hud_arcade_active());
-		gtk_widget_set_margin_bottom(home_guide,HOME_HEIGHT+panel_gap()+16+MAP_PANEL_GAP+lift);
+		gtk_widget_set_margin_bottom(home_guide,panel_dock_clear()+16+MAP_PANEL_GAP+lift);
 		if(show) {
 			gtk_widget_set_margin_start(home_guide,start);
 			gtk_widget_set_size_request(home_guide,width,height);
@@ -2087,6 +2105,11 @@ void panel_refresh_dock_gap_availability(void) {
 	gboolean available=map_pointer_dock_gap_available();
 	if(dock_gap_input) gtk_widget_set_sensitive(dock_gap_input,available);
 	if(available) map_pointer_apply_dock_gap(saved_dock_gap);
+	static gboolean preview_height_supported;
+	if(preview_height_supported!=map_pointer_preview_height_supported()) {
+		preview_height_supported=!preview_height_supported;
+		update_dock();
+	}
 }
 
 void panel_set_saved_dock_gap(int gap) {
@@ -2105,14 +2128,16 @@ void panel_set_saved_cursor_size(int size) {
 	saved_cursor_size=CLAMP(size,CURSOR_SIZE_MIN,CURSOR_SIZE_MAX);
 	map_pointer_set_cursor_size(saved_cursor_size);
 }
-void panel_set_node_preferences(int enabled,int telemetry,int zoom,int hover) {
+void panel_set_node_preferences(int enabled,int telemetry,int zoom,int hover,int height) {
 	saved_node_guide=enabled!=0;
 	saved_node_telemetry=telemetry!=0;
 	saved_node_preview_zoom=CLAMP(zoom,NODE_PREVIEW_ZOOM_MIN,NODE_PREVIEW_ZOOM_MAX);
 	panel_set_picker_scale(saved_node_preview_zoom);
 	saved_node_hover_zoom=CLAMP(hover,NODE_HOVER_ZOOM_MIN,NODE_HOVER_ZOOM_MAX);
 	panel_set_strip_hover_scale(saved_node_hover_zoom);
-	node_panel_update();
+	saved_node_preview_height=CLAMP(height,SHELL_PREVIEW_HEIGHT_MIN,SHELL_PREVIEW_HEIGHT_MAX);
+	panel_set_preview_height(saved_node_preview_height);
+	update_dock();
 }
 
 static double saved_quiet_cpu=.5;
@@ -2493,6 +2518,8 @@ static void open_node_settings(void) {
 	GtkWidget *guide=saved_node_guide?node_guide_on:node_guide_off;
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(guide),TRUE);
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(saved_node_telemetry?node_telemetry_on:node_telemetry_off),TRUE);
+	gtk_spin_button_set_value(GTK_SPIN_BUTTON(node_preview_height),saved_node_preview_height);
+	gtk_widget_set_sensitive(node_preview_height,map_pointer_preview_height_supported());
 	gtk_spin_button_set_value(GTK_SPIN_BUTTON(node_preview_zoom),saved_node_preview_zoom);
 	gtk_spin_button_set_value(GTK_SPIN_BUTTON(node_hover_zoom),saved_node_hover_zoom);
 	gtk_widget_set_visible(node_guide_error,FALSE);
@@ -2591,7 +2618,9 @@ static void node_save(GtkButton *unused,gpointer data) {
 	int zoom=gtk_spin_button_get_value_as_int(spin);
 	gtk_spin_button_update(GTK_SPIN_BUTTON(node_hover_zoom));
 	int hover=gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(node_hover_zoom));
-	char *err=panelSaveNodePreferences(show,telemetry,zoom,hover);
+	gtk_spin_button_update(GTK_SPIN_BUTTON(node_preview_height));
+	int height=gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(node_preview_height));
+	char *err=panelSaveNodePreferences(show,telemetry,zoom,hover,height);
 	if(err){
 		gtk_label_set_text(GTK_LABEL(node_guide_error),err);
 		gtk_widget_set_visible(node_guide_error,TRUE);
@@ -2604,6 +2633,8 @@ static void node_save(GtkButton *unused,gpointer data) {
 	saved_node_hover_zoom=hover;
 	panel_set_picker_scale(zoom);
 	panel_set_strip_hover_scale(hover);
+	saved_node_preview_height=height;
+	panel_set_preview_height(height);
 	int silent_mode=saved_silent_mode;
 	for(int i=0;i<3;i++)
 		if(silent_input[i] && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(silent_input[i]))) silent_mode=i;
@@ -2838,7 +2869,7 @@ static void media_reposition(void) {
 	struct home_dock_geometry g=home_dock_measure(output_width,node,saved_node_telemetry);
 	const int width=media_player_tray_width();
 	media_player_layout(output_width,output_height,g.x+g.left_wing+g.tray-HOME_DISPLAY_INSET-width/2,
-		HOME_HEIGHT+panel_gap()+16);
+		panel_dock_clear()+16);
 }
 static void media_region_changed(void) {
 	if(media_keys && !media_player_visible()) {
@@ -3078,14 +3109,14 @@ static void node_panel_update(void) {
 	gboolean shown=desktop_ready && (default_node || (current_node && *current_node)) &&
 		!expanded;
 	node_dock_shown_flag=shown;
-	gtk_widget_set_margin_bottom(node_annotations,panel_gap()+HOME_HEIGHT+SHELL_NODE_GUIDE_GAP);
-	gtk_widget_set_margin_bottom(node_settings,panel_gap()+HOME_HEIGHT+16);
-	if(window_picker) gtk_widget_set_margin_bottom(window_picker,panel_gap()+HOME_HEIGHT+16);
+	gtk_widget_set_margin_bottom(node_annotations,panel_dock_clear()+SHELL_NODE_GUIDE_GAP);
+	gtk_widget_set_margin_bottom(node_settings,panel_dock_clear()+16);
+	if(window_picker) gtk_widget_set_margin_bottom(window_picker,panel_dock_clear()+16);
 	node_volume_context(shown?node_notice_source():NULL);
 	node_stage_settings_sync();
 	if(picker_serial && (!shown || notice_log_visible() || gtk_widget_get_visible(node_settings))) dismiss_window_picker(0);
 	if(card_menu_visible() && (!shown || g_strcmp0(card_menu_node,node_notice_source())!=0)) card_menu_close();
-	else if(card_menu_visible()) card_menu_layout(output_width,panel_gap()+HOME_HEIGHT+16);
+	else if(card_menu_visible()) card_menu_layout(output_width,panel_dock_clear()+16);
 	if(!shown && gtk_widget_get_visible(node_settings)) {
 		gtk_widget_set_visible(node_settings,FALSE);
 		return_keys();
@@ -3096,7 +3127,7 @@ static void node_panel_update(void) {
 	node_left=g.x;
 	int bell_w=g.fit.face;
 	int speaker_x=g.width-g.fit.inset-2*bell_w-g.fit.gap;
-	node_volume_layout(output_width,output_height,node_left+speaker_x+bell_w/2,HOME_HEIGHT+panel_gap()+16);
+	node_volume_layout(output_width,output_height,node_left+speaker_x+bell_w/2,panel_dock_clear()+16);
 	gboolean tray_available=shown && g.tray>=44;
 	gboolean previews=tray_available && !gtk_widget_get_visible(node_settings);
 	gboolean log_open=notice_log_visible();
@@ -3111,23 +3142,23 @@ static void node_panel_update(void) {
 	int tray_space=MAX(1,inner-(telemetry_visible?readout+gap:0));
 	// Home and Node share one dock. The preview lane and readout layer wait
 	// until the housing has settled into this shape.
-	home_dock_node_shape(g,readout,telemetry_visible?start-gap/2:0,status);
+	const int card=node_card_height(),rise=shell_preview_rise(card),pitch=shell_preview_pitch(card);
+	const int card_center=(HOME_HEIGHT+rise)/2,dock_top=shell_dock_top(output_height,panel_gap()+rise);
+	home_dock_node_shape(g,readout,telemetry_visible?start-gap/2:0,status,rise);
 	home_dock_show_node(shown);
 	gboolean settled=home_dock_node_settled();
 	previews=previews && settled;
 	if(shown)media_player_place(g.left_wing+g.tray-inset-g.media,previews?g.media:0);
 	gboolean reserve_button=previews && !log_open && node_window_count>1 &&
-		(int)node_window_count*SHELL_PREVIEW_PITCH-6>tray_space;
+		(int)node_window_count*pitch-6>tray_space;
 	int strip=MAX(1,tray_space-(reserve_button?PICKER_BUTTON_SIZE+4:0));
-	int hidden=node_window_overflow>=0?node_window_overflow:MAX(0,(int)node_window_count-strip/SHELL_PREVIEW_PITCH);
+	int hidden=node_window_overflow>=0?node_window_overflow:MAX(0,(int)node_window_count-strip/pitch);
 	gboolean list_available=reserve_button && hidden>0;
 	if(list_available) {
 		g_autofree char *label=g_strdup_printf("+%d",hidden);
 		gtk_label_set_text(GTK_LABEL(picker_button_label),label);
 		if(hidden!=picker_hidden_shown) picker_button_describe(hidden);
-		int preview_center=NODE_PREVIEW_HEIGHT-SHELL_PREVIEW_BOTTOM-
-			(NODE_PREVIEW_HEIGHT-SHELL_PREVIEW_REST_INSET)/2;
-		gtk_fixed_move(GTK_FIXED(node_dock),picker_button,start+strip+4,preview_center-PICKER_BUTTON_SIZE/2);
+		gtk_fixed_move(GTK_FIXED(node_dock),picker_button,start+strip+4,card_center-PICKER_BUTTON_SIZE/2);
 	}
 	gtk_widget_set_visible(picker_button,list_available);
 	picker_fit();
@@ -3138,12 +3169,11 @@ static void node_panel_update(void) {
 		loadout_sync();
 		int offer_w=0;
 		gtk_widget_measure(loadout_offer,GTK_ORIENTATION_HORIZONTAL,-1,NULL,&offer_w,NULL,NULL);
-		int used=MIN(strip,(int)node_window_count*SHELL_PREVIEW_PITCH);
+		int used=MIN(strip,(int)node_window_count*pitch);
 		int x=start+(node_window_count?used+8:0);
 		int limit=start+strip-(list_available?PICKER_BUTTON_SIZE+8:0);
-		int center=NODE_PREVIEW_HEIGHT-SHELL_PREVIEW_BOTTOM-(NODE_PREVIEW_HEIGHT-SHELL_PREVIEW_REST_INSET)/2;
 		offer=x+offer_w<=limit;
-		if(offer) gtk_fixed_move(GTK_FIXED(node_dock),loadout_offer,x,center-PICKER_BUTTON_SIZE/2);
+		if(offer) gtk_fixed_move(GTK_FIXED(node_dock),loadout_offer,x,card_center-PICKER_BUTTON_SIZE/2);
 	}
 	if(loadout_offer) gtk_widget_set_visible(loadout_offer,offer);
 	if(moved || node_strip_x!=start || node_strip_width!=strip) {
@@ -3154,18 +3184,18 @@ static void node_panel_update(void) {
 	}
 	if(telemetry_visible) {
 		gtk_layer_set_margin(node_telemetry_layer,LEFT_EDGE,node_left+g.left_wing+inset+status);
-		gtk_layer_set_margin(node_telemetry_layer,TOP_EDGE,shell_dock_top(output_height,panel_gap())+4);
+		gtk_layer_set_margin(node_telemetry_layer,TOP_EDGE,dock_top+rise/2+4);
 		gtk_widget_set_size_request(node_readout,readout,NODE_TELEMETRY_SCREEN_HEIGHT);
 	}
 	gtk_widget_set_visible(GTK_WIDGET(node_telemetry_layer),shown && settled && telemetry_visible);
 	g_atomic_int_set(&reactor_node_telemetry,shown && telemetry_visible);
 	gtk_fixed_move(GTK_FIXED(node_dock),node_hover,start,0);
-	gtk_widget_set_size_request(node_hover,strip,NODE_PREVIEW_HEIGHT);
+	gtk_widget_set_size_request(node_hover,strip,shell_preview_lane(card));
 	gtk_widget_set_visible(node_hover,previews);
 	gboolean animate=TRUE;
 	g_object_get(gtk_widget_get_settings(node_dock),"gtk-enable-animations",&animate,NULL);
-	panel_node_strip(node_left+start,shell_dock_top(output_height,panel_gap()),
-		previews?strip:0,NODE_PREVIEW_HEIGHT,animate);
+	panel_node_strip(node_left+start,dock_top,
+		previews?strip:0,shell_preview_lane(card),animate);
 	gboolean guide=previews && saved_node_guide && g.width>=NODE_GUIDE_WIDTH+24 && output_height>=200;
 	gtk_widget_set_visible(node_keys,guide && !log_open && !slash_open);
 	gtk_widget_set_margin_start(node_keys,node_left);
@@ -3329,7 +3359,7 @@ static void picker_fit(void) {
 	picker_cols=MIN(cols,MAX(1,picker_tile_count));
 	int rows=MAX(1,(picker_tile_count+picker_cols-1)/picker_cols);
 	int width=MIN(room,2*PICKER_INSET+picker_cols*170+(picker_cols-1)*PICKER_GAP);
-	int height=CLAMP((MAX(1,output_height-panel_gap()-HOME_HEIGHT-16-2*PICKER_INSET)-
+	int height=CLAMP((MAX(1,output_height-panel_dock_clear()-16-2*PICKER_INSET)-
 		(rows-1)*PICKER_GAP)/rows,12,102);
 	gtk_widget_set_size_request(window_picker,width,-1);
 	GtkLayoutManager *manager=gtk_widget_get_layout_manager(picker_grid);
@@ -3429,7 +3459,7 @@ void panel_card_menu(uint64_t id,int x,int y,int w,int h,gboolean pinned,const c
 	node_pressed=-1;
 	panel_node_strip_pointer(-1,FALSE);
 	gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
-	card_menu_open(id,x,y,w,h,pinned,title,app,output_width,panel_gap()+HOME_HEIGHT+16);
+	card_menu_open(id,x,y,w,h,pinned,title,app,output_width,panel_dock_clear()+16);
 	card_menu_node=g_strdup(node_notice_source());
 	schedule_region();
 }
@@ -3680,7 +3710,7 @@ static void init_window_picker(GtkOverlay *overlay) {
 	window_picker=gtk_overlay_new();
 	gtk_widget_set_halign(window_picker,GTK_ALIGN_CENTER);
 	gtk_widget_set_valign(window_picker,GTK_ALIGN_END);
-	gtk_widget_set_margin_bottom(window_picker,panel_gap()+HOME_HEIGHT+16);
+	gtk_widget_set_margin_bottom(window_picker,panel_dock_clear()+16);
 	gtk_overlay_set_child(GTK_OVERLAY(window_picker),analog_glass_new());
 	picker_grid=gtk_grid_new();
 	gtk_grid_set_column_homogeneous(GTK_GRID(picker_grid),TRUE);
@@ -3701,12 +3731,20 @@ static void dock_settled(void) {
 	// Show the Node lane and strip, or retire them, at the settled shape.
 	node_panel_update();
 	media_reposition();
-	systems_board_layout(output_width,output_height,home_dock_systems_center(),HOME_HEIGHT+panel_gap()+16);
+	systems_board_layout(output_width,output_height,home_dock_systems_center(),panel_dock_clear()+16);
 	schedule_region();
 }
 static void dock_moved(void) {
-	notice_layout(output_width,output_height,home_dock_notice_center(),HOME_HEIGHT+panel_gap()+16,notice_top_clearance);
+	notice_layout(output_width,output_height,home_dock_notice_center(),panel_dock_clear()+16,notice_top_clearance);
 	schedule_region();
+}
+
+// Units share one width so the number fields line up.
+static GtkWidget *node_unit_label(GtkSizeGroup *group,const char *text) {
+	GtkWidget *label=gtk_label_new(text);
+	gtk_label_set_xalign(GTK_LABEL(label),0);
+	gtk_size_group_add_widget(group,label);
+	return label;
 }
 static void node_panel_init(GtkOverlay *overlay) {
 	// Node controls live on the shared Home dock; it owns their wing slots.
@@ -3797,7 +3835,7 @@ static void node_panel_init(GtkOverlay *overlay) {
 	gtk_widget_set_halign(annotations,GTK_ALIGN_FILL);
 	gtk_widget_set_valign(annotations,GTK_ALIGN_END);
 	gtk_widget_set_size_request(annotations,-1,SHELL_NODE_GUIDE_HEIGHT);
-	gtk_widget_set_margin_bottom(annotations,panel_gap()+HOME_HEIGHT+SHELL_NODE_GUIDE_GAP);
+	gtk_widget_set_margin_bottom(annotations,panel_dock_clear()+SHELL_NODE_GUIDE_GAP);
 	gtk_widget_set_can_target(annotations,FALSE);
 	node_keys=gtk_drawing_area_new();
 	gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(node_keys),NODE_GUIDE_WIDTH);
@@ -3809,7 +3847,7 @@ static void node_panel_init(GtkOverlay *overlay) {
 	wallpaper_add_guide(annotations);
 	node_settings=gtk_overlay_new();
 	gtk_widget_set_halign(node_settings,GTK_ALIGN_CENTER);gtk_widget_set_valign(node_settings,GTK_ALIGN_END);
-	gtk_widget_set_margin_bottom(node_settings,panel_gap()+HOME_HEIGHT+16);
+	gtk_widget_set_margin_bottom(node_settings,panel_dock_clear()+16);
 	GtkWidget *back=gtk_drawing_area_new();
 	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(back),draw_settings_face,NULL,NULL);
 	gtk_overlay_set_child(GTK_OVERLAY(node_settings),back);
@@ -3837,6 +3875,21 @@ static void node_panel_init(GtkOverlay *overlay) {
 	gtk_box_append(GTK_BOX(row),mechanical_on_off(&node_telemetry_off,&node_telemetry_on,"Telemetry"));
 	gtk_box_append(GTK_BOX(body),row);
 	row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+	label=gtk_label_new("Preview height");
+	gtk_label_set_xalign(GTK_LABEL(label),0);gtk_widget_set_hexpand(label,TRUE);
+	gtk_box_append(GTK_BOX(row),label);
+	node_preview_height=gtk_spin_button_new_with_range(SHELL_PREVIEW_HEIGHT_MIN,SHELL_PREVIEW_HEIGHT_MAX,2);
+	gtk_widget_add_css_class(node_preview_height,"home-mechanical-spin");
+	gtk_spin_button_set_numeric(GTK_SPIN_BUTTON(node_preview_height),TRUE);
+	gtk_editable_set_width_chars(GTK_EDITABLE(node_preview_height),3);
+	gtk_accessible_update_property(GTK_ACCESSIBLE(node_preview_height),GTK_ACCESSIBLE_PROPERTY_LABEL,"Preview height",-1);
+	gtk_accessible_update_property(GTK_ACCESSIBLE(node_preview_height),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+		"Height of the window previews in the dock, in pixels. Above 40 the dock grows taller.",-1);
+	gtk_box_append(GTK_BOX(row),node_preview_height);
+	GtkSizeGroup *units=gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
+	gtk_box_append(GTK_BOX(row),node_unit_label(units,"px"));
+	gtk_box_append(GTK_BOX(body),row);
+	row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
 	label=gtk_label_new("Preview zoom");
 	gtk_label_set_xalign(GTK_LABEL(label),0);gtk_widget_set_hexpand(label,TRUE);
 	gtk_box_append(GTK_BOX(row),label);
@@ -3848,7 +3901,7 @@ static void node_panel_init(GtkOverlay *overlay) {
 	gtk_accessible_update_property(GTK_ACCESSIBLE(node_preview_zoom),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
 		"Alt+Tab thumbnail zoom, in percent",-1);
 	gtk_box_append(GTK_BOX(row),node_preview_zoom);
-	gtk_box_append(GTK_BOX(row),gtk_label_new("%"));
+	gtk_box_append(GTK_BOX(row),node_unit_label(units,"%"));
 	gtk_box_append(GTK_BOX(body),row);
 	row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
 	label=gtk_label_new("Hover zoom");
@@ -3862,8 +3915,9 @@ static void node_panel_init(GtkOverlay *overlay) {
 	gtk_accessible_update_property(GTK_ACCESSIBLE(node_hover_zoom),GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
 		"Preview strip hover zoom, in percent",-1);
 	gtk_box_append(GTK_BOX(row),node_hover_zoom);
-	gtk_box_append(GTK_BOX(row),gtk_label_new("%"));
+	gtk_box_append(GTK_BOX(row),node_unit_label(units,"%"));
 	gtk_box_append(GTK_BOX(body),row);
+	g_object_unref(units);
 	node_layout_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
 	label=gtk_label_new("Layout");
 	gtk_label_set_xalign(GTK_LABEL(label),0);gtk_widget_set_hexpand(label,TRUE);
@@ -4156,7 +4210,7 @@ static void init_home_controls(GtkOverlay *overlay) {
 	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(home_guide),draw_home_guide,NULL,NULL);
 	gtk_widget_set_halign(home_guide,GTK_ALIGN_START);
 	gtk_widget_set_valign(home_guide,GTK_ALIGN_END);
-	gtk_widget_set_margin_bottom(home_guide,HOME_HEIGHT+panel_gap()+16+MAP_PANEL_GAP);
+	gtk_widget_set_margin_bottom(home_guide,panel_dock_clear()+16+MAP_PANEL_GAP);
 	gtk_widget_set_can_target(home_guide,FALSE);
 	gtk_widget_set_visible(home_guide,FALSE);
 	gtk_overlay_add_overlay(overlay,home_guide);

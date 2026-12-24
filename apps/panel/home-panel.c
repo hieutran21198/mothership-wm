@@ -16,14 +16,14 @@ static void (*on_action)(enum home_action);
 static int output,node_output,home_left,home_media;
 // One dock serves Home and the active Node. Each mode has a target shape;
 // the drawn shape blends between them, then toward any changed target.
-struct dock_shape { double w,wing,tray,face,gap,inset,tel_x,tel_w,tel_a,status; };
+struct dock_shape { double w,wing,tray,face,gap,inset,tel_x,tel_w,tel_a,status,rise; };
 static struct dock_shape home_shape,node_shape,shape_from,drawn;
 static double mode_pos,mode_target;
 static double shape_k=1;
 static gint64 mode_last,shape_start;
 static guint morph_tick;
 static gboolean home_shown,node_shown,node_ready,ever_shown;
-static int drawn_x,drawn_w,drawn_wing,drawn_tray,drawn_bell_center,node_divider;
+static int drawn_x,drawn_w,drawn_wing,drawn_tray,drawn_rise,drawn_bell_center,node_divider;
 static GtkWidget *node_left[3],*node_right[3];
 static void (*on_settled)(void),(*on_resize_cb)(void);
 static int home_cpu=-1, cores[256], ncpu;
@@ -113,33 +113,60 @@ static void box(cairo_t *cr,double x,double y,double w,double h,int cut,unsigned
 	housing(cr,p,G_N_ELEMENTS(p),fill,rim,seam);
 }
 
-void home_node_dock_face(cairo_t *cr,int w,int tray_x,int tray_width) {
+// The rail's one outline, clockwise. The wings keep the base height at the
+// bottom. The bay's 45° shoulder keeps its cut; a raised bay continues it
+// with a straight wall, wall px outside the shoulder's foot, so the metal
+// beside the display stays as thick as along the diagonal.
+static int dock_outline(struct point p[14],int w,int left,int right,int rise,double wall) {
+	const double y=10+rise,run=MIN(rise,wall);
+	const double l=left-10-run,r=right+10+run,foot=10+run;
+	int n=0;
+	p[n++]=(struct point){13,y};
+	p[n++]=(struct point){l,y};
+	if(foot<y) p[n++]=(struct point){l,foot};
+	p[n++]=(struct point){left,0};
+	p[n++]=(struct point){right,0};
+	if(foot<y) p[n++]=(struct point){r,foot};
+	p[n++]=(struct point){r,y};
+	p[n++]=(struct point){w-13,y};
+	p[n++]=(struct point){w,y+13};
+	p[n++]=(struct point){w,y+39};
+	p[n++]=(struct point){w-13,y+52};
+	p[n++]=(struct point){13,y+52};
+	p[n++]=(struct point){0,y+39};
+	p[n++]=(struct point){0,y+13};
+	return n;
+}
+
+void home_node_dock_face(cairo_t *cr,int w,int tray_x,int tray_width,int rise) {
 	if(tray_x<25 || tray_width<30) return;
 	int left=tray_x,right=tray_x+tray_width;
 	if(shell.machined) {
 		// One machined plate carries both wings and the bay. The readout sits in a
 		// pocket milled one seam inside the bay, diagonals included.
-		const struct shell_point plate[]={{13,10},{left-10,10},{left,0},{right,0},{right+10,10},
-			{w-13,10},{w,23},{w,49},{w-13,62},{13,62},{0,49},{0,23}};
-		const double seam=5,join=seam*(sqrt(2.)-1.),top=seam+1,floor=HOME_HEIGHT-seam-1;
+		const double seam=5,join=seam*(sqrt(2.)-1.),top=seam+1,floor=HOME_HEIGHT+rise-seam-1;
+		struct point p[14];
+		struct shell_point plate[14];
+		const int n=dock_outline(p,w,left,right,rise,seam-join);
+		for(int i=0;i<n;i++) plate[i]=(struct shell_point){p[i].x,p[i].y};
 		const double l=left-10+join,r=right+10-join;
 		const struct shell_point pocket[]={{l+10,top},{r-10,top},{r,top+10},{r,floor-9},
 			{r-9,floor},{l+9,floor},{l,floor-9},{l,top+10}};
-		shell_metal(cr,plate,G_N_ELEMENTS(plate),NULL,0,shell.metal,0,0);
+		shell_metal(cr,plate,n,NULL,0,shell.metal,0,0);
 		shell_well(cr,pocket,G_N_ELEMENTS(pocket),shell.glass,FALSE,TRUE);
 		return;
 	}
 	// The wings climb straight into the preview bay. One continuous
 	// outline supplies both outside strokes; the bay is not a second box.
-	struct point p[]={{13,10},{left-10,10},{left,0},{right,0},{right+10,10},
-		{w-13,10},{w,23},{w,49},{w-13,62},{13,62},{0,49},{0,23}};
+	const double join=HOUSING_SEAM_INSET*(sqrt(2.)-1.);
+	struct point p[14];
+	const int n=dock_outline(p,w,left,right,rise,HOUSING_SEAM_INSET-join);
 	cairo_save(cr);
-	contour(cr,p,G_N_ELEMENTS(p),.5);cairo_clip(cr);
+	contour(cr,p,n,.5);cairo_clip(cr);
 	ink(cr,shell.metal);cairo_paint(cr);
 	// This opening belongs to the analog display, not the metal outline.
 	// Keep its paint inside the chamfers and the existing housing seam.
-	const double floor=HOME_HEIGHT-HOUSING_SEAM_INSET;
-	const double join=HOUSING_SEAM_INSET*(sqrt(2.)-1.);
+	const double floor=HOME_HEIGHT+rise-HOUSING_SEAM_INSET;
 	const double top=HOUSING_SEAM_INSET+1.;
 	const double l=left-10+join,r=right+10-join;
 	const struct point recess[]={{l+10,top},{r-10,top},{r,top+10},{r,floor-9},
@@ -173,19 +200,19 @@ void home_node_dock_face(cairo_t *cr,int w,int tray_x,int tray_width) {
 	cairo_set_source(cr,reflection);cairo_paint(cr);cairo_pattern_destroy(reflection);
 	cairo_restore(cr);
 	cairo_restore(cr);
-	housing_strokes(cr,p,G_N_ELEMENTS(p),shell.edge,shell.well);
+	housing_strokes(cr,p,n,shell.edge,shell.well);
 }
 static void paint_rail(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user) {
 	(void)a;(void)h;(void)user;
 	if(w<100 || drawn_wing<25) return;
 	// Home and Node share this housing. Only a settled Node adds the
 	// divider between its telemetry and preview lane.
-	home_node_dock_face(cr,w,drawn_wing,drawn_tray);
+	home_node_dock_face(cr,w,drawn_wing,drawn_tray,drawn_rise);
 	if(node_divider>0 && home_dock_node_settled()) {
 		ink(cr,shell_mix(shell.edge,shell.glass,.6));
 		cairo_set_line_width(cr,1);
 		cairo_move_to(cr,node_divider+.5,9);
-		cairo_line_to(cr,node_divider+.5,HOME_HEIGHT-9);
+		cairo_line_to(cr,node_divider+.5,HOME_HEIGHT+drawn_rise-9);
 		cairo_stroke(cr);
 	}
 }
@@ -927,7 +954,7 @@ static struct dock_shape mix_shape(const struct dock_shape *a,const struct dock_
 	return (struct dock_shape){mix(a->w,b->w,x),mix(a->wing,b->wing,x),mix(a->tray,b->tray,x),
 		mix(a->face,b->face,x),mix(a->gap,b->gap,x),mix(a->inset,b->inset,x),
 		mix(a->tel_x,b->tel_x,x),mix(a->tel_w,b->tel_w,x),mix(a->tel_a,b->tel_a,x),
-		mix(a->status,b->status,x)};
+		mix(a->status,b->status,x),mix(a->rise,b->rise,x)};
 }
 static gboolean shape_equal(const struct dock_shape *a,const struct dock_shape *b) {
 	return memcmp(a,b,sizeof *a)==0;
@@ -957,8 +984,11 @@ static void place_slot(GtkWidget *b,int side,int slot,double alpha,double sink,c
 	if(!live) return;
 	gtk_widget_set_opacity(b,alpha);
 	gtk_widget_set_can_target(b,alpha>=.999);
-	place(b,x,18+(int)lround(8*sink),face,HOME_BUTTON_HEIGHT);
+	place(b,x,drawn_rise+18+(int)lround(8*sink),face,HOME_BUTTON_HEIGHT);
 }
+int home_dock_rise(void) {return drawn_rise;}
+void home_dock_bay(int *left,int *width) {*left=drawn_wing-10;*width=drawn_tray+20;}
+int home_dock_display_top(void) {return HOME_DISPLAY_TOP+drawn_rise/2;}
 static void apply_shape(void) {
 	if(!dock) return;
 	double e=ease(mode_pos);
@@ -972,14 +1002,16 @@ static void apply_shape(void) {
 	base.tel_a=mix(home_shape.tel_a,target_node.tel_a,unit(2*e));
 	drawn=shape_k<1?mix_shape(&shape_from,&base,ease(shape_k)):base;
 	int w=MAX(1,(int)lround(drawn.w));
-	int old_x=drawn_x,old_width=drawn_w,old_bell=drawn_bell_center;
+	int old_x=drawn_x,old_width=drawn_w,old_bell=drawn_bell_center,old_rise=drawn_rise;
 	drawn_w=w;
 	drawn_wing=(int)lround(drawn.wing);
 	drawn_tray=(int)lround(drawn.tray);
+	drawn_rise=(int)lround(drawn.rise);
+	const int display_top=home_dock_display_top();
 	drawn_x=MAX(0,(output-drawn_tray)/2-drawn_wing);
 	drawn_bell_center=drawn_x+w-(int)lround(drawn.inset)-(int)lround(drawn.face)/2;
 	gtk_widget_set_margin_start(dock,drawn_x);
-	place(rail,0,0,w,HOME_HEIGHT);
+	place(rail,0,0,w,HOME_HEIGHT+drawn_rise);
 	gtk_widget_queue_draw(rail);
 
 	// A settled Node shows telemetry on its own small paint-only layer.
@@ -989,11 +1021,11 @@ static void apply_shape(void) {
 		media_player_place(drawn_wing+drawn_tray-HOME_DISPLAY_INSET-media,media);
 	} else if(!settled())media_player_place(0,0);
 	gboolean tel=tel_w>=32 && drawn.tel_a>.01 && !home_dock_node_settled();
-	place(telemetry,tel_x,HOME_DISPLAY_TOP,tel_w,NODE_TELEMETRY_SCREEN_HEIGHT);
+	place(telemetry,tel_x,display_top,tel_w,NODE_TELEMETRY_SCREEN_HEIGHT);
 	gtk_widget_set_opacity(telemetry,unit(drawn.tel_a));
 	gtk_widget_set_visible(telemetry,tel);
 	gtk_widget_queue_draw(telemetry);
-	place(health_lamp,tel_x+10,HOME_DISPLAY_TOP+12,HEALTH_LAMP_SIZE,HEALTH_LAMP_SIZE);
+	place(health_lamp,tel_x+10,display_top+12,HEALTH_LAMP_SIZE,HEALTH_LAMP_SIZE);
 	gtk_widget_set_opacity(health_lamp,unit(drawn.tel_a));
 	gtk_widget_set_visible(health_lamp,tel && tel_w>=HEALTH_MIN_WIDTH);
 	// The Status slot holds the left of the display in both modes; only
@@ -1003,11 +1035,11 @@ static void apply_shape(void) {
 	gboolean status_home=status && home_shown && mode_target==0 && mode_pos==0;
 	gtk_widget_set_visible(status_paint,status);
 	if(status) {
-		place(status_paint,drawn_wing,0,HOME_DISPLAY_INSET+status_w,HOME_HEIGHT);
+		place(status_paint,drawn_wing,drawn_rise/2,HOME_DISPLAY_INSET+status_w,HOME_HEIGHT);
 		gtk_widget_queue_draw(status_paint);
 	}
 	gtk_widget_set_visible(status_opener,status_home);
-	if(status_home) place(status_opener,drawn_wing+HOME_DISPLAY_INSET+2,HOME_DISPLAY_TOP+2,
+	if(status_home) place(status_opener,drawn_wing+HOME_DISPLAY_INSET+2,display_top+2,
 		status_w>=60?STATUS_SLOT_WIDTH+8:status_w-6,43);
 	gtk_accessible_update_state(GTK_ACCESSIBLE(status_paint),GTK_ACCESSIBLE_STATE_HIDDEN,status_home,-1);
 	// Readout openers exist only on settled Home; a Node readout is paint-only.
@@ -1016,7 +1048,7 @@ static void apply_shape(void) {
 		int x=0,y=0,tw=0,th=0;
 		gboolean live=readouts && readout_target(tel_w,r,&x,&y,&tw,&th);
 		gtk_widget_set_visible(readout_openers[r],live);
-		if(live) place(readout_openers[r],tel_x+x,HOME_DISPLAY_TOP+y,tw,th);
+		if(live) place(readout_openers[r],tel_x+x,display_top+y,tw,th);
 		readout_center[r]=live?drawn_x+tel_x+x+tw/2:-1;
 	}
 	// Node telemetry paints on its own layer at the same offsets; its
@@ -1025,7 +1057,7 @@ static void apply_shape(void) {
 	const struct telemetry_columns ime_c=telemetry_columns(tel_w);
 	gboolean ime_live=*ime_label && ime_c.ime>0 && tel_w>=304 && (readouts || node_readout_full);
 	gtk_widget_set_visible(ime_opener,ime_live);
-	if(ime_live) place(ime_opener,tel_x+(int)ime_c.ime-3,HOME_DISPLAY_TOP+IME_KEY_TOP-3,
+	if(ime_live) place(ime_opener,tel_x+(int)ime_c.ime-3,display_top+IME_KEY_TOP-3,
 		IME_KEY_WIDTH+6,IME_KEY_HEIGHT+6);
 
 	double out=unit(2*e),in=unit(2*e-1);
@@ -1037,7 +1069,7 @@ static void apply_shape(void) {
 	place_slot(buttons[HOME_LOCK],1,1,1-out,out,&drawn);
 	place_slot(buttons[HOME_AUDIO],1,2,1-out,out,&drawn);
 	for(int i=1;i<3;i++) place_slot(node_right[i],1,i,in,1-in,&drawn);
-	if((drawn_x!=old_x || w!=old_width || drawn_bell_center!=old_bell) && on_resize_cb)
+	if((drawn_x!=old_x || w!=old_width || drawn_rise!=old_rise || drawn_bell_center!=old_bell) && on_resize_cb)
 		on_resize_cb();
 }
 static gboolean morph_step(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
@@ -1116,7 +1148,7 @@ static void set_home_shape(gboolean snap) {
 	const int inner=MAX(0,g.tray-2*HOME_DISPLAY_INSET-g.media);
 	const int status=home_dock_status_span(inner,HOME_STATUS_HOME_REST);
 	struct dock_shape next={g.width,g.left_wing,g.tray,g.fit.face,g.fit.gap,g.fit.inset,
-		g.left_wing+HOME_DISPLAY_INSET+status,inner-status,1,status};
+		g.left_wing+HOME_DISPLAY_INSET+status,inner-status,1,status,0};
 	systems_center=g.x+g.width-g.fit.inset-g.fit.face/2-2*(g.fit.face+g.fit.gap);
 	retarget(&home_shape,&next,home_shown && !node_shown,snap);
 }
@@ -1131,9 +1163,9 @@ void home_dock_show_node(gboolean shown) {
 	if(node_shown==shown && gtk_widget_get_visible(dock)==(home_shown||node_shown)) return;
 	node_shown=shown;resolve_mode();
 }
-void home_dock_node_shape(struct home_dock_geometry g,int tel_w,int divider,int status) {
+void home_dock_node_shape(struct home_dock_geometry g,int tel_w,int divider,int status,int rise) {
 	struct dock_shape next={g.width,g.left_wing,g.tray,g.fit.face,g.fit.gap,g.fit.inset,
-		g.left_wing+HOME_DISPLAY_INSET+status,tel_w,tel_w>0,status};
+		g.left_wing+HOME_DISPLAY_INSET+status,tel_w,tel_w>0,status,rise};
 	if(node_divider!=divider) {node_divider=divider;gtk_widget_queue_draw(rail);}
 	// The Status slot appears or goes at once, with the preview lane.
 	gboolean snap=!node_ready || node_output!=output || (int)lround(node_shape.status)!=status;
