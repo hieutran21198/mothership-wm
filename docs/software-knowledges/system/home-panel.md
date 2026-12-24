@@ -487,7 +487,7 @@ a small analog menu centered over the card, 16 logical px above the dock:
 **Move to Node…**, **Pin to Home** or **Unpin**, and **Close**, with the
 [analog item highlight](shell-design.md#analog-item-highlights) and a
 W/S, Enter and Esc key guide. The card's edge stays lit while its menu is open.
-A pinned card shows a small cyan 45° diamond in its lower-left corner.
+A pinned card shows a small cyan 45° diamond in its lower-right corner.
 When a window leaves the Node, its card sinks 4 px and fades over 300 ms
 (ease-in) from its last thumbnail, then the remaining cards close the gap
 over 475 ms. When a window joins, the cards open its gap over 475 ms; from
@@ -539,6 +539,21 @@ jump is more than three cards or the source card is clipped, crossfade the
 markers on the cards over 375 ms instead. Clip markers to the same horizontal
 bounds as previews. If animations are disabled, the same state change is
 immediate.
+
+### Card icons
+
+Every tray card shows its window's app icon in the lower-left corner, 3 px
+in from both edges, over the live preview (owner request, 2026-12-24). The
+icon is two fifths of the card height, 12–24 logical px (16 px on the
+default card). Each member of a group has its own icon, which shrinks to fit
+a narrow tile. It clips, fades and moves with its card.
+
+The icon comes from the installed app and the icon theme, like Home window
+markers. An app without one uses the theme's generic application icon, as in
+the Node callout. The Panel looks icons up and draws them at the output's
+scale; the WM asks once per card and again when the app ID, size, scale or
+icon theme changes (private shell protocol v49). An older Panel or WM shows
+no icons.
 
 ### Preview height
 

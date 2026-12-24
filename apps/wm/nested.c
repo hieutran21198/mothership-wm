@@ -67,6 +67,7 @@ enum { WINDOW_CHROME_GROUP_MINIMIZE=100,
 #include "scene-glass.h"
 #include "render-debug.h"
 #include "preview-projection.h"
+#include "window-icon.h"
 #include "stage-scale.h"
 #include "surface-sync.h"
 #include "owned-preview.h"
@@ -211,7 +212,7 @@ struct nested {
 	struct {
 		struct wlr_scene_rect *background,*ring,*placeholder,*focus_marks[9],*pin_mark[4];
 		struct wlr_scene_rect *attention[ATTENTION_ROWS],*attention_sweep;
-		struct wlr_scene_buffer *image;
+		struct wlr_scene_buffer *image,*icon;
 		uint64_t id;
 		int painted_left,painted_right,painted_top,painted_height;
 		struct wlr_box painted, reorder_from;
@@ -221,7 +222,9 @@ struct nested {
 		// A new window's card fades in; a closed window's card is kept
 		// as a fading copy until it has sunk out of the tray.
 		int64_t enter_start_ms,leave_start_ms;
-		int leave_image_y;
+		int leave_image_y,leave_icon_y;
+		// Which received icon the node holds; 0 for none.
+		uint64_t icon_serial;
 	} preview[NODE_WINDOWS];
 	// The focus marker while it travels between cards.
 	struct wlr_scene_rect *strip_marker[9];
@@ -271,6 +274,9 @@ struct nested {
 	bool picker_rail_sliding;
 	uint64_t picker_focus_id;
 	int picker_scale,preview_height;
+	// Raised when the Panel must be asked again for every card icon.
+	unsigned icon_round;
+	uint64_t icon_serial;
 	int64_t picker_focus_started;
 	uint32_t picker_serial;
 	bool picker_keyboard;
@@ -520,6 +526,13 @@ struct xdg_view {
 		int art_w,art_h;
 		bool shown,art_dirty;
 	} media;
+	// The app icon on the tray card, and the round and size last asked for.
+	struct {
+		struct wlr_buffer *buffer;
+		uint64_t serial;
+		unsigned round;
+		int pixels;
+	} icon;
 };
 
 struct shell_panel {
@@ -1125,6 +1138,9 @@ static void notify_window_overflow(struct nested *wm) {
 	}
 }
 enum { STRIP_PLATE=4 };
+// App icon on a card: two fifths of its height within these limits, or no icon
+// where a tile leaves less room than the least size.
+enum { STRIP_ICON_MIN=12, STRIP_ICON_MAX=24, STRIP_ICON_LEAST=8, STRIP_ICON_INSET=3 };
 
 static int strip_pitch(struct nested *wm) {
 	return shell_preview_pitch(strip_card_height(wm));
@@ -1279,6 +1295,11 @@ static void strip_clear(struct nested *wm) {
 		wm->preview[i].enter_start_ms=wm->preview[i].leave_start_ms=0;
 		if(wm->preview[i].image && wm->preview[i].image->buffer)
 			wlr_scene_buffer_set_buffer(wm->preview[i].image,NULL);
+		if(wm->preview[i].icon_serial) {
+			wlr_scene_node_set_enabled(&wm->preview[i].icon->node,false);
+			wlr_scene_buffer_set_buffer(wm->preview[i].icon,NULL);
+			wm->preview[i].icon_serial=0;
+		}
 	}
 	wm->strip_focus=(__typeof__(wm->strip_focus)){0};
 	if(wm->node_strip_tree)wlr_scene_node_set_enabled(&wm->node_strip_tree->node,false);
@@ -1410,6 +1431,48 @@ static bool strip_image(struct wlr_scene_buffer *image,struct xdg_view *view,
 	return true;
 }
 
+// The Panel owns the icon theme, so the WM asks it once per card, app ID and
+// pixel size, and keeps the last icon until the answer arrives.
+static bool authenticated_panel(struct nested *wm, struct wl_resource *resource);
+static void strip_icon_ask(struct nested *wm,struct xdg_view *v,int pixels) {
+	if(v->icon.round==wm->icon_round && v->icon.pixels==pixels) return;
+	if(!wm->map_pointer || wl_resource_get_version(wm->map_pointer)<
+			MOTHERSHIP_MAP_POINTER_V1_WINDOW_ICON_WANTED_SINCE_VERSION ||
+			!authenticated_panel(wm,wm->map_pointer)) return;
+	v->icon.round=wm->icon_round;
+	v->icon.pixels=pixels;
+	const char *app=v->toplevel->app_id;
+	if(!app || strnlen(app,257)>256) app="";
+	mothership_map_pointer_v1_send_window_icon_wanted(wm->map_pointer,v->id>>32,(uint32_t)v->id,app,(uint32_t)pixels);
+}
+
+// The app icon sits in the card's lower-left corner, over the live preview.
+// It grows with the card and shrinks to fit a narrow group tile.
+static void strip_icon(struct nested *wm,int slot,struct xdg_view *v,
+		const struct wlr_box *lane,int x,int y,int w,int h,double alpha) {
+	struct wlr_scene_buffer *icon=wm->preview[slot].icon;
+	const int rest=clamp_int(strip_card_height(wm)*2/5,STRIP_ICON_MIN,STRIP_ICON_MAX);
+	strip_icon_ask(wm,v,clamp_int((int)lround(rest*wm->output->scale),1,WINDOW_ICON_MAX));
+	const int room=(w<h?w:h)-2*STRIP_ICON_INSET,size=rest<room?rest:room;
+	const int left=x+STRIP_ICON_INSET;
+	const int from=left>lane->x?left:lane->x;
+	const int to=left+size<lane->x+lane->width?left+size:lane->x+lane->width;
+	const bool shown=v->icon.buffer && size>=STRIP_ICON_LEAST && to>from;
+	wlr_scene_node_set_enabled(&icon->node,shown);
+	if(!shown) return;
+	// The scene may release an uploaded buffer, so compare serials, not pointers.
+	if(wm->preview[slot].icon_serial!=v->icon.serial) {
+		wlr_scene_buffer_set_buffer(icon,v->icon.buffer);
+		wm->preview[slot].icon_serial=v->icon.serial;
+	}
+	const double texels=(double)v->icon.buffer->width/size;
+	const struct wlr_fbox source={(from-left)*texels,0,(to-from)*texels,v->icon.buffer->height};
+	wlr_scene_buffer_set_source_box(icon,&source);
+	wlr_scene_buffer_set_dest_size(icon,to-from,size);
+	wlr_scene_buffer_set_opacity(icon,(float)alpha);
+	wlr_scene_node_set_position(&icon->node,from,y+h-STRIP_ICON_INSET-size);
+}
+
 static bool flow_maximized_exclusive(const struct nested *wm) {
 	return wm->focused && wm->focused->slot>=0 && wm->focused->maximized;
 }
@@ -1513,14 +1576,14 @@ static void card_menu_check(struct nested *wm) {
 	if(!v || !v->mapped || v->slot<0 || !picker_scope(wm)) card_menu_send(wm,NULL);
 }
 
-// A pinned card carries a small cyan 45° diamond in its lower-left corner:
+// A pinned card carries a small cyan 45° diamond in its lower-right corner:
 // rows of 7, 5, 3 and 1 px stacked about one center.
 static void strip_pin_mark(struct wlr_scene_rect *mark[4],const struct wlr_box *lane,
 		int x,int y,int w,int h,bool pinned) {
 	bool fits=pinned && w>=16 && h>=14;
 	for(int i=0;i<4;i++) {
 		if(!fits) {wlr_scene_node_set_enabled(&mark[i]->node,false);continue;}
-		strip_rect(mark[i],lane,x+6-(3-i),y+h-6-i,2*(3-i)+1,2*i+1);
+		strip_rect(mark[i],lane,x+w-7-(3-i),y+h-6-i,2*(3-i)+1,2*i+1);
 	}
 }
 
@@ -1671,6 +1734,9 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 					wlr_scene_node_set_position(&p->image->node,p->image->node.x,p->leave_image_y+sink);
 					wlr_scene_buffer_set_opacity(p->image,(float)alpha);
 				}
+				// Its closed window's buffer may be gone; the scene keeps the texture.
+				wlr_scene_node_set_position(&p->icon->node,p->icon->node.x,p->leave_icon_y+sink);
+				wlr_scene_buffer_set_opacity(p->icon,(float)alpha);
 				wlr_scene_node_set_enabled(&p->placeholder->node,false);
 				strip_marker_paint(p->focus_marks,lane,0,0,0,0,baseline,0);
 				strip_pin_mark(p->pin_mark,lane,0,0,0,0,false);
@@ -1686,6 +1752,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			p->enter_start_ms=p->leave_start_ms=0;
 			wlr_scene_node_set_enabled(&p->ring->node.parent->node,false);
 			if(p->image->buffer) wlr_scene_buffer_set_buffer(p->image,NULL);
+			wlr_scene_node_set_enabled(&p->icon->node,false);
 			continue;
 		}
 		struct wlr_surface *s=v->toplevel->base->surface;
@@ -1769,6 +1836,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			if(p->image->buffer)wlr_scene_buffer_set_buffer(p->image,NULL);
 			strip_rect(p->placeholder,lane,x+w/2-3,y+h/2-2,6,4);
 		}
+		strip_icon(wm,i,v,lane,x,y,w,h,alpha);
 		strip_pin_mark(p->pin_mark,lane,x,y,w,h,alpha>=1 && !wl_list_empty(&v->pin_link));
 		moving|=strip_attention(wm,i,v,ms,x,y,w,h);
 	}
@@ -3467,6 +3535,8 @@ static void map_pointer_watch(struct wl_client *client, struct wl_resource *reso
 		// An older Panel paints only the base rail.
 		if(wl_resource_get_version(resource)<MOTHERSHIP_MAP_POINTER_V1_SET_PREVIEW_HEIGHT_SINCE_VERSION)
 			update_preview_height(wm,SHELL_PREVIEW_HEIGHT_DEFAULT);
+		wm->icon_round++;
+		if(wm->output) wlr_output_schedule_frame(wm->output);
 		pin_replay(wm);
 		attention_replay(wm);
 		pip_home_event(wm);
@@ -3942,6 +4012,28 @@ static void map_pointer_set_window_media_art(struct wl_client *client,struct wl_
 	apply_view_media(v);
 }
 
+static void map_pointer_set_window_icon(struct wl_client *client,struct wl_resource *resource,
+		uint32_t hi,uint32_t lo,int32_t fd,uint32_t size) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	struct xdg_view *v=authenticated_panel(wm,resource)?find_view(wm,((uint64_t)hi<<32)|lo):NULL;
+	struct wlr_buffer *icon=v?window_icon_read(fd,size):NULL;
+	close(fd);
+	if(!v) return;
+	if(v->icon.buffer) wlr_buffer_drop(v->icon.buffer);
+	v->icon.buffer=icon;
+	v->icon.serial=++wm->icon_serial;
+	if(v->slot>=0 && wm->output) wlr_output_schedule_frame(wm->output);
+}
+
+static void map_pointer_refresh_window_icons(struct wl_client *client,struct wl_resource *resource) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(!authenticated_panel(wm,resource)) return;
+	wm->icon_round++;
+	if(wm->output) wlr_output_schedule_frame(wm->output);
+}
+
 static void map_pointer_set_window_media_levels(struct wl_client *client,struct wl_resource *resource,
 		uint32_t hi,uint32_t lo,struct wl_array *levels) {
 	(void)client;
@@ -4145,6 +4237,8 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.set_window_media_art=map_pointer_set_window_media_art,
 	.set_window_media_levels=map_pointer_set_window_media_levels,
 	.set_window_media_volume=map_pointer_set_window_media_volume,
+	.set_window_icon=map_pointer_set_window_icon,
+	.refresh_window_icons=map_pointer_refresh_window_icons,
 };
 
 // Reset the Panel-only state the map pointer carried. A replacement Panel
@@ -4384,7 +4478,8 @@ static void on_view_app_id(struct wl_listener *listener, void *data) {
 	screencast_window_update(view->cast,view->toplevel->title,view->toplevel->app_id);
 	if (!view->wm->cleaning) {
 		if (view->catalogued) publish_app_id(view);
-		if(flow_return_available(view) && view->wm->output) wlr_output_schedule_frame(view->wm->output);
+		view->icon.pixels=0;
+		if((view->slot>=0 || flow_return_available(view)) && view->wm->output) wlr_output_schedule_frame(view->wm->output);
 	}
 }
 
@@ -5532,6 +5627,7 @@ static void strip_departure_finish(struct nested *wm,const struct strip_departur
 			next[k].leave_start_ms=ms;
 			next[k].enter_start_ms=0;
 			next[k].leave_image_y=next[k].image->node.y;
+			next[k].leave_icon_y=next[k].icon->node.y;
 		}
 		k++;
 	}
@@ -7732,6 +7828,7 @@ static void on_view_destroy(struct wl_listener *listener, void *data) {
 	free(view->media.title);
 	free(view->media.artist);
 	free(view->media.art);
+	if(view->icon.buffer) wlr_buffer_drop(view->icon.buffer);
 	free(view);
 }
 
@@ -8272,6 +8369,9 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 		wm.preview[i].placeholder=wlr_scene_rect_create(tile,1,1,preview_mark);
 		wm.preview[i].image=wlr_scene_buffer_create(tile,NULL);
 		if(!wm.preview[i].ring || !wm.preview[i].background || !wm.preview[i].placeholder || !wm.preview[i].image)goto done;
+		wm.preview[i].icon=wlr_scene_buffer_create(tile,NULL);
+		if(!wm.preview[i].icon)goto done;
+		wlr_scene_node_set_enabled(&wm.preview[i].icon->node,false);
 		for(int j=0;j<9;j++) {
 			wm.preview[i].focus_marks[j]=wlr_scene_rect_create(tile,1,1,preview_mark);
 			if(!wm.preview[i].focus_marks[j])goto done;

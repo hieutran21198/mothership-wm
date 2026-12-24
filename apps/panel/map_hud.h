@@ -25,6 +25,8 @@ void map_hud_muster(const char *rows);
 gint64 map_hud_node_created(const char *name);
 void map_hud_set_reactors(const char *rows);
 gboolean map_hud_reactor(const char *name,double *cpu,double *ram);
+// The installed icon for an app ID, or NULL when none matches.
+GtkIconPaintable *map_hud_app_icon(GtkWidget *widget,const char *app,int size,int scale);
 void map_hud_contact_art(cairo_t *cr,gboolean flagship,double x,double y,double width,double height);
 void map_hud_select_contact(const char *name);
 void map_hud_mark_contact(const char *name);

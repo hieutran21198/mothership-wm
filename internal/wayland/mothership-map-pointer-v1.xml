@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="48">
+  <interface name="mothership_map_pointer_v1" version="49">
     <description summary="nested Home fleet and shell input">
       Route primary-button sequences inside the focused Home frame to the
       shell. Coordinates are logical and local to the viewport. Arcade can
@@ -806,6 +806,32 @@
         rail's top and the Node work area shrinks by the same amount.
       </description>
       <arg name="height" type="uint"/>
+    </request>
+    <event name="window_icon_wanted" since="49">
+      <description summary="a tray card needs its window's app icon">
+        The Panel answers with set_window_icon. Sent when a card is first
+        shown, and again when its app ID, the icon size or the output scale
+        changes. The app ID is empty when the window has none.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="app_id" type="string"/>
+      <arg name="pixels" type="uint"/>
+    </event>
+    <request name="set_window_icon" since="49">
+      <description summary="app icon for a window's tray card">
+        A premultiplied ARGB8888 image of size by size pixels with a stride of
+        size * 4, at most 128 x 128. The compositor copies the image and
+        closes the fd. A short or invalid image shows no icon.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="fd" type="fd"/>
+      <arg name="size" type="uint"/>
+    </request>
+    <request name="refresh_window_icons" since="49">
+      <description summary="the icon theme changed">
+        The compositor asks again for the icon of every shown card and keeps
+        the old icon until the answer arrives.
+      </description>
     </request>
   </interface>
 </protocol>

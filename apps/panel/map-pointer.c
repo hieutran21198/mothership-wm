@@ -4,6 +4,7 @@
 #include <string.h>
 #include "generated-map-pointer.h"
 #include "map-pointer.h"
+#include "window-icon.h"
 #include "native.h"
 #include "home-panel.h"
 #include "map_hud.h"
@@ -146,6 +147,21 @@ static void strip_card_menu(void *data,struct mothership_map_pointer_v1 *p,uint3
 		int32_t x,int32_t y,int32_t w,int32_t h,uint32_t pinned,const char *title,const char *app) {
 	(void)data;(void)p;
 	panel_card_menu(((uint64_t)hi<<32)|lo,x,y,w,h,pinned!=0,title,app);
+}
+
+static void window_icon_wanted_event(void *data,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo,
+		const char *app,uint32_t pixels) {
+	(void)data;(void)p;
+	window_icon_wanted(GTK_WIDGET(command),((uint64_t)hi<<32)|lo,app,pixels);
+}
+static gboolean window_icons_available(void) {
+	return pointer && mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_SET_WINDOW_ICON_SINCE_VERSION;
+}
+void map_pointer_set_window_icon(uint64_t id,int fd,uint32_t size) {
+	if(window_icons_available()) mothership_map_pointer_v1_set_window_icon(pointer,id>>32,(uint32_t)id,fd,size);
+}
+void map_pointer_refresh_window_icons(void) {
+	if(window_icons_available()) mothership_map_pointer_v1_refresh_window_icons(pointer);
 }
 
 static void home_window_closed(void *data,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo) {
@@ -610,6 +626,7 @@ static const struct mothership_map_pointer_v1_listener events={
 	.transmit_session=transmit_session,.transmit_end=transmit_end,
 	.layout_row=layout_row,.layout_end=layout_end,
 	.focused_window=focused_window,.window_media_action=window_media_action_event,.window_media_volume=window_media_volume_event,
+	.window_icon_wanted=window_icon_wanted_event,
 };
 
 static void apply_aim(void) {
