@@ -14,22 +14,23 @@ enum frame_client {
 
 enum frame_kind { FRAME_NONE, FRAME_FULL, FRAME_BEZEL };
 
-// Logical height above the client area, including the content pad.
+// Logical metal around the client. Both frames share one shape; only the full
+// frame carries the window actions.
 static inline int frame_top(enum frame_kind kind) {
-	return kind==FRAME_FULL?WINDOW_CONTENT_TOP:kind==FRAME_BEZEL?WINDOW_CONTENT_EDGE:0;
+	return kind==FRAME_NONE?0:WINDOW_CHROME_EDGE;
 }
 
 static inline int frame_bottom(enum frame_kind kind) {
-	return kind==FRAME_NONE?0:WINDOW_CONTENT_BOTTOM;
+	return kind==FRAME_NONE?0:WINDOW_CHROME_BOTTOM;
 }
 
 static inline int frame_edge(enum frame_kind kind) {
-	return kind==FRAME_NONE?0:WINDOW_CONTENT_EDGE;
+	return kind==FRAME_NONE?0:WINDOW_CHROME_EDGE;
 }
 
 // Only Flow and Stage draw a Mothership frame. A client that keeps its
-// own header gets the bezel-only frame so a window never shows two title
-// bars. A slot too small for its bezels draws no frame.
+// own header gets a frame without actions, so a window never shows two
+// sets. A slot too small for its metal draws no frame.
 static inline enum frame_kind frame_kind_for(bool frame_layout,int width,int height,
 		enum frame_client client) {
 	if(!frame_layout) return FRAME_NONE;

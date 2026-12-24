@@ -61,6 +61,7 @@ struct nested_seat {
 	nested_flow_scroll flow_scroll;
 	nested_flow_cycle cycle;
 	void (*home_tap)(void *);
+	void (*meta)(void *,bool);
 	struct wlr_surface *(*node_panel_key)(void *,uint32_t);
 	bool (*node_number)(void *,uint32_t);
 	nested_node_switch node_switch;
@@ -754,6 +755,7 @@ static void keyboard_leave(void *data, struct wl_keyboard *keys, uint32_t serial
 	struct nested_seat *seat = data;
 	if (surface == seat->output) {
 		seat->keyboard_inside = false;
+		if(seat->meta) seat->meta(seat->data,false);
 		nested_seat_cancel_node_switch(seat);
 		if (seat->screenshot_abort) seat->screenshot_abort(seat->screenshot_data);
 		seat->home_tap_key=0;
@@ -780,6 +782,9 @@ void nested_seat_pin_bind(struct nested_seat *seat,bool (*pin)(void *,struct wlr
 }
 void nested_seat_media_bind(struct nested_seat *seat,bool (*media)(void *,int,bool)) {
 	if(seat) seat->media_key=media;
+}
+void nested_seat_meta_bind(struct nested_seat *seat,void (*meta)(void *,bool)) {
+	if(seat) seat->meta=meta;
 }
 void nested_seat_brightness_bind(struct nested_seat *seat,bool (*brightness)(void *,int)) {
 	if(seat) seat->brightness_key=brightness;
@@ -863,6 +868,19 @@ static bool any_meta_held(const struct nested_seat *seat) {
 	return seat->keys_held[KEY_LEFTMETA] || seat->keys_held[KEY_RIGHTMETA];
 }
 
+static bool meta_only(const struct nested_seat *seat) {
+	for(uint32_t k=0;k<=KEY_MAX;k++)
+		if(seat->keys_held[k] && k!=KEY_LEFTMETA && k!=KEY_RIGHTMETA) return false;
+	return any_meta_held(seat);
+}
+
+bool nested_seat_peek_keys(struct nested_seat *seat) {
+	if(!seat || !seat->keyboard_inside || !meta_only(seat) || seat->panel_focus || seat->moving ||
+			seat->screenshot_panel || seat->picking) return false;
+	seat->home_tap_key=0;
+	return true;
+}
+
 static bool node_switch_available(struct nested_seat *seat) {
 	return !seat->blocked_count && !seat->screenshot_panel && !seat->moving &&
 		!seat->map_pressed && !seat->child->pointer_state.button_count &&
@@ -928,6 +946,7 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 	note_activity(seat);
 	bool was_held = seat->keys_held[key];
 	seat->keys_held[key] = state == WL_KEYBOARD_KEY_STATE_PRESSED;
+	if(seat->meta && was_held!=seat->keys_held[key]) seat->meta(seat->data,meta_only(seat));
 	// Escape cancels a pointer drag (a beam, pin or window move) and
 	// swallows the button release that would otherwise end it.
 	if(key==KEY_ESC && seat->moving && seat->keys_held[key] && !was_held) {

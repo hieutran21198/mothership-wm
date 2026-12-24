@@ -44,6 +44,8 @@ void panel_set_picker_scale(int percent);
 void panel_set_preview_height(int height);
 gboolean map_pointer_preview_height_supported(void);
 void map_pointer_set_window_icon(uint64_t id,int fd,uint32_t size);
+// The app's own name for its window frame; NULL when the app is unknown.
+void map_pointer_set_window_name(uint64_t id,const char *name);
 void map_pointer_refresh_window_icons(void);
 void map_pointer_set_cursor_size(int);
 gboolean map_pointer_dock_gap_available(void);

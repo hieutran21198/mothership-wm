@@ -16,7 +16,7 @@ A [theme pack](../../../themes/README.md) supplies a palette and a finish for th
 The `machined` finish draws opaque metal: a lathe sheen, a light top edge, a dark lower lip, slotted fasteners and engraved lettering, with displays recessed into it. Its 45° cuts follow the shared chamfer recipe at every size and output scale. Under this finish:
 
 - The Home fleet frame is a plate around the map. Its header bar carries the scope label and seats the tray; map content lives in the opening.
-- Each window has its own rim. The focused frame is the lit title metal with dark lettering, and an unfocused frame is the flat inactive tone. Focus marks are inlaid in the rim in the pack's metal focus color. In every pack, window focus marks are drawn only when the focused and unfocused frame tones match; when they differ, the tone change alone marks focus. A group is a plate around a recessed dark well.
+- Each window sits in the [Display frame](window-frame.md): one slim hull of light metal with engraved lettering on its lower edge. The focused frame is brighter and carries one light bar in the pack's metal focus color. A group is one hull with an opening for each member.
 - Keys are raised caps. A latched key sinks to the dark well and lights its glyph. Keys retain their edges at compact widths.
 - Node Detail is a card with a header plate, a chart sheet and a dark register. Comms is a case around its display. Both keep the layout and rows of the glass finish.
 - Ship labels are printed on the map with a leader. Analog displays stay glass.
@@ -65,9 +65,8 @@ glass finish and interaction rules.
   Clarify hierarchy with an instrument face, readable gauges and controls; do
   not assume all modules have the same contents or wrap each readout in metal.
   Preserve adaptive sizing, keyboard focus and the board's existing unfold.
-- **Window chrome:** explore the header, action pocket and client opening as
-  related machined planes. Preserve the [window frame](window-frame.md)
-  controls, focus inlays, footer, four-pixel client padding and client sizes.
+- **Window chrome:** the [Display frame](window-frame.md) replaced this item on
+  2026-12-24. Preserve its hull, lower edge, light bar and client sizes.
   Check focused and unfocused windows and group members together. Never paint
   relief over app content.
 - **Mechanical controls:** use sharp, role-sized chamfers and fitted surfaces,

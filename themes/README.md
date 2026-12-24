@@ -49,7 +49,7 @@ Set `gtk_scheme` to `light` or `dark`, and provide single font family names for 
 
 | Finish | Drawing |
 | --- | --- |
-| `glass` | Translucent bezels with projected 45° corner marks and flat keys. |
+| `glass` | Translucent overlays with projected 45° corner marks and flat keys. Window frames are solid dark metal. |
 | `machined` | Opaque metal plates with a lathe sheen, a light top edge and a dark lower lip. Displays are recessed, keys are raised caps and labels are engraved. The map frame is a plate with a header bar, and ship labels are printed on the map with a leader. |
 
 The machined finish has two optional switches, both on by default: `shell.fasteners` draws the slotted fasteners and `shell.grain` draws the brushed lines.

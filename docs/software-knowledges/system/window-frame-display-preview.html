@@ -1,0 +1,51 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Window display frame</title><style>
+:root{--font-sans:system-ui,sans-serif;--font-mono:ui-monospace,monospace;--foreground:#d8edf8;--muted-foreground:#8ca5b1;--radius:6px}
+
+body{margin:24px;background:#08121b;font-family:var(--font-sans);color:var(--foreground);font-size:14px}
+h3{margin:0 0 2px;font-size:15px;font-weight:600}p{margin:0 0 10px;color:var(--muted-foreground);line-height:1.45}section{margin:0 0 26px}
+.sc{position:relative;overflow:hidden;border-radius:var(--radius);background:#0c1a28 center/cover;font-family:"Chakra Petch",var(--font-sans)}
+.wp{background:radial-gradient(circle at 78% 120%,#6d8fb8 0,#24405f 30%,#0c1a28 62%)}.wa{background:linear-gradient(160deg,#d9d2c3,#a89f8d)}
+.h{position:absolute}.h svg{position:absolute;left:0;top:0;overflow:visible}
+.op{position:absolute;overflow:hidden}.app{position:absolute;inset:0;border-radius:7px;background:linear-gradient(#20242b 0 26px,#111419 26px)}.app:after{content:"";position:absolute;left:14px;top:42px;width:55%;height:70px;background:repeating-linear-gradient(#4b7fb8 0 7px,transparent 7px 18px)}
+.term{position:absolute;inset:0;background:#0d1117;padding:9px 12px;font:11px/1.6 var(--font-mono);color:#b9c7d4;white-space:pre}
+.r{position:absolute;display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;white-space:nowrap}
+.t3,.gh{width:13px;height:13px;border-radius:3px;background:#5b8def}.gh{background:#1c2f57;box-shadow:inset 0 0 0 1px #7fa6ff}
+.b{display:flex;gap:11px}.b i{width:9px;height:9px;box-sizing:border-box}
+.k{display:inline-flex;align-items:center;gap:5px;font-size:10px;margin-right:9px}.k b{border:1px solid currentColor;padding:1px 6px;font-weight:600}
+.art{width:24px;height:24px;background:linear-gradient(135deg,#c65b7c,#5b3f8f)}.pl{border:5px solid transparent;border-left:8px solid;border-right:0}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}.g small{display:block;margin:6px 0 0;font-size:13px;color:var(--muted-foreground)}
+</style><div id="o"></div><script>
+const C={hi:'#3b6072',a:'#234352',b:'#173040',ua:'#152c39',ub:'#0f212c',ink:'#D8EDF8',dim:'#8ca5b1',line:'#8fb0be',ul:'#4c6472',well:'#050c12',f:'#82E6EB'};
+const A={hi:'#fffaf0',a:'#efe7d6',b:'#cfc4ad',ua:'#c9c0ad',ub:'#b1a893',ink:'#2a2a22',dim:'#5d5a4d',line:'#8d8470',ul:'#8d8470',well:'#17180f',f:'#2d8f8c'};
+const M=6,CH=20,K=10;let n=0;
+const btn=c=>`<span class=b style="color:${c}"><i style="border-bottom:1.5px solid"></i><i style="border:1.5px solid"></i><i style="background:linear-gradient(45deg,transparent 43%,${c} 43% 57%,transparent 57%),linear-gradient(-45deg,transparent 43%,${c} 43% 57%,transparent 57%)"></i></span>`;
+// panes: [{ssd,foc,w}] share one hull
+function hull(x,y,w,h,panes,o={}){const c=o.atlas?A:C,any=panes.some(p=>p.foc),id='g'+(++n),ch=o.mu?40:CH,top=M,oh=h-M-ch;
+ const oct=(d)=>{const k=K-d*.41;return `${d+k},${d} ${w-d-k},${d} ${w-d},${d+k} ${w-d},${h-d-k} ${w-d-k},${h-d} ${d+k},${h-d} ${d},${h-d-k} ${d},${d+k}`};
+ let s=`<defs><linearGradient id=${id} x1=0 y1=0 x2=0 y2=1><stop offset=0 stop-color="${any?c.a:c.ua}"/><stop offset=1 stop-color="${any?c.b:c.ub}"/></linearGradient></defs><polygon points="${oct(0)}" fill="url(#${id})"/><path d="M1 ${h-K}V${K}L${K} 1H${w-K}L${w-1} ${K}" fill=none stroke="${c.hi}" stroke-width=1.2 opacity="${any?1:.55}"/><polygon points="${oct(.5)}" fill=none stroke="${any?c.line:c.ul}" opacity=.7 />`,H='';
+ const tot=w-2*M-(panes.length-1)*M;let px=M;
+ for(const p of panes){const pw=Math.round(tot*(p.w||1/panes.length)),ink=p.foc?c.ink:c.dim;
+  s+=`<rect x="${px-1}" y="${top-1}" width="${pw+2}" height="${oh+2}" fill="${c.well}"/><path d="M${px-1} ${top+oh+1.5}H${px+pw+1}" stroke="${c.hi}" opacity=.6 />`;
+  H+=`<div class=op style="left:${px}px;top:${top}px;width:${pw}px;height:${oh}px">${p.ssd?'<div class=term>mothership-wm on main\n> task wm:test\nok   mothership-wm/apps/wm\n> _</div>':`<div class="app ${o.full?'':'cv'}"></div>`}</div>`;
+  const l=px+(px==M?8:4),r=w-px-pw+(px+pw>w-M-2?20:6);
+  H+=`<div class=r style="left:${l}px;bottom:2px;height:${ch-3}px;color:${ink}"><span class="${p.ssd?'gh':'t3'}" style="opacity:${p.foc?1:.6}"></span>${p.ssd?'Terminal':'Browser'}</div>`;
+  if(p.ssd)H+=`<div class=r style="right:${r}px;bottom:2px;height:${ch-3}px">${btn(ink)}</div>`;
+  if(o.mu&&p.foc)H+=`<div class=r style="left:50%;transform:translateX(-50%);bottom:4px;height:${ch-6}px;color:${ink};gap:9px"><span class=art></span>Night Drive<span class=pl style="color:${c.f}"></span></div>`;
+  if(o.meta&&p.foc)H+=`<div class=r style="left:50%;transform:translateX(-50%);bottom:${ch-1}px;height:28px;padding:0 9px 0 22px;color:${c.ink};background:${c.a};clip-path:polygon(12px 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%,0 12px)"><span class=k><b>Meta + Q</b>Close</span><span class=k><b>Meta + P</b>Pin</span></div>`;
+  if(p.foc){const a=px==M?K+3:px,b=px+pw>w-M-2?w-K-3:px+pw;H+=`<div style="position:absolute;left:${a}px;width:${b-a}px;bottom:0;height:3px;background:${c.f}"></div>`}
+  px+=pw+M}
+ s+=`<path d="M${w-15} ${h-6}l8 -8M${w-10} ${h-6}l3 -3" stroke="${any?c.ink:c.dim}" stroke-width=1.3 opacity=.8 />`;
+ return `<div class=h style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><svg width="${w}" height="${h}">${s}</svg>${H}</div>`}
+function draw(){const W=document.body.clientWidth||712,z=W/2000,S=1.4;n=0;
+ const col=W>=614?(W-14)/2:W,tw=Math.floor(col);
+ const tile=(cls,inner,cap)=>`<div><div class="sc ${cls}" style="height:220px">${inner}</div><small>${cap}</small></div>`;
+ o.innerHTML=`<section><h3>Display frame</h3><p>Approved 2026-12-24. One slim solid hull: 6 px sides and top, a 20 px lower edge with the app's name and actions, and one light bar under the focused window. Sample windows; not the native renderer.</p><div class=g>
+ ${tile('wp',hull(16,18,tw-32,180,[{foc:1}]),'An app with its own header: only its name and the resize corner')}
+ ${tile('wp',hull(16,18,tw-32,180,[{foc:1,ssd:1}]),'An app without its own header: buttons sit in the lower edge, so no title bar is needed')}
+ ${tile('wp',hull(16,18,tw-32,180,[{ssd:1}]),'Not focused: darker metal, no light bar')}
+ ${tile('wp',hull(16,18,tw-32,180,[{foc:1,w:.52},{ssd:1,w:.48}]),'Group: one frame, two openings, the light under the focused one')}
+ ${tile('wp',hull(16,18,tw-32,180,[{foc:1}],{mu:1}),'Music: the lower edge grows to hold the player')}
+ ${tile('wp',hull(16,18,tw-32,180,[{foc:1}],{meta:1}),'Holding Meta: the keys rise from the lower edge')}
+ ${tile('wa',hull(16,18,tw-32,180,[{foc:1,ssd:1}],{atlas:1}),'Atlas theme')}
+ </div></section>`}
+addEventListener('resize',draw);draw()</script></html>

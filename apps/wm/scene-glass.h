@@ -20,9 +20,5 @@ enum scene_glass_trace {
 unsigned scene_glass_update(struct scene_glass *, struct wlr_box view, unsigned opacity,
 	bool dragging, struct wl_event_loop *,
 	struct wlr_scene_node *const *sources, size_t count);
-unsigned scene_glass_update_masked(struct scene_glass *, struct wlr_box view, unsigned opacity,
-	bool dragging, struct wl_event_loop *,
-	struct wlr_scene_node *const *sources, size_t count, const struct wlr_box *holes,size_t count_holes);
-void scene_glass_place_below(struct scene_glass *,struct wlr_scene_node *);
 void scene_glass_destroy(struct scene_glass *);
 #endif

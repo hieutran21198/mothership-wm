@@ -553,7 +553,8 @@ markers. An app without one uses the theme's generic application icon, as in
 the Node callout. The Panel looks icons up and draws them at the output's
 scale; the WM asks once per card and again when the app ID, size, scale or
 icon theme changes (private shell protocol v49). An older Panel or WM shows
-no icons.
+no icons. The [window frame](window-frame.md) uses the same icon beside the
+app's installed name, which the Panel sends with it (v50).
 
 ### Minimized windows
 

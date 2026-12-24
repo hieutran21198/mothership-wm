@@ -160,14 +160,14 @@ to it. A focus change within the group leaves its tiles in place. Animate
 the joining app in Flow using a preview and apply the final size when
 needed. Respect reduced motion.
 
-The minimize dash on the Group frame hides the whole group and keeps its
-tray entry. Click a member in the tray or commit Alt+Tab to restore the group
+The Minimize beside the group's name, at the lower right of its frame, hides
+the whole group and keeps its tray entry. Click a member in the tray or commit Alt+Tab to restore the group
 with its splits. Groups stay with their Node across view changes and
-minimize/restore. Use the [divider handles](#f-view-8) to adjust the splits.
+minimize/restore. Drag the [ribs](#f-view-8) to adjust the splits.
 
 A tiled member's Maximize control or Wayland maximize request fills the
 interior of its group. Keep the group frame, its place in the layout, and
-every member's tray entry. Hide the other members and the divider handles
+every member's tray entry. Hide the other members and the rib marks
 without resizing the hidden apps. Restore, or select another member from
 the tray or Alt+Tab, to show the saved splits. Focus outside the group keeps
 its maximized state. Keep that state across Node and layout switches and
@@ -178,12 +178,10 @@ Individual Minimize and Float are unavailable in a tiled group. Close
 affects only that window. If one window remains, the WM dissolves
 the group and treats the remaining window as standalone.
 
-The Group frame uses one thin chamfered perimeter. Draw the Black Ops One
-heading and minimize dash over a shared blurred backdrop. The backdrop fills
-the exposed group area, including the clear member bezels. Leave 12 logical pixels
-between the group header or perimeter and the individual window frames.
-Leave 16 logical pixels between adjacent member frames. Keep client content
-rectangular and unblurred.
+A group shares one metal hull with an opening for each member, a 6 px rib
+between side-by-side members and no header of its own. The
+[window frame](../system/window-frame.md#groups) owns its look. Keep client
+content rectangular.
 
 With real Wayland clients on Stage, join two thumbnails and check that
 selecting either member moves focus without moving the tiles. Minimize from
@@ -191,13 +189,12 @@ the frame and restore from the tray. Right-click the tray entry and check
 that it opens the [card menu](use-preview-card-actions.md) for that member,
 not a group toolbar. Verify that a compact output shows one member
 and that widening it restores the layout. Capture
-the viewport and matching header crops in Flow and Stage at 100% and 150%
-scale. Check that a sharp background edge softens across the header, gutters
-and member bezels. Check that the edge outside the group and the app pixels
-stay sharp.
-Check the minimize hit target and measure the gap between member frames.
+the viewport and matching rib crops in Flow and Stage at 100% and 150%
+scale. Check that the metal runs across members without a seam and that the
+light follows the focused member.
+Check the minimize hit target and measure the rib between members.
 In each layout, adjust a split and maximize one member using its frame.
-Check that the group stays in place, its header remains usable, and the
+Check that the group stays in place, its Minimize remains usable, and the
 other members keep their sizes and tray entries. Use Restore and check the
 original split. Repeat using client maximize requests, then select a
 different member from the tray or Alt+Tab. Minimize and restore the group,
@@ -323,8 +320,8 @@ with its neighbors in the same order. In Stage,
 check the work-area limit and that only the active window presents. Switch
 between layouts and verify that each size is restored.
 
-In a tiled group, drag the three-dot column handle left or right to
-redistribute width. With three windows, the row handle adjusts the two
+In a tiled group, drag the rib between columns left or right to
+redistribute width. With three windows, the rib between rows adjusts the two
 stacked tiles on the right. With four, it adjusts both rows together. The
 WM keeps the group in place and limits each split to its existing range
 and tile size constraints. Show stripes between the old and proposed
@@ -332,8 +329,8 @@ divider. On release, apply the split to the group and send a final size to
 each app whose tile changed. **Esc** discards the preview. Flow, Stage and
 the preview tray use the same saved splits.
 
-Verify both handles in Flow and Stage at 100% and 150%. Test two, three,
-and four members. Check that the gap stays at 16 logical pixels and the
+Verify both ribs in Flow and Stage at 100% and 150%. Test two, three,
+and four members. Check that the rib stays at 6 logical pixels and the
 drag changes only one axis. Verify that keyboard focus stays on the same
 member and only affected clients receive a size after release. Repeat with
 a canceled drag and a release back at the original divider. Switch layouts

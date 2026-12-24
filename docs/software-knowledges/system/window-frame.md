@@ -1,63 +1,78 @@
 # Flow window frame
 
-Use the approved analog **Open Corners** variant for individual Flow and
-Stage frames. Draw the chrome around the client surface and leave app artwork
-to the client. See the [shell design system](shell-design.md) for the analog
-material.
+**Status:** the **Display frame** was approved by the owner on 2026-12-24 in the
+[concept](window-frame-display-preview.html), with the window actions on the
+lower edge. Implemented the same day; awaiting native acceptance.
 
-- Show four short 45° corner marks over a dark translucent bezel. For the
-  focused app, brighten and thicken the corners and add short cyan dashes along the
-  straight edges. Center the dashes on each edge and leave a gap at each
-  corner arm. Focus keeps the frame geometry and app size fixed. Group
-  members use shorter, quieter marks so the group shell stays legible.
-- Blur the live scene behind standalone bezels. Group members use clear
-  bezels over the shared Group blur. Keep the client area and frame ink sharp.
-- Mark each pinned window with short amber 45° stripes inset along the
-  upper-left header edge, or the upper-left top bezel of a
-  [bezel-only frame](#app-decorations). Keep the mark visible across focus changes and
-  clear it when that window is unpinned. See the
-  [window pin flow](../flows/pin-comms-window.md).
-- Left-align the title on the flat header of a full frame. Ellipsize it before the action
-  icons. Do not draw placeholder agent badges.
-- Reuse the existing **Float**, **Maximize/Restore**, **Minimize** and
-  **Close** actions where the current layout supports them. Keep the
-  header controls flat and keep their hit areas clear of the app.
+Flow and Stage frames are one slim, solid metal hull around the app, shaped
+like the preview tray's cards. Leave app artwork to the client. See the
+[shell design system](shell-design.md) for materials.
+
+- The hull is an octagon with 10 px 45° cuts. Its sides and top are 6 px and
+  its lower edge is 20 px. There is no title bar and no extra padding. Geometry
+  is logical; the hull is drawn at the output scale and is never translucent.
+- The app opening drops into a dark well. Small dark fillets sit behind the
+  app's corners, so a rounded window never shows wallpaper through them.
+- **Focus** is one 3 px bar of light along the bottom edge, between the cuts,
+  over brighter metal. An unfocused frame is darker and has no bar. The bar
+  uses the pack's focus color, or its metal focus color under the machined
+  finish. Focus never changes the geometry or the app's size.
+- The lower edge carries, from the left: the 13 px app icon and the app's own
+  name in 11 px semibold, then the pin and capture marks. An app the Panel
+  does not know shows its window title. Ellipsize the name before the actions.
+- **Actions** sit at the right of the lower edge, in this order: **Float**,
+  **Minimize**, **Maximize/Restore**, **Close**. Each target is 22 px wide and
+  as tall as the edge. Offer only the ones the current layout supports: Stage
+  has Minimize and Close, and a tiled member has Maximize/Restore and Close.
+  A window whose app draws its own header shows no actions, only the name.
   Float changes only this window's placement. Maximize overrides placement
-  until Restore. Close sends the native app close request. The WM owns
-  chrome hit targets; app areas keep their ordinary pointer events.
-  Tiled members show **Maximize/Restore** and **Close**. The maximized member
-  takes the interior below the Group header, with the same frame padding
-  as a tile. The outer group frame meets the rail while that member is focused.
+  until Restore. Close sends the native app close request. The WM owns chrome
+  hit targets; app areas keep their ordinary pointer events.
+- Drag the lower or the upper edge to move a Float window.
+- Mark each pinned window with three short amber 45° stripes after its name.
+  Keep the mark across focus changes and clear it when the window is unpinned.
+  See the [window pin flow](../flows/pin-comms-window.md).
+- While a window is captured, show a lamp and **TX** after its name and light
+  its two upper cuts in the reserve color. See
+  [Transmit screen](../flows/transmit-screen.md).
 - In a named Node or Default Node, **Meta + Q** requests the same close
   for the keyboard-focused window. Do not force-kill the app, close its
   other windows, or handle the shortcut while an overlay owns focus.
   A held key sends one request.
-- Give every frame a flat footer band. On a full frame its separator
-  mirrors the header separator.
-  Only the keyboard-focused frame lists its window chords there, left-aligned:
-  **Meta + Q Close** (with the configured close key), **Meta + P Pin**, and
-  **Meta + Shift + Arrows Move** while the window can reorder in Flow. Use
-  the shell guide keycaps (17px chamfered cap, 10px semibold Chakra Petch
-  chord, plain action label after it), as in the notification and Mission
-  Log guides. Center the caps between the footer separator and the outline
-  with even clearance. Unfocused frames keep the same empty footer, so focus never resizes
-  an app. When the footer is too narrow, drop whole instructions from the
-  end instead of truncating a key. Keep the resize corner clear.
-- Use the bottom-right bezel as the resize target for standalone Flow and
+- **Hold Meta** for 350 ms to raise a 28 px key tab from the lower edge of the
+  focused window, over the app. It lists **Meta + Q Close** (with the configured
+  close key), **Meta + P Pin**, a deck's keys, then **Meta + Shift + Arrows
+  Move** while the window can reorder in Flow. It rises in 140 ms and sinks in
+  90 ms; with motion off it appears at once. A tap or a quick chord never shows
+  it. Releasing Meta after the tab has shown does not open Home. The tab never
+  takes the pointer or resizes the app. When it does not fit, drop whole
+  instructions from the end instead of truncating a key. Use the shell guide
+  keycaps (17 px chamfered cap, 10 px semibold Chakra Petch chord, plain action
+  label after it), as in the notification and Mission Log guides.
+
+### Groups
+
+- A group is cut from one hull. Each member draws its part of the metal, so
+  only the group's outer corners are cut. A 6 px rib separates side-by-side
+  members; a lower member starts under the lower edge of the one above.
+- The whole hull brightens when any member has focus. The light runs under the
+  focused member only.
+- The last member, at the hull's lower right, also carries **Group N** and one
+  Minimize for the whole group. A maximized member fills the hull and carries
+  that plate while the others are hidden.
+- Drag a rib to change its split. The whole rib is the target; three small
+  cyan dots mark it. Center the column grip in the upper segment of a 2×2 grid
+  so it clears the row grip. The target stays clear of client content. Show the
+  [split preview](../flows/view-node-layouts.md#f-view-8) as stripes across the
+  space between the old and proposed rib.
+
+### Resize, motion and return
+
+- Use the marked lower-right corner as the resize target for standalone Flow and
   Stage windows. Draw four thin projected corners at the proposed bounds during
   the [resize gesture](../flows/view-node-layouts.md#f-view-8). Use subtle,
   translucent diagonal stripes across the area added or removed, measured
   from the bounds at the start of the drag. Leave the shared area clear.
-- Mark each resizable group divider with three small cyan dots along the
-  gutter. Center the column grip in the upper segment of a 2×2 grid so
-  it clears the row grip. The hit area stays clear of client content.
-  Show the [split preview](../flows/view-node-layouts.md#f-view-8)
-  as stripes across the space between the old and proposed divider.
-- Keep four logical pixels of frame-owned padding between the chrome
-  and client content on every edge. Use the resulting inner rectangle
-  for the client's requested size, placement and clip, including during
-  Maximize and Restore. The separator and controls never paint over
-  the client area or intercept input inside it.
 - Retain the frame separately from app pixels. Crop it with the workspace
   reveal; do not resize the app for animation frames. Geometry is logical
   and chrome is rasterized at the output scale. Client-drawn UI stays intact.
@@ -69,25 +84,26 @@ material.
   the rail. A missing thumbnail keeps the title and action available.
 
 
-Under the machined finish the group has a recessed dark well and each member has an opaque rim and title bar. Focus changes the title surface and lettering and adds the inlaid corner and edge marks. The frame is drawn from geometry, so its cuts and edges keep their logical size at every window size and output scale. [Shell design](shell-design.md#theme-ownership)
+Every pack draws the same shape from its own palette. Under the machined finish the hull is light metal with engraved lettering. [Shell design](shell-design.md#theme-ownership)
 
 ## Media deck
 
 **Status:** Layout A approved by the owner on 2026-12-11 in the
-[concept](window-frame-media-preview.html); implemented the same day,
-awaiting native acceptance. The [Now Playing flow](../flows/control-media-playback.md#f-media-6)
+[concept](window-frame-media-preview.html). It moved into the Display frame's
+lower edge on 2026-12-24. The [Now Playing flow](../flows/control-media-playback.md#f-media-6)
 owns which window gets a player.
 
-- While a window's player is playing or paused, its footer grows by one
-  40 px row above the key guide (28 → 68 px). The outer frame keeps its
-  bounds; the client gets one smaller size when the deck appears and one
-  larger size when the player stops or exits. Pausing never resizes it.
-- Seat an analog glass deck in a milled pocket that spans the client
-  opening, 6 px below it and 34 px tall. Left to right: 26 px artwork (a
-  disc without art), track and artist, previous, play or pause in cyan,
-  next, then elapsed and total time. A seek line runs along the lower edge
-  from the start of the labels with a 45° diamond playhead.
-- Narrow decks drop the time, then the artwork, artist and skip keys,
+- While a window's player is playing or paused, its lower edge deepens from
+  20 to 42 px. The outer frame keeps its bounds; the client gets one smaller
+  size when the deck appears and one larger size when the player stops or
+  exits. Pausing never resizes it.
+- Seat a 32 px analog glass deck in a milled pocket between the name and the
+  actions, centered in the frame when there is room and at most 640 px wide.
+  Left to right: 24 px artwork (a disc without art), track and artist,
+  previous, play or pause in cyan, next, then elapsed and total time. A seek
+  line runs along the lower edge from the start of the labels with a 45°
+  diamond playhead. The light bar stays on the bottom edge below it.
+- Narrow frames shorten the app name, then hide it. Narrow decks drop the time, then the artwork, artist and skip keys,
   then the title. Play or pause always stays. Unavailable controls are
   dimmed and inert; a player without seeking shows the progress line only.
 - The faint spectrum paints behind the labels, brighter before the
@@ -110,14 +126,14 @@ owns which window gets a player.
     time readout shows `VOL 64%` (or `MUTED`) with a short level line for
     1.2 s. Players without a known audio stream leave the wheel to the
     layout.
-  - The focused frame with a deck lists **Meta + .** Play/Pause and
-    **Meta + [ ]** Track in its key row before Move. Those chords and the
+  - The key tab of a frame with a deck lists **Meta + .** Play/Pause and
+    **Meta + [ ]** Track before Move. Those chords and the
     keyboard's play, previous and next keys act on the focused deck and
     briefly light its key. Without a deck, the keyboard keys control the
     Panel's selected player and the Meta chords reach the app.
-- Show the deck on focused and unfocused frames, full and bezel-only, in
+- Show the deck on focused and unfocused frames, with and without actions, in
   Flow and Stage. A frame too short for a useful client keeps its plain
-  footer. Deck presses go to that window's player and do not move focus.
+  lower edge. Deck presses go to that window's player and do not move focus.
 - The WM draws the deck from what the Panel sends; the Panel owns players,
   artwork loading and audio levels. See the
   [frame media boundary](../../architecture/README.md#frame-media-decks).
@@ -135,9 +151,10 @@ Home uses a fixed frame with the same client controls. Follow the
 
 1. Capture at least two real native clients in one Flow Node, one focused
    and one unfocused. Switch focus and compare both frames at matched zoom.
-   Verify that the brighter 45° corners and separated edge dashes follow
-   the focused app. Check title position, flat controls and clearance at
-   100% and 150%. In a group, check that the dashes identify the focused member.
+   Verify that the light bar and the brighter metal follow the focused app.
+   Check the name, actions and clearance at 100% and 150%. In a group, check
+   that the light identifies the focused member and that the metal has no seam.
+   Check a rounded and a translucent app at the corners of the opening.
 2. Record each client's actual configure sizes. Scroll the strip and use
    Next or nested Alt+Tab; these actions may translate the strip or raise
    Float, but must not send new sizes or leak the shortcut to the app.
@@ -150,10 +167,10 @@ Home uses a fixed frame with the same client controls. Follow the
 5. In Flow, Stage and Default Node, use **Meta + Q** with a disposable app
    focused. Verify that only that window receives the close request. With
    Slash focused, the same chord must not close the app underneath.
-6. Check the footer hints at 100% and 150% on a wide frame, a narrow
-   frame and a group member. Verify that they follow keyboard focus,
-   that the client keeps its size when focus changes, and that a changed
-   close key appears without reopening the window.
+6. Hold Meta at 100% and 150% on a wide frame, a narrow frame and a group
+   member. Verify that the tab belongs to the focused window, that the client
+   keeps its size, that a changed close key appears, that a tap still opens
+   Home, and that releasing a hold does not. Click through the raised tab.
 7. Play media in a Flow window beside another app at 100% and 150%.
    Record the client's configure sizes as the deck appears, as you pause
    and resume, and when the player stops. Check each deck control, a seek,
@@ -176,21 +193,18 @@ from the spec.
 ## App decorations
 
 Choose the frame from what the client negotiates, so a window never
-shows two title bars. See the [approved concept](window-frame-decorations-preview.html).
+shows two sets of actions. The [earlier concept](window-frame-decorations-preview.html)
+records the negotiation; its look is replaced by the Display frame.
 
 | Client in Flow or Stage | Decoration mode | Frame |
 | --- | --- | --- |
-| Negotiates xdg-decoration and does not request client-side mode | Server-side | **Full frame**: header, title, actions and footer as above |
-| Requests client-side mode, or never negotiates decorations | Client-side | **Bezel-only frame** |
+| Negotiates xdg-decoration and does not request client-side mode | Server-side | **Full frame**: the Display frame with its actions |
+| Requests client-side mode, or never negotiates decorations | Client-side | **Bezel-only frame**: the same hull without actions |
 | Any client in Tiling, Stack, Float layout, Home, or a dialog | Client-side | No Mothership frame |
 
-The bezel-only frame keeps the corner marks, focus dashes, footer band and
-resize corner. Its top bezel has the side-bezel thickness and draws no
-title, separator or action. The client's own header carries the title and
-window controls. Float stays on the keyboard. The pin stripes sit near the
-upper-left of the top bezel. The Transmit lamp sits near the upper-right,
-with short marks at both top corners, clear of the centered focus dash. A frame that is too small for its bezels
-draws no frame.
+Both frames have the same shape and size. In a bezel-only frame the client's
+own header carries its window controls, and Float stays on the keyboard. A
+frame that is too small for its metal draws no frame.
 
 When a client creates, changes or destroys its decoration object, place
 the window again with the matching frame and size. Do not crop client

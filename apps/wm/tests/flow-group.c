@@ -34,5 +34,24 @@ int main(void) {
 	assert(flow_group_drag_split(50,tiles[0].height,tiles[2].height,-1000)==25);
 	flow_group_tiles(r,5,50,50,0,220,140,tiles);
 	assert(tiles[0].width==r.width && tiles[0].height==r.height);
+	// Members share one hull: neighbours overlap by the rib and rows touch.
+	flow_group_frames(r,2,60,50,220,140,tiles);
+	assert(tiles[1].x==tiles[0].x+tiles[0].width-FLOW_GROUP_RIB);
+	assert(tiles[0].x==r.x && tiles[1].x+tiles[1].width==r.x+r.width);
+	struct rect rib=flow_group_rib(tiles,2,GROUP_DIVIDER_COLUMNS);
+	assert(rib.x==tiles[1].x && rib.width==FLOW_GROUP_RIB && rib.height==r.height);
+	assert(flow_group_divider_at(tiles,2,rib.x+3,200)==GROUP_DIVIDER_COLUMNS);
+	assert(flow_group_divider_at(tiles,2,rib.x-1,200)==GROUP_DIVIDER_NONE);
+	assert(flow_group_divider_at(tiles,2,rib.x+FLOW_GROUP_RIB,200)==GROUP_DIVIDER_NONE);
+	flow_group_frames(r,3,60,50,220,140,tiles);
+	assert(tiles[0].height==r.height && tiles[2].x==tiles[1].x);
+	assert(tiles[2].y==tiles[1].y+tiles[1].height && tiles[2].y+tiles[2].height==r.y+r.height);
+	assert(flow_group_divider_at(tiles,3,tiles[2].x+40,tiles[2].y+3)==GROUP_DIVIDER_ROWS);
+	assert(flow_group_divider_at(tiles,3,tiles[0].x+40,tiles[2].y+3)==GROUP_DIVIDER_NONE);
+	flow_group_frames(r,4,50,50,220,140,tiles);
+	assert(tiles[2].x==r.x && tiles[3].x==tiles[1].x && tiles[3].x+tiles[3].width==r.x+r.width);
+	assert(flow_group_divider_at(tiles,4,r.x+40,tiles[2].y+3)==GROUP_DIVIDER_ROWS);
+	flow_group_frames(r,1,50,50,220,140,tiles);
+	assert(tiles[0].width==r.width && flow_group_divider_at(tiles,1,r.x+3,r.y+3)==GROUP_DIVIDER_NONE);
 	return 0;
 }

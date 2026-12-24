@@ -8,29 +8,29 @@ static void kinds(void) {
 	// The WM chooses server-side when the client accepts it.
 	assert(frame_kind_for(true,800,600,FRAME_CLIENT_ANY)==FRAME_FULL);
 	assert(frame_kind_for(true,800,600,FRAME_CLIENT_SERVER)==FRAME_FULL);
-	// A client that keeps its header gets the bezel-only frame.
+	// A client that keeps its header gets the frame without actions.
 	assert(frame_kind_for(true,800,600,FRAME_CLIENT_CLIENT)==FRAME_BEZEL);
 	assert(frame_kind_for(true,800,600,FRAME_CLIENT_NONE)==FRAME_BEZEL);
 }
 
 static void fit(void) {
-	int edge=WINDOW_CONTENT_EDGE,bottom=WINDOW_CONTENT_BOTTOM;
+	int edge=WINDOW_CHROME_EDGE,bottom=WINDOW_CHROME_BOTTOM;
 	assert(frame_kind_for(true,2*edge,600,FRAME_CLIENT_ANY)==FRAME_NONE);
 	assert(frame_kind_for(true,2*edge+1,600,FRAME_CLIENT_ANY)==FRAME_FULL);
-	assert(frame_kind_for(true,800,WINDOW_CONTENT_TOP+bottom,FRAME_CLIENT_ANY)==FRAME_NONE);
-	assert(frame_kind_for(true,800,WINDOW_CONTENT_TOP+bottom+1,FRAME_CLIENT_ANY)==FRAME_FULL);
-	// The thinner top bezel fits where a full header would not.
+	assert(frame_kind_for(true,800,WINDOW_CHROME_EDGE+bottom,FRAME_CLIENT_ANY)==FRAME_NONE);
+	assert(frame_kind_for(true,800,WINDOW_CHROME_EDGE+bottom+1,FRAME_CLIENT_ANY)==FRAME_FULL);
+	// Both frames share one shape, so they need the same room.
 	assert(frame_kind_for(true,800,edge+bottom+1,FRAME_CLIENT_NONE)==FRAME_BEZEL);
 	assert(frame_kind_for(true,800,edge+bottom,FRAME_CLIENT_NONE)==FRAME_NONE);
 }
 
 static void geometry(void) {
-	assert(frame_top(FRAME_FULL)==WINDOW_CONTENT_TOP);
-	assert(frame_top(FRAME_BEZEL)==WINDOW_CONTENT_EDGE);
+	assert(frame_top(FRAME_FULL)==WINDOW_CHROME_EDGE);
+	assert(frame_top(FRAME_BEZEL)==WINDOW_CHROME_EDGE);
 	assert(frame_top(FRAME_NONE)==0);
-	assert(frame_bottom(FRAME_BEZEL)==WINDOW_CONTENT_BOTTOM);
+	assert(frame_bottom(FRAME_BEZEL)==WINDOW_CHROME_BOTTOM);
 	assert(frame_bottom(FRAME_NONE)==0);
-	assert(frame_edge(FRAME_FULL)==WINDOW_CONTENT_EDGE);
+	assert(frame_edge(FRAME_FULL)==WINDOW_CHROME_EDGE);
 	assert(frame_edge(FRAME_NONE)==0);
 	assert(frame_server_side(FRAME_FULL));
 	assert(!frame_server_side(FRAME_BEZEL));

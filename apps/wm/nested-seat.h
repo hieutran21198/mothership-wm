@@ -68,6 +68,11 @@ void nested_seat_pin_bind(struct nested_seat *,bool (*pin)(void *,struct wlr_sur
 // Media keys for decks: action 1 toggle, 2 previous, 3 next. chord marks
 // Meta + . [ ], which reach the client when the callback returns false.
 void nested_seat_media_bind(struct nested_seat *,bool (*media)(void *,int,bool));
+// Reports Meta going down alone, then its release or a chord that uses it.
+void nested_seat_meta_bind(struct nested_seat *,void (*meta)(void *,bool held));
+// True while Meta is still held alone. The hold then no longer counts as the
+// tap that opens Home.
+bool nested_seat_peek_keys(struct nested_seat *);
 // Brightness keys (step +1 or -1) for the Panel; false leaves the key to clients.
 void nested_seat_brightness_bind(struct nested_seat *,bool (*brightness)(void *,int));
 // Middle and secondary presses on a Node lane card (hit.tray). The press

@@ -31,7 +31,7 @@ unplugged) ends its stream; the app sees the stream end.
 | Hidden window | WM | That private scene's virtual output sends the window frame callbacks, so the stream keeps moving while its Node is hidden. A window in a Cryosleep Node sends its last frame until thawed. |
 | On air | Panel | The privacy lamp's status slot lights from the PipeWire stream with the consuming app's name ([lamp](show-privacy-lamp.md)). |
 | Hold | Panel | While a session the user asked to hold runs, new toasts stay in the Notices board only. When the last holding session ends, one **Transmit ended** System notice counts what was held. |
-| Mark | WM | A shared window's frame carries a **TX** lamp before its title (Atlas: an amber jewel set in the rim; Classic: a flat lamp and TX) and 45° marks in the reserve colour at its top corners. The marks are not in the window's stream. A shared display carries no on-screen marks, because an output capture would send them to the viewers; the lamp and the Sound row show it instead. |
+| Mark | WM | A shared window's frame carries a lamp and **TX** after its name and 45° marks in the reserve colour at its top corners. The marks are not in the window's stream. A shared display carries no on-screen marks, because an output capture would send them to the viewers; the lamp and the Sound row show it instead. |
 | Stop | Panel → WM | Systems on Sound shows a **Transmitting** row (**1 display · 1 window**) with **Stop all** while anything is shared. Stop all sends `stop_transmit 0` over the authenticated Panel connection; the WM sends `stopped` on every session and xdpw ends its streams. |
 
 | Scenario | Given | When | Then | Covers |

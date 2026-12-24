@@ -2,7 +2,7 @@
 #define MOTHERSHIP_FLOW_GROUP_H
 #include "nested-layout.h"
 
-enum { FLOW_GROUP_MAX=4, FLOW_GROUP_GAP=16, FLOW_GROUP_MIN_WIDTH=1024,
+enum { FLOW_GROUP_MAX=4, FLOW_GROUP_GAP=16, FLOW_GROUP_RIB=6, FLOW_GROUP_MIN_WIDTH=1024,
 	FLOW_GROUP_MIN_HEIGHT=560,
 	FLOW_GROUP_SPLIT_MIN=25, FLOW_GROUP_SPLIT_MAX=75 };
 
@@ -41,6 +41,41 @@ static inline struct rect flow_group_divider(const struct rect tiles[FLOW_GROUP_
 	struct rect lower=tiles[count-1];
 	int x=count==4?left.x:right.x;
 	return (struct rect){x,right.y+right.height,right.x+right.width-x,lower.y-right.y-right.height};
+}
+
+// Split one group's metal among its members. Side-by-side members share a rib,
+// so the frames overlap by its width; a lower member starts under the lower
+// edge of the one above.
+static inline void flow_group_frames(struct rect area,int n,int sx,int sy,int min_w,int min_h,
+		struct rect out[FLOW_GROUP_MAX]) {
+	if(n>=2) area.width+=FLOW_GROUP_RIB;
+	flow_group_tiles(area,n,sx,sy,0,min_w,min_h,out);
+	for(int i=1;i<n && n<=FLOW_GROUP_MAX;i++)
+		if(out[i].x>area.x) out[i].x-=FLOW_GROUP_RIB;
+}
+
+// The metal between members that the pointer drags to change a split.
+static inline struct rect flow_group_rib(const struct rect tiles[FLOW_GROUP_MAX],int count,
+		enum group_divider divider) {
+	struct rect r=flow_group_divider(tiles,count,divider);
+	if(divider==GROUP_DIVIDER_COLUMNS) {
+		r.x=tiles[1].x;
+		r.width=FLOW_GROUP_RIB;
+	} else {
+		r.y=tiles[count-1].y;
+		r.height=FLOW_GROUP_RIB;
+	}
+	return r;
+}
+
+static inline enum group_divider flow_group_divider_at(const struct rect tiles[FLOW_GROUP_MAX],
+		int count,double x,double y) {
+	for(int d=GROUP_DIVIDER_COLUMNS;d<=GROUP_DIVIDER_ROWS;d++) {
+		if(count<(d==GROUP_DIVIDER_COLUMNS?2:3)) break;
+		const struct rect r=flow_group_rib(tiles,count,(enum group_divider)d);
+		if(x>=r.x && x<r.x+r.width && y>=r.y && y<r.y+r.height) return (enum group_divider)d;
+	}
+	return GROUP_DIVIDER_NONE;
 }
 
 static inline int flow_group_drag_split(int current,int first,int second,int delta) {

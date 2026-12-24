@@ -2693,19 +2693,28 @@ static void free_home_window(gpointer p) {
 	g_free(w);
 }
 
+static GDesktopAppInfo *app_info(const char *app) {
+	g_autofree char *entry=g_str_has_suffix(app,".desktop")?g_strdup(app):g_strconcat(app,".desktop",NULL);
+	GDesktopAppInfo *info=g_desktop_app_info_new(entry);
+	if(info) return info;
+	g_autofree char *matched=app_catalog_desktop_id_for(app);
+	return matched?g_desktop_app_info_new(matched):NULL;
+}
+
+char *map_hud_app_name(const char *app) {
+	if(!*app) return NULL;
+	g_autoptr(GDesktopAppInfo) info=app_info(app);
+	return info?g_strdup(g_app_info_get_name(G_APP_INFO(info))):NULL;
+}
+
 GtkIconPaintable *map_hud_app_icon(GtkWidget *widget,const char *app,int size,int scale) {
 	if(!*app || !widget) return NULL;
 	GtkIconTheme *theme=gtk_icon_theme_get_for_display(gtk_widget_get_display(widget));
-	g_autofree char *entry=g_str_has_suffix(app,".desktop")?g_strdup(app):g_strconcat(app,".desktop",NULL);
-	g_autoptr(GDesktopAppInfo) info=g_desktop_app_info_new(entry);
-	if(!info) {
-		g_autofree char *matched=app_catalog_desktop_id_for(app);
-		if(matched) info=g_desktop_app_info_new(matched);
-	}
+	g_autoptr(GDesktopAppInfo) info=app_info(app);
 	GIcon *icon=info?g_app_info_get_icon(G_APP_INFO(info)):NULL;
 	if(icon && gtk_icon_theme_has_gicon(theme,icon))
 		return gtk_icon_theme_lookup_by_gicon(theme,icon,size,scale,GTK_TEXT_DIR_NONE,0);
-	g_autofree char *name=g_strndup(entry,strlen(entry)-strlen(".desktop"));
+	g_autofree char *name=g_str_has_suffix(app,".desktop")?g_strndup(app,strlen(app)-strlen(".desktop")):g_strdup(app);
 	if(gtk_icon_theme_has_icon(theme,name))
 		return gtk_icon_theme_lookup_icon(theme,name,NULL,size,scale,GTK_TEXT_DIR_NONE,0);
 	return NULL;

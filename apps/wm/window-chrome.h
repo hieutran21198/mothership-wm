@@ -1,8 +1,10 @@
 #ifndef MOTHERSHIP_WINDOW_CHROME_H
 #define MOTHERSHIP_WINDOW_CHROME_H
 #include <stdbool.h>
+#include <stdint.h>
 
 struct wlr_box;
+struct wlr_buffer;
 struct wlr_scene_buffer;
 struct wlr_scene_node;
 struct wlr_scene_tree;
@@ -11,15 +13,13 @@ struct window_resize_preview;
 struct window_return_preview;
 
 enum {
-	WINDOW_CHROME_TOP=44, WINDOW_CHROME_BOTTOM=28, WINDOW_CHROME_EDGE=12,
-	WINDOW_CONTENT_PAD=4,
-	WINDOW_CONTENT_TOP=WINDOW_CHROME_TOP+WINDOW_CONTENT_PAD,
-	WINDOW_CONTENT_BOTTOM=WINDOW_CHROME_BOTTOM+WINDOW_CONTENT_PAD,
-	WINDOW_CONTENT_EDGE=WINDOW_CHROME_EDGE+WINDOW_CONTENT_PAD,
+	// A slim metal edge around the app, deeper along the bottom, where the
+	// name, marks and actions sit. See docs/software-knowledges/system/window-frame.md.
+	WINDOW_CHROME_EDGE=6, WINDOW_CHROME_BOTTOM=20, WINDOW_CHROME_GRIP=24,
 	WINDOW_PIN_TILE_CUT=4,
 	WINDOW_RETURN_PAD=10, WINDOW_RETURN_FOOTER=40,
-	// The media deck adds a row above the key guide in the footer.
-	WINDOW_MEDIA_DECK=40, WINDOW_MEDIA_BANDS=24,
+	// Added to the lower edge while the window's player shows its deck.
+	WINDOW_MEDIA_DECK=22, WINDOW_MEDIA_BANDS=24,
 };
 
 enum window_chrome_hit {
@@ -36,12 +36,13 @@ enum window_chrome_hit {
 	WINDOW_CHROME_MEDIA_PREVIOUS,
 	WINDOW_CHROME_MEDIA_NEXT,
 	WINDOW_CHROME_MEDIA_SEEK,
+	WINDOW_CHROME_GROUP_MINIMIZE,
 };
 
 enum { WINDOW_MEDIA_CAN_TOGGLE=1, WINDOW_MEDIA_CAN_PREVIOUS=2, WINDOW_MEDIA_CAN_NEXT=4, WINDOW_MEDIA_CAN_SEEK=8,
 	WINDOW_MEDIA_CAN_VOLUME=16 };
 
-// One window's player, shown as a deck in its footer. position_ms was read at
+// One window's player, shown as a deck in its lower edge. position_ms was read at
 // sampled_ms on CLOCK_MONOTONIC; a playing deck advances it.
 struct window_media {
 	bool shown, playing;
@@ -54,14 +55,38 @@ struct window_media {
 struct window_chrome *window_chrome_create(struct wlr_scene_tree *);
 void window_chrome_destroy(struct window_chrome *);
 void window_chrome_show(struct window_chrome *,bool);
-// Transmit: a TX lamp before the title and 45° marks at the top corners
-// while the window is captured. The next update repaints the header.
+// Transmit: a TX lamp after the name and lit cuts at the top corners while the
+// window is captured. The next update repaints the frame.
 void window_chrome_transmit(struct window_chrome *,bool);
-void window_chrome_update(struct window_chrome *,int width,int height,double scale,
-	const char *title,bool focused,bool pinned,bool float_action,bool floating,bool maximized,
-	bool small_actions,bool minimize,bool resizable,bool header,const char *hints);
+
+struct window_frame {
+	int width,height;
+	double scale;
+	// The metal shared with a group's other members, in frame coordinates. An
+	// empty hull is this frame alone.
+	int hull_x,hull_y,hull_w,hull_h;
+	const char *name;
+	// lit brightens the metal: this window or another member of its group has
+	// focus. Only the focused window itself carries the light bar.
+	bool focused,lit,pinned;
+	// controls draws the window actions, for an app without its own header.
+	bool controls,float_action,floating,maximized,small_actions,minimize,resizable;
+	// The group's number, on the member that carries its plate; or 0.
+	unsigned group;
+};
+void window_chrome_update(struct window_chrome *,const struct window_frame *);
+// The app's square ARGB8888 icon, copied; NULL for none. serial names the
+// image, so an unchanged one costs nothing. Set it before the next update.
+void window_chrome_icon(struct window_chrome *,struct wlr_buffer *,uint64_t serial);
+// The key tab over the lower edge, risen from 0 to 1. Hints are "Key Label"
+// items separated by '|', each split at its last space. Items that do not fit
+// are dropped from the end. NULL removes the tab.
+void window_chrome_keys(struct window_chrome *,const char *hints,double risen);
+// Register a bundled shell font for frame text, on the compositor thread.
+bool window_chrome_add_font(const char *path);
+void window_chrome_clear_fonts(void);
 // Set the deck before the next update. Showing or hiding it changes the
-// footer height, so the caller must place the client again.
+// lower edge's height, so the caller must place the client again.
 void window_chrome_media(struct window_chrome *,const struct window_media *);
 // Premultiplied ARGB8888 with stride width*4; NULL or a zero size clears it.
 void window_chrome_media_art(struct window_chrome *,const unsigned char *pixels,int width,int height);
@@ -84,10 +109,6 @@ bool window_chrome_media_contains(const struct window_chrome *,double x,double y
 // Repaints a shown deck, for readouts and key lights that have expired.
 void window_chrome_media_refresh(struct window_chrome *);
 long long window_chrome_now_ms(void);
-// header=false draws the bezel-only frame: no title or controls, and a top
-// bezel as thin as the sides. The client draws its own header inside.
-// Hints are "Key Label" items separated by '|'. Each item splits at its
-// last space. Items that do not fit the footer are dropped from the end.
 // The aperture is relative to the outer frame. NULL restores all strips.
 void window_chrome_clip(struct window_chrome *,const struct wlr_box *);
 bool window_chrome_owns_node(const struct window_chrome *,const struct wlr_scene_node *);

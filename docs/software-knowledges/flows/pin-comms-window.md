@@ -48,7 +48,7 @@ workspace transitions and return on settled Home.
 ### F-PIN-4
 
 Pin two framed windows in one Node and switch focus between them. The amber
-stripes remain on both windows while the focus dashes follow focus. Check
+stripes remain on both windows while the light bar follows focus. Check
 that each addition logs one **Window pinned** notice. Unpin one window with
 **Meta + P** and close the other. Their tiles disappear individually and
 unpinning adds no notice. Temporarily unmap and remap another pinned window

@@ -160,6 +160,10 @@ static gboolean window_icons_available(void) {
 void map_pointer_set_window_icon(uint64_t id,int fd,uint32_t size) {
 	if(window_icons_available()) mothership_map_pointer_v1_set_window_icon(pointer,id>>32,(uint32_t)id,fd,size);
 }
+void map_pointer_set_window_name(uint64_t id,const char *name) {
+	if(!pointer || mothership_map_pointer_v1_get_version(pointer)<MOTHERSHIP_MAP_POINTER_V1_SET_WINDOW_NAME_SINCE_VERSION) return;
+	mothership_map_pointer_v1_set_window_name(pointer,id>>32,(uint32_t)id,name && strlen(name)<=256?name:"");
+}
 void map_pointer_refresh_window_icons(void) {
 	if(window_icons_available()) mothership_map_pointer_v1_refresh_window_icons(pointer);
 }

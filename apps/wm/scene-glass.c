@@ -314,20 +314,11 @@ static bool blur(struct wlr_renderer *r,struct wlr_buffer *target,struct wlr_tex
 	return wlr_render_pass_submit(pass);
 }
 
-static void update_mask(struct scene_glass *f,struct wlr_box view,int w,int h,double scale,
-		const struct wlr_box *holes,size_t count_holes) {
+static void update_mask(struct scene_glass *f,struct wlr_box view,int w,int h,double scale) {
 	// Cut out client areas in scene coordinates, where the edges are exact.
 	pixman_region32_t *tiles=&f->tiles;
 	pixman_region32_clear(tiles);
 	pixman_region32_union_rect(tiles,tiles,0,0,view.width,view.height);
-	for(size_t i=0;i<count_holes;i++) {
-		struct wlr_box box;
-		if(!wlr_box_intersection(&box,&view,&holes[i]))continue;
-		pixman_region32_t hole;
-		pixman_region32_init_rect(&hole,box.x-view.x,box.y-view.y,box.width,box.height);
-		pixman_region32_subtract(tiles,tiles,&hole);
-		pixman_region32_fini(&hole);
-	}
 
 	// Cover every texel the visible tiles can sample. Bilinear filtering
 	// needs texels on both sides of a tile edge, so expand here and let the
@@ -414,9 +405,8 @@ static bool publish_tiles(struct scene_glass *f,struct wlr_buffer *buffer,
 	return true;
 }
 
-unsigned scene_glass_update_masked(struct scene_glass *f,struct wlr_box view,unsigned opacity,
-		bool dragging,struct wl_event_loop *loop,struct wlr_scene_node *const *sources,size_t count,
-		const struct wlr_box *holes,size_t count_holes) {
+unsigned scene_glass_update(struct scene_glass *f,struct wlr_box view,unsigned opacity,
+		bool dragging,struct wl_event_loop *loop,struct wlr_scene_node *const *sources,size_t count) {
 	if(!f) return SCENE_GLASS_OFF;
 	const struct wlr_swapchain *chain=f->output->swapchain;
 	if(opacity==0 || view.width<24 || view.height<24 || !chain) {
@@ -439,9 +429,8 @@ unsigned scene_glass_update_masked(struct scene_glass *f,struct wlr_box view,uns
 		.width=w+2*HALO,.height=h+2*HALO,.signature=UINT64_C(14695981039346656037),
 	};
 	HASH(&list,view);
-	for(size_t i=0;i<count_holes;i++)HASH(&list,holes[i]);
 	if(f->geometry!=list.signature) {
-		update_mask(f,view,w,h,scale,holes,count_holes);
+		update_mask(f,view,w,h,scale);
 		f->geometry=list.signature;
 	}
 	// Submitted in scene order, from mechanical background to visible apps.
@@ -471,16 +460,4 @@ unsigned scene_glass_update_masked(struct scene_glass *f,struct wlr_box view,uns
 		f->opacity=opacity;
 	}
 	return rebuilt?SCENE_GLASS_REBUILD:SCENE_GLASS_HIT;
-}
-
-
-unsigned scene_glass_update(struct scene_glass *f,struct wlr_box view,unsigned opacity,
-		bool dragging,struct wl_event_loop *loop,struct wlr_scene_node *const *sources,size_t count) {
-	return scene_glass_update_masked(f,view,opacity,dragging,loop,sources,count,NULL,0);
-}
-
-void scene_glass_place_below(struct scene_glass *f,struct wlr_scene_node *anchor) {
-	if(f && anchor && &f->layer->node!=anchor && f->layer->node.parent==anchor->parent &&
-		f->layer->node.link.next!=&anchor->link)
-		wlr_scene_node_place_below(&f->layer->node,anchor);
 }

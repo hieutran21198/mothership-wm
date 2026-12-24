@@ -55,6 +55,8 @@ void window_icon_wanted(GtkWidget *widget,uint64_t id,const char *app,uint32_t p
 		g_signal_connect(theme,"changed",G_CALLBACK(theme_changed),NULL);
 	}
 	g_autoptr(GtkIconPaintable) icon=icon_for(widget,theme,app,(int)pixels);
+	g_autofree char *name=map_hud_app_name(app);
+	map_pointer_set_window_name(id,name);
 	cairo_surface_t *surface=icon_surface(icon,(int)pixels);
 	const int stride=cairo_image_surface_get_stride(surface);
 	const guchar *data=cairo_image_surface_get_data(surface);

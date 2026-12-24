@@ -1,8 +1,8 @@
 # Live scene glass
 
-The shell provides popup chrome. The compositor paints glass behind it
-and behind Flow and Stage frames. It samples the scene below each glass
-layer and keeps frame ink and client content sharp. Pixels stay in the WM.
+The shell provides popup chrome and the compositor paints glass behind it.
+It samples the scene below each glass layer and keeps the popup's ink sharp.
+Pixels stay in the WM. Window frames are solid metal and use no glass.
 
 ## Supported surfaces
 
@@ -26,27 +26,18 @@ branches in scene order. It excludes the shell, the front of the popup and
 other popup effects. A Map Settings effect needs a different source boundary
 that includes the Center Map display.
 
-In Flow and Stage, a standalone frame uses a mask around its client area.
-A group uses one layer below its chrome and members. The mask covers the
-group header, gutters and member bezels and excludes every client area.
-The WM clips the blurred texture at the exact client bounds when it
-composites each frame. The reduced texture includes the filter samples
-needed to carry blur all the way to the edge of each bezel.
-The member bezels have no separate fill. Both masks replace the sharp
-background at full strength, with the standalone frame tint drawn on top.
-
 The compositor draws the region into a small GPU target with a source
 margin for the blur taps. The visible result is at most 304 × 192 pixels;
 it uses no full-output copy or CPU readback. The separable Gaussian uses
 seven linearly filtered samples per direction, covering thirteen adjacent
 texels with no skipped columns or rows. The capture and first pass cover
 only texels needed by the mask and its taps. On a refresh, scene damage
-covers the previous and current masks so a changed split clears the old
+covers the previous and current masks so a moved popup clears the old
 glass. The WM caches the mask until the geometry changes. It reuses the
 blur while visible and the sampled sources stay the same. A state change
 on a source that intersects the mask or its sampling margin invalidates
-the blur even if that source reports damage elsewhere. Hiding a window,
-group or popup releases its targets.
+the blur even if that source reports damage elsewhere. Hiding a popup releases
+its targets.
 
 With explicit sync, wait on each source acquire point and register the
 capture pass's completion on every participating source's release merger
@@ -63,10 +54,7 @@ the blurred region must follow the visible layers and the labels must
 stay sharp. Test resize, Escape, outside click, and switching between
 both popup types. Try the GTK default renderer and Cairo with the WM
 still using GLES. Compare open and closed frame traces at 4K/150% on the
-same fixture. For Group, also put a sharp two-tone edge under the header
-and gutter. The edge must stay sharp outside the group, blend continuously
-inside the glass, and leave app pixels unchanged. A private nested trace is
-not native DRM acceptance.
+same fixture. A private nested trace is not native DRM acceptance.
 
 ### Private 4K prototype check
 

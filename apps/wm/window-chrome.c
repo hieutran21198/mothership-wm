@@ -14,9 +14,13 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 
-enum { TOP, BOTTOM, LEFT, RIGHT, STRIPS, DECK=STRIPS, BUFFERS };
-enum { CUT=9, CORNER_ARM=17, FOCUS_DASH=6, BUTTON_GAP=5, BUTTON_EDGE=14,
-	BUTTON_MIN=14, BUTTON_MAX=25, CONTROL_CENTER_Y=22 };
+// Four strips of metal, the media deck, the key tab, then the dark fillets
+// behind the app's corners.
+enum { TOP, BOTTOM, LEFT, RIGHT, DECK, KEYS, WELL, BUFFERS=WELL+4 };
+enum { CUT=10, LIGHT_BAR=3, CORNER_WELL=16, CHIN_PAD=14, NAME_ICON=13, NAME_GAP=6,
+	CONTROL_W=22, CONTROL_MIN=16, PIN_MARK_W=20, TX_MARK_W=32, GROUP_PLATE_W=84 };
+// The key tab that rises from the lower edge while Meta is held.
+enum { KEYS_H=28, KEYS_CUT=12, KEYS_PAD=22 };
 struct point { double x,y; };
 
 struct chrome_pixels {
@@ -55,16 +59,20 @@ struct chrome_media {
 };
 
 struct window_chrome {
-	struct wlr_scene_tree *tree;
-	// The four frame strips, then the deck, which repaints on its own.
+	// The metal over the frame's edges, and the fillets below the app.
+	struct wlr_scene_tree *tree,*under;
+	// The frame strips, then the deck and key tab, which repaint on their own.
 	struct chrome_strip strips[BUFFERS];
 	struct chrome_media media;
 	int w,h;
 	double scale;
 	unsigned theme_generation;
-	bool focused,float_action,floating,maximized,clipped,small_actions,minimize,resizable;
-	bool pinned,transmit,header;
-	char *title,*hints;
+	bool clipped,transmit,stale;
+	struct window_frame look;
+	char *name;
+	cairo_surface_t *icon;
+	uint64_t icon_serial;
+	struct { char *hints; int w,width,risen; double scale; unsigned generation; } keys;
 	struct wlr_box aperture;
 };
 
@@ -89,50 +97,126 @@ static const struct wlr_buffer_impl pixel_impl={
 	.destroy=free_pixels,.begin_data_ptr_access=access_pixels,.end_data_ptr_access=end_pixels,
 };
 
-static bool group_member(const struct window_chrome *c) {
-	return c->small_actions && !c->minimize;
+static PangoFontMap *font_map;
+
+bool window_chrome_add_font(const char *path) {
+	if(!font_map) font_map=pango_cairo_font_map_new();
+	return pango_font_map_add_font_file(font_map,path,NULL);
 }
 
-// A bezel-only frame leaves the title and window controls to the client's
-// own header, so its top bezel matches the sides.
-static int chrome_top(const struct window_chrome *c) {
-	return c->header?WINDOW_CHROME_TOP:WINDOW_CHROME_EDGE;
+void window_chrome_clear_fonts(void) {g_clear_object(&font_map);}
+
+// One line of interface text in the shell's bundled face.
+static PangoLayout *text_layout(cairo_t *cr,double size,bool semibold) {
+	PangoLayout *layout;
+	if(font_map) {
+		PangoContext *context=pango_font_map_create_context(font_map);
+		pango_cairo_update_context(cr,context);
+		layout=pango_layout_new(context);
+		g_object_unref(context);
+	} else layout=pango_cairo_create_layout(cr);
+	PangoFontDescription *font=pango_font_description_new();
+	pango_font_description_set_family(font,shell_ui_font);
+	pango_font_description_set_weight(font,semibold?PANGO_WEIGHT_SEMIBOLD:PANGO_WEIGHT_NORMAL);
+	pango_font_description_set_absolute_size(font,size*PANGO_SCALE);
+	pango_layout_set_font_description(layout,font);
+	pango_layout_set_single_paragraph_mode(layout,TRUE);
+	pango_font_description_free(font);
+	return layout;
 }
 
-// The footer gains the deck row while a player is shown.
+// The lower edge gains the deck row while a player is shown.
 static int chrome_bottom(const struct window_chrome *c) {
 	return WINDOW_CHROME_BOTTOM+(c->media.shown?WINDOW_MEDIA_DECK:0);
 }
 
-static int first_control(const struct window_chrome *c) {
-	return c->small_actions?(c->minimize?2:1):c->float_action?0:1;
+// The metal this frame belongs to, in frame coordinates: its own bounds, or
+// the shared hull of its group.
+static struct wlr_box hull(const struct window_chrome *c) {
+	const struct window_frame *f=&c->look;
+	if(f->hull_w<=0 || f->hull_h<=0) return (struct wlr_box){0,0,c->w,c->h};
+	return (struct wlr_box){f->hull_x,f->hull_y,f->hull_w,f->hull_h};
 }
 
-static struct wlr_box control(const struct window_chrome *c,int index) {
-	const int first=first_control(c);
-	if(!c->header || index<first) return (struct wlr_box){0};
-	int count=4-first,position=index-first;
-	if(group_member(c)) {
-		if(index==2)return (struct wlr_box){0};
-		count=2;
-		position=index==3?1:0;
+static bool hull_left(const struct window_chrome *c) {return hull(c).x>=0;}
+static bool hull_right(const struct window_chrome *c) {
+	const struct wlr_box b=hull(c);
+	return b.x+b.width<=c->w;
+}
+static bool hull_bottom(const struct window_chrome *c) {
+	const struct wlr_box b=hull(c);
+	return b.y+b.height<=c->h;
+}
+
+static struct wlr_box group_plate(const struct window_chrome *c) {
+	if(!c->look.group) return (struct wlr_box){0};
+	const int right=c->w-(hull_right(c)?CHIN_PAD:WINDOW_CHROME_EDGE+2);
+	const int h=chrome_bottom(c);
+	return (struct wlr_box){right-GROUP_PLATE_W,c->h-h,GROUP_PLATE_W,h};
+}
+
+static struct wlr_box group_minimize(const struct window_chrome *c) {
+	const struct wlr_box p=group_plate(c);
+	return p.width?(struct wlr_box){p.x+p.width-CONTROL_W,p.y,CONTROL_W,p.height}:p;
+}
+
+static int chin_left(const struct window_chrome *c) {
+	return hull_left(c)?CHIN_PAD:WINDOW_CHROME_EDGE+4;
+}
+
+// Where the lower edge's own marks end: the resize corner, the group plate
+// or the hull's cut.
+static int chin_right(const struct window_chrome *c) {
+	if(c->look.group) return group_plate(c).x-6;
+	if(c->look.resizable) return c->w-WINDOW_CHROME_GRIP;
+	return c->w-(hull_right(c)?CHIN_PAD-4:WINDOW_CHROME_EDGE);
+}
+
+// Actions run left to right as Float, Minimize, Maximize, Close. Each target
+// is as tall as the lower edge.
+static struct wlr_box control(const struct window_chrome *c,int which) {
+	static const int order[4]={0,2,1,3};
+	const struct window_frame *f=&c->look;
+	// Stage has no Maximize; a group minimizes from its plate.
+	const bool has[4]={f->float_action && !f->small_actions,!(f->small_actions && f->minimize),f->minimize,true};
+	if(!f->controls || which<0 || which>3 || !has[which]) return (struct wlr_box){0};
+	int count=0,position=0;
+	for(int i=0;i<4;i++) {
+		if(order[i]==which) position=count;
+		count+=has[order[i]];
 	}
-	const int gap=(count-1)*BUTTON_GAP;
-	const int room=c->w-2*BUTTON_EDGE-gap;
-	if(room<count*BUTTON_MIN) return (struct wlr_box){0};
-	const int cap=room/count,size=cap<BUTTON_MAX?cap:BUTTON_MAX;
-	const int base=c->w-BUTTON_EDGE-count*size-gap;
-	return (struct wlr_box){base+position*(size+BUTTON_GAP),
-		CONTROL_CENTER_Y-size/2,size,size};
+	const int right=chin_right(c),room=(right-chin_left(c)-NAME_ICON-NAME_GAP)/count;
+	if(room<CONTROL_MIN) return (struct wlr_box){0};
+	const int size=room<CONTROL_W?room:CONTROL_W,h=chrome_bottom(c);
+	return (struct wlr_box){right-(count-position)*size,c->h-h,size,h};
 }
 
-static void contour(const struct window_chrome *c,struct point p[8]) {
-	const double w=c->w,h=c->h,k=group_member(c)?6:CUT;
-	const struct point points[]={
-		{.75,k+.75},{k+.75,.75},{w-k-.75,.75},{w-.75,k+.75},
-		{w-.75,h-k-.75},{w-k-.75,h-.75},{k+.75,h-.75},{.75,h-k-.75},
-	};
-	memcpy(p,points,sizeof(points));
+// Left end of the actions, or of whatever follows the name without them.
+static int actions_left(const struct window_chrome *c) {
+	int left=chin_right(c);
+	for(int i=0;i<4;i++) {
+		const struct wlr_box b=control(c,i);
+		if(b.width && b.x<left) left=b.x;
+	}
+	return left;
+}
+
+// The line the name, marks and actions share, above the light bar.
+static double chin_middle(const struct window_chrome *c) {
+	return c->h-(chrome_bottom(c)+LIGHT_BAR)*.5;
+}
+
+// The deck takes the middle of the lower edge, so the name has a fixed share.
+static int name_room(const struct window_chrome *c) {
+	const int x=chin_left(c)+NAME_ICON+NAME_GAP;
+	const int marks=(c->look.pinned?PIN_MARK_W:0)+(c->transmit?TX_MARK_W:0);
+	if(c->media.shown) return c->w>=560?110:c->w>=420?64:0;
+	return actions_left(c)-10-marks-x;
+}
+
+static void contour(const struct window_chrome *c,struct shell_point p[8]) {
+	const struct wlr_box b=hull(c);
+	shell_octagon(p,b.x,b.y,b.width,b.height,CUT);
 }
 
 static void path(cairo_t *cr,const struct point *p,size_t n) {
@@ -142,48 +226,48 @@ static void path(cairo_t *cr,const struct point *p,size_t n) {
 	cairo_close_path(cr);
 }
 
-static void button(cairo_t *cr,struct wlr_box b,int which,bool focused,bool active) {
-	if (!b.width) return;
-	const bool key=shell.machined;
-	if(key) {
-		// A dark action key seated in the title plate's milled bank.
-		cairo_pattern_t *face=cairo_pattern_create_linear(0,b.y,0,b.y+b.height);
-		shell_stop(face,0,shell_mix(shell.header,SHELL_WHITE,.08),1);
-		shell_stop(face,1,shell_mix(shell.header,SHELL_BLACK,.22),1);
-		cairo_rectangle(cr,b.x,b.y,b.width,b.height);
-		cairo_set_source(cr,face);
-		cairo_fill(cr);
-		cairo_pattern_destroy(face);
-		cairo_rectangle(cr,b.x,b.y,b.width,1);
-		cairo_set_source_rgba(cr,1,1,1,.2);
-		cairo_fill(cr);
+// The display-frame metal: one solid sheet, lit from above, brighter while
+// this window or its group has focus.
+struct hull_ink {unsigned top,bottom,lip,line,text;};
+static struct hull_ink hull_ink(bool lit,bool focused) {
+	struct hull_ink i;
+	if(shell.machined) {
+		i.top=lit?shell_mix(shell.active_header,SHELL_WHITE,.4):shell_mix(shell.metal,SHELL_BLACK,.09);
+		i.bottom=shell_mix(shell.metal,SHELL_BLACK,lit?.07:.2);
+		i.lip=SHELL_WHITE;
+		i.line=shell_mix(shell.edge,SHELL_BLACK,.14);
+		i.text=focused?shell.metal_ink:shell_mix(shell.metal_ink,shell.metal,.3);
+	} else {
+		i.top=lit?shell_mix(shell.active_header,shell.focus,.07):shell.header;
+		i.bottom=lit?shell_mix(shell.metal,shell.active_header,.5):shell_mix(shell.header,shell.well,.4);
+		i.lip=shell_mix(shell.active_header,shell.text,.17);
+		i.line=lit?shell_mix(shell.edge,shell.text,.25):shell_mix(shell.edge,shell.metal,.42);
+		i.text=focused?shell.text:shell_mix(shell.text,shell.header,.4);
 	}
-	if(active) {
-		const double x=b.x+2,y=b.y+2,w=b.width-4,h=b.height-4,k=3;
-		const struct point p[]={{x+k,y},{x+w-k,y},{x+w,y+k},{x+w,y+h-k},
-			{x+w-k,y+h},{x+k,y+h},{x,y+h-k},{x,y+k}};
-		path(cr,p,sizeof(p)/sizeof(p[0]));
-		shell_ink(cr,shell.focus,focused?.24:.15);
-		cairo_fill(cr);
-	}
+	return i;
+}
 
+static unsigned focus_ink(void) {return shell.machined?shell.focus_metal:shell.focus;}
+
+static void button(cairo_t *cr,struct wlr_box b,double middle,int which,unsigned rgb,bool active) {
+	if (!b.width) return;
 	cairo_save(cr);
-	cairo_translate(cr,b.x+b.width*.5,b.y+b.height*.5);
-	cairo_scale(cr,(b.width-1)/22.,(b.height-1)/22.);
-	shell_ink(cr,key?shell.header_ink:focused?shell.active_ink:shell.header_ink,1);
-	cairo_set_line_width(cr,1.25);
+	cairo_translate(cr,b.x+b.width*.5,middle);
+	cairo_scale(cr,.8,.8);
+	shell_ink(cr,active?focus_ink():rgb,1);
+	cairo_set_line_width(cr,1.6);
 	cairo_set_line_cap(cr,CAIRO_LINE_CAP_SQUARE);
 	cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);
 	if (which==0 && !active) {
 		cairo_move_to(cr,1,-6);cairo_line_to(cr,6,-6);cairo_line_to(cr,6,-1);
 		cairo_move_to(cr,6,-6);cairo_line_to(cr,-2,2);
-		cairo_move_to(cr,-.5,-5.5);cairo_line_to(cr,-6,-5.5);cairo_line_to(cr,-6,6);
-		cairo_line_to(cr,5.5,6);cairo_line_to(cr,5.5,.5);
+		cairo_move_to(cr,-2,-5.5);cairo_line_to(cr,-6,-5.5);cairo_line_to(cr,-6,6);
+		cairo_line_to(cr,5.5,6);cairo_line_to(cr,5.5,2);
 	} else if (which==0) {
 		cairo_move_to(cr,5,-5);cairo_line_to(cr,-1,1);
 		cairo_move_to(cr,-1,-3);cairo_line_to(cr,-1,1);cairo_line_to(cr,3,1);
-		cairo_move_to(cr,-1,-6);cairo_line_to(cr,-6,-6);cairo_line_to(cr,-6,6);
-		cairo_line_to(cr,6,6);cairo_line_to(cr,6,1);
+		cairo_move_to(cr,-2,-6);cairo_line_to(cr,-6,-6);cairo_line_to(cr,-6,6);
+		cairo_line_to(cr,6,6);cairo_line_to(cr,6,2);
 	} else if (which==1 && active) {
 		cairo_rectangle(cr,-6,-3,9,9);
 		cairo_move_to(cr,-3,-3);cairo_line_to(cr,-3,-6);cairo_line_to(cr,6,-6);
@@ -191,118 +275,118 @@ static void button(cairo_t *cr,struct wlr_box b,int which,bool focused,bool acti
 	} else if (which==1) {
 		cairo_rectangle(cr,-5,-5,10,10);
 	} else if(which==2) {
-		cairo_move_to(cr,-5,2);cairo_line_to(cr,5,2);
+		cairo_move_to(cr,-5,4);cairo_line_to(cr,5,4);
 	} else {
-		cairo_move_to(cr,-4,-4);cairo_line_to(cr,4,4);
-		cairo_move_to(cr,-4,4);cairo_line_to(cr,4,-4);
+		cairo_move_to(cr,-4.5,-4.5);cairo_line_to(cr,4.5,4.5);
+		cairo_move_to(cr,-4.5,4.5);cairo_line_to(cr,4.5,-4.5);
 	}
 	cairo_stroke(cr);
 	cairo_restore(cr);
 }
 
-static int title_end(const struct window_chrome *c) {
-	const struct wlr_box first=control(c,first_control(c));
-	return first.width?first.x-12:c->w-CUT-6;
-}
-
 // The reserve tone: Classic's warning amber; Atlas deepens it on light metal.
 static unsigned transmit_ink(void) {return shell.machined?shell_mix(shell.danger,shell.warn,.45):shell.warn;}
-static int transmit_badge(cairo_t *cr,const struct window_chrome *c,int x) {
-	if(!c->transmit) return x;
-	const double cx=x+6,cy=CONTROL_CENTER_Y;
-	const unsigned ink=transmit_ink();
-	if(shell.machined) {
-		// A jewel set in the rim: dark socket, lit amber, one highlight.
-		cairo_arc(cr,cx,cy,7.5,0,2*G_PI);shell_ink(cr,shell_mix(c->focused?shell.active_header:shell.header,SHELL_BLACK,.45),1);cairo_fill(cr);
-	}
-	cairo_pattern_t *glow=cairo_pattern_create_radial(cx,cy,0,cx,cy,9);
-	shell_stop(glow,0,ink,.75);shell_stop(glow,1,ink,0);
-	cairo_arc(cr,cx,cy,9,0,2*G_PI);cairo_set_source(cr,glow);cairo_fill(cr);cairo_pattern_destroy(glow);
-	cairo_arc(cr,cx,cy,4.2,0,2*G_PI);shell_ink(cr,ink,1);cairo_fill(cr);
-	if(shell.machined) {cairo_arc(cr,cx-1.4,cy-1.4,1.3,0,2*G_PI);cairo_set_source_rgba(cr,1,1,1,.75);cairo_fill(cr);}
-	PangoLayout *layout=pango_cairo_create_layout(cr);
-	PangoFontDescription *font=pango_font_description_new();
-	pango_font_description_set_family(font,shell_ui_font);
-	pango_font_description_set_weight(font,PANGO_WEIGHT_SEMIBOLD);
-	pango_font_description_set_absolute_size(font,10*PANGO_SCALE);
-	pango_layout_set_font_description(layout,font);
+
+// A lamp and TX after the name while the window is captured.
+static void transmit_badge(cairo_t *cr,double x,double middle) {
+	const double cx=x+5;
+	const unsigned rgb=transmit_ink();
+	cairo_pattern_t *glow=cairo_pattern_create_radial(cx,middle,0,cx,middle,7);
+	shell_stop(glow,0,rgb,.75);shell_stop(glow,1,rgb,0);
+	cairo_arc(cr,cx,middle,7,0,2*G_PI);cairo_set_source(cr,glow);cairo_fill(cr);cairo_pattern_destroy(glow);
+	cairo_arc(cr,cx,middle,3.2,0,2*G_PI);shell_ink(cr,rgb,1);cairo_fill(cr);
+	PangoLayout *layout=text_layout(cr,10,true);
 	pango_layout_set_text(layout,"TX",-1);
-	int tw,th;pango_layout_get_pixel_size(layout,&tw,&th);
-	shell_ink(cr,shell.machined && c->focused?shell.primary:ink,1);
-	cairo_move_to(cr,x+16,cy-th*.5);
+	int th;pango_layout_get_pixel_size(layout,NULL,&th);
+	shell_ink(cr,shell.machined?shell.primary:rgb,1);
+	cairo_move_to(cr,x+12,middle-th*.5);
 	pango_cairo_show_layout(cr,layout);
-	pango_font_description_free(font);
 	g_object_unref(layout);
-	return x+16+tw+10;
 }
+
+// Lit cuts at the window's upper corners while it is captured.
 static void transmit_marks(cairo_t *cr,const struct window_chrome *c) {
-	if(!c->transmit) return;
-	const double in=3.4,cut=CUT-1,arm=26,w=c->w;
+	const double in=2.4,cut=CUT-1,arm=26,w=c->w;
 	cairo_move_to(cr,in,in+arm);cairo_line_to(cr,in,in+cut);cairo_line_to(cr,in+cut,in);cairo_line_to(cr,in+arm,in);
 	cairo_move_to(cr,w-in-arm,in);cairo_line_to(cr,w-in-cut,in);cairo_line_to(cr,w-in,in+cut);cairo_line_to(cr,w-in,in+arm);
-	shell_ink(cr,transmit_ink(),1);cairo_set_line_width(cr,2.6);cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);cairo_stroke(cr);
-}
-// The bezel-only lamp sits on the top bezel's upper right, inside the
-// corner mark, so the client header below stays untouched.
-static void transmit_lamp(cairo_t *cr,const struct window_chrome *c) {
-	if(!c->transmit) return;
-	const unsigned ink=transmit_ink();
-	PangoLayout *layout=pango_cairo_create_layout(cr);
-	PangoFontDescription *font=pango_font_description_new();
-	pango_font_description_set_family(font,shell_ui_font);
-	pango_font_description_set_weight(font,PANGO_WEIGHT_SEMIBOLD);
-	pango_font_description_set_absolute_size(font,8*PANGO_SCALE);
-	pango_layout_set_font_description(layout,font);
-	pango_layout_set_text(layout,"TX",-1);
-	int tw,th;pango_layout_get_pixel_size(layout,&tw,&th);
-	const double cy=WINDOW_CHROME_EDGE*.5,right=c->w-CORNER_ARM-10;
-	const double cx=right-tw-7;
-	if(cx-5>CORNER_ARM+60) {
-		cairo_pattern_t *glow=cairo_pattern_create_radial(cx,cy,0,cx,cy,5);
-		shell_stop(glow,0,ink,.7);shell_stop(glow,1,ink,0);
-		cairo_arc(cr,cx,cy,5,0,2*G_PI);cairo_set_source(cr,glow);cairo_fill(cr);cairo_pattern_destroy(glow);
-		cairo_arc(cr,cx,cy,2.4,0,2*G_PI);shell_ink(cr,ink,1);cairo_fill(cr);
-		cairo_move_to(cr,right-tw,cy-th*.5);
-		pango_cairo_show_layout(cr,layout);
-	}
-	pango_font_description_free(font);
-	g_object_unref(layout);
+	shell_ink(cr,transmit_ink(),1);cairo_set_line_width(cr,2.4);cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);cairo_stroke(cr);
 }
 
-static void title(cairo_t *cr,const struct window_chrome *c) {
-	const int x=transmit_badge(cr,c,CUT+8);
-	const int space=title_end(c)-x;
-	if (space<12 || !c->title || !*c->title) return;
-	gchar *valid=g_utf8_make_valid(c->title,-1),*line=g_strdup(valid);
-	g_free(valid);
-	for (char *cursor=line;*cursor;cursor++) if (*cursor=='\n'||*cursor=='\r'||*cursor=='\t') *cursor=' ';
-	PangoLayout *layout=pango_cairo_create_layout(cr);
-	PangoFontDescription *font=pango_font_description_new();
-	pango_font_description_set_family(font,shell_ui_font);
-	pango_font_description_set_weight(font,PANGO_WEIGHT_SEMIBOLD);
-	pango_font_description_set_absolute_size(font,13*PANGO_SCALE);
-	pango_layout_set_font_description(layout,font);
-	pango_layout_set_single_paragraph_mode(layout,TRUE);
-	pango_layout_set_width(layout,space*PANGO_SCALE);
+// App icon and name, then the pin and capture marks.
+static void identity(cairo_t *cr,const struct window_chrome *c,unsigned rgb) {
+	const double middle=chin_middle(c);
+	double x=chin_left(c);
+	if(c->icon && !(c->media.shown && c->w<300)) {
+		const int pixels=cairo_image_surface_get_width(c->icon);
+		cairo_save(cr);
+		cairo_translate(cr,x,middle-NAME_ICON*.5);
+		cairo_scale(cr,(double)NAME_ICON/pixels,(double)NAME_ICON/pixels);
+		cairo_set_source_surface(cr,c->icon,0,0);
+		cairo_pattern_set_filter(cairo_get_source(cr),CAIRO_FILTER_GOOD);
+		cairo_paint_with_alpha(cr,c->look.focused?1:.6);
+		cairo_restore(cr);
+		x+=NAME_ICON+NAME_GAP;
+	}
+	const int space=name_room(c);
+	if(space>=12 && c->name && *c->name) {
+		PangoLayout *layout=text_layout(cr,11,true);
+		pango_layout_set_width(layout,space*PANGO_SCALE);
+		pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
+		pango_layout_set_text(layout,c->name,-1);
+		int width,height;
+		pango_layout_get_pixel_size(layout,&width,&height);
+		if(shell.machined && c->look.lit) {
+			// Engraved lettering catches light on its lower edge.
+			cairo_set_source_rgba(cr,1,1,1,.6);
+			cairo_move_to(cr,x,middle-height*.5+1);
+			pango_cairo_show_layout(cr,layout);
+		}
+		shell_ink(cr,rgb,1);
+		cairo_move_to(cr,x,middle-height*.5);
+		pango_cairo_show_layout(cr,layout);
+		g_object_unref(layout);
+		x+=width+8;
+	}
+	if(c->look.pinned) {
+		// Amber does not carry on light metal; the machined finish uses its primary.
+		shell_ink(cr,shell.machined?shell.primary:shell.accent,1);
+		cairo_set_line_width(cr,1.6);
+		for(int i=0;i<3;i++) {
+			cairo_move_to(cr,x+i*5,middle+3.5);
+			cairo_line_to(cr,x+i*5+5,middle-3.5);
+		}
+		cairo_stroke(cr);
+		x+=PIN_MARK_W;
+	}
+	if(c->transmit) transmit_badge(cr,x,middle);
+}
+
+// The group's number and its whole-group Minimize, at the hull's lower right.
+static void draw_group_plate(cairo_t *cr,const struct window_chrome *c,const struct hull_ink *ink) {
+	const struct wlr_box p=group_plate(c);
+	if(!p.width) return;
+	const double middle=chin_middle(c);
+	shell_ink(cr,ink->line,.6);
+	cairo_set_line_width(cr,1);
+	cairo_move_to(cr,p.x+.5,middle-6);cairo_line_to(cr,p.x+.5,middle+6);
+	cairo_stroke(cr);
+	char label[32];
+	snprintf(label,sizeof(label),"Group %u",c->look.group);
+	PangoLayout *layout=text_layout(cr,10,true);
+	pango_layout_set_width(layout,(p.width-CONTROL_W-8)*PANGO_SCALE);
 	pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
-	pango_layout_set_text(layout,line,-1);
+	pango_layout_set_text(layout,label,-1);
 	int height;
 	pango_layout_get_pixel_size(layout,NULL,&height);
-	if(shell.machined && c->focused) {
-		// Engraved lettering catches light on its lower edge.
-		cairo_set_source_rgba(cr,1,1,1,.6);
-		cairo_move_to(cr,x,CONTROL_CENTER_Y-height*.5+1);
-		pango_cairo_show_layout(cr,layout);
-	}
-	shell_ink(cr,c->focused?shell.active_ink:shell.header_ink,1);
-	cairo_move_to(cr,x,CONTROL_CENTER_Y-height*.5);
+	const unsigned rgb=hull_ink(c->look.lit,c->look.lit).text;
+	shell_ink(cr,rgb,.85);
+	cairo_move_to(cr,p.x+8,middle-height*.5);
 	pango_cairo_show_layout(cr,layout);
-	g_free(line);
-	pango_font_description_free(font);
 	g_object_unref(layout);
+	button(cr,group_minimize(c),middle,2,rgb,false);
 }
 
-// Footer keycaps match the shell guides (see apps/panel/map-guide.c):
+// Keycaps match the shell guides (see apps/panel/map-guide.c):
 // a 17px chamfered cap with the chord, then its quiet action label.
 enum { KEYCAP_H=17, KEYCAP_CUT=4, KEYCAP_MIN=19, KEYCAP_PAD=12,
 	KEYCAP_LABEL_GAP=6, KEYCAP_ITEM_GAP=14 };
@@ -334,55 +418,46 @@ static int text_width(PangoLayout *layout,const char *text) {
 	return w;
 }
 
-static void footer_hints(cairo_t *cr,const struct window_chrome *c) {
-	if(!c->hints || !*c->hints) return;
-	const int x0=CUT+8;
-	const int right=c->w-(c->resizable?2*WINDOW_CHROME_EDGE:CUT+8);
-	if(right-x0<KEYCAP_MIN) return;
-	gchar *valid=g_utf8_make_valid(c->hints,-1);
+// Lay out "Key Label" items from x, dropping whole instructions from the end
+// when they pass limit. Returns the used width; draws only when asked.
+static int key_row(cairo_t *cr,const char *hints,int x,int limit,double y,unsigned label_ink,bool draw) {
+	gchar *valid=g_utf8_make_valid(hints,-1);
 	gchar **items=g_strsplit(valid,"|",8);
 	g_free(valid);
-	PangoLayout *layout=pango_cairo_create_layout(cr);
-	PangoFontDescription *font=pango_font_description_new();
-	pango_font_description_set_family(font,shell_ui_font);
-	pango_font_description_set_weight(font,PANGO_WEIGHT_SEMIBOLD);
-	pango_font_description_set_absolute_size(font,10*PANGO_SCALE);
-	pango_layout_set_font_description(layout,font);
-	pango_layout_set_single_paragraph_mode(layout,TRUE);
-	int text_h;
+	PangoLayout *layout=text_layout(cr,10,true);
+	int text_h,used=0;
 	pango_layout_set_text(layout,"Ag",-1);
 	pango_layout_get_pixel_size(layout,NULL,&text_h);
-	// Center between the separator and the inner edge of the focused outline.
-	const double y=c->h-WINDOW_CHROME_BOTTOM+floor((WINDOW_CHROME_BOTTOM-3-KEYCAP_H)*.5);
-	int x=x0;
-	// Drop whole instructions from the end rather than clipping a key.
 	for(int i=0;items[i];i++) {
 		char *split=strrchr(items[i],' ');
 		if(!split) continue;
 		*split='\0';
 		const char *chord=items[i],*label=split+1;
 		const int key_w=MAX(KEYCAP_MIN,text_width(layout,chord)+KEYCAP_PAD);
-		const int label_w=text_width(layout,label);
-		if(x+key_w+KEYCAP_LABEL_GAP+label_w>right) break;
-		keycap(cr,x,y,key_w);
+		const int label_w=text_width(layout,label),gap=used?KEYCAP_ITEM_GAP:0;
+		if(used+gap+key_w+KEYCAP_LABEL_GAP+label_w>limit) break;
+		int left=x+used+gap;
+		used+=gap+key_w+KEYCAP_LABEL_GAP+label_w;
+		if(!draw) continue;
+		keycap(cr,left,y,key_w);
 		ink(cr,shell.metal_ink);
-		cairo_move_to(cr,x+(key_w-text_width(layout,chord))*.5,y+(KEYCAP_H-text_h)*.5);
+		cairo_move_to(cr,left+(key_w-text_width(layout,chord))*.5,y+(KEYCAP_H-text_h)*.5);
 		pango_cairo_show_layout(cr,layout);
-		x+=key_w+KEYCAP_LABEL_GAP;
-		ink(cr,shell.machined?shell.active_ink:shell.text);
+		left+=key_w+KEYCAP_LABEL_GAP;
+		ink(cr,label_ink);
 		pango_layout_set_text(layout,label,-1);
-		cairo_move_to(cr,x,y+(KEYCAP_H-text_h)*.5);
+		cairo_move_to(cr,left,y+(KEYCAP_H-text_h)*.5);
 		pango_cairo_show_layout(cr,layout);
-		x+=label_w+KEYCAP_ITEM_GAP;
 	}
 	g_strfreev(items);
-	pango_font_description_free(font);
 	g_object_unref(layout);
+	return used;
 }
 
-// Media deck: a glass display seated in the footer above the key guide.
+// Media deck: a glass display seated in the lower edge, between the name and
+// the actions.
 // Pocket and controls share one layout for painting and hit testing.
-enum { DECK_GAP=6, DECK_H=WINDOW_MEDIA_DECK-DECK_GAP, DECK_CUT=5, DECK_ART=26,
+enum { DECK_GAP=4, DECK_H=32, DECK_CUT=5, DECK_ART=24, DECK_WIDEST=640,
 	DECK_BUTTON=24, DECK_BUTTON_GAP=2, DECK_SEEK_BAND=7, DECK_BAR_PITCH=9 };
 
 struct deck_layout {
@@ -398,11 +473,17 @@ long long window_chrome_now_ms(void) {
 	return (long long)t.tv_sec*1000+t.tv_nsec/1000000;
 }
 
-// Frame-local box of the pocket, or zero when no deck is shown.
+// Frame-local box of the pocket, or zero when no deck is shown. It sits in the
+// middle of the frame unless the space beside the name is too short for that.
 static struct wlr_box deck_box(const struct window_chrome *c) {
 	if(!c->media.shown) return (struct wlr_box){0};
-	return (struct wlr_box){WINDOW_CHROME_EDGE,c->h-chrome_bottom(c)+DECK_GAP,
-		c->w-2*WINDOW_CHROME_EDGE,DECK_H};
+	const int marks=(c->look.pinned?PIN_MARK_W:0)+(c->transmit?TX_MARK_W:0);
+	int left=chin_left(c)+(c->w<300?0:NAME_ICON+NAME_GAP)+(name_room(c)>0?name_room(c)+8:0)+marks+4;
+	int width=actions_left(c)-8-left;
+	const int side=MAX(left,c->w-(left+width));
+	if(c->w-2*side>=300) {left=side;width=c->w-2*side;}
+	if(width>DECK_WIDEST) {left+=(width-DECK_WIDEST)/2;width=DECK_WIDEST;}
+	return (struct wlr_box){left,c->h-chrome_bottom(c)+DECK_GAP,MAX(width,0),DECK_H};
 }
 
 // Deck-local layout. Narrow decks drop the time, then the artwork, artist and
@@ -448,15 +529,8 @@ static void deck_time(char *out,size_t size,unsigned ms) {
 }
 
 static PangoLayout *deck_text(cairo_t *cr,double size,bool semibold) {
-	PangoLayout *layout=pango_cairo_create_layout(cr);
-	PangoFontDescription *font=pango_font_description_new();
-	pango_font_description_set_family(font,shell_ui_font);
-	pango_font_description_set_weight(font,semibold?PANGO_WEIGHT_SEMIBOLD:PANGO_WEIGHT_NORMAL);
-	pango_font_description_set_absolute_size(font,size*PANGO_SCALE);
-	pango_layout_set_font_description(layout,font);
-	pango_layout_set_single_paragraph_mode(layout,TRUE);
+	PangoLayout *layout=text_layout(cr,size,semibold);
 	pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
-	pango_font_description_free(font);
 	return layout;
 }
 
@@ -487,7 +561,7 @@ static void draw_deck(cairo_t *cr,const struct window_chrome *c,int width) {
 	// The artwork's colour washes the glass; the seek line and keys keep the
 	// signal colour.
 	const unsigned glass_ink=m->tinted?shell_mix(shell.glass,m->tint,.14):shell.glass;
-	const unsigned played=m->tinted?shell_mix(m->tint,0xffffff,.25):shell.focus;
+	const unsigned played=m->tinted?shell_mix(m->tint,SHELL_WHITE,.25):shell.focus;
 	const long long now=window_chrome_now_ms();
 	if(shell.machined) shell_well(cr,glass,8,glass_ink,true,false);
 	else {
@@ -508,7 +582,7 @@ static void draw_deck(cairo_t *cr,const struct window_chrome *c,int width) {
 		m->length?(l.seek_r-l.seek_l)*position/(double)m->length:0);
 	// Sub-bass lights the floor of the glass, faded at both ends as in the tray.
 	if(m->level_count>1 && l.tier>=1 && m->bass>.01) {
-		const unsigned glow=m->tinted?shell_mix(m->tint,0xffffff,.2):shell.focus;
+		const unsigned glow=m->tinted?shell_mix(m->tint,SHELL_WHITE,.2):shell.focus;
 		const double r=((glow>>16)&255)/255.,g=((glow>>8)&255)/255.,b=(glow&255)/255.,a=.05+.17*m->bass;
 		cairo_pattern_t *floor=cairo_pattern_create_linear(0,DECK_H,0,DECK_H*.25);
 		cairo_pattern_add_color_stop_rgba(floor,0,r,g,b,a);
@@ -586,15 +660,15 @@ static void draw_deck(cairo_t *cr,const struct window_chrome *c,int width) {
 		int th;
 		pango_layout_get_pixel_size(title,NULL,&th);
 		shell_ink(cr,shell.text,1);
-		cairo_move_to(cr,l.text_x,second?DECK_H*.5-th+1:(DECK_H-th)*.5-1);
+		cairo_move_to(cr,l.text_x,second?DECK_H*.5-th:(DECK_H-th)*.5-1);
 		pango_cairo_show_layout(cr,title);
 		g_object_unref(title);
 		if(second) {
 			PangoLayout *artist=deck_text(cr,9.5,false);
 			pango_layout_set_width(artist,(int)((l.text_r-l.text_x)*PANGO_SCALE));
 			pango_layout_set_text(artist,m->artist,-1);
-			shell_ink(cr,shell.text,.62);
-			cairo_move_to(cr,l.text_x,DECK_H*.5);
+			shell_ink(cr,shell.text,.78);
+			cairo_move_to(cr,l.text_x,DECK_H*.5-1);
 			pango_cairo_show_layout(cr,artist);
 			g_object_unref(artist);
 		}
@@ -680,7 +754,7 @@ static void draw_deck(cairo_t *cr,const struct window_chrome *c,int width) {
 			struct shell_point plate[8];
 			shell_octagon(plate,cx,cy,cw,ch,3);
 			shell_contour(cr,plate,8,0);
-			shell_ink(cr,shell_mix(glass_ink,0x000000,.55),1);
+			shell_ink(cr,shell_mix(glass_ink,SHELL_BLACK,.55),1);
 			cairo_fill_preserve(cr);
 			shell_ink(cr,shell.focus,1);
 			cairo_set_line_width(cr,1);
@@ -693,214 +767,104 @@ static void draw_deck(cairo_t *cr,const struct window_chrome *c,int width) {
 	cairo_restore(cr);
 }
 
-// The milled collar that seats the deck, drawn with the footer metal.
+// The milled collar that seats the deck, drawn with the lower edge's metal.
 static void deck_recess(cairo_t *cr,const struct window_chrome *c) {
 	const struct wlr_box b=deck_box(c);
 	if(!b.width) return;
 	struct shell_point p[8];
 	shell_octagon(p,b.x,b.y,b.width,b.height,DECK_CUT);
 	if(shell.machined) {
-		const unsigned base=c->focused?shell.active_header:shell.header;
-		shell_bevel(cr,p,8,-1.6,0,base,true,.7,.5);
+		shell_bevel(cr,p,8,-1.6,0,hull_ink(c->look.lit,c->look.focused).bottom,true,.7,.5);
 	} else {
 		shell_contour(cr,p,8,-.5);
-		shell_ink(cr,shell.edge,group_member(c)?.3:.45);
+		shell_ink(cr,shell.edge,.45);
 		cairo_set_line_width(cr,1);
 		cairo_stroke(cr);
 	}
 }
 
-static void dash_edge(cairo_t *cr,double x,double y,double dx,double dy,double length) {
-	const double dash=FOCUS_DASH;
-	const int count=(int)floor((length-dash)/(2*dash));
-	if(count<1) return;
-	// Center complete dashes and leave a gap at each solid corner arm.
-	const double span=(2*count-1)*dash;
-	const double start=(length-span)/2;
-	cairo_move_to(cr,x+dx*start,y+dy*start);
-	cairo_rel_line_to(cr,dx*span,dy*span);
-}
-
-// Machined frames inlay their focus marks in the rim: four corners and centred
-// dashes on each edge. An unfocused frame carries none.
-static void draw_focus_inlay(cairo_t *cr,const struct window_chrome *c) {
-	const bool member=group_member(c);
-	const double cut=member?6:CUT,arm=member?12:CORNER_ARM,in=3.4;
-	for(int y=0;y<2;y++) for(int x=0;x<2;x++) {
-		cairo_save(cr);
-		cairo_translate(cr,x?c->w-in:in,y?c->h-in:in);
-		cairo_scale(cr,x?-1:1,y?-1:1);
-		cairo_move_to(cr,0,arm);
-		cairo_line_to(cr,0,cut);
-		cairo_line_to(cr,cut,0);
-		cairo_line_to(cr,arm,0);
-		cairo_restore(cr);
-	}
-	cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);
-	cairo_set_line_cap(cr,CAIRO_LINE_CAP_BUTT);
-	cairo_set_line_width(cr,2.25);
-	shell_ink(cr,shell.focus_metal,1);
-	cairo_stroke(cr);
-	for(int side=0;side<4;side++) {
-		const bool vertical=side>=2;
-		const double length=vertical?c->h:c->w,room=length-2*(in+arm+6);
-		int n=vertical?3:5;
-		while(n>1 && (n-1)*12+6>room) n-=2;
-		if(room<6) continue;
-		for(int i=0;i<n;i++) {
-			const double start=length/2+(i-(n-1)/2.)*12-3;
-			if(vertical) cairo_rectangle(cr,(side==2?in:c->w-in)-1.1,start,2.2,6);
-			else cairo_rectangle(cr,start,(side==0?in:c->h-in)-1.1,6,2.2);
-		}
-	}
+// One bar of light along the bottom edge, as under the focused tray card.
+static void light_bar(cairo_t *cr,const struct window_chrome *c) {
+	const bool low=hull_bottom(c);
+	const int left=low && hull_left(c)?CUT+3:WINDOW_CHROME_EDGE;
+	const int right=c->w-(low && hull_right(c)?CUT+3:WINDOW_CHROME_EDGE);
+	if(right<=left) return;
+	cairo_rectangle(cr,left,c->h-LIGHT_BAR,right-left,LIGHT_BAR);
+	shell_ink(cr,focus_ink(),1);
 	cairo_fill(cr);
-}
-
-// The milled pocket that holds the title actions, cut into the frame's own metal.
-static void action_bank(cairo_t *cr,const struct window_chrome *c,unsigned base) {
-	struct wlr_box first={0},last={0};
-	for(int i=0;i<4;i++) {
-		const struct wlr_box b=control(c,i);
-		if(!b.width) continue;
-		if(!first.width) first=b;
-		last=b;
-	}
-	if(!first.width) return;
-	struct shell_point p[8];
-	shell_octagon(p,first.x-2,first.y-2,last.x+last.width-first.x+4,first.height+4,3);
-	shell_bevel(cr,p,8,-1.4,0,base,true,.7,.5);
-	shell_contour(cr,p,8,0);
-	shell_ink(cr,shell_mix(shell.header,SHELL_BLACK,.55),1);
-	cairo_fill(cr);
-}
-
-static void draw_outline(cairo_t *cr,const struct window_chrome *c) {
-	// A focused frame whose header tone already differs needs no focus marks.
-	const bool marked=c->focused && shell.active_header==shell.header;
-	if(shell.machined) {
-		if(marked) draw_focus_inlay(cr,c);
-		return;
-	}
-	const bool member=group_member(c);
-	const double cut=member?6:CUT;
-	const double arm=member?12:CORNER_ARM;
-	// Keep the whole stroke inside the 12px chrome edge.
-	const double line=marked?2.25:1.5;
-	const double dt=line/2+.6;
-	for(int y=0;y<2;y++) for(int x=0;x<2;x++) {
-		cairo_save(cr);
-		cairo_translate(cr,x?c->w-dt:dt,y?c->h-dt:dt);
-		cairo_scale(cr,x?-1:1,y?-1:1);
-		cairo_move_to(cr,0,arm);
-		cairo_line_to(cr,0,cut);
-		cairo_line_to(cr,cut,0);
-		cairo_line_to(cr,arm,0);
-		cairo_restore(cr);
-	}
-	cairo_set_line_join(cr,CAIRO_LINE_JOIN_MITER);
-	cairo_set_line_cap(cr,CAIRO_LINE_CAP_BUTT);
-	cairo_set_line_width(cr,line);
-	const double alpha=marked?(member?.61:.96):(member?.30:.48);
-	shell_ink(cr,marked?shell.focus:shell.member_edge,alpha);
-	cairo_stroke(cr);
-	if(!marked) return;
-
-	const double inset=dt+arm;
-	const double pattern[]={FOCUS_DASH,FOCUS_DASH};
-	cairo_set_dash(cr,pattern,2,0);
-	shell_ink(cr,shell.focus,alpha*.70);
-	dash_edge(cr,inset,dt,1,0,c->w-2*inset);
-	dash_edge(cr,inset,c->h-dt,1,0,c->w-2*inset);
-	dash_edge(cr,dt,inset,0,1,c->h-2*inset);
-	dash_edge(cr,c->w-dt,inset,0,1,c->h-2*inset);
-	cairo_stroke(cr);
-	cairo_set_dash(cr,NULL,0,0);
 }
 
 static void render(cairo_t *cr,struct window_chrome *c,int strip) {
-	const bool member=group_member(c);
-	struct point p[8];
-	contour(c,p);
-	path(cr,p,8);
-	cairo_save(cr);
-	cairo_clip(cr);
-	// Members show the shared Group backdrop through their bezels.
-	if(shell.machined) {
-		// One machined rim around the client. The focused frame is the lit title
-		// metal; an unfocused one is the flat inactive header tone.
-		const unsigned base=c->focused?shell.active_header:shell.header;
-		struct shell_point outer[8],open[4];
-		shell_octagon(outer,.75,.75,c->w-1.5,c->h-1.5,member?6:CUT);
-		shell_box(open,WINDOW_CHROME_EDGE,chrome_top(c),c->w-2*WINDOW_CHROME_EDGE,
-			c->h-chrome_top(c)-chrome_bottom(c));
-		shell_metal(cr,outer,8,open,4,base,2.6,c->focused?0:SHELL_FLAT|SHELL_NO_GRAIN);
-		// The opening's floor shows in the frame-owned padding around the client.
-		shell_contour(cr,open,4,0);
+	const struct hull_ink tone=hull_ink(c->look.lit,c->look.focused);
+	const struct wlr_box b=hull(c);
+	const int bottom=chrome_bottom(c),edge=WINDOW_CHROME_EDGE;
+	const double open_w=c->w-2*edge,open_h=c->h-edge-bottom;
+	if(strip>=WELL) {
+		// A dark fillet behind each corner of the app, so a rounded window
+		// never shows the wallpaper through its corners.
+		const double x=strip==WELL||strip==WELL+2?edge:edge+open_w;
+		const double y=strip<WELL+2?edge:edge+open_h;
+		const double dx=x>edge?-CORNER_WELL:CORNER_WELL,dy=y>edge?-CORNER_WELL:CORNER_WELL;
+		cairo_move_to(cr,x,y);cairo_line_to(cr,x+dx,y);cairo_line_to(cr,x,y+dy);
+		cairo_close_path(cr);
 		shell_ink(cr,shell.well,1);
 		cairo_fill(cr);
-		shell_inner_shadow(cr,open,4,3,.5);
-		if(strip==TOP) action_bank(cr,c,base);
-	} else if(!member) {
-		shell_ink(cr,shell.well,.57);
-		cairo_paint(cr);
-		if((strip==TOP && c->header) || strip==BOTTOM) {
-			double top=strip==TOP?0:c->h-chrome_bottom(c);
-			int height=strip==TOP?WINDOW_CHROME_TOP:chrome_bottom(c);
-			cairo_rectangle(cr,0,top,c->w,height);
-			shell_ink(cr,c->focused?shell.active_header:shell.header,.42);
-			cairo_fill(cr);
-		}
+		return;
 	}
-	if(shell.machined) {
-		// The opening's own bevel separates the header and footer.
-	} else if(strip==TOP && c->header) {
-		shell_ink(cr,shell.edge,member?.35:.55);
-		cairo_set_line_width(cr,.75);
-		cairo_move_to(cr,WINDOW_CHROME_EDGE,WINDOW_CHROME_TOP-.5);
-		cairo_line_to(cr,c->w-WINDOW_CHROME_EDGE,WINDOW_CHROME_TOP-.5);
-		cairo_stroke(cr);
-	} else if(strip==BOTTOM) {
-		// The footer mirrors the header band and its separator, if any.
-		const double top=c->h-chrome_bottom(c);
-		shell_ink(cr,shell.edge,member?.35:.55);
-		cairo_set_line_width(cr,.75);
-		cairo_move_to(cr,WINDOW_CHROME_EDGE,top+.5);
-		cairo_line_to(cr,c->w-WINDOW_CHROME_EDGE,top+.5);
-		cairo_stroke(cr);
-	}
+	struct shell_point p[8];
+	contour(c,p);
+	cairo_save(cr);
+	shell_contour(cr,p,8,0);
+	cairo_clip(cr);
+	cairo_pattern_t *face=cairo_pattern_create_linear(0,b.y,0,b.y+b.height);
+	shell_stop(face,0,tone.top,1);
+	shell_stop(face,1,tone.bottom,1);
+	cairo_set_source(cr,face);
+	cairo_paint(cr);
+	cairo_pattern_destroy(face);
+	// Light catches the hull's upper lip and the floor of the opening.
+	shell_contour(cr,p,8,1.5);
+	cairo_save(cr);
+	cairo_clip(cr);
+	shell_contour(cr,p,8,1.5);
+	cairo_set_line_width(cr,2);
+	cairo_pattern_t *lip=cairo_pattern_create_linear(0,b.y,0,b.y+b.height);
+	const double glint=c->look.lit?1:.5;
+	shell_stop(lip,0,tone.lip,glint);
+	shell_stop(lip,.6,tone.lip,glint*.4);
+	shell_stop(lip,1,tone.lip,0);
+	cairo_set_source(cr,lip);
+	cairo_stroke(cr);
+	cairo_pattern_destroy(lip);
 	cairo_restore(cr);
-	draw_outline(cr,c);
-	if(strip==BOTTOM) {
-		deck_recess(cr,c);
-		footer_hints(cr,c);
-		if(c->resizable) {
-			if(shell.machined) shell_ink(cr,c->focused?shell.active_ink:shell.header_ink,.5);
-			else shell_ink(cr,shell.focus,c->focused?.82:.55);
-			cairo_set_line_width(cr,1.25);
-			cairo_move_to(cr,c->w-20,c->h-7);
-			cairo_line_to(cr,c->w-7,c->h-20);
-			cairo_move_to(cr,c->w-14,c->h-7);
-			cairo_line_to(cr,c->w-7,c->h-14);
-			cairo_stroke(cr);
-		}
-	}
-	if(strip!=TOP) return;
-	if(c->pinned) {
-		// Amber does not carry on light metal; the machined finish uses its primary.
-		shell_ink(cr,shell.machined?shell.primary:shell.accent,1);
-		cairo_set_line_width(cr,1.5);
-		for(int x=24;x<60 && x+4<c->w-8;x+=6) {
-			cairo_move_to(cr,x,8.5);
-			cairo_line_to(cr,x+4,4.5);
-		}
+	cairo_rectangle(cr,edge-1,c->h-bottom+1,open_w+2,1);
+	shell_ink(cr,tone.lip,c->look.lit?.6:.35);
+	cairo_fill(cr);
+	// The opening drops into the dark well behind the app.
+	cairo_rectangle(cr,edge-1,edge-1,open_w+2,open_h+2);
+	shell_ink(cr,shell.well,1);
+	cairo_fill(cr);
+	cairo_restore(cr);
+	shell_contour(cr,p,8,.5);
+	shell_ink(cr,tone.line,shell.machined?.9:.7);
+	cairo_set_line_width(cr,1);
+	cairo_stroke(cr);
+	if(strip!=BOTTOM && c->transmit) transmit_marks(cr,c);
+	if(strip!=BOTTOM) return;
+	deck_recess(cr,c);
+	identity(cr,c,tone.text);
+	const double middle=chin_middle(c);
+	for(int i=0;i<4;i++) button(cr,control(c,i),middle,i,tone.text,
+		(i==0&&c->look.floating)||(i==1&&c->look.maximized));
+	draw_group_plate(cr,c,&tone);
+	if(c->look.resizable) {
+		shell_ink(cr,tone.text,.8);
+		cairo_set_line_width(cr,1.3);
+		cairo_move_to(cr,c->w-15,c->h-6);cairo_line_to(cr,c->w-7,c->h-14);
+		cairo_move_to(cr,c->w-10,c->h-6);cairo_line_to(cr,c->w-7,c->h-9);
 		cairo_stroke(cr);
 	}
-	if(c->header) {
-		for(int i=0;i<4;i++) button(cr,control(c,i),i,c->focused,
-			(i==0&&c->floating)||(i==1&&c->maximized));
-		title(cr,c);
-	} else transmit_lamp(cr,c);
-	transmit_marks(cr,c);
+	if(c->look.focused) light_bar(cr,c);
 }
 
 static struct chrome_pixels *finish_pixels(cairo_t *cr,cairo_surface_t *img,int w,int h) {
@@ -952,21 +916,9 @@ bool window_chrome_pin_tile(struct wlr_scene_buffer *scene,int width,int height,
 
 enum { PICK_ARM=28, PICK_LINE=2, PICK_GAP=3, PICK_TAG_H=22, PICK_TAG_MAX=420, PICK_GUIDE_H=30 };
 
-static PangoLayout *pick_layout(cairo_t *cr,int size) {
-	PangoLayout *layout=pango_cairo_create_layout(cr);
-	PangoFontDescription *font=pango_font_description_new();
-	pango_font_description_set_family(font,shell_ui_font);
-	pango_font_description_set_weight(font,PANGO_WEIGHT_SEMIBOLD);
-	pango_font_description_set_absolute_size(font,size*PANGO_SCALE);
-	pango_layout_set_font_description(layout,font);
-	pango_layout_set_single_paragraph_mode(layout,TRUE);
-	pango_font_description_free(font);
-	return layout;
-}
-
 static void pick_guide(cairo_t *cr,int width,int bottom) {
 	static const char *const items[][2]={{"Click","Pick"},{"Tab","Next window"},{"Esc","Cancel"}};
-	PangoLayout *title=pick_layout(cr,12),*keys=pick_layout(cr,10);
+	PangoLayout *title=text_layout(cr,12,true),*keys=text_layout(cr,10,true);
 	const char *heading="Pick a window to float";
 	int th,kh,tw=text_width(title,heading);
 	pango_layout_get_pixel_size(title,NULL,&th);
@@ -1050,7 +1002,7 @@ bool window_chrome_pick_overlay(struct wlr_scene_buffer *scene,int width,int hei
 		if(label && *label) {
 			gchar *valid=g_utf8_make_valid(label,-1);
 			for(char *cursor=valid;*cursor;cursor++) if(*cursor=='\n'||*cursor=='\r'||*cursor=='\t') *cursor=' ';
-			PangoLayout *layout=pick_layout(cr,12);
+			PangoLayout *layout=text_layout(cr,12,true);
 			const int max_text=MAX(40,MIN(PICK_TAG_MAX,target.width+2*PICK_GAP)-30);
 			pango_layout_set_width(layout,max_text*PANGO_SCALE);
 			pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
@@ -1140,26 +1092,19 @@ static void return_preview_labels(cairo_t *cr,int width,int bottom,const char *t
 	gchar *line=g_utf8_make_valid(title,-1);
 	for(char *cursor=line;*cursor;cursor++)
 		if(*cursor=='\n' || *cursor=='\r' || *cursor=='\t') *cursor=' ';
-	PangoLayout *layout=pango_cairo_create_layout(cr);
-	PangoFontDescription *font=pango_font_description_new();
-	pango_font_description_set_family(font,shell_ui_font);
-	pango_font_description_set_weight(font,PANGO_WEIGHT_SEMIBOLD);
-	pango_font_description_set_absolute_size(font,13*PANGO_SCALE);
-	pango_layout_set_font_description(layout,font);
-	pango_layout_set_single_paragraph_mode(layout,TRUE);
+	PangoLayout *layout=text_layout(cr,13,true);
 	pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
 	pango_layout_set_width(layout,(width-2*WINDOW_RETURN_PAD)*PANGO_SCALE);
 	pango_layout_set_text(layout,line,-1);
 	ink(cr,shell.text);
 	cairo_move_to(cr,WINDOW_RETURN_PAD,bottom-WINDOW_RETURN_FOOTER+5);
 	pango_cairo_show_layout(cr,layout);
-	pango_font_description_set_absolute_size(font,11*PANGO_SCALE);
-	pango_layout_set_font_description(layout,font);
+	g_object_unref(layout);
+	layout=text_layout(cr,11,true);
 	pango_layout_set_text(layout,"Return to maximized ↗",-1);
 	ink(cr,shell.focus);
 	cairo_move_to(cr,WINDOW_RETURN_PAD,bottom-WINDOW_RETURN_FOOTER+22);
 	pango_cairo_show_layout(cr,layout);
-	pango_font_description_free(font);
 	g_object_unref(layout);
 	g_free(line);
 }
@@ -1233,8 +1178,7 @@ static bool inside(struct wlr_box b,double x,double y) {
 }
 
 static bool painted(const struct window_chrome *c,double x,double y) {
-	for (int i=0;i<4;i++) if (inside(control(c,i),x,y)) return true;
-	struct point p[8];
+	struct shell_point p[8];
 	contour(c,p);
 	const size_t n=8;
 	bool yes=false;
@@ -1248,10 +1192,28 @@ static bool accepts_input(struct wlr_scene_buffer *buffer,double *sx,double *sy)
 	return c && painted(c,buffer->node.x+*sx,buffer->node.y+*sy);
 }
 
+// The key tab only informs; clicks reach the app under it.
+static bool no_input(struct wlr_scene_buffer *buffer,double *sx,double *sy) {
+	(void)buffer;(void)sx;(void)sy;
+	return false;
+}
+
 static void crop(struct window_chrome *c) {
 	for (int i=0;i<BUFFERS;i++) {
 		struct chrome_strip *s=&c->strips[i];
 		struct wlr_box visible=s->box;
+		if(i==KEYS) {
+			// The tab rises out of the lower edge, so only its risen part shows.
+			const int risen=c->keys.risen;
+			const bool up=s->pixels_w>0 && !c->clipped && risen>0;
+			wlr_scene_node_set_enabled(&s->scene->node,up);
+			if(!up) continue;
+			const struct wlr_fbox part={0,0,s->pixels_w,(double)s->pixels_h*risen/KEYS_H};
+			wlr_scene_node_set_position(&s->scene->node,s->box.x,s->box.y);
+			wlr_scene_buffer_set_dest_size(s->scene,s->box.width,risen);
+			wlr_scene_buffer_set_source_box(s->scene,&part);
+			continue;
+		}
 		bool show=s->pixels_w>0 && (!c->clipped || wlr_box_intersection(&visible,&s->box,&c->aperture));
 		wlr_scene_node_set_enabled(&s->scene->node,show);
 		if (!show) continue;
@@ -1269,13 +1231,16 @@ struct window_chrome *window_chrome_create(struct wlr_scene_tree *parent) {
 	c->media.pointer=-1;
 	c->tree=wlr_scene_tree_create(parent);
 	if (!c->tree) { free(c);return NULL; }
-	wlr_scene_node_set_enabled(&c->tree->node,false);
+	c->under=wlr_scene_tree_create(parent);
+	if (!c->under) { window_chrome_destroy(c);return NULL; }
+	wlr_scene_node_lower_to_bottom(&c->under->node);
+	window_chrome_show(c,false);
 	for (int i=0;i<BUFFERS;i++) {
-		struct wlr_scene_buffer *s=wlr_scene_buffer_create(c->tree,NULL);
+		struct wlr_scene_buffer *s=wlr_scene_buffer_create(i>=WELL?c->under:c->tree,NULL);
 		if (!s) { window_chrome_destroy(c);return NULL; }
 		c->strips[i].scene=s;
 		s->node.data=c;
-		s->point_accepts_input=accepts_input;
+		s->point_accepts_input=i==KEYS?no_input:accepts_input;
 	}
 	return c;
 }
@@ -1283,15 +1248,17 @@ struct window_chrome *window_chrome_create(struct wlr_scene_tree *parent) {
 void window_chrome_destroy(struct window_chrome *c) {
 	if (!c) return;
 	wlr_scene_node_destroy(&c->tree->node);
-	free(c->title);
-	free(c->hints);
+	if(c->under) wlr_scene_node_destroy(&c->under->node);
+	g_free(c->name);
+	g_free(c->keys.hints);
+	if(c->icon) cairo_surface_destroy(c->icon);
 	free(c->media.title);
 	free(c->media.artist);
 	if(c->media.art) cairo_surface_destroy(c->media.art);
 	free(c);
 }
 
-// Repaint the deck buffer alone; the footer metal and collar stay retained.
+// Repaint the deck buffer alone; the metal and its collar stay retained.
 static void paint_deck(struct window_chrome *c) {
 	struct chrome_strip *s=&c->strips[DECK];
 	const struct wlr_box b=deck_box(c);
@@ -1331,7 +1298,7 @@ void window_chrome_media(struct window_chrome *c,const struct window_media *m) {
 	const bool shown=m->shown;
 	if(d->shown!=shown) {
 		d->shown=shown;
-		// The footer height changes: repaint every strip at the next update.
+		// The lower edge changes height: repaint every strip at the next update.
 		c->theme_generation=0;
 		if(!shown) {
 			d->level_count=0;
@@ -1456,7 +1423,9 @@ void window_chrome_transmit(struct window_chrome *c,bool on) {
 }
 
 void window_chrome_show(struct window_chrome *c,bool shown) {
-	if (c) wlr_scene_node_set_enabled(&c->tree->node,shown);
+	if (!c) return;
+	wlr_scene_node_set_enabled(&c->tree->node,shown);
+	wlr_scene_node_set_enabled(&c->under->node,shown);
 }
 
 void window_chrome_clip(struct window_chrome *c,const struct wlr_box *clip) {
@@ -1467,73 +1436,168 @@ void window_chrome_clip(struct window_chrome *c,const struct wlr_box *clip) {
 	crop(c);
 }
 
-void window_chrome_update(struct window_chrome *c,int w,int h,double scale,
-		const char *name,bool focused,bool pinned,bool float_action,bool floating,bool maximized,bool small_actions,bool minimize,
-		bool resizable,bool header,const char *hints) {
-	const int top=(header?WINDOW_CHROME_TOP:WINDOW_CHROME_EDGE)+WINDOW_CONTENT_PAD;
-	if (!c || w<2*CUT+26 || h<top+chrome_bottom(c)+WINDOW_CONTENT_PAD+1 || w>16384 || h>16384) return;
-	scale=isfinite(scale)?fmax(1,fmin(4,scale)):1;
-	if (!name) name="";
-	if (!hints) hints="";
-	const bool same_hints=c->hints&&strncmp(c->hints,hints,1024)==0;
-	const bool same_theme=c->theme_generation==shell_generation;
-	if (same_theme&&c->w==w&&c->h==h&&c->scale==scale&&c->focused==focused&&c->pinned==pinned&&
-			c->float_action==float_action&&c->floating==floating&&c->maximized==maximized&&
-			c->small_actions==small_actions&&c->minimize==minimize&&c->resizable==resizable&&
-			c->header==header&&c->title&&strncmp(c->title,name,4096)==0&&
-			same_hints) return;
+void window_chrome_icon(struct window_chrome *c,struct wlr_buffer *icon,uint64_t serial) {
+	if(!c || c->icon_serial==serial) return;
+	c->icon_serial=serial;
+	if(c->icon) cairo_surface_destroy(c->icon);
+	c->icon=NULL;
+	c->stale=true;
+	void *data;
+	uint32_t format;
+	size_t stride;
+	if(!icon || !wlr_buffer_begin_data_ptr_access(icon,WLR_BUFFER_DATA_PTR_ACCESS_READ,&data,&format,&stride)) return;
+	if(format==DRM_FORMAT_ARGB8888 && icon->width==icon->height) {
+		cairo_surface_t *copy=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,icon->width,icon->height);
+		if(cairo_surface_status(copy)==CAIRO_STATUS_SUCCESS) {
+			unsigned char *rows=cairo_image_surface_get_data(copy);
+			const int step=cairo_image_surface_get_stride(copy);
+			for(int y=0;y<icon->height;y++)
+				memcpy(rows+y*step,(const unsigned char *)data+y*stride,(size_t)icon->width*4);
+			cairo_surface_mark_dirty(copy);
+			c->icon=copy;
+		} else cairo_surface_destroy(copy);
+	}
+	wlr_buffer_end_data_ptr_access(icon);
+}
+
+static bool same_look(const struct window_frame *a,const struct window_frame *b) {
+	return a->focused==b->focused && a->pinned==b->pinned && a->float_action==b->float_action &&
+		a->floating==b->floating && a->maximized==b->maximized && a->small_actions==b->small_actions &&
+		a->minimize==b->minimize && a->resizable==b->resizable && a->controls==b->controls &&
+		a->group==b->group;
+}
+
+static bool same_metal(const struct window_frame *a,const struct window_frame *b) {
+	return a->lit==b->lit && a->hull_x==b->hull_x && a->hull_y==b->hull_y &&
+		a->hull_w==b->hull_w && a->hull_h==b->hull_h;
+}
+
+void window_chrome_update(struct window_chrome *c,const struct window_frame *f) {
+	if(!c || !f) return;
+	const int w=f->width,h=f->height,edge=WINDOW_CHROME_EDGE,bottom=chrome_bottom(c);
+	if(w<2*CUT+26 || h<edge+bottom+1 || w>16384 || h>16384) return;
+	const double scale=isfinite(f->scale)?fmax(1,fmin(4,f->scale)):1;
+	const bool metal=c->theme_generation==shell_generation && c->w==w && c->h==h &&
+		c->scale==scale && same_metal(&c->look,f);
+	char *name=strndup(f->name?f->name:"",1024);
+	if(!name) return;
+	char *line=g_utf8_make_valid(name,-1);
+	free(name);
+	for(char *at=line;*at;at++) if(*at=='\n' || *at=='\r' || *at=='\t') *at=' ';
+	if(metal && !c->stale && same_look(&c->look,f) && c->name && strcmp(c->name,line)==0) {
+		g_free(line);
+		return;
+	}
 	struct window_chrome next=*c;
 	next.theme_generation=shell_generation;
-	next.w=w;next.h=h;next.scale=scale;next.title=strndup(name,4096);next.hints=strndup(hints,1024);
-	next.focused=focused;next.float_action=float_action;next.floating=floating;next.maximized=maximized;
-	next.pinned=pinned;next.header=header;
-	next.small_actions=small_actions;next.minimize=minimize;next.resizable=resizable;
-	if (!next.title || !next.hints) {
-		free(next.title);
-		free(next.hints);
-		return;
-	}
-	const int bottom=chrome_bottom(c)+WINDOW_CONTENT_PAD,edge=WINDOW_CONTENT_EDGE;
-	struct wlr_box boxes[STRIPS]={{0,0,w,top},{0,h-bottom,w,bottom},
-		{0,top,edge,h-top-bottom},{w-edge,top,edge,h-top-bottom}};
-	// Focus changes the outline on every strip. Title and controls affect
-	// the header; hints and the resize corner affect the footer.
-	int dirty=same_theme&&c->w==w&&c->h==h&&c->scale==scale&&c->focused==focused&&
-		c->header==header&&group_member(c)==group_member(&next)?
-		(same_hints&&c->resizable==resizable?1:2):STRIPS;
-	struct chrome_pixels *pixels[STRIPS]={0};
-	for (int i=0;i<dirty;i++) {
+	next.w=w;next.h=h;next.scale=scale;next.look=*f;next.look.name=NULL;next.name=line;
+	const int well=CORNER_WELL,low=h-bottom-well,far=w-edge-well;
+	const struct wlr_box boxes[BUFFERS]={
+		[TOP]={0,0,w,edge},[BOTTOM]={0,h-bottom,w,bottom},
+		[LEFT]={0,edge,edge,h-edge-bottom},[RIGHT]={w-edge,edge,edge,h-edge-bottom},
+		[WELL]={edge,edge,well,well},{far,edge,well,well},{edge,low,well,well},{far,low,well,well},
+	};
+	// The lower edge carries the name, marks, actions and light. Size, theme and
+	// the metal's own tone reach every strip.
+	const bool roomy=w>=2*(edge+well) && h>=edge+bottom+2*well;
+	struct chrome_pixels *pixels[BUFFERS]={0};
+	for (int i=0;i<BUFFERS;i++) {
+		if(i==DECK || i==KEYS || (metal && i!=BOTTOM) || (i>=WELL && !roomy)) continue;
 		pixels[i]=draw_strip(&next,boxes[i],i);
 		if (pixels[i]) continue;
-		for (int j=0;j<i;j++) wlr_buffer_drop(&pixels[j]->buffer);
-		free(next.title);
-		free(next.hints);
+		for (int j=0;j<i;j++) if(pixels[j]) wlr_buffer_drop(&pixels[j]->buffer);
+		g_free(line);
 		return;
 	}
-	free(c->title);
-	free(c->hints);
+	g_free(c->name);
 	*c=next;
-	for (int i=0;i<dirty;i++) {
+	c->stale=false;
+	for (int i=0;i<BUFFERS;i++) {
 		struct chrome_strip *s=&c->strips[i];
+		if(i>=WELL && !roomy) s->pixels_w=s->pixels_h=0;
+		if(!pixels[i]) continue;
 		s->box=boxes[i];
 		s->pixels_w=pixels[i]->buffer.width;
 		s->pixels_h=pixels[i]->buffer.height;
 		wlr_scene_buffer_set_buffer(s->scene,&pixels[i]->buffer);
 		wlr_buffer_drop(&pixels[i]->buffer);
 	}
-	if(dirty>1) paint_deck(c);
-	else crop(c);
+	// Actions and marks move the deck, so it follows every lower-edge repaint.
+	paint_deck(c);
+}
+
+// The key tab stands on the lower edge over the app, centred in the frame.
+static struct chrome_pixels *draw_keys(const struct window_chrome *c,const char *hints,int *width) {
+	cairo_surface_t *probe=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,1,1);
+	cairo_t *measure=cairo_create(probe);
+	const int limit=c->w-2*WINDOW_CHROME_EDGE-2*KEYS_PAD-16;
+	const int used=key_row(measure,hints,0,limit,0,0,false);
+	cairo_destroy(measure);
+	cairo_surface_destroy(probe);
+	if(!used) return NULL;
+	const int span=used+2*KEYS_PAD;
+	*width=span;
+	const int w=(int)ceil(span*c->scale),h=(int)ceil(KEYS_H*c->scale);
+	cairo_surface_t *image=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,w,h);
+	cairo_t *cr=cairo_create(image);
+	cairo_scale(cr,(double)w/span,(double)h/KEYS_H);
+	const struct hull_ink tone=hull_ink(true,true);
+	const double i=.5,k=KEYS_CUT-i*(2-M_SQRT2);
+	cairo_move_to(cr,i,KEYS_H);cairo_line_to(cr,i,i+k);cairo_line_to(cr,i+k,i);
+	cairo_line_to(cr,span-i-k,i);cairo_line_to(cr,span-i,i+k);cairo_line_to(cr,span-i,KEYS_H);
+	shell_ink(cr,shell.machined?tone.bottom:tone.top,1);
+	cairo_fill_preserve(cr);
+	shell_ink(cr,tone.line,1);
+	cairo_set_line_width(cr,1);
+	cairo_stroke(cr);
+	key_row(cr,hints,KEYS_PAD,limit,(KEYS_H-KEYCAP_H)*.5+1,tone.text,true);
+	return finish_pixels(cr,image,w,h);
+}
+
+void window_chrome_keys(struct window_chrome *c,const char *hints,double risen) {
+	if(!c) return;
+	struct chrome_strip *s=&c->strips[KEYS];
+	if(!hints || !*hints || !(risen>0) || !c->w) {
+		if(!s->pixels_w) return;
+		s->pixels_w=s->pixels_h=0;
+		g_free(c->keys.hints);
+		c->keys.hints=NULL;
+		crop(c);
+		return;
+	}
+	if(!c->keys.hints || strcmp(c->keys.hints,hints)!=0 || c->keys.w!=c->w ||
+			c->keys.scale!=c->scale || c->keys.generation!=shell_generation) {
+		int width=0;
+		struct chrome_pixels *pixels=draw_keys(c,hints,&width);
+		g_free(c->keys.hints);
+		c->keys.hints=g_strdup(hints);
+		c->keys.w=c->w;c->keys.scale=c->scale;c->keys.generation=shell_generation;
+		c->keys.width=width;
+		s->pixels_w=s->pixels_h=0;
+		if(pixels) {
+			s->pixels_w=pixels->buffer.width;s->pixels_h=pixels->buffer.height;
+			wlr_scene_buffer_set_buffer(s->scene,&pixels->buffer);
+			wlr_buffer_drop(&pixels->buffer);
+		}
+	}
+	c->keys.risen=(int)lround(KEYS_H*fmin(1,risen));
+	s->box=(struct wlr_box){(c->w-c->keys.width)/2,c->h-chrome_bottom(c)-c->keys.risen,c->keys.width,KEYS_H};
+	crop(c);
 }
 
 bool window_chrome_owns_node(const struct window_chrome *c,const struct wlr_scene_node *node) {
-	return c && node && node->parent==c->tree;
+	return c && node && (node->parent==c->tree || node->parent==c->under);
 }
 
 enum window_chrome_hit window_chrome_hit_at(const struct window_chrome *c,double x,double y) {
 	if (!c||!c->tree->node.enabled||x<0||y<0||x>=c->w||y>=c->h||
 			(c->clipped&&!inside(c->aperture,x,y))) return WINDOW_CHROME_NONE;
+	if (c->look.resizable&&x>=c->w-WINDOW_CHROME_GRIP&&y>=c->h-WINDOW_CHROME_GRIP&&
+			(x>=c->w-WINDOW_CHROME_EDGE||y>=c->h-chrome_bottom(c))) return WINDOW_CHROME_RESIZE;
+	if (!painted(c,x,y)) return WINDOW_CHROME_NONE;
 	for (int i=0;i<4;i++)
 		if (inside(control(c,i),x,y)) return (enum window_chrome_hit)(WINDOW_CHROME_FLOAT+i);
+	if(inside(group_minimize(c),x,y)) return WINDOW_CHROME_GROUP_MINIMIZE;
 	const struct wlr_box deck=deck_box(c);
 	if(inside(deck,x,y) && c->strips[DECK].pixels_w) {
 		const struct deck_layout l=deck_layout(&c->media,deck.width);
@@ -1549,11 +1613,9 @@ enum window_chrome_hit window_chrome_hit_at(const struct window_chrome *c,double
 			return WINDOW_CHROME_MEDIA_SEEK;
 		return WINDOW_CHROME_FRAME;
 	}
-	if (c->resizable&&x>=c->w-2*WINDOW_CHROME_EDGE&&y>=c->h-2*WINDOW_CHROME_EDGE) return WINDOW_CHROME_RESIZE;
-	if (!painted(c,x,y)) return WINDOW_CHROME_NONE;
-	if (y<chrome_top(c)) return c->header?WINDOW_CHROME_TITLE:WINDOW_CHROME_FRAME;
-	if (y<chrome_top(c)+WINDOW_CONTENT_PAD || y>=c->h-chrome_bottom(c)-WINDOW_CONTENT_PAD ||
-			x<WINDOW_CONTENT_EDGE || x>=c->w-WINDOW_CONTENT_EDGE) return WINDOW_CHROME_FRAME;
+	// The lower edge is the move handle, and so is the slim upper edge.
+	if (y<WINDOW_CHROME_EDGE || y>=c->h-chrome_bottom(c)) return WINDOW_CHROME_TITLE;
+	if (x<WINDOW_CHROME_EDGE || x>=c->w-WINDOW_CHROME_EDGE) return WINDOW_CHROME_FRAME;
 	return WINDOW_CHROME_NONE;
 }
 
@@ -1766,13 +1828,7 @@ bool window_chrome_pip(struct wlr_scene_buffer *target,int width,int height,doub
 	}
 	int text_width=width-28-PIP_CONTROL*(has_origin?2:1);
 	if(text_width>0) {
-		PangoLayout *layout=pango_cairo_create_layout(cr);
-		PangoFontDescription *font=pango_font_description_new();
-		pango_font_description_set_family(font,shell_ui_font);
-		pango_font_description_set_weight(font,PANGO_WEIGHT_MEDIUM);
-		pango_font_description_set_absolute_size(font,12*PANGO_SCALE);
-		pango_layout_set_font_description(layout,font);
-		pango_layout_set_single_paragraph_mode(layout,TRUE);
+		PangoLayout *layout=text_layout(cr,12,true);
 		pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
 		pango_layout_set_width(layout,text_width*PANGO_SCALE);
 		pango_layout_set_text(layout,title,-1);
@@ -1780,7 +1836,6 @@ bool window_chrome_pip(struct wlr_scene_buffer *target,int width,int height,doub
 		pango_layout_get_pixel_size(layout,NULL,&th);
 		cairo_move_to(cr,28,y-th*.5);
 		pango_cairo_show_layout(cr,layout);
-		pango_font_description_free(font);
 		g_object_unref(layout);
 	}
 	struct chrome_pixels *pixels=finish_pixels(cr,image,pw,ph);

@@ -7,7 +7,7 @@ package main
 #cgo CFLAGS: -DWLR_USE_UNSTABLE -I${SRCDIR}
 #include <stdint.h>
 #include <stdlib.h>
-#include "group-chrome.h"
+#include "window-chrome.h"
 struct mothership_control;
 struct mothership_control *mothership_control_create(int parent_fd, int stop_write_fd);
 void mothership_control_destroy(struct mothership_control *control);
@@ -75,16 +75,16 @@ func (c nativeControl) watch(ctx context.Context) func() {
 }
 
 func launchNested(ctx context.Context, parentPath, domainPath string) error {
-	// Keep font setup and Group rendering on the compositor thread.
+	// Keep font setup and frame rendering on the compositor thread.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	shellpaint.Apply(themes.Runtime())
 	if fonts, cleanup, err := shellfonts.Extract(os.Getenv("XDG_RUNTIME_DIR")); err == nil {
 		defer cleanup()
-		defer C.group_chrome_clear_fonts()
+		defer C.window_chrome_clear_fonts()
 		for _, font := range fonts {
 			path := C.CString(font)
-			if !C.group_chrome_add_font(path) {
+			if !C.window_chrome_add_font(path) {
 				fmt.Fprintf(os.Stderr, "mothership-wm: could not register shell font %q\n", font)
 			}
 			C.free(unsafe.Pointer(path))
