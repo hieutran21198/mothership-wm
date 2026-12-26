@@ -65,6 +65,9 @@ void nested_seat_move_bind(struct nested_seat *,bool (*move)(void *,struct wlr_s
 void nested_seat_activity_bind(struct nested_seat *,void (*activity)(void *));
 // Meta+P toggles the focused window's pin.
 void nested_seat_pin_bind(struct nested_seat *,bool (*pin)(void *,struct wlr_surface *));
+// Meta + ` steps through a frame's tabs (1, or -1 with Shift) and Meta + T
+// separates or joins one (0). False leaves the key to the app.
+void nested_seat_tab_bind(struct nested_seat *,bool (*tab)(void *,int));
 // Media keys for decks: action 1 toggle, 2 previous, 3 next. chord marks
 // Meta + . [ ], which reach the client when the callback returns false.
 void nested_seat_media_bind(struct nested_seat *,bool (*media)(void *,int,bool));

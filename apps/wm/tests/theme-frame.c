@@ -245,6 +245,66 @@ static void check_status(void) {
  wlr_scene_node_destroy(&scene->tree.node);
 }
 
+// Same-app tabs: plates follow the name, give way in order and never reach the
+// actions, at any width, count and output scale.
+static void check_tabs(void) {
+ struct wlr_scene *scene=wlr_scene_create();
+ struct window_chrome *chrome=window_chrome_create(&scene->tree);
+ assert(scene && chrome);
+ struct window_frame_tab tabs[WINDOW_TABS];
+ for(int i=0;i<WINDOW_TABS;i++) tabs[i]=(struct window_frame_tab){i%2?"Inbox":"A rather long page title that has to be cut",i==3};
+ const double scales[]={1,1.5,2};
+ for(size_t s=0;s<3;s++) for(int deck=0;deck<2;deck++) for(int n=2;n<=WINDOW_TABS;n++) for(int w=170;w<=1500;w+=70) {
+  struct window_media m={.shown=deck!=0,.playing=true,.caps=15,.title="Track",.length_ms=300000};
+  window_chrome_media(chrome,&m);
+  struct window_frame f=frame(w,300,"Brave");
+  f.scale=scales[s];f.tabs=tabs;f.tab_count=n;f.tab_open=1;f.load=true;f.cpu=2;
+  if(n%3==0) f.note="Claude needs you";
+  window_chrome_update(chrome,&f);
+  window_chrome_show(chrome,true);
+  const struct tab_row row=tabs_layout(chrome);
+  assert(row.count==n || row.count==1 || !row.count);
+  const struct wlr_box pocket=deck_box(chrome);
+  if(pocket.width) {
+   const struct wlr_box key=deck_layout(&chrome->media,pocket.width).toggle;
+   assert(pocket.width==DECK_KEY || pocket.width>=DECK_TITLED);
+   assert(chrome->strips[DECK].pixels_w && key.x>=0 && key.x+key.width<=pocket.width);
+   assert(window_chrome_hit_at(chrome,pocket.x+key.x+key.width*.5,pocket.y+key.y+key.height*.5)==WINDOW_CHROME_MEDIA_TOGGLE);
+  }
+  for(int i=0;i<row.count;i++) {
+   const struct wlr_box b=row.box[i];
+   assert(b.width>=TAB_SLIM && b.x>=chin_left(chrome));
+   assert(b.x+b.width<=scales_layout(chrome).left);
+   assert(!pocket.width || b.x+b.width<=pocket.x);
+   if(i) assert(b.x>row.box[i-1].x+row.box[i-1].width);
+   const double x=b.x+b.width*.5;
+   assert(window_chrome_hit_at(chrome,x,290)==WINDOW_CHROME_TAB);
+   assert(window_chrome_tab_at(chrome,x,290)==(row.count==1?2%n:i));
+   assert(window_chrome_tab_at(chrome,x,100)<0);
+  }
+  assert(window_chrome_hit_at(chrome,control(chrome,3).x+5,290)==WINDOW_CHROME_CLOSE);
+  if(!deck && w>=940 && n==2) assert(row.name && !row.numbers && scales_layout(chrome).cpu.width);
+ }
+ struct window_media m={0};
+ window_chrome_media(chrome,&m);
+ // Scales follow the number of tabs, never the length of a title.
+ struct window_frame f=frame(760,300,"Brave");
+ f.tabs=tabs;f.tab_count=2;f.load=true;
+ window_chrome_update(chrome,&f);
+ const int left=scales_layout(chrome).left;
+ tabs[0].title="B";
+ window_chrome_update(chrome,&f);
+ assert(!strcmp(chrome->tabs[0].title,"B") && scales_layout(chrome).left==left);
+ // One window is an ordinary frame.
+ f.tab_count=1;
+ window_chrome_update(chrome,&f);
+ assert(!chrome->look.tab_count && window_chrome_hit_at(chrome,100,290)==WINDOW_CHROME_TITLE);
+ struct wlr_scene_buffer *badge=wlr_scene_buffer_create(&scene->tree,NULL);
+ assert(window_chrome_count_tile(badge,1.5,8) && badge->dst_width==WINDOW_TAB_COUNT_W);
+ window_chrome_destroy(chrome);
+ wlr_scene_node_destroy(&scene->tree.node);
+}
+
 int main(int argc, char **argv) {
  if(argc!=5) return 2;
  shell=(struct shell_palette){.machined=true,.fasteners=true,.grain=true,
@@ -287,5 +347,6 @@ int main(int argc, char **argv) {
  check_chrome_hit();
  check_media_deck();
  check_status();
+ check_tabs();
  puts("Verified the display frame at 1x and 2x, group, action and key tab bounds, and media deck hits at 1x, 1.5x and 2x.");
 }

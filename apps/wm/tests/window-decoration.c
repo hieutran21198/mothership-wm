@@ -51,6 +51,10 @@ static void client_grabs(void) {
 static void titles(void) {
 	char out[64];
 	assert(window_status_title("Brave","Weekly sync - Brave",out,sizeof(out)) && !strcmp(out,"Weekly sync"));
+	// A title may end in the first words of a longer app name.
+	assert(window_status_title("Brave Web Browser","A - B - Brave",out,sizeof(out)) && !strcmp(out,"A - B"));
+	assert(window_status_title("Brave Web Browser","Plan - Bra",out,sizeof(out)) && !strcmp(out,"Plan - Bra"));
+	assert(window_status_title("Brave Web Browser","Plan - ",out,sizeof(out)) && !strcmp(out,"Plan - "));
 	assert(window_status_title("Notes","ideas.md",out,sizeof(out)) && !strcmp(out,"ideas.md"));
 	assert(window_status_title("Zed","mothership \xe2\x80\x94 Zed",out,sizeof(out)) && !strcmp(out,"mothership"));
 	// Without an app name the frame already shows the title.

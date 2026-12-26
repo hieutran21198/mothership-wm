@@ -43,6 +43,10 @@ and displays without losing their place.
 | G-WIN-RULE-4 | **Still yours.** A rule only chooses the starting placement. Return, Maximize and Close work as for any Float, and a later title change never floats or returns a window. | [F-RULE-3](../flows/float-windows-by-rule.md#f-rule-3) |
 | G-WIN-RULE-5 | **Private.** Rules travel only between the Panel and the WM. desktopd, logs and notices never receive a rule's title text. | [F-RULE-2](../flows/float-windows-by-rule.md#f-rule-2) |
 | G-WIN-DROP-3 | **Safe.** The Panel never receives the drop. Cancelling after a reveal leaves the revealed window focused with no data delivered and no app resized. | [F-DROP-3](../flows/drop-onto-preview-card.md#f-drop-3) |
+| G-WIN-TABS-1 | **Gather.** With **Group windows by app** on, windows of one app in a Node share one frame and one tray card with their count. A new window opens as a tab without moving or resizing the frame. | [F-TABS-1](../flows/group-app-windows-as-tabs.md#f-tabs-1), [F-TABS-4](../flows/group-app-windows-as-tabs.md#f-tabs-4) |
+| G-WIN-TABS-2 | **Reach.** A click, the tab keys, Alt + Tab or window search opens any tab with keyboard focus. A hidden tab that needs attention is marked on its plate and on the tray card. | [F-TABS-2](../flows/group-app-windows-as-tabs.md#f-tabs-2), [F-TABS-6](../flows/group-app-windows-as-tabs.md#f-tabs-6) |
+| G-WIN-TABS-3 | **Separate.** A tab dragged off its frame, or separated with a key, keeps its own frame until the user joins it again. | [F-TABS-3](../flows/group-app-windows-as-tabs.md#f-tabs-3) |
+| G-WIN-TABS-4 | **One switch.** One setting covers every app, is off by default and applies on Save. Turning it off gives every window its own frame again. | [F-TABS-5](../flows/group-app-windows-as-tabs.md#f-tabs-5) |
 
 ## Flows
 
@@ -55,6 +59,7 @@ and displays without losing their place.
 - [Drop onto a window through its preview card](../flows/drop-onto-preview-card.md).
 - [Act on a window from its preview card](../flows/use-preview-card-actions.md).
 - [Float windows by rule](../flows/float-windows-by-rule.md).
+- [Group an app's windows as tabs](../flows/group-app-windows-as-tabs.md).
 
 ## Organize open windows from Slash
 
@@ -125,6 +130,19 @@ Rules only float. They do not pin, move to another Node, maximize or set a
 size. A rule applies when the window opens. Stage ignores it until the
 Node returns to Flow, as it ignores any Float. The title text a user saves
 is the one exception to [G-WIN-SCAN-4](#success-criteria).
+
+## Keep one app's windows together
+
+**Approved** 2026-12-26 by the owner, implemented the same day; native
+acceptance pending. The owner chose one switch for all apps over a choice per
+app. Design: [tab concept](../system/window-frame-tabs-preview.html), style C.
+
+The desktop user with several windows of one app, such as two browser windows,
+needs them to take one place in the Node, because each extra frame pushes the
+other apps further along the strip.
+
+Tabs hold windows of the same app only. They do not mix apps, save across
+sessions or control the app's own tabs.
 
 ## Drop dragged data into any window in the Node
 

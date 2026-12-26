@@ -145,6 +145,16 @@ for a window when it changes. The WM owns the title and whether a client
 answers `xdg_wm_base` pings, and shows its own note first. See the
 [flow](../software-knowledges/flows/show-window-status.md).
 
+### App window tabs
+
+Implemented 2026-12-26, map-pointer v54. The Panel owns the setting and sends
+`set_group_by_app`. The WM owns the tab stacks as window state: only the open
+tab of a stack takes a slot in Flow or Stage, so layout, groups, pins and the
+tray see one window. Opening another tab hands it the frame's bounds, state,
+order and tray card. desktopd keeps the Node membership of each window and does
+not know about tabs. The joining rules are in `apps/wm/window-tabs.h`. See the
+[flow](../software-knowledges/flows/group-app-windows-as-tabs.md).
+
 ### Home Comms
 
 The supply of work is the conversation inside the left side of Home. The

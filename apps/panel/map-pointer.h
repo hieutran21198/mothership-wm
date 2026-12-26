@@ -45,6 +45,9 @@ void panel_set_picker_scale(int percent);
 // Resting height of Node tray cards. An older WM draws only the default.
 void panel_set_preview_height(int height);
 gboolean map_pointer_preview_height_supported(void);
+// Show windows of one app as tabs in one frame. Kept for a later connection.
+void map_pointer_group_by_app(gboolean on);
+gboolean map_pointer_group_by_app_supported(void);
 void map_pointer_set_window_icon(uint64_t id,int fd,uint32_t size);
 // The app's own name for its window frame; NULL when the app is unknown.
 void map_pointer_set_window_name(uint64_t id,const char *name);

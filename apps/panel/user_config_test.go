@@ -190,14 +190,14 @@ func TestNodeKeyboardGuideDoesNotChangeHomeGuide(t *testing.T) {
 	paths := panelConfigPaths{user: path}
 	warn := func(f string, a ...any) { t.Fatalf(f, a...) }
 	p := loadPanelPreferences(paths, warn)
-	if p.homeGuide || !p.nodeGuide || p.nodeTelemetry || p.nodePreviewZoom != defaultPreviewZoom {
+	if p.homeGuide || !p.nodeGuide || p.nodeTelemetry || p.groupByApp || p.nodePreviewZoom != defaultPreviewZoom {
 		t.Fatal("wrong guide defaults")
 	}
-	if err := p.saveNodePanel(path, false, true, 178, defaultPreviewHeight); err != nil {
+	if err := p.saveNodePanel(path, false, true, true, 178, defaultPreviewHeight); err != nil {
 		t.Fatal(err)
 	}
 	p = loadPanelPreferences(paths, warn)
-	if p.homeGuide || p.nodeGuide || !p.nodeTelemetry || p.nodePreviewZoom != 178 {
+	if p.homeGuide || p.nodeGuide || !p.nodeTelemetry || !p.groupByApp || p.nodePreviewZoom != 178 {
 		t.Fatal("wrong saved settings")
 	}
 	data, err := os.ReadFile(path)
@@ -219,7 +219,7 @@ func TestNodePreviewZoomBounds(t *testing.T) {
 	}
 	p := panelPreferences{nodePreviewZoom: defaultPreviewZoom}
 	for _, zoom := range []int{minPreviewZoom, maxPreviewZoom} {
-		if err := p.saveNodePanel(path, true, false, zoom, defaultPreviewHeight); err != nil {
+		if err := p.saveNodePanel(path, true, false, false, zoom, defaultPreviewHeight); err != nil {
 			t.Fatal(err)
 		}
 		q := loadPanelPreferences(paths, func(f string, a ...any) { t.Fatalf(f, a...) })
@@ -227,7 +227,7 @@ func TestNodePreviewZoomBounds(t *testing.T) {
 			t.Fatalf("saved zoom %d loaded as %d", zoom, q.nodePreviewZoom)
 		}
 	}
-	if err := p.saveNodePanel(path, false, true, maxPreviewZoom+1, defaultPreviewHeight); err == nil {
+	if err := p.saveNodePanel(path, false, true, false, maxPreviewZoom+1, defaultPreviewHeight); err == nil {
 		t.Fatal("invalid zoom was saved")
 	}
 	q := loadPanelPreferences(paths, func(f string, a ...any) { t.Fatalf(f, a...) })
@@ -249,7 +249,7 @@ func TestNodePreviewHeightBounds(t *testing.T) {
 	}
 	p := panelPreferences{}
 	for _, height := range []int{minPreviewHeight, maxPreviewHeight} {
-		if err := p.saveNodePanel(path, true, false, defaultPreviewZoom, height); err != nil {
+		if err := p.saveNodePanel(path, true, false, false, defaultPreviewZoom, height); err != nil {
 			t.Fatal(err)
 		}
 		q := loadPanelPreferences(paths, func(f string, a ...any) { t.Fatalf(f, a...) })
@@ -258,7 +258,7 @@ func TestNodePreviewHeightBounds(t *testing.T) {
 		}
 	}
 	for _, height := range []int{minPreviewHeight - 1, maxPreviewHeight + 1} {
-		if err := p.saveNodePanel(path, true, false, defaultPreviewZoom, height); err == nil {
+		if err := p.saveNodePanel(path, true, false, false, defaultPreviewZoom, height); err == nil {
 			t.Fatalf("invalid preview height %d was saved", height)
 		}
 	}

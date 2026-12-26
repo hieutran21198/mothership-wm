@@ -681,6 +681,17 @@ gboolean map_pointer_preview_height_supported(void) {
 static void apply_preview_height(void) {
 	if(map_pointer_preview_height_supported()) mothership_map_pointer_v1_set_preview_height(pointer,preview_height);
 }
+static gboolean group_by_app;
+gboolean map_pointer_group_by_app_supported(void) {
+	return pointer && mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_SET_GROUP_BY_APP_SINCE_VERSION;
+}
+static void apply_group_by_app(void) {
+	if(map_pointer_group_by_app_supported()) mothership_map_pointer_v1_set_group_by_app(pointer,group_by_app);
+}
+void map_pointer_group_by_app(gboolean on) {
+	group_by_app=!!on;
+	apply_group_by_app();
+}
 void panel_set_preview_height(int height) {
 	preview_height=CLAMP(height,SHELL_PREVIEW_HEIGHT_MIN,SHELL_PREVIEW_HEIGHT_MAX);
 	apply_preview_height();
@@ -750,6 +761,7 @@ static void watch(void) {
 	apply_view_anchor();
 	apply_picker_scale();
 	apply_preview_height();
+	apply_group_by_app();
 	apply_cursor_size();
 	apply_attention_quiet();
 }

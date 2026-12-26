@@ -65,6 +65,7 @@ enum { WINDOW_CHROME_GROUP_COLUMNS=100,WINDOW_CHROME_GROUP_ROWS };
 #include "window-chrome.h"
 #include "window-decoration.h"
 #include "window-status.h"
+#include "window-tabs.h"
 #include "video-frost.h"
 #include "scene-glass.h"
 #include "render-debug.h"
@@ -234,6 +235,9 @@ struct nested {
 		int64_t park_start_ms;
 		// Which received icon the node holds; 0 for none.
 		uint64_t icon_serial;
+		// How many windows share the card's frame, as last drawn.
+		struct wlr_scene_buffer *tabs;
+		struct {int count;double scale;unsigned theme;} tabs_drawn;
 	} preview[NODE_WINDOWS];
 	// The focus marker while it travels between cards.
 	struct wlr_scene_rect *strip_marker[9];
@@ -264,6 +268,8 @@ struct nested {
 	uint64_t attention_order;
 	bool attention_quiet,attention_overflow_pulse;
 	uint64_t picker_mark_id;
+	// The exact window Alt+Tab stands on, which may be a hidden tab.
+	uint64_t picker_tab_id;
 	uint64_t cycle_ids[NODE_WINDOWS],picker_ids[NODE_WINDOWS];
 	int cycle_count,picker_count;
 	bool cycle_has_origin;
@@ -436,12 +442,17 @@ struct nested {
 	int visible_count;
 	uint64_t next_window_id,next_group_id,next_group_order;
 	struct {
-		uint64_t source,target;
+		uint64_t source,target,tabs;
 		int64_t since,pickup_started;
 		struct rect pickup;
 		double x,y,from_x,from_y;
 		bool tray,moved,beam;
 	} group_grab;
+	// Same-app windows share one frame while the Panel's setting is on.
+	bool group_by_app;
+	uint64_t next_tab_id;
+	// A press on one tab: a click opens it, a drag takes it off the frame.
+	struct { uint64_t tab,over; double x,y,from_x,from_y; bool moved; } tab_grab;
 	struct {
 		uint64_t id;
 		int64_t started;
@@ -512,6 +523,12 @@ struct xdg_view {
 	uint64_t group_id,group_order;
 	int group_sx,group_sy;
 	bool group_maximized;
+	// Windows with the same nonzero tab_id share a frame. Only the open one
+	// has a slot; it carries the frame's place, size and state.
+	uint64_t tab_id;
+	bool tab_open;
+	// The user separated this window; a float rule keeps it out for good.
+	bool tab_apart,tab_rule;
 	struct window_chrome *chrome;
 	// The app's own name from the Panel; empty or NULL falls back to the title.
 	char *app_name;
@@ -1004,6 +1021,41 @@ static int group_members(struct nested *wm,struct xdg_view *v,
 	return n;
 }
 
+static uint64_t recent_rank(struct nested *wm,struct xdg_view *v) {
+	return v==wm->focused?UINT64_MAX:wm->home_active?v->home_focused_at:v->focused_at;
+}
+// --- Same-app tabs: queries ----------------------------------------------
+// The window that shows this one's frame: its stack's open tab, or itself.
+static struct xdg_view *tab_front(struct xdg_view *v) {
+	if(!v || !v->tab_id || v->tab_open) return v;
+	struct xdg_view *part;
+	wl_list_for_each(part,&v->wm->views,link)
+		if(part->tab_id==v->tab_id && part->tab_open) return part;
+	return v;
+}
+
+// The stack's windows in the order they were opened, or 0 for a lone window.
+static int tab_members(struct xdg_view *v,struct xdg_view *out[NODE_WINDOWS]) {
+	int n=0;
+	struct xdg_view *part;
+	if(v->tab_id) wl_list_for_each(part,&v->wm->views,link) {
+		if(part->tab_id!=v->tab_id || !part->mapped || n==NODE_WINDOWS) continue;
+		int j=n++;
+		while(j>0 && out[j-1]->id>part->id) {out[j]=out[j-1];j--;}
+		out[j]=part;
+	}
+	return n>1?n:0;
+}
+
+// The window behind a card's attention mark: the open tab first.
+static struct xdg_view *tab_marked(struct xdg_view *v) {
+	struct xdg_view *tabs[NODE_WINDOWS];
+	if(v->attention) return v;
+	const int n=tab_members(v,tabs);
+	for(int i=0;i<n;i++) if(tabs[i]->attention) return tabs[i];
+	return NULL;
+}
+
 static struct xdg_view *group_maximized_member(struct xdg_view *members[FLOW_GROUP_MAX],int count) {
 	if(count<2)return NULL;
 	for(int i=0;i<count;i++)
@@ -1142,7 +1194,7 @@ static void notify_window_overflow(struct nested *wm) {
 		for(int i=0;i<wm->visible_count;i++)
 			if(wm->slots[i] && !preview_on_panel(wm,wm->slots[i])) {
 				hidden++;
-				if(wm->slots[i]->attention) marked++;
+				if(tab_marked(wm->slots[i])) marked++;
 			}
 	if(hidden!=wm->last_window_overflow) {
 		wm->last_window_overflow=hidden;
@@ -1627,6 +1679,26 @@ static void strip_pin_mark(struct wlr_scene_rect *mark[4],const struct wlr_box *
 	}
 }
 
+// A frame with tabs shows how many windows it holds in the card's top-left.
+static void strip_tabs(struct nested *wm,int slot,struct xdg_view *v,const struct wlr_box *lane,
+		int x,int y,int w,int h,double alpha) {
+	__typeof__(wm->preview[0]) *p=&wm->preview[slot];
+	struct xdg_view *tabs[NODE_WINDOWS];
+	const int n=tab_members(v,tabs),left=x+3;
+	const bool shown=n && w>=34 && h>=24 && left>=lane->x && left+WINDOW_TAB_COUNT_W<=lane->x+lane->width;
+	if(shown && (p->tabs_drawn.count!=n || p->tabs_drawn.scale!=wm->output->scale ||
+			p->tabs_drawn.theme!=shell_generation) &&
+			window_chrome_count_tile(p->tabs,wm->output->scale,n)) {
+		p->tabs_drawn.count=n;
+		p->tabs_drawn.scale=wm->output->scale;
+		p->tabs_drawn.theme=shell_generation;
+	}
+	wlr_scene_node_set_enabled(&p->tabs->node,shown);
+	if(!shown) return;
+	wlr_scene_buffer_set_opacity(p->tabs,(float)alpha);
+	wlr_scene_node_set_position(&p->tabs->node,left,y+3);
+}
+
 // A marked card holds a solid amber 45° corner in its top-right; a new mark
 // first sends one amber band across the card. Both clip with the card at
 // the lane edges. Returns whether the sweep still needs frames.
@@ -1652,6 +1724,8 @@ static bool strip_attention(struct nested *wm,int slot,struct xdg_view *v,int64_
 	attention_corner_paint(p->attention,lane,x,y,w,h,p->attention_ink);
 	int left=0,right=0;
 	double ink=0;
+	struct xdg_view *marked=tab_marked(v);
+	if(marked) v=marked;
 	bool sweeping=v->attention && v->attention_pulse && wm->strip_motion &&
 		attention_sweep(x,w,ms-v->attention_pulse,&left,&right,&ink);
 	if(!sweeping) v->attention_pulse=0;
@@ -1705,7 +1779,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			p->focus_ink=p->focus_from=p->focus_to=focus;
 			p->focus_start_ms=ms;
 			// Entering a Node shows existing marks steady, without fading in.
-			p->attention_ink=p->attention_from=p->attention_to=wm->slots[i]->attention!=0;
+			p->attention_ink=p->attention_from=p->attention_to=tab_marked(wm->slots[i])!=NULL;
 			p->attention_start_ms=ms;
 			p->enter_start_ms=p->leave_start_ms=0;
 			p->park=p->park_from=p->park_to=strip_parked(wm->slots[i]);
@@ -1736,7 +1810,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 			moving|=t<1 && p->focus_from!=p->focus_to;
 		}
 		// A cleared mark fades with the focus-marker crossfade.
-		double marked=wm->slots[i]->attention!=0;
+		double marked=tab_marked(wm->slots[i])!=NULL;
 		if(!wm->strip_motion) p->attention_ink=p->attention_from=p->attention_to=marked;
 		else {
 			if(p->attention_to!=marked) {
@@ -1793,6 +1867,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 				wlr_scene_node_set_enabled(&p->placeholder->node,false);
 				strip_marker_paint(p->focus_marks,lane,0,0,0,0,baseline,0);
 				strip_pin_mark(p->pin_mark,lane,0,0,0,0,false);
+				wlr_scene_node_set_enabled(&p->tabs->node,false);
 				attention_corner_paint(p->attention,lane,0,0,0,0,0);
 				wlr_scene_node_set_enabled(&p->attention_sweep->node,false);
 				wlr_scene_node_set_enabled(&p->ring->node.parent->node,true);
@@ -1896,6 +1971,7 @@ static void strip_draw(struct nested *wm,struct timespec now) {
 		}
 		strip_icon(wm,i,v,lane,x,y,w,h,alpha);
 		strip_pin_mark(p->pin_mark,lane,x,y,w,h,alpha>=1 && !wl_list_empty(&v->pin_link));
+		strip_tabs(wm,i,v,lane,x,y,w,h,alpha);
 		moving|=strip_attention(wm,i,v,ms,x,y,w,h);
 	}
 	if(travel && target_found) {
@@ -1938,7 +2014,7 @@ static void picker_draw(struct nested *wm) {
 				icon_paint(wm->picker_icon[i],&wm->picker_icon_serial[i],v,box,
 					box->x+(box->width-size)/2,box->y+(box->height-size)/2,size,1);
 				attention_corner_paint(wm->picker_attention[i],box,
-					box->x,box->y,box->width,box->height,v->attention?1:0);
+					box->x,box->y,box->width,box->height,tab_marked(v)?1:0);
 				continue;
 			}
 		}
@@ -1958,7 +2034,7 @@ static void picker_draw(struct nested *wm) {
 			box->x+(box->width-w)/2,box->y+(box->height-h)/2,w,h);
 		// The grid shows a hidden window's mark steady on its tile.
 		attention_corner_paint(wm->picker_attention[i],box,
-			box->x+(box->width-w)/2,box->y+(box->height-h)/2,w,h,v->attention?1:0);
+			box->x+(box->width-w)/2,box->y+(box->height-h)/2,w,h,tab_marked(v)?1:0);
 	}
 }
 
@@ -2069,12 +2145,18 @@ static void picker_focus_draw(struct nested *wm,struct timespec now) {
 			if(image->buffer)wlr_scene_buffer_set_buffer(image,NULL);
 			continue;
 		}
-		struct wlr_surface *s=members[j]->toplevel->base->surface;
+		// Alt+Tab on a hidden tab shows that tab in its frame's place.
+		struct xdg_view *shown=members[j];
+		if(shown==v && wm->picker_keyboard) {
+			struct xdg_view *tab=find_view(wm,wm->picker_tab_id);
+			if(tab && tab_front(tab)==v) shown=tab;
+		}
+		struct wlr_surface *s=shown->toplevel->base->surface;
 		struct rect part=boxes[j];
 		double ratio=s->current.height>0 && s->current.width>0?(double)s->current.width/s->current.height:1.;
 		int bw=(int)fmax(1,fmin(part.width,part.height*ratio));
 		int bh=(int)fmax(1,fmin(part.height,part.width/ratio));
-		strip_image(image,members[j],&lane,part.x+(part.width-bw)/2,part.y+(part.height-bh)/2,bw,bh);
+		strip_image(image,shown,&lane,part.x+(part.width-bw)/2,part.y+(part.height-bh)/2,bw,bh);
 		wlr_scene_buffer_set_opacity(image,.965*opacity);
 		if(members[j]==v)
 			strip_focus_marks(wm->picker_focus_marks,&lane,part.x,part.y,part.width,part.height,.82*opacity);
@@ -2609,6 +2691,7 @@ static void apply_view_clip(struct xdg_view *view) {
 }
 
 // Holding Meta raises the window chords over the focused frame's lower edge.
+static bool tab_can_join(struct xdg_view *);
 static const char *frame_hints(struct nested *wm,struct xdg_view *view,bool movable,char *out,size_t size) {
 	const char *close=nested_seat_close_key_name(wm->seat);
 	if(wm->focused!=view || !close) return NULL;
@@ -2617,7 +2700,10 @@ static const char *frame_hints(struct nested *wm,struct xdg_view *view,bool mova
 	const char *media=!view->media.shown?"":
 		view->media.state==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_PLAYING?
 		"|Meta + . Pause|Meta + [ ] Track":"|Meta + . Play|Meta + [ ] Track";
-	snprintf(out,size,"Meta + %s Close%s%s%s",close,pin,media,
+	struct xdg_view *stack[NODE_WINDOWS];
+	const char *tabs=tab_members(view,stack)?"|Meta + ` Tab|Meta + T Separate":
+		tab_can_join(view)?"|Meta + T Join":"";
+	snprintf(out,size,"Meta + %s Close%s%s%s%s",close,pin,tabs,media,
 		movable?"|Meta + Shift + Arrows Move":"");
 	return out;
 }
@@ -2661,7 +2747,7 @@ static void keys_frame(struct nested *wm,int64_t ms) {
 	if(!wm->strip_motion) wm->keys.risen=target;
 	else if(target>wm->keys.risen) wm->keys.risen=fmin(target,wm->keys.risen+step);
 	else wm->keys.risen=fmax(target,wm->keys.risen-step);
-	char hints[160];
+	char hints[224];
 	const struct rect r=view->placement;
 	window_chrome_keys(view->chrome,wm->keys.risen>0?frame_hints(wm,view,is_flow(wm) && !view_floats(view) &&
 		!view_maximized(view) && r.width>0,hints,sizeof(hints)):NULL,strip_ease_out(wm->keys.risen));
@@ -2778,11 +2864,30 @@ static void place_view(struct xdg_view *view) {
 	if (view->chrome) {
 		apply_view_media(view);
 		if (framed) {
-			const char *app=view->app_name && *view->app_name?view->app_name:view->toplevel->title;
-			char title[256],hung[48];
+			struct xdg_view *stack[NODE_WINDOWS];
+			const int tabs=tab_members(view,stack);
+			const bool named=view->app_name && *view->app_name;
+			const char *app=named?view->app_name:tabs?view->toplevel->app_id:view->toplevel->title;
+			char title[256],hung[48],titles[NODE_WINDOWS][256];
+			struct window_frame_tab row[NODE_WINDOWS];
+			int open=0;
+			// The plates need the room, so "Brave Web Browser" says just Brave.
+			const char *brief;
+			for(int i=0;i<tabs && named;i++)
+				if(window_status_short_name(app,window_status_words(stack[i]->toplevel->title),&brief)) {app=brief;break;}
+			for(int i=0;i<tabs;i++) {
+				struct xdg_view *v=stack[i];
+				const char *full=v->toplevel->title;
+				// A window titled only with its app's name still needs a label.
+				row[i]=(struct window_frame_tab){
+					.title=window_status_title(app,full,titles[i],sizeof(titles[i]))?titles[i]:full && *full?full:app,
+					.attention=v!=view && (v->attention || v->hung_since || (v->status.note && *v->status.note))};
+				if(v==view) open=i;
+			}
 			struct window_frame look={.width=r.width,.height=r.height,
 				.scale=(double)wm->parent_window.scale_120/120,.name=app,
-				.title=window_status_title(view->app_name,view->toplevel->title,title,sizeof(title))?title:NULL,
+				.title=!tabs && window_status_title(view->app_name,view->toplevel->title,title,sizeof(title))?title:NULL,
+				.tabs=row,.tab_count=tabs,.tab_open=open,
 				.note=view->status.note,.cpu=view->status.cpu,.ram=view->status.ram,
 				.load=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_LOAD,
 				.cpu_high=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_CPU_HIGH,
@@ -2854,16 +2959,19 @@ static void attention_send(struct nested *wm,const struct xdg_view *view) {
 		mothership_map_pointer_v1_send_window_attention(wm->map_pointer,view->id>>32,(uint32_t)view->id,view->attention!=0);
 }
 
+static struct xdg_view *find_view(struct nested *,uint64_t);
 static void attention_mark(struct nested *wm,struct xdg_view *view) {
 	view=dialog_owner(view);
 	if(!view || view->attention || view==wm->focused || wm->cleaning) return;
 	view->attention=++wm->attention_order;
-	bool in_lane=view->slot>=0 && picker_scope(wm) && node_strip_active(wm);
-	enum attention_pulse pulse=attention_pulse_for(in_lane,preview_on_panel(wm,view),
+	struct xdg_view *front=tab_front(view);
+	bool in_lane=front->slot>=0 && picker_scope(wm) && node_strip_active(wm);
+	enum attention_pulse pulse=attention_pulse_for(in_lane,preview_on_panel(wm,front),
 		wm->strip_motion,wm->attention_quiet);
 	view->attention_pulse=pulse==ATTENTION_PULSE_CARD?group_ms():0;
 	if(pulse==ATTENTION_PULSE_OVERFLOW) wm->attention_overflow_pulse=true;
 	attention_send(wm,view);
+	if(front!=view) place_view(front);
 	if(wm->output) wlr_output_schedule_frame(wm->output);
 }
 
@@ -2873,6 +2981,8 @@ static void attention_clear(struct nested *wm,struct xdg_view *view) {
 	view->attention_pulse=0;
 	if(wm->cleaning) return;
 	attention_send(wm,view);
+	struct xdg_view *front=tab_front(view);
+	if(front!=view) place_view(front);
 	if(wm->output) wlr_output_schedule_frame(wm->output);
 }
 
@@ -3054,6 +3164,10 @@ static struct nested_hit hit_view(void *data, double x, double y) {
 			hit.toplevel=v->toplevel->base->surface;
 			hit.decoration=v;
 			hit.chrome_action=action;
+			if(action==WINDOW_CHROME_TAB) {
+				hit.handle=v;hit.defer_move_focus=true;
+				return hit;
+			}
 			// The seek line is a scrub handle; it never moves focus.
 			if(action==WINDOW_CHROME_MEDIA_SEEK) {
 				hit.x=x-v->placement.x;hit.y=y-v->placement.y;
@@ -3067,7 +3181,7 @@ static struct nested_hit hit_view(void *data, double x, double y) {
 			} else if (view_floats(v) && !view_maximized(v) &&
 					(action==WINDOW_CHROME_TITLE || action==WINDOW_CHROME_RESIZE)) {
 				hit.handle=v;hit.resize=action==WINDOW_CHROME_RESIZE;
-			} else if(action==WINDOW_CHROME_TITLE && is_flow(wm) && group_large(wm) &&
+			} else if(action==WINDOW_CHROME_TITLE && is_flow(wm) && (group_large(wm) || tab_can_join(v)) &&
 					!v->maximized && !v->group_maximized) {
 				hit.handle=v;hit.defer_move_focus=true;
 			}
@@ -3278,6 +3392,8 @@ static void resize_update(struct nested *wm,enum nested_move_phase phase,double 
 	}
 }
 
+static void tab_drag_start(struct nested *,struct xdg_view *,double,double);
+static void tab_drag_update(struct nested *,enum nested_move_phase,double,double);
 static void start_view_move(void *data, struct nested_hit hit, double x, double y) {
 	struct nested *wm = data;
 	if(hit.pip) {pip_shell_start_drag(wm->pip,hit.resize,x,y);return;}
@@ -3292,6 +3408,10 @@ static void start_view_move(void *data, struct nested_hit hit, double x, double 
 		return;
 	}
 	flow_reorder_finish(wm);
+	if(hit.chrome_action==WINDOW_CHROME_TAB && hit.decoration) {
+		tab_drag_start(wm,hit.decoration,x,y);
+		return;
+	}
 	if (hit.frame_resize) {
 		struct xdg_view *view=hit.handle;
 		struct rect start=view->placement;
@@ -3346,6 +3466,7 @@ static void update_view_move(void *data, enum nested_move_phase phase, double x,
 	if (wm->resize.divider!=GROUP_DIVIDER_NONE) {group_resize_update(wm,phase,x,y);return;}
 	if (wm->resize.view) {resize_update(wm,phase,x,y);return;}
 	if(wm->pin.grabbed_id) {pin_grab(wm,phase,x,y);return;}
+	if(wm->tab_grab.tab) {tab_drag_update(wm,phase,x,y);return;}
 	if(wm->group_grab.source) {group_drag_update(wm,phase,x,y);return;}
 	if (phase!=MOVE_UPDATE) {
 		if(wm->drag && wm->output) wlr_output_schedule_frame(wm->output);
@@ -4227,15 +4348,15 @@ static void map_pointer_set_window_status(struct wl_client *client,struct wl_res
 	struct nested *wm=wl_resource_get_user_data(resource);
 	struct xdg_view *v=authenticated_panel(wm,resource)?find_view(wm,((uint64_t)hi<<32)|lo):NULL;
 	if(!v || strlen(note)>128) return;
-	if(set_view_status(v,cpu>10?10:cpu,ram>10?10:ram,flags&127,note) && v->slot>=0 && wm->output && !v->dialog)
-		place_view(v);
+	if(set_view_status(v,cpu>10?10:cpu,ram>10?10:ram,flags&127,note) && wm->output && !v->dialog)
+		place_view(tab_front(v));
 }
 
 // A replaced or missing Panel leaves no stale status behind.
 static void status_clear_all(struct nested *wm) {
 	struct xdg_view *v;
 	wl_list_for_each(v,&wm->views,link)
-		if(set_view_status(v,0,0,0,"") && v->slot>=0 && wm->output && !v->dialog) place_view(v);
+		if(set_view_status(v,0,0,0,"") && wm->output && !v->dialog) place_view(tab_front(v));
 }
 
 static void map_pointer_refresh_window_icons(struct wl_client *client,struct wl_resource *resource) {
@@ -4407,6 +4528,13 @@ static bool media_key(void *data,int key,bool chord) {
 	return true;
 }
 
+static void tabs_enable(struct nested *,bool);
+static void map_pointer_set_group_by_app(struct wl_client *client,struct wl_resource *resource,uint32_t enabled) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(wm->map_pointer==resource) tabs_enable(wm,enabled!=0);
+}
+
 static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.destroy=map_pointer_destroy,
 	.display_query=display_query,.display_apply=display_apply,
@@ -4453,6 +4581,7 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.refresh_window_icons=map_pointer_refresh_window_icons,
 	.set_window_name=map_pointer_set_window_name,
 	.set_window_status=map_pointer_set_window_status,
+	.set_group_by_app=map_pointer_set_group_by_app,
 	.set_view_motion=map_pointer_set_view_motion,.set_view_anchor=map_pointer_set_view_anchor,
 };
 
@@ -4691,6 +4820,7 @@ static void publish_app_id(struct xdg_view *view) {
 	domain_write(view->wm, packet, n);
 }
 
+static void tabs_app_changed(struct xdg_view *);
 static void on_view_app_id(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct xdg_view *view = wl_container_of(listener, view, app_id);
@@ -4698,6 +4828,7 @@ static void on_view_app_id(struct wl_listener *listener, void *data) {
 	if (!view->wm->cleaning) {
 		if (view->catalogued) publish_app_id(view);
 		view->icon.pixels=0;
+		tabs_app_changed(view);
 		if((view->slot>=0 || flow_return_available(view)) && view->wm->output) wlr_output_schedule_frame(view->wm->output);
 	}
 }
@@ -5170,8 +5301,10 @@ static void on_view_capture_unmap(struct wl_listener *listener,void *data) {
 	(void)data;
 	struct xdg_view *view=wl_container_of(listener,view,capture_unmap);
 	struct nested *wm=view->wm;
+	// The next tab takes over a frame that stays.
+	struct xdg_view *stack[NODE_WINDOWS];
 	if(!window_motion_allowed(wm) || view->slot<0 || !view->frame->node.enabled ||
-			view->dialog || view->minimized || tray_closing(wm)) return;
+			view->dialog || view->minimized || tray_closing(wm) || tab_members(view,stack)) return;
 	struct rect r=view->placement;
 	const struct wlr_box output={0,0,wm->parent_window.width,wm->parent_window.height};
 	struct wlr_box bounds={r.x,r.y,r.width,r.height},visible;
@@ -6017,7 +6150,7 @@ static void strip_departure_finish(struct nested *wm,const struct strip_departur
 		p->reorder_from=(struct wlr_box){0};
 		p->focus_ink=p->focus_from=p->focus_to=0;
 		p->focus_start_ms=ms;
-		p->attention_ink=p->attention_from=p->attention_to=wm->slots[i]->attention!=0;
+		p->attention_ink=p->attention_from=p->attention_to=tab_marked(wm->slots[i])!=NULL;
 		p->attention_start_ms=ms;
 		p->enter_start_ms=ms;
 		p->leave_start_ms=0;
@@ -6052,6 +6185,134 @@ static void strip_departure_finish(struct nested *wm,const struct strip_departur
 	if(wm->output) wlr_output_schedule_frame(wm->output);
 }
 
+
+// --- Same-app tabs -------------------------------------------------------
+// Only a stack's open tab enters the layout, the tray and hit testing. It
+// carries the frame's place and state, which move with the open tab.
+static bool tab_show(struct nested *,struct xdg_view *);
+static void tab_order(struct xdg_view *view) {
+	*layout_order(view)=++view->wm->next_layout_order;
+}
+
+static void tab_handoff(struct xdg_view *from,struct xdg_view *to) {
+	struct nested *wm=from->wm;
+	if(from==to) return;
+	if(wm->resize.view==from) resize_cancel(wm);
+	if(wm->maximize.view==from) maximize_finish(wm);
+	if(wm->mode_slide_view==from) mode_slide_finish(wm);
+	to->floating=from->floating;to->placement=from->placement;
+	to->flow_base=from->flow_base;to->flow_unit=from->flow_unit;
+	to->flow_width=from->flow_width;to->flow_height=from->flow_height;
+	to->stage_width=from->stage_width;to->stage_height=from->stage_height;
+	to->flowed_out=from->flowed_out;to->maximized=from->maximized;
+	to->minimized=from->minimized && !to->focus_on_show;
+	to->group_id=from->group_id;to->group_order=from->group_order;
+	to->group_sx=from->group_sx;to->group_sy=from->group_sy;
+	to->group_maximized=from->group_maximized;
+	from->floating=(struct rect){0};
+	from->flowed_out=from->maximized=from->minimized=from->group_maximized=false;
+	from->group_id=from->group_order=0;
+	uint64_t order=to->node_order;
+	to->node_order=from->node_order;from->node_order=order;
+	order=to->home_order;
+	to->home_order=from->home_order;from->home_order=order;
+	if(from->focused_at>to->focused_at) to->focused_at=from->focused_at;
+	if(from->home_focused_at>to->home_focused_at) to->home_focused_at=from->home_focused_at;
+	from->tab_open=false;to->tab_open=true;
+	// The frame is already on screen: nothing unfolds and its card stays.
+	to->opening_pending=false;
+	to->opening.started=0;
+	if(!to->icon.buffer) {
+		__typeof__(to->icon) icon=to->icon;
+		to->icon=from->icon;from->icon=icon;
+	}
+	if((!to->app_name || !*to->app_name) && from->app_name) {
+		free(to->app_name);
+		to->app_name=strdup(from->app_name);
+	}
+	for(int i=0;i<NODE_WINDOWS;i++) if(wm->preview[i].id==from->id) {
+		// A window that joins by itself had a card, which leaves the tray.
+		for(int j=0;j<NODE_WINDOWS;j++) if(wm->preview[j].id==to->id) wm->preview[j].id=UINT64_MAX;
+		wm->preview[i].id=to->id;
+		break;
+	}
+	if(wm->strip_focus.to==from->id) wm->strip_focus.to=to->id;
+	if(wm->picker_focus_id==from->id) wm->picker_focus_id=to->id;
+	if(wm->group_join.id==from->id) wm->group_join.id=to->id;
+}
+
+// Take a window out of its stack. The tab used last keeps the frame.
+static void tab_leave(struct xdg_view *view) {
+	if(!view->tab_id) return;
+	if(view->tab_open) {
+		struct xdg_view *best=NULL,*part;
+		wl_list_for_each(part,&view->wm->views,link) {
+			if(part==view || part->tab_id!=view->tab_id || !part->mapped) continue;
+			if(!best || recent_rank(view->wm,part)>recent_rank(view->wm,best)) best=part;
+		}
+		if(best) tab_handoff(view,best);
+	}
+	view->tab_id=0;
+	view->tab_open=false;
+}
+
+// Turn a Node's windows, in layout order, into its frames.
+static int tabs_fold(struct nested *wm,struct xdg_view *list[NODE_WINDOWS],int n) {
+	if(!wm->group_by_app || !view_has_frame(wm)) return n;
+	struct xdg_view *view;
+	// A tab that moved to another Node leaves its stack here.
+	for(int i=0;i<n;i++) if(list[i]->tab_id) wl_list_for_each(view,&wm->views,link) {
+		if(view->tab_id!=list[i]->tab_id) continue;
+		bool here=false;
+		for(int j=0;j<n;j++) here|=list[j]==view;
+		if(!here) tab_leave(view);
+	}
+	struct window_tab t[NODE_WINDOWS];
+	for(int i=0;i<n;i++) {
+		struct xdg_view *v=list[i];
+		const bool may=!v->tab_apart && !v->tab_rule;
+		t[i]=(struct window_tab){.app=v->toplevel->app_id,.stack=v->tab_id,
+			.rank=v->minimized?0:wm->home_active?v->home_focused_at:v->focused_at,
+			.joins=may && !v->group_id,.hosts=may,.placed=v->group_id!=0,
+			.open=v->tab_open,.wants=v->focus_on_show};
+	}
+	window_tabs_join(t,n,&wm->next_tab_id);
+	bool hidden[NODE_WINDOWS]={0},done[NODE_WINDOWS]={0};
+	for(int i=0;i<n;i++) {
+		list[i]->tab_id=t[i].stack;
+		if(!t[i].stack || done[i]) continue;
+		int frame;
+		const int open=window_tabs_open(t,n,t[i].stack,&frame);
+		tab_handoff(list[frame],list[open]);
+		for(int j=0;j<n;j++) if(t[j].stack==t[i].stack) {
+			struct xdg_view *v=list[j],*front=list[open];
+			done[j]=true;
+			hidden[j]=j!=open;
+			v->tab_open=j==open;
+			if(!hidden[j]) continue;
+			v->minimized=false;
+			if(v->focused_at>front->focused_at) front->focused_at=v->focused_at;
+			if(v->home_focused_at>front->home_focused_at) front->home_focused_at=v->home_focused_at;
+		}
+	}
+	// The app's only window here starts afresh.
+	for(int i=0;i<n;i++) if(list[i]->tab_apart) {
+		bool other=false;
+		for(int j=0;j<n;j++) other|=j!=i && window_tab_same_app(&t[i],&t[j]);
+		if(!other) list[i]->tab_apart=false;
+	}
+	// The open tab may have taken over another window's place in the order.
+	struct xdg_view *kept[NODE_WINDOWS]={0};
+	int count=0;
+	for(int i=0;i<n;i++) if(!hidden[i]) project_ordered_view(kept,&count,list[i]);
+	memcpy(list,kept,sizeof(kept));
+	return count;
+}
+
+static void tabs_paint(struct nested *wm) {
+	for(int i=0;i<wm->visible_count;i++) if(wm->slots[i]->tab_id) place_view(wm->slots[i]);
+}
+
 static void project_home(struct nested *wm,bool recenter) {
 	if(!wm->default_node_active) { clear_slots(wm); return; }
 	struct xdg_view *next[NODE_WINDOWS]={0},*view,*previous=wm->focused;
@@ -6063,6 +6324,7 @@ static void project_home(struct nested *wm,bool recenter) {
 			if(count==NODE_WINDOWS)break;
 		}
 	}
+	count=tabs_fold(wm,next,count);
 	if(count==wm->visible_count && !memcmp(next,wm->slots,sizeof(next))) {
 		if(recenter) present_node(wm,true,0);
 		return;
@@ -6096,6 +6358,7 @@ static void refresh_home(struct nested *wm) {
 	refresh_blank_shell(wm);
 	nested_seat_refresh(wm->seat);
 	focus_shown_view(wm);
+	tabs_paint(wm);
 }
 
 static uint64_t domain_number(char *token) {
@@ -6177,7 +6440,10 @@ static void group_detach(struct xdg_view *view) {
 	}
 }
 
+static void tab_leave(struct xdg_view *);
 static void reset_node_geometry(struct xdg_view *view) {
+	tab_leave(view);
+	view->tab_apart=false;
 	group_detach(view);
 	view->floating=(struct rect){0};
 	view->flowed_out=view->maximized=false;
@@ -6191,8 +6457,8 @@ static void reset_node_geometry(struct xdg_view *view) {
 static void project_named(struct nested *wm, const struct domain_member members[NODE_WINDOWS],bool recenter) {
 	struct xdg_view *previous=wm->focused;
 	uint64_t group=previous?previous->group_id:0;
-	struct strip_departure departure=strip_departure_begin(wm);
-	clear_slots(wm);
+	struct xdg_view *next[NODE_WINDOWS]={0};
+	int count=0;
 	if (members != wm->members) {
 		memcpy(wm->members, members, sizeof(wm->members));
 	}
@@ -6213,10 +6479,17 @@ static void project_named(struct nested *wm, const struct domain_member members[
 			view->muster_width=view->muster_height=0;
 		}
 		if (view->mapped && view->tree != NULL) {
-			project_ordered_view(wm->slots,&wm->visible_count,view);
+			project_ordered_view(next,&count,view);
 		}
 	}
-	for(int i=0;i<wm->visible_count;i++) wm->slots[i]->slot=i;
+	count=tabs_fold(wm,next,count);
+	struct strip_departure departure=strip_departure_begin(wm);
+	clear_slots(wm);
+	wm->visible_count=count;
+	for(int i=0;i<count;i++) {
+		wm->slots[i]=next[i];
+		next[i]->slot=i;
+	}
 	present_node(wm,recenter,previous && previous->slot<0?group:0);
 	strip_departure_finish(wm,&departure);
 }
@@ -6232,6 +6505,8 @@ static struct xdg_view *prefer_window(struct nested *wm,uint64_t target,
 	if(!members) {
 		if(view->assigned) return NULL;
 		view->home_focused_at=++wm->focus_order;
+		// The projection opens this tab; the view switch drops the claim.
+		if(wm->group_by_app) view->focus_on_show=true;
 		return view;
 	}
 	for(int i=0;i<NODE_WINDOWS && members[i].id;i++) {
@@ -6243,6 +6518,7 @@ static struct xdg_view *prefer_window(struct nested *wm,uint64_t target,
 			reset_node_geometry(view);
 		}
 		view->focused_at=++wm->focus_order;
+		if(wm->group_by_app) view->focus_on_show=true;
 		return view;
 	}
 	return NULL;
@@ -6281,6 +6557,7 @@ static void refresh_named(struct nested *wm, const struct domain_member members[
 	}
 	nested_seat_refresh(wm->seat);
 	focus_shown_view(wm);
+	tabs_paint(wm);
 }
 
 static void strip_focus_view(struct nested *wm,struct xdg_view *v) {
@@ -6392,9 +6669,170 @@ static void beam_send(struct nested *wm,uint32_t phase,uint64_t id,double x,doub
 	mothership_map_pointer_v1_send_beam(wm->map_pointer,phase,id>>32,(uint32_t)id,(int)round(x),(int)round(y));
 }
 
+
+static void tabs_refresh(struct nested *wm) {
+	if(wm->cleaning) return;
+	if(wm->home_active) refresh_home(wm);
+	else if(named_view(wm)) refresh_named(wm,wm->members);
+	if(wm->output) wlr_output_schedule_frame(wm->output);
+}
+
+// Show a window of this Node, opening its tab when another one is open.
+static bool tab_show(struct nested *wm,struct xdg_view *view) {
+	struct xdg_view *front=tab_front(view);
+	if(!view->mapped || front->slot<0 || wm->revealing) return false;
+	if(front==view) {strip_focus_view(wm,view);return true;}
+	view->focus_on_show=true;
+	tabs_refresh(wm);
+	return true;
+}
+
+// Another frame of the same app in this Node that may take this window: the
+// one used last, or the one under a point.
+static bool tab_accepts(struct xdg_view *source,struct xdg_view *target) {
+	return source->wm->group_by_app && target && target->slot>=0 && target!=tab_front(source) &&
+		!source->tab_rule && !target->tab_rule && source->toplevel->app_id && *source->toplevel->app_id &&
+		target->toplevel->app_id && strcmp(source->toplevel->app_id,target->toplevel->app_id)==0;
+}
+static struct xdg_view *tab_target(struct xdg_view *source) {
+	struct nested *wm=source->wm;
+	struct xdg_view *best=NULL;
+	for(int i=0;i<wm->visible_count;i++) {
+		struct xdg_view *v=wm->slots[i];
+		if(tab_accepts(source,v) && (!best || recent_rank(wm,v)>recent_rank(wm,best))) best=v;
+	}
+	return best;
+}
+static bool tab_can_join(struct xdg_view *view) {
+	return view && view->slot>=0 && view_has_frame(view->wm) && tab_target(view);
+}
+static struct xdg_view *tab_row_at(struct nested *wm,struct xdg_view *source,double x,double y) {
+	struct nested_hit hit=hit_view(wm,x,y);
+	struct xdg_view *v=hit.pip?NULL:hit.decoration;
+	if(!v || v->slot<0 || hit.chrome_action==WINDOW_CHROME_RETURN_MAXIMIZED ||
+			y<v->placement.y+v->placement.height-v->content_bottom) return NULL;
+	return v==tab_front(source) || tab_accepts(source,v)?v:NULL;
+}
+
+// Source, or the whole frame it shows, joins target's frame.
+static void tab_join(struct nested *wm,struct xdg_view *source,struct xdg_view *target,bool whole) {
+	struct xdg_view *stack[NODE_WINDOWS];
+	int n=whole?tab_members(source,stack):0;
+	if(!tab_accepts(source,target)) return;
+	group_detach(source);
+	if(!n) {tab_leave(source);stack[0]=source;n=1;}
+	if(!target->tab_id) {target->tab_id=++wm->next_tab_id;target->tab_open=true;}
+	target->tab_apart=false;
+	for(int i=0;i<n;i++) {
+		stack[i]->tab_id=target->tab_id;
+		stack[i]->tab_open=stack[i]->tab_apart=false;
+	}
+	source->focus_on_show=true;
+	tabs_refresh(wm);
+}
+
+// Give one tab its own frame, next to the one it leaves.
+static void tab_separate(struct nested *wm,struct xdg_view *view) {
+	struct xdg_view *stack[NODE_WINDOWS],*old=tab_front(view);
+	if(old->slot<0 || !tab_members(view,stack)) return;
+	tab_leave(view);
+	struct xdg_view *front=NULL;
+	for(int i=0;i<NODE_WINDOWS && !front;i++) if(stack[i]!=view) front=tab_front(stack[i]);
+	view->tab_apart=true;
+	view->minimized=false;
+	view->focus_on_show=true;
+	for(int i=0;i<wm->visible_count;i++) {
+		if(wm->slots[i]!=old) {tab_order(wm->slots[i]);continue;}
+		tab_order(front);
+		tab_order(view);
+	}
+	tabs_refresh(wm);
+}
+
+static void tabs_enable(struct nested *wm,bool on) {
+	if(wm->group_by_app==on) return;
+	wm->group_by_app=on;
+	if(!on) {
+		// Released tabs follow the frame they shared.
+		for(int i=0;i<wm->visible_count;i++) {
+			struct xdg_view *stack[NODE_WINDOWS],*front=wm->slots[i];
+			const int n=tab_members(front,stack);
+			tab_order(front);
+			for(int j=0;j<n;j++) if(stack[j]!=front) tab_order(stack[j]);
+		}
+		struct xdg_view *view;
+		wl_list_for_each(view,&wm->views,link) {
+			view->tab_id=0;
+			view->tab_open=view->tab_apart=false;
+		}
+	}
+	tabs_refresh(wm);
+}
+
+// A window that changed its app ID no longer belongs to its stack.
+static void tabs_app_changed(struct xdg_view *view) {
+	struct nested *wm=view->wm;
+	if(!wm->group_by_app || !view->mapped || view->dialog) return;
+	const bool here=tab_front(view)->slot>=0;
+	tab_leave(view);
+	if(here) tabs_refresh(wm);
+}
+
+static void tab_drag_start(struct nested *wm,struct xdg_view *frame,double x,double y) {
+	struct xdg_view *stack[NODE_WINDOWS];
+	const int n=tab_members(frame,stack);
+	const int i=window_chrome_tab_at(frame->chrome,x-frame->placement.x,y-frame->placement.y);
+	if(i<0 || i>=n) return;
+	wm->tab_grab=(__typeof__(wm->tab_grab)){.tab=stack[i]->id,.over=frame->id,.x=x,.y=y,.from_x=x,.from_y=y};
+}
+
+static void tab_drag_update(struct nested *wm,enum nested_move_phase phase,double x,double y) {
+	struct xdg_view *view=find_view(wm,wm->tab_grab.tab),*front=view?tab_front(view):NULL;
+	if(phase==MOVE_CANCEL || !view || !view->mapped || front->slot<0) {
+		wm->tab_grab.tab=0;
+		if(wm->output) wlr_output_schedule_frame(wm->output);
+		return;
+	}
+	wm->tab_grab.x=x;wm->tab_grab.y=y;
+	wm->tab_grab.moved|=hypot(x-wm->tab_grab.from_x,y-wm->tab_grab.from_y)>=6.;
+	struct xdg_view *over=wm->tab_grab.moved?tab_row_at(wm,view,x,y):front;
+	wm->tab_grab.over=over?over->id:0;
+	if(phase==MOVE_DROP) {
+		wm->tab_grab.tab=0;
+		if(!wm->tab_grab.moved) tab_show(wm,view);
+		else if(over && over!=front) tab_join(wm,view,over,false);
+		else if(!over) tab_separate(wm,view);
+	}
+	if(wm->output) wlr_output_schedule_frame(wm->output);
+}
+
+// Meta+` steps through the focused frame's tabs, Meta+T separates the open
+// one or joins a separate window. Without tabs the keys reach the app.
+static bool tab_key(void *data,int step) {
+	struct nested *wm=data;
+	struct xdg_view *stack[NODE_WINDOWS],*view=wm->focused;
+	if(!view || view->slot<0 || !view_has_frame(wm) || wm->revealing) return false;
+	const int n=tab_members(view,stack);
+	if(!step) {
+		if(n) tab_separate(wm,view);
+		else {
+			struct xdg_view *target=tab_target(view);
+			if(!target) return false;
+			tab_join(wm,view,target,true);
+		}
+		return true;
+	}
+	for(int i=0;i<n;i++) if(stack[i]==view) {
+		tab_show(wm,stack[(i+step+n)%n]);
+		return true;
+	}
+	return false;
+}
+
 static void group_drag_update(struct nested *wm,enum nested_move_phase phase,double x,double y) {
 	struct xdg_view *source=find_view(wm,wm->group_grab.source);
-	if(phase==MOVE_CANCEL || !source || source->slot<0 || (!group_large(wm) && !wm->group_grab.tray)) {
+	if(phase==MOVE_CANCEL || !source || source->slot<0 ||
+			(!group_large(wm) && !wm->group_grab.tray && !tab_can_join(source))) {
 		if(wm->group_grab.beam) beam_send(wm,BEAM_CANCEL,wm->group_grab.source,x,y);
 		wm->group_grab.source=wm->group_grab.target=0;wm->group_grab.beam=false;wm->drag=NULL;
 		if(wm->output)wlr_output_schedule_frame(wm->output);
@@ -6423,7 +6861,16 @@ static void group_drag_update(struct nested *wm,enum nested_move_phase phase,dou
 		return;
 	}
 	struct xdg_view *target=NULL;
-	if(wm->group_grab.moved && group_large(wm)) {
+	// The lower edge of a frame of the same app takes the window as a tab.
+	struct xdg_view *tabs=wm->group_grab.moved && !wm->group_grab.tray?tab_row_at(wm,source,x,y):NULL;
+	wm->group_grab.tabs=tabs?tabs->id:0;
+	if(phase==MOVE_DROP && tabs) {
+		wm->group_grab.source=wm->group_grab.target=wm->group_grab.tabs=0;
+		wm->drag=NULL;
+		tab_join(wm,source,tabs,true);
+		return;
+	}
+	if(wm->group_grab.moved && group_large(wm) && !tabs) {
 		if(wm->group_grab.tray) target=strip_hit(wm,x,y);
 		else {
 			struct nested_hit hit=hit_view(wm,x,y);
@@ -6464,14 +6911,32 @@ static void group_drag_update(struct nested *wm,enum nested_move_phase phase,dou
 }
 
 static void group_frame(struct nested *wm,struct timespec now) {
-	if(!wm->group_grab.source && !wm->group_join.id &&
+	if(!wm->group_grab.source && !wm->group_join.id && !wm->tab_grab.tab &&
 		!wm->group_ghost->node.enabled && !wm->group_marks[0]->node.enabled) return;
 	struct wlr_box lane={0,0,wm->parent_window.width,wm->parent_window.height};
 	int64_t ms=now.tv_sec*1000LL+now.tv_nsec/1000000;
 	bool ghost=false,outline=false,advance=false;
 	struct xdg_view *drag=find_view(wm,wm->group_grab.source);
 	struct xdg_view *joining=find_view(wm,wm->group_join.id);
-	if((group_large(wm) || wm->group_grab.beam) && !wm->revealing && drag && drag->slot>=0 && wm->group_grab.moved) {
+	struct xdg_view *tab=find_view(wm,wm->tab_grab.tab);
+	struct xdg_view *row=find_view(wm,wm->tab_grab.tab?wm->tab_grab.over:wm->group_grab.source?wm->group_grab.tabs:0);
+	if(tab && wm->tab_grab.moved && !wm->revealing) {
+		// Off its frame, the tab is a small picture of its window.
+		if(row!=tab_front(tab)) {
+			const struct wlr_surface *s=tab->toplevel->base->surface;
+			const double ratio=s->current.width>0 && s->current.height>0?(double)s->current.width/s->current.height:1.6;
+			const int w=clamp_int(lane.width/6,160,280),h=clamp_int((int)(w/ratio),60,w);
+			ghost=strip_image(wm->group_ghost,tab,&lane,clamp_int((int)wm->tab_grab.x-w/2,0,lane.width-w),
+				clamp_int((int)wm->tab_grab.y-h-12,0,lane.height-h),w,h);
+			if(ghost) wlr_scene_buffer_set_opacity(wm->group_ghost,.86);
+		} else row=NULL;
+	}
+	if(row && row->slot>=0) {
+		const struct rect r=row->placement;
+		outline=true;
+		strip_focus_marks(wm->group_marks,&lane,r.x,r.y+r.height-row->content_bottom,r.width,row->content_bottom,1);
+	} else if(tab) {
+	} else if((group_large(wm) || wm->group_grab.beam) && !wm->revealing && drag && drag->slot>=0 && wm->group_grab.moved) {
 		if(wm->group_grab.tray) {
 			const struct rect *from=&wm->group_grab.pickup;
 			if(!wm->group_grab.pickup_started)wm->group_grab.pickup_started=ms;
@@ -6536,15 +7001,24 @@ static struct xdg_view *picker_view(struct nested *wm,uint64_t id) {
 			if(wm->slots[i] && wm->slots[i]->id==id && wm->slots[i]->mapped) return wm->slots[i];
 	return NULL;
 }
-static uint64_t recent_rank(struct nested *wm,struct xdg_view *v) {
-	return v==wm->focused?UINT64_MAX:wm->home_active?v->home_focused_at:v->focused_at;
+// Any window the user can reach in this Node, hidden tabs included.
+static struct xdg_view *cycle_view(struct nested *wm,uint64_t id) {
+	struct xdg_view *v=picker_scope(wm) && id?find_view(wm,id):NULL;
+	return v && v->mapped && tab_front(v)->slot>=0?v:NULL;
 }
-static int picker_snapshot(struct nested *wm,uint64_t ids[NODE_WINDOWS]) {
-	struct xdg_view *order[NODE_WINDOWS];
-	int n=0;
+static int picker_snapshot(struct nested *wm,uint64_t ids[NODE_WINDOWS],bool tabs) {
+	struct xdg_view *order[NODE_WINDOWS],*all[NODE_WINDOWS];
+	int n=0,count=0;
 	for(int i=0;i<wm->visible_count;i++) {
-		struct xdg_view *v=wm->slots[i];
-		if(!v || !v->mapped) continue;
+		struct xdg_view *stack[NODE_WINDOWS],*v=wm->slots[i];
+		if(!v) continue;
+		const int more=tabs?tab_members(v,stack):0;
+		if(!more && count<NODE_WINDOWS) all[count++]=v;
+		for(int j=0;j<more && count<NODE_WINDOWS;j++) all[count++]=stack[j];
+	}
+	for(int i=0;i<count;i++) {
+		struct xdg_view *v=all[i];
+		if(!v->mapped) continue;
 		int j=n++;
 		while(j>0 && recent_rank(wm,order[j-1])<recent_rank(wm,v)) {
 			order[j]=order[j-1];j--;
@@ -6564,17 +7038,18 @@ static void picker_hide(struct nested *wm) {
 	picker_draw(wm);
 	if(had_picker && wm->output) wlr_output_schedule_frame(wm->output);
 	wm->picker_keyboard=wm->picker_rail_sliding=false;
-	wm->picker_mark_id=0;
+	wm->picker_mark_id=wm->picker_tab_id=0;
 }
 static void picker_slide_to(struct nested *wm,uint64_t id) {
-	struct xdg_view *v=picker_view(wm,id);
+	struct xdg_view *tab=cycle_view(wm,id),*v=tab?tab_front(tab):NULL;
 	if(!v) return;
 	if(!wm->picker_keyboard) {
 		picker_hide(wm);
 		wm->picker_keyboard=true;
 		wm->picker_rail_before=wm->strip_offset;
 	}
-	wm->picker_mark_id=id;
+	wm->picker_mark_id=v->id;
+	wm->picker_tab_id=id;
 	wm->strip_hover=0;
 	wm->picker_rail_from=wm->strip_offset;
 	wm->picker_rail_to=strip_goal(wm,v,wm->strip_offset);
@@ -6616,7 +7091,7 @@ static bool cycle_window(void *data,enum cycle_phase phase,int steps) {
 	}
 	if(phase==CYCLE_BEGIN) {
 		if(!picker_scope(wm)) return false;
-		wm->cycle_count=picker_snapshot(wm,wm->cycle_ids);
+		wm->cycle_count=picker_snapshot(wm,wm->cycle_ids,true);
 		wm->cycle_has_origin=wm->focused!=NULL;
 		return wm->cycle_count>1 || (wm->cycle_count==1 && !wm->cycle_has_origin);
 	}
@@ -6630,13 +7105,13 @@ static bool cycle_window(void *data,enum cycle_phase phase,int steps) {
 		picker_slide_to(wm,id);
 	} else if(phase==CYCLE_COMMIT) {
 		wm->cycle_count=0;
-		struct xdg_view *target=picker_view(wm,id);
+		struct xdg_view *target=cycle_view(wm,id);
 		if(wm->picker_keyboard) {
-			wm->strip_offset=target?strip_goal(wm,target,wm->strip_offset):
+			wm->strip_offset=target?strip_goal(wm,tab_front(target),wm->strip_offset):
 				fmin(wm->picker_rail_before,strip_limit(wm));
 			picker_hide(wm);
 		}
-		if(target && target!=wm->focused) strip_focus_view(wm,target);
+		if(target && target!=wm->focused) tab_show(wm,target);
 	}
 	return n>1;
 }
@@ -6653,7 +7128,7 @@ static void map_pointer_window_picker(struct wl_client *client,struct wl_resourc
 		if(wl_resource_get_version(resource)>=12 && wm->last_window_overflow==0) return;
 	}
 	uint64_t ids[NODE_WINDOWS];
-	int n=picker_snapshot(wm,ids);
+	int n=picker_snapshot(wm,ids,false);
 	if(n>1) {
 		wm->cycle_count=0;
 		picker_show(wm,ids,n);
@@ -7812,7 +8287,7 @@ static int on_domain_fd(int fd, uint32_t mask, void *data) {
 static bool request_view_minimize(struct xdg_view *view,bool whole_group) {
 	struct nested *wm=view->wm;
 	if(!view->mapped || (!whole_group && view->minimized) || !wm->domain_active ||
-			wm->cleaning) return false;
+			wm->cleaning || tab_front(view)!=view) return false;
 	// Minimize is local visibility, not an unmap, Domain change, or
 	// process suspension. Keep the slot and the saved client geometry.
 	struct xdg_view *group[FLOW_GROUP_MAX];
@@ -8062,9 +8537,10 @@ static void on_view_map(struct wl_listener *listener, void *data) {
 	struct xdg_view *parent=view_dialog_parent(view);
 	if (parent) attach_dialog(view,parent);
 	else {
+		view->tab_rule=false;
 		if (float_rule_match(wm,view->toplevel->app_id,view->toplevel->title)) {
 			struct wlr_box geometry=view->toplevel->base->geometry;
-			view->rule_float=view->flowed_out=true;
+			view->rule_float=view->flowed_out=view->tab_rule=true;
 			view->rule_w=geometry.width;
 			view->rule_h=geometry.height;
 		}
@@ -8106,6 +8582,8 @@ static void remove_view(struct xdg_view *view) {
 static void on_view_unmap(struct wl_listener *listener, void *data) {
 	struct xdg_view *view = wl_container_of(listener, view, unmap);
 	struct nested *wm=view->wm;
+	tab_leave(view);
+	view->tab_apart=false;
 	screencast_window_remove(view->cast);
 	view->cast=NULL;
 	screenshot_remove_target(view->wm, view->id);
@@ -8153,7 +8631,7 @@ static void on_view_title(struct wl_listener *listener,void *data) {
 	struct xdg_view *view=wl_container_of(listener,view,title);
 	screencast_window_update(view->cast,view->toplevel->title,view->toplevel->app_id);
 	if (!view->wm->cleaning) {
-		if(view->slot>=0) place_view(view);
+		place_view(tab_front(view));
 		if(flow_return_available(view) && view->wm->output) wlr_output_schedule_frame(view->wm->output);
 	}
 }
@@ -8463,8 +8941,8 @@ static void pip_focus_origin(void *data,struct wlr_surface *surface) {
 	struct xdg_view *view;
 	wl_list_for_each(view,&wm->views,link) {
 		if(view->toplevel->base->surface!=surface || !view->mapped) continue;
-		if(view->slot>=0) strip_focus_view(wm,view);
-		else if(view->catalogued && wm->map_pointer && wl_resource_get_version(wm->map_pointer)>=
+		if(tab_show(wm,view)) break;
+		if(view->catalogued && wm->map_pointer && wl_resource_get_version(wm->map_pointer)>=
 				MOTHERSHIP_MAP_POINTER_V1_PIP_FOCUS_ORIGIN_SINCE_VERSION)
 			mothership_map_pointer_v1_send_pip_focus_origin(wm->map_pointer,view->id>>32,(uint32_t)view->id);
 		break;
@@ -8494,6 +8972,7 @@ static bool create_input_seat(struct nested *wm,struct wl_display *parent) {
 	nested_seat_pick_bind(wm->seat,rule_pick_event);
 	nested_seat_brightness_bind(wm->seat,brightness_key);
 	nested_seat_card_bind(wm->seat,card_button);
+	nested_seat_tab_bind(wm->seat,tab_key);
 	nested_seat_focus_bind(wm->seat,attention_focus);
 	wm->last_input_ms=monotonic_ms();
 	wm->idle_timer=wl_event_loop_add_timer(wl_display_get_event_loop(wm->server),idle_check,wm);
@@ -8866,6 +9345,9 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 			if(!wm.preview[i].pin_mark[j])goto done;
 			wlr_scene_node_set_enabled(&wm.preview[i].pin_mark[j]->node,false);
 		}
+		wm.preview[i].tabs=wlr_scene_buffer_create(tile,NULL);
+		if(!wm.preview[i].tabs)goto done;
+		wlr_scene_node_set_enabled(&wm.preview[i].tabs->node,false);
 		wm.preview[i].attention_sweep=wlr_scene_rect_create(tile,1,1,warning_ink);
 		if(!wm.preview[i].attention_sweep)goto done;
 		wlr_scene_node_set_enabled(&wm.preview[i].attention_sweep->node,false);

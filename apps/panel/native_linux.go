@@ -104,7 +104,7 @@ func main() {
 	C.panel_set_saved_dock_gap(C.int(preferences.dockGap))
 	C.panel_set_home_guide(cBool(preferences.homeGuide))
 	setLoadBayPrefs(preferences.loadBay)
-	C.panel_set_node_preferences(cBool(preferences.nodeGuide), cBool(preferences.nodeTelemetry), C.int(preferences.nodePreviewZoom), C.int(preferences.nodePreviewHeight))
+	C.panel_set_node_preferences(cBool(preferences.nodeGuide), cBool(preferences.nodeTelemetry), cBool(preferences.groupByApp), C.int(preferences.nodePreviewZoom), C.int(preferences.nodePreviewHeight))
 	C.panel_set_toast_mode(C.int(preferences.toastMode))
 	panelNotices = openNotificationLog()
 	renderNotificationLog()
@@ -450,7 +450,7 @@ func panelReloadConfig() C.int {
 	C.panel_set_saved_dock_gap(C.int(next.dockGap))
 	C.panel_set_home_guide(cBool(next.homeGuide))
 	setLoadBayPrefs(next.loadBay)
-	C.panel_set_node_preferences(cBool(next.nodeGuide), cBool(next.nodeTelemetry), C.int(next.nodePreviewZoom), C.int(next.nodePreviewHeight))
+	C.panel_set_node_preferences(cBool(next.nodeGuide), cBool(next.nodeTelemetry), cBool(next.groupByApp), C.int(next.nodePreviewZoom), C.int(next.nodePreviewHeight))
 	C.panel_set_toast_mode(C.int(next.toastMode))
 	C.panel_set_video_enabled(cBool(next.wallpaper.allowsVideo()))
 	C.panel_set_default_node_enabled(0)
@@ -506,8 +506,8 @@ func panelSaveMapSettings(native *C.struct_panel_map_settings) *C.char {
 }
 
 //export panelSaveNodePreferences
-func panelSaveNodePreferences(show, telemetry, zoom, height C.int) *C.char {
-	if err := preferences.saveNodePanel(preferencePaths.user, show != 0, telemetry != 0, int(zoom), int(height)); err != nil {
+func panelSaveNodePreferences(show, telemetry, groupByApp, zoom, height C.int) *C.char {
+	if err := preferences.saveNodePanel(preferencePaths.user, show != 0, telemetry != 0, groupByApp != 0, int(zoom), int(height)); err != nil {
 		return C.CString("Could not save: " + err.Error())
 	}
 	return nil

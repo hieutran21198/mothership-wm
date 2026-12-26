@@ -1,0 +1,93 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Windows of one app as tabs</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&display=swap">
+<style>
+body{margin:0;font:13px/1.45 var(--font-sans,system-ui,sans-serif);color:var(--foreground,#dfe7ec)}
+.bar{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;margin:0 0 14px;color:var(--muted-foreground,#93a3ad);font-size:12px}.bar span{display:flex;gap:6px;align-items:center}
+.bar button{font:inherit;padding:3px 10px;border:1px solid var(--border,#40505a);background:transparent;color:var(--foreground,#dfe7ec);border-radius:5px;cursor:pointer}
+.bar button[aria-pressed=true]{background:var(--foreground,#dfe7ec);color:var(--background,#111)}
+section{margin:0 0 24px}h3{margin:0;font-size:15px}section p{margin:2px 0 9px;color:var(--muted-foreground,#93a3ad)}
+.wall{padding:14px;border-radius:var(--radius,6px);background:linear-gradient(115deg,#0c1a28,#27445f 55%,#0f2132);--a:#234352;--b:#173040;--hi:#4d7487;--ink:#d8edf8;--dim:#8fa9b6;--f:#82e6eb;--w:#f7b057;--off:#0a1a24;--up:#2f5566;--gl:#0b1b27;--gt:#d8edf8;--gd:#8ca5b1;--ln:#5d7c8b}
+.atlas .wall{background:linear-gradient(115deg,#d9d2c3,#b3aa98);--a:#efe7d6;--b:#d3c8b1;--hi:#a49a81;--ink:#2a2a22;--dim:#5b584a;--f:#2c7a76;--w:#b4480f;--off:#a89e88;--up:#fbf5e8;--gl:#23261c;--gt:#f5e3bb;--gd:#b9ad8d;--ln:#8d8470}
+.fr{position:relative;font:600 13px/1 "Chakra Petch",sans-serif;color:var(--ink);background:linear-gradient(var(--a),var(--b));clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px);padding:6px 6px 0}
+.app{height:76px;background:#12171d;overflow:hidden;padding:12px 14px;box-sizing:border-box;display:flex;flex-direction:column;gap:8px}
+.app i{display:block;height:8px;border-radius:1px;opacity:.75}.app.x{background:#eef0f4}
+.app pre{margin:0;font:11px/16px ui-monospace,monospace;color:#9fb4c2}
+.e{position:relative;height:28px;display:flex;align-items:center;gap:7px;padding:0 20px 3px 8px;box-sizing:border-box}.e.m{height:46px}
+.l{position:absolute;left:5px;right:5px;bottom:0;height:3px;background:var(--f)}
+.ic{flex:none;width:16px;height:16px;display:block}
+.nm{flex:none;white-space:nowrap}.ti{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;color:var(--dim);line-height:17px}
+.sp{flex:1 1 0;min-width:0}.bt{flex:none;margin-left:6px}.bt svg,.grip{display:block}.grip{position:absolute;right:3px;bottom:5px}
+.tab{all:unset;box-sizing:border-box;cursor:pointer;position:relative;display:flex;align-items:center;gap:7px;min-width:0;color:var(--dim);white-space:nowrap}
+.tab b{font-weight:600;overflow:hidden;text-overflow:ellipsis;line-height:17px}.tab:hover,.tab.on{color:var(--ink)}.tab .ic{opacity:.75}.tab:hover .ic,.tab.on .ic{opacity:1}
+.tab:focus-visible{outline:2px solid var(--f);outline-offset:-3px}
+.lamp{flex:none;width:9px;height:6px;background:var(--w);transform:skewX(-14deg)}
+.ic+.lamp.c{position:absolute;top:calc(50% - 10px);right:2px;width:7px;height:5px}
+.sc{flex:none;display:flex;align-items:center;gap:5px;font-size:11px;font-weight:500;color:var(--dim)}.sc span{display:flex;gap:2px}.sc u{width:3px;height:10px;background:var(--off);transform:skewX(-14deg)}.sc u.on{background:var(--dim)}
+.deck{flex:0 1 230px;min-width:120px;height:32px;background:var(--ln);margin:0 8px}.cut{clip-path:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px)}
+.deck>div{margin:1px;height:30px;width:calc(100% - 2px);background:var(--gl);color:var(--gt);display:flex;align-items:center;gap:7px;padding:0 9px 0 4px;box-sizing:border-box;font-size:11px}
+.art{flex:none;width:22px;height:22px;background:linear-gradient(135deg,#a8476a,#3a2f63)}.tk{flex:1;min-width:0}.tk *{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:13px}.tk small{font-size:9px;color:var(--gd);font-weight:500}
+
+
+h2{font-size:16px;margin:6px 0 10px}
+.own{display:flex;align-items:center;gap:7px;flex:none;padding:0 6px 0 5px}
+.tabs{display:flex;align-self:stretch;min-width:0;flex:0 1 auto}
+.tab .ti{color:inherit}.tab:not(.on){max-width:150px}
+.lamp{margin-left:1px}
+.A .tabs{margin-bottom:-3px}.A .tab{padding:0 12px 3px}.A .tab.on{background:linear-gradient(var(--up),var(--a));clip-path:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,9px 100%,0 calc(100% - 9px))}
+.A .tab.on:after,.B .tab.on:after{content:"";position:absolute;left:9px;right:9px;bottom:0;height:3px;background:var(--f)}
+.A .tab:not(.on)+.tab:not(.on):before{content:"";position:absolute;left:0;top:calc(50% - 7px);height:11px;width:1px;background:var(--hi)}
+.B .tabs{margin-bottom:-3px}.B .tab{padding:0 11px 3px}.B .tab:before{content:"";position:absolute;left:0;top:calc(50% - 6px);height:9px;width:2px;background:var(--hi);transform:skewX(-14deg)}
+.C .tabs{gap:5px;align-items:center}.C .tab{height:19px;padding:0 10px;background:var(--off);clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px);color:#a9c0cc}.C .tab.on{background:var(--f);color:#06222a}.atlas .C .tab{color:#fff;background:#8f866f}.atlas .C .tab.on{background:var(--f);color:#fff}.C .tab.on .ti{font-weight:600}
+.D .ticks{display:flex;align-self:stretch;margin:0 2px 0 0}.D .tk1{all:unset;cursor:pointer;display:flex;align-items:center;padding:0 3px}.D .tk1 u{display:block;width:5px;height:12px;background:var(--off);transform:skewX(-14deg)}.D .tk1:hover u{background:var(--dim)}.D .tk1.w u{background:var(--w)}.D .tk1.on u{background:var(--f)}.tk1:focus-visible,.E button:focus-visible{outline:2px solid var(--f);outline-offset:-2px}
+.ti.main{color:var(--ink)}
+.E .open{all:unset;cursor:pointer;display:flex;align-items:center;gap:7px;min-width:0;align-self:stretch;padding:0 6px}.E .open .ti{color:var(--ink)}.cnt{flex:none;font-size:11px;padding:2px 6px 2px;background:var(--off);color:#c9dde7;clip-path:polygon(3px 0,100% 0,100% calc(100% - 3px),calc(100% - 3px) 100%,0 100%,0 3px)}.atlas .cnt{background:#8f866f;color:#fff}.cnt.w{background:var(--w);color:#1d1406}.atlas .cnt.w{color:#fff}
+.menu{font:600 13px/1 "Chakra Petch",sans-serif;background:var(--ln);padding:1px;--c:7px;clip-path:polygon(7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px),0 7px)}.menu>div{background:var(--gl);color:var(--gt);padding:5px;clip-path:inherit}
+.menu button,.menu .r{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;padding:8px 9px;cursor:pointer;color:var(--gd);line-height:15px}.menu button:hover,.menu .r.hi,.menu button.on{color:var(--gt);background:#ffffff14}.menu .r{cursor:default}
+.drop{position:relative}.drop .menu{position:absolute;left:110px;bottom:48px;width:210px;z-index:2}.drop.mm .menu{bottom:66px}
+.m .ti{max-width:120px}.A .m .tab:not(.on) .ti,.B .m .tab:not(.on) .ti,.C .m .tab:not(.on) .ti{display:none}.A .m .tab,.B .m .tab{padding-left:9px;padding-right:9px}
+.no{flex:none}.B .e:not(.m) .no,.C .e:not(.m) .no{display:none}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.trio h3{font-size:14px}.trio p{margin:2px 0 8px;color:var(--muted-foreground,#93a3ad)}.trio .wall{height:178px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-end;position:relative;overflow:hidden}.trio>div{display:flex;flex-direction:column}.trio .wall{margin-top:auto}
+.menu button.sw{flex:none;position:relative;width:32px;height:14px;padding:0;margin-left:auto;background:#ffffff2e;clip-path:polygon(3px 0,100% 0,100% calc(100% - 3px),calc(100% - 3px) 100%,0 100%,0 3px)}.menu button.sw:after{content:"";position:absolute;top:2px;left:2px;width:12px;height:10px;background:var(--gd)}.menu button.sw[aria-checked=true]{background:#82e6eb55}.menu button.sw[aria-checked=true]:after{left:18px;background:#a6f0f3}.menu button.sw:focus-visible{outline:2px solid #82e6eb}
+.card{width:112px;height:58px;margin:8px auto 0;background:#eef0f4;border:2px solid var(--f);box-sizing:border-box;position:relative;flex:none;padding:8px}.card i{display:block;height:5px;margin-bottom:5px;background:#aab4c4}.card .ic{position:absolute;left:4px;bottom:4px}
+.rail{height:8px;margin:0 -14px -14px;background:linear-gradient(var(--a),var(--b));flex:none}
+@media(max-width:620px){.trio{grid-template-columns:1fr}.trio .wall{height:170px}}
+@media(max-width:560px){.sc{display:none}.own .nm{display:none}.A .tab:not(.on) .ti,.B .tab:not(.on) .ti,.C .tab:not(.on) .ti{display:none}.B .e:not(.m) .no,.C .e:not(.m) .no{display:inline}.A .tab,.B .tab{padding-left:8px;padding-right:8px}.C .tab{padding:0 7px}.C .tabs{gap:3px}.five .tab.on .ti,.m .tab.on .ti{display:none}.deck{min-width:44px;margin:0 2px}.deck svg,.deck .tk{display:none}.m .ti{max-width:64px}.bt svg{width:66px}.drop .menu{left:56px}}
+</style></head><body>
+<p style="margin:0 0 12px;font-size:13px">Owner decision, 2026-12-26: style <b>C</b>, with one Node Panel setting for every app. The other styles and the per-app choices below are kept for reference only.</p>
+<div class="bar"><span>Theme <button aria-pressed="true" data-g="t" data-v="">Classic</button><button aria-pressed="false" data-g="t" data-v="atlas">Atlas</button></span><span>Brave windows <button data-d="-1" aria-label="Close one">−</button><b id="cnt"></b><button data-d="1" aria-label="Open one more">+</button></span><span>Music <button aria-pressed="true" data-g="m" data-v="">Off</button><button aria-pressed="false" data-g="m" data-v="1">On</button></span></div>
+<h2>The tab row</h2><div id="o"></div><h2 style="margin-top:4px">Where you choose it per app</h2><div id="q"></div>
+<script>
+const W=[{t:'Wayland docs',r:[['#5b7bd8',60],['#aab4c4',88],['#aab4c4',74],['#aab4c4',42]]},{t:'Inbox',r:[['#8a5bd0',36],['#aab4c4',80],['#aab4c4',80]]},{t:'Weekly sync',w:1,r:[['#4aa56c',44],['#aab4c4',30],['#aab4c4',30]]},{t:'Pull requests',r:[['#3d8fd6',52],['#aab4c4',66],['#aab4c4',58]]},{t:'Shopping',r:[['#f2a33a',40],['#aab4c4',72]]}];
+const S={t:'',n:3,m:'',on:{A:0,B:0,C:0,D:0,E:0},list:0,keep:{b:1,g:0,z:0}};
+const B='<svg class="ic" viewBox="0 0 16 16"><path d="M8 0l6 2 1 5-3 6-4 3-4-3-3-6 1-5z" fill="#fb542b"/><path d="M5 5h6l-3 6z" fill="#fff"/></svg>';
+const app=w=>`<div class="app x">${w.r.map(r=>`<i style="background:${r[0]};width:${r[1]}%"></i>`).join('')}</div>`;
+const sc=(n,v)=>`<span class="sc">${n}<span>${[...Array(10)].map((_,i)=>`<u class="${i<v?'on':''}"></u>`).join('')}</span></span>`;
+const load=v=>S.m||S.n>2&&!'DE'.includes(v)?'':sc('CPU',3)+sc('RAM',2);
+const btn='<span class="bt"><svg width="84" height="12" viewBox="0 0 84 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 1.5H1V11h9.500V7M6.500 1H11v4.500M11 1L5 7M27 9h10M52 1.500h9v9h-9zM74 1.500l9 9M83 1.500l-9 9"/></svg></span><svg class="grip" width="13" height="13" stroke="currentColor" stroke-width="1.300"><path d="M3 12l9-9M8 12l4-4"/></svg>';
+const deck=()=>S.m?`<span class="sp"></span><div class="deck cut"><div class="cut"><span class="art"></span><span class="tk"><span>Night Drive</span><small>The Long Orbit</small></span><svg width="34" height="10" fill="currentColor" style="flex:none"><path d="M0 1h1.4v8H0zM7 1v8L2 5zM34 1h-1.4v8H34zM27 1v8l5-4z"/><path d="M14 0h2.4v10H14zM18.6 0H21v10h-2.4z" fill="var(--f)"/></svg></div></div>`:'';
+
+const nm=(i)=>`Brave ${i+1}: ${W[i].t}${W[i].w?', needs you':''}`;
+const own=`<span class="own">${B}<span class="nm">Brave</span></span>`;
+const idx=[...Array(5).keys()];const ids=()=>idx.slice(0,S.n);
+const tabs=v=>`<div class="tabs">${ids().map(i=>{const w=W[i],on=S.on[v]==i;return `<button class="tab ${on?'on':''}" data-tab="${v}${i}" title="${nm(i)}" aria-label="${nm(i)}"><span class="no">${i+1}</span><span class="ti">${w.t}</span>${w.w&&!on?'<span class="lamp"></span>':''}</button>`}).join('')}</div>`;
+const row=v=>{const c=S.on[v],w=W[c];if(S.n==1)return own+`<span class="ti">${w.t}</span>`;
+ if(v=='D')return own+`<span class="ticks">${ids().map(i=>`<button class="tk1 ${i==c?'on':W[i].w?'w':''}" data-tab="D${i}" title="${nm(i)}" aria-label="${nm(i)}"><u></u></button>`).join('')}</span><span class="ti main">${w.t}</span>`;
+ if(v=='E')return own+`<button class="open" data-list aria-expanded="${!!S.list}"><span class="cnt ${ids().some(i=>W[i].w&&i!=c)?'w':''}">${c+1} / ${S.n}</span><span class="ti">${w.t}</span><svg width="9" height="6" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 5l3.500-3.500L8 5"/></svg></button>`;
+ return own+tabs(v)};
+const list=v=>v=='E'&&S.list&&S.n>1?`<div class="menu"><div>${ids().map(i=>`<button class="${i==S.on.E?'on':''}" data-tab="E${i}">${i+1}<span>${W[i].t}</span>${W[i].w&&i!=S.on.E?'<span class="lamp"></span>':''}</button>`).join('')}</div></div>`:'';
+const V={A:['A. Raised tabs','The open title sits on a raised tab that hangs from the app. This is the one you just saw.'],B:['B. Light only','Plain titles with slanted marks between them. Only the light and brighter text show which is open.'],C:['C. Engraved plates','Each title is cut into the metal like the load scales, and the open plate is lit.'],D:['D. Ticks and one title','One slanted tick per window, and only the open title. Hover a tick for its name, click to switch. Short, so CPU and RAM usually still fit.'],E:['E. Count and list','Only the open title and a count. Click it for the full list. Best with many windows, but switching takes two clicks.']};
+const sw=(k,l)=>`<button class="sw" role="switch" aria-checked="${!!S.keep[k]}" aria-label="${l}" data-k="${k}"></button>`;
+const G='<svg class="ic" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#2f55d4"/><path d="M4 5l3 3-3 3M8.5 11H12" stroke="#fff" stroke-width="1.5" fill="none"/></svg>',Z='<svg class="ic" viewBox="0 0 16 16"><path d="M8 0l8 8-8 8-8-8z" fill="#6d9ff2"/><path d="M8 4l4 4-4 4-4-4z" fill="#214a93"/></svg>';
+function per(){q.innerHTML=`<div class="trio">
+<div><h3>1. On the frame</h3><p>Click the app name.</p><div class="wall"><div class="menu"><div><div class="r hi">Keep as tabs${sw('b','Keep Brave windows as tabs')}</div></div></div><div class="fr" style="margin-top:6px;padding-top:0"><div class="e" style="padding-right:6px">${own}<span class="ti">Wayland docs</span></div></div></div></div>
+<div><h3>2. In the card menu</h3><p>Right-click its preview card.</p><div class="wall" style="padding-bottom:10px"><div class="menu"><div><div class="r">Move to Node…</div><div class="r hi">Keep as tabs${sw('b','Keep Brave windows as tabs')}</div><div class="r">Close</div></div></div><div class="card" style="height:36px"><i></i>${B}</div></div></div>
+<div><h3>3. In Settings</h3><p>Window Rules lists your apps.</p><div class="wall"><div class="menu"><div><div class="r" style="color:var(--gt)">Keep as tabs</div><div class="r">${B}Brave${sw('b','Brave')}</div><div class="r">${G}Ghostty${sw('g','Ghostty')}</div><div class="r">${Z}Zed${sw('z','Zed')}</div></div></div></div></div></div>`}
+function draw(){document.body.className=S.t+(S.n>3?' five':'');cnt.textContent=S.n;o.innerHTML=Object.entries(V).map(([k,v])=>`<section><h3>${v[0]}</h3><p>${v[1]}</p><div class="wall drop ${S.m?'mm':''}"><div class="fr ${k}">${app(W[S.on[k]])}<div class="e ${S.m?'m':''}">${row(k)}${deck()}<span class="sp"></span>${load(k)}${btn}${S.n==1||'CDE'.includes(k)?'<span class="l"></span>':''}</div></div>${list(k)}</div></section>`).join('');per()}
+document.onclick=e=>{const k=e.target.closest('[data-k]');if(k){S.keep[k.dataset.k]^=1;return per()}
+ const b=e.target.closest('[data-tab]');if(b){S.on[b.dataset.tab[0]]=+b.dataset.tab[1];S.list=0;return draw()}
+ if(e.target.closest('[data-list]')){S.list^=1;return draw()}if(S.list){S.list=0;draw()}};
+document.onkeydown=e=>{if(e.key=='Escape'&&S.list){S.list=0;draw()}};
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{const n=Math.max(1,Math.min(5,S.n+ +b.dataset.d));if(n==S.n)return;const up=n>S.n;S.n=n;for(const k in S.on)S.on[k]=up?n-1:Math.min(S.on[k],n-1);draw()});
+document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{S[b.dataset.g]=b.dataset.v;document.querySelectorAll(`[data-g=${b.dataset.g}]`).forEach(x=>x.setAttribute('aria-pressed',x==b));draw()});
+draw();
+</script></body></html>

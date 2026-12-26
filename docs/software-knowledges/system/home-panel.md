@@ -576,6 +576,17 @@ an icon (an older Panel), the card keeps its preview.
 The `+N` grid shows a minimized window the same way: only its parked icon,
 centered in the tile, up to 40 logical px (owner request, 2026-12-24).
 
+A frame that holds [several windows as tabs](window-frame.md#tabs) has one card,
+with the open window's picture and a small count plate in the upper left
+corner. The card keeps its place when another tab opens.
+
+### Group windows by app
+
+**Group windows by app** in Node Panel Settings is a paired **Off / On** control
+for every app, saved under `node_panel.group_by_app` (default off). Save applies
+it at once in every Node. See the
+[tabs flow](../flows/group-app-windows-as-tabs.md).
+
 ### Preview height
 
 **Preview height** in Node Panel Settings sets the resting height of the tray

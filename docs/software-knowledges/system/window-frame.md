@@ -45,7 +45,7 @@ like the preview tray's cards. Leave app artwork to the client. See the
   A held key sends one request.
 - **Hold Meta** for 350 ms to raise a 28 px key tab from the lower edge of the
   focused window, over the app. It lists **Meta + Q Close** (with the configured
-  close key), **Meta + P Pin**, a deck's keys, then **Meta + Shift + Arrows
+  close key), **Meta + P Pin**, the [tab](#tabs) keys, a deck's keys, then **Meta + Shift + Arrows
   Move** while the window can reorder in Flow. It rises in 140 ms and sinks in
   90 ms; with motion off it appears at once. A tap or a quick chord never shows
   it. Releasing Meta after the tab has shown does not open Home. The tab never
@@ -79,6 +79,29 @@ when. At rest the edge shows the name, the title and, with room, two dim scales.
   960 px keeps only the note's lamp.
 - When space runs out, drop quiet scales, then the lower high scale, then the
   other, then shorten the name. Keep the note, the icons and the actions.
+
+### Tabs
+
+The [tabs flow](../flows/group-app-windows-as-tabs.md) owns which windows share
+a frame. A frame with one window looks as described above.
+
+- The app icon and its short name appear once, then one 19 px plate per window
+  with that window's title. Leave out the app name that many apps repeat at the
+  end of a title. Plates replace the frame's title.
+- Closed plates are dark recesses cut into the metal, with chamfered corners.
+  The open plate is filled with the focus color, or brighter metal on an
+  unfocused frame. A closed plate that needs attention carries the slanted
+  warning lamp.
+- **Room.** Shorten long titles first, then drop the app name, then show closed
+  plates as their number, and last show one plate with the count. Beside a
+  media deck, closed plates are always numbers. A deck too short for its title
+  keeps only the play key.
+- The plates reserve their room by their number, so a changing title never
+  moves the load scales or makes them blink.
+- A plate press opens the tab on release. A drag lifts a small ghost of the
+  window, and four corners mark a frame that would accept it.
+- A frame that takes a new tab, or opens another one, keeps its bounds, state
+  and place in a group.
 
 ### Groups
 

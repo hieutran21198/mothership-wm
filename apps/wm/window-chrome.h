@@ -20,6 +20,8 @@ enum {
 	WINDOW_RETURN_PAD=10, WINDOW_RETURN_FOOTER=40,
 	// Added to the lower edge while the window's player shows its deck.
 	WINDOW_MEDIA_DECK=20, WINDOW_MEDIA_BANDS=24,
+	// Windows one frame can hold, and the tray card's count of them.
+	WINDOW_TABS=8, WINDOW_TAB_COUNT_W=15, WINDOW_TAB_COUNT_H=13,
 };
 
 enum window_chrome_hit {
@@ -37,6 +39,7 @@ enum window_chrome_hit {
 	WINDOW_CHROME_MEDIA_NEXT,
 	WINDOW_CHROME_MEDIA_SEEK,
 	WINDOW_CHROME_GROUP_MINIMIZE,
+	WINDOW_CHROME_TAB,
 };
 
 enum { WINDOW_MEDIA_CAN_TOGGLE=1, WINDOW_MEDIA_CAN_PREVIOUS=2, WINDOW_MEDIA_CAN_NEXT=4, WINDOW_MEDIA_CAN_SEEK=8,
@@ -59,6 +62,12 @@ void window_chrome_show(struct window_chrome *,bool);
 // window is captured. The next update repaints the frame.
 void window_chrome_transmit(struct window_chrome *,bool);
 
+// One window of a frame that holds several windows of an app.
+struct window_frame_tab {
+	const char *title;
+	bool attention;
+};
+
 struct window_frame {
 	int width,height;
 	double scale;
@@ -75,6 +84,10 @@ struct window_frame {
 	// The window's title after the name, and the one note that needs attention,
 	// which replaces it. Either may be NULL.
 	const char *title,*note;
+	// The frame's windows, copied; none for a single window. They follow the
+	// name in place of the title.
+	const struct window_frame_tab *tabs;
+	int tab_count,tab_open;
 	// Lit ticks of the engraved load scales, 0 to 10. load: both are known and
 	// show where there is room to spare. A high scale takes room from the title.
 	unsigned char cpu,ram;
@@ -122,6 +135,11 @@ void window_chrome_clip(struct window_chrome *,const struct wlr_box *);
 bool window_chrome_owns_node(const struct window_chrome *,const struct wlr_scene_node *);
 struct wlr_box window_chrome_maximize_box(const struct window_chrome *);
 enum window_chrome_hit window_chrome_hit_at(const struct window_chrome *,double x,double y);
+// The tab under a frame-local point, or -1. Where only the count fits, that is
+// the tab after the open one.
+int window_chrome_tab_at(const struct window_chrome *,double x,double y);
+// The tray card's plate with the number of windows in its frame.
+bool window_chrome_count_tile(struct wlr_scene_buffer *,double scale,int count);
 struct window_resize_preview *window_resize_preview_create(struct wlr_scene_tree *);
 void window_resize_preview_destroy(struct window_resize_preview *);
 void window_resize_preview_hide(struct window_resize_preview *);

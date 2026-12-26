@@ -38,6 +38,7 @@ type panelPreferences struct {
 	loadBay           loadBayPrefs
 	nodeGuide         bool
 	nodeTelemetry     bool
+	groupByApp        bool
 	nodePreviewZoom   int
 	nodePreviewHeight int
 	toastMode         int
@@ -95,7 +96,7 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 	if node, err := doc.Child("node_panel"); err != nil {
 		warn("node_panel: %v", err)
 	} else {
-		for key, dest := range map[string]*bool{"show_keyboard_guide": &p.nodeGuide, "show_telemetry": &p.nodeTelemetry} {
+		for key, dest := range map[string]*bool{"show_keyboard_guide": &p.nodeGuide, "show_telemetry": &p.nodeTelemetry, "group_by_app": &p.groupByApp} {
 			raw, ok := node[key]
 			if !ok {
 				continue
@@ -281,7 +282,7 @@ func (p *panelPreferences) saveMap(path string, wanted mapSettings) error {
 	return nil
 }
 
-func (p *panelPreferences) saveNodePanel(path string, show, telemetry bool, zoom, height int) error {
+func (p *panelPreferences) saveNodePanel(path string, show, telemetry, groupByApp bool, zoom, height int) error {
 	if zoom < minPreviewZoom || zoom > maxPreviewZoom {
 		return fmt.Errorf("Preview zoom must be between %d%% and %d%%", minPreviewZoom, maxPreviewZoom)
 	}
@@ -302,6 +303,9 @@ func (p *panelPreferences) saveNodePanel(path string, show, telemetry bool, zoom
 	if err := module.Set("show_telemetry", telemetry); err != nil {
 		return err
 	}
+	if err := module.Set("group_by_app", groupByApp); err != nil {
+		return err
+	}
 	if err := module.Set("preview_zoom_percent", zoom); err != nil {
 		return err
 	}
@@ -314,7 +318,7 @@ func (p *panelPreferences) saveNodePanel(path string, show, telemetry bool, zoom
 	if err := userconfig.Write(path, doc); err != nil {
 		return err
 	}
-	p.nodeGuide, p.nodeTelemetry, p.nodePreviewZoom, p.nodePreviewHeight = show, telemetry, zoom, height
+	p.nodeGuide, p.nodeTelemetry, p.groupByApp, p.nodePreviewZoom, p.nodePreviewHeight = show, telemetry, groupByApp, zoom, height
 	return nil
 }
 

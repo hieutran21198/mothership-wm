@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="53">
+  <interface name="mothership_map_pointer_v1" version="54">
     <description summary="nested Home fleet and shell input">
       Route primary-button sequences inside the focused Home frame to the
       shell. Coordinates are logical and local to the viewport. Arcade can
@@ -887,5 +887,13 @@
       <entry name="cpu_high" value="32" since="53"/>
       <entry name="ram_high" value="64" since="53"/>
     </enum>
+    <request name="set_group_by_app" since="54">
+      <description summary="show windows of one app as tabs in one frame">
+        Nonzero gathers windows with the same app ID in one Node into one
+        frame. Zero gives every window its own frame again. The compositor
+        starts with zero and keeps the last value when the shell leaves.
+      </description>
+      <arg name="enabled" type="uint"/>
+    </request>
   </interface>
 </protocol>

@@ -77,6 +77,7 @@ struct nested_seat {
 	bool (*brightness_key)(void *,int);
 	// Media keys: 1 toggle, 2 previous, 3 next; chord is true for Meta chords.
 	bool (*media_key)(void *,int,bool);
+	bool (*tab_key)(void *,int);
 	bool (*screenshot_open)(void *);
 	void (*screenshot_abort)(void *);
 	void *screenshot_data;
@@ -780,6 +781,9 @@ void nested_seat_activity_bind(struct nested_seat *seat,void (*activity)(void *)
 void nested_seat_pin_bind(struct nested_seat *seat,bool (*pin)(void *,struct wlr_surface *)) {
 	if(seat) seat->pin_window=pin;
 }
+void nested_seat_tab_bind(struct nested_seat *seat,bool (*tab)(void *,int)) {
+	if(seat) seat->tab_key=tab;
+}
 void nested_seat_media_bind(struct nested_seat *seat,bool (*media)(void *,int,bool)) {
 	if(seat) seat->media_key=media;
 }
@@ -1055,6 +1059,22 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 		if(action && seat->media_key(seat->data,action,chord)) {
 			seat->keys_blocked[key]=true;
 			seat->blocked_count++;
+			return;
+		}
+	}
+	// Meta + ` opens the next tab of the focused frame, with Shift the previous
+	// one. Meta + T separates or joins a tab unless T is rebound.
+	if((key==KEY_GRAVE || (key==KEY_T && key!=seat->close_key && key!=seat->settings_key)) &&
+			seat->tab_key && seat->keys_held[key] && !was_held && seat->selected && !seat->panel_focus &&
+			!seat->moving && !seat->cycle_active &&
+			seat->child->keyboard_state.focused_surface==seat->selected) {
+		// A switch blocks the held Meta for the app; the chord still repeats.
+		const bool back=key==KEY_GRAVE && meta_shift_chord(seat,key);
+		if((back || meta_alone_chord(seat,key)) && seat->tab_key(seat->data,key==KEY_T?0:back?-1:1)) {
+			if(!seat->keys_blocked[key]) {
+				seat->keys_blocked[key]=true;
+				seat->blocked_count++;
+			}
 			return;
 		}
 	}

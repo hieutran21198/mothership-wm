@@ -59,7 +59,7 @@ extern char *panelWallpaperSlideshow(char *);
 extern char *panelWallpaperSummary(void);
 extern void panelCommandFromUI(char *,char *);
 extern void panelDeleteNode(char *, int, int);
-extern char *panelSaveNodePreferences(int,int,int,int);
+extern char *panelSaveNodePreferences(int,int,int,int,int);
 extern void panelSilentView(char *);
 extern char *panelSaveSilentRunning(int);
 extern char *panelToggleSilentRunning(void);
@@ -122,6 +122,7 @@ static GtkWidget *loadout_entry_row,*loadout_entry_off,*loadout_entry_on;
 static int loadout_missing,loadout_total;
 static gboolean loadout_running;
 static GtkWidget *node_actions[4],*node_bell,*node_bell_ink,*node_speaker,*node_readout,*node_telemetry_off,*node_telemetry_on;
+static GtkWidget *group_by_app_off,*group_by_app_on;
 static GtkWidget *window_picker,*picker_grid,*picker_button,*picker_button_label;
 enum { PICKER_TILE_CAP=8, PICKER_GAP=8, PICKER_INSET=12 };
 static GtkWidget *picker_tiles[PICKER_TILE_CAP];
@@ -144,6 +145,7 @@ static gboolean picker_key(guint key);
 static gboolean picker_card_menu(void);
 static char *card_menu_node;
 static gboolean saved_node_telemetry,notice_log_keys,node_volume_keys,media_keys;
+static gboolean saved_group_by_app;
 static int notice_top_clearance=24;
 static GtkWidget *node_preview_height,*node_preview_zoom;
 enum { NODE_PREVIEW_ZOOM_MIN=100, NODE_PREVIEW_ZOOM_MAX=300 };
@@ -2135,9 +2137,11 @@ void panel_set_saved_cursor_size(int size) {
 	saved_cursor_size=CLAMP(size,CURSOR_SIZE_MIN,CURSOR_SIZE_MAX);
 	map_pointer_set_cursor_size(saved_cursor_size);
 }
-void panel_set_node_preferences(int enabled,int telemetry,int zoom,int height) {
+void panel_set_node_preferences(int enabled,int telemetry,int group_by_app,int zoom,int height) {
 	saved_node_guide=enabled!=0;
 	saved_node_telemetry=telemetry!=0;
+	saved_group_by_app=group_by_app!=0;
+	map_pointer_group_by_app(saved_group_by_app);
 	saved_node_preview_zoom=CLAMP(zoom,NODE_PREVIEW_ZOOM_MIN,NODE_PREVIEW_ZOOM_MAX);
 	panel_set_picker_scale(saved_node_preview_zoom);
 	saved_node_preview_height=CLAMP(height,SHELL_PREVIEW_HEIGHT_MIN,SHELL_PREVIEW_HEIGHT_MAX);
@@ -2523,6 +2527,8 @@ static void open_node_settings(void) {
 	GtkWidget *guide=saved_node_guide?node_guide_on:node_guide_off;
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(guide),TRUE);
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(saved_node_telemetry?node_telemetry_on:node_telemetry_off),TRUE);
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(saved_group_by_app?group_by_app_on:group_by_app_off),TRUE);
+	gtk_widget_set_sensitive(gtk_widget_get_parent(group_by_app_on),map_pointer_group_by_app_supported());
 	gtk_spin_button_set_value(GTK_SPIN_BUTTON(node_preview_height),saved_node_preview_height);
 	gtk_widget_set_sensitive(node_preview_height,map_pointer_preview_height_supported());
 	gtk_spin_button_set_value(GTK_SPIN_BUTTON(node_preview_zoom),saved_node_preview_zoom);
@@ -2617,12 +2623,13 @@ static void node_save(GtkButton *unused,gpointer data) {
 	(void)unused;(void)data;
 	gboolean show=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(node_guide_on));
 	gboolean telemetry=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(node_telemetry_on));
+	gboolean group_by_app=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(group_by_app_on));
 	GtkSpinButton *spin=GTK_SPIN_BUTTON(node_preview_zoom);
 	gtk_spin_button_update(spin);
 	int zoom=gtk_spin_button_get_value_as_int(spin);
 	gtk_spin_button_update(GTK_SPIN_BUTTON(node_preview_height));
 	int height=gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(node_preview_height));
-	char *err=panelSaveNodePreferences(show,telemetry,zoom,height);
+	char *err=panelSaveNodePreferences(show,telemetry,group_by_app,zoom,height);
 	if(err){
 		gtk_label_set_text(GTK_LABEL(node_guide_error),err);
 		gtk_widget_set_visible(node_guide_error,TRUE);
@@ -2631,6 +2638,8 @@ static void node_save(GtkButton *unused,gpointer data) {
 	}
 	saved_node_guide=show;
 	saved_node_telemetry=telemetry;
+	saved_group_by_app=group_by_app;
+	map_pointer_group_by_app(group_by_app);
 	saved_node_preview_zoom=zoom;
 	panel_set_picker_scale(zoom);
 	saved_node_preview_height=height;
@@ -3879,6 +3888,12 @@ static void node_panel_init(GtkOverlay *overlay) {
 	gtk_label_set_xalign(GTK_LABEL(label),0);gtk_widget_set_hexpand(label,TRUE);
 	gtk_box_append(GTK_BOX(row),label);
 	gtk_box_append(GTK_BOX(row),mechanical_on_off(&node_telemetry_off,&node_telemetry_on,"Telemetry"));
+	gtk_box_append(GTK_BOX(body),row);
+	row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+	label=gtk_label_new("Group windows by app");
+	gtk_label_set_xalign(GTK_LABEL(label),0);gtk_widget_set_hexpand(label,TRUE);
+	gtk_box_append(GTK_BOX(row),label);
+	gtk_box_append(GTK_BOX(row),mechanical_on_off(&group_by_app_off,&group_by_app_on,"Group windows by app"));
 	gtk_box_append(GTK_BOX(body),row);
 	row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
 	label=gtk_label_new("Preview height");
