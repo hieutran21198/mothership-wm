@@ -41,6 +41,7 @@ func panelAgentsChanged(before, after domainipc.Snapshot, e domainipc.Event) {
 	notices := agentNotices(before, after, e)
 	onGTK(func() {
 		syncNodeAttention()
+		syncWindowStatus()
 		if e.Event == "" || e.Event == domainipc.RequestUpdatedEvent {
 			syncNotificationApprovals(e)
 		}

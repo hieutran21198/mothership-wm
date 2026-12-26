@@ -28,7 +28,7 @@ func TestMicCapturesExcludeMonitorsCorkedAndOwn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []capture{{"Firefox", captureMic}, {"arecord", captureMic}}
+	want := []capture{{"Firefox", captureMic, 500}, {"arecord", captureMic, 502}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("micCaptures = %#v, want %#v", got, want)
 	}
@@ -86,7 +86,7 @@ func TestCameraCapturesFollowActiveCameraLinks(t *testing.T) {
 	got := g.cameraCaptures(nil)
 	// Two links from the camera to Meeting; the screen cast and the paused
 	// link do not count.
-	if len(got) != 2 || got[0] != (capture{"Meeting", captureCam}) || got[1] != got[0] {
+	if len(got) != 2 || got[0] != (capture{"Meeting", captureCam, got[0].PID}) || got[1] != got[0] {
 		t.Fatalf("cameraCaptures = %#v", got)
 	}
 	if got := g.cameraCaptures(func(pid int) bool { return pid == 700 }); len(got) != 0 {
@@ -105,21 +105,21 @@ func TestCameraCapturesFollowActiveCameraLinks(t *testing.T) {
 func TestCaptureGroupsOrderAndRing(t *testing.T) {
 	var tr captureTracker
 	t0 := time.Unix(100, 0)
-	groups, started := tr.groups([]capture{{"Browser", captureMic}}, t0)
+	groups, started := tr.groups([]capture{{App: "Browser", Kind: captureMic}}, t0)
 	if !started || len(groups) != 1 || groups[0].App != "Browser" {
 		t.Fatalf("first = %#v %v", groups, started)
 	}
-	groups, started = tr.groups([]capture{{"Browser", captureMic}, {"Meeting", captureCam}, {"Meeting", captureMic}}, t0.Add(time.Second))
+	groups, started = tr.groups([]capture{{App: "Browser", Kind: captureMic}, {App: "Meeting", Kind: captureCam}, {App: "Meeting", Kind: captureMic}}, t0.Add(time.Second))
 	if !started || len(groups) != 2 || groups[0].App != "Meeting" || groups[0].Kinds != captureMic|captureCam {
 		t.Fatalf("second = %#v %v", groups, started)
 	}
-	if _, started = tr.groups([]capture{{"Browser", captureMic}, {"Meeting", captureCam}}, t0.Add(2*time.Second)); started {
+	if _, started = tr.groups([]capture{{App: "Browser", Kind: captureMic}, {App: "Meeting", Kind: captureCam}}, t0.Add(2*time.Second)); started {
 		t.Error("a continuing capture rang again")
 	}
 	if groups, _ = tr.groups(nil, t0.Add(3*time.Second)); len(groups) != 0 || len(tr.since) != 0 {
 		t.Fatalf("cleared = %#v %v", groups, tr.since)
 	}
-	if _, started = tr.groups([]capture{{"Browser", captureMic}}, t0.Add(4*time.Second)); !started {
+	if _, started = tr.groups([]capture{{App: "Browser", Kind: captureMic}}, t0.Add(4*time.Second)); !started {
 		t.Error("a restarted capture did not ring")
 	}
 }

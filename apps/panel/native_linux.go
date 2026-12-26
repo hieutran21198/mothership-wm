@@ -682,6 +682,7 @@ func sampleHome(ctx context.Context) {
 		if loadBaySampling() {
 			sampleLoadBay()
 		}
+		sampleWindowLoad(out)
 		select {
 		case <-ctx.Done():
 			return

@@ -137,6 +137,14 @@ the Panel sets that window's streams with pactl and answers with
 from the image it already holds. A Panel that leaves takes its decks with it. Levels
 are a meter, not frame data; pointer events stay in the WM.
 
+### Window status
+
+Implemented 2026-12-26, map-pointer v52. The Panel owns process load, captures
+and agents and sends `set_window_status` (lit scale ticks, flags and one note)
+for a window when it changes. The WM owns the title and whether a client
+answers `xdg_wm_base` pings, and shows its own note first. See the
+[flow](../software-knowledges/flows/show-window-status.md).
+
 ### Home Comms
 
 The supply of work is the conversation inside the left side of Home. The

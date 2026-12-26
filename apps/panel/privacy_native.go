@@ -71,7 +71,9 @@ func runPrivacy(ctx context.Context) {
 			mic = sampleMicCaptures(ctx)
 		case camera = <-cameras:
 		}
-		groups, started := tracker.groups(append(slices.Clone(mic), camera.caps...), time.Now())
+		all := append(slices.Clone(mic), camera.caps...)
+		windowStatusCaptures(all)
+		groups, started := tracker.groups(all, time.Now())
 		post := statusPost(groups, started)
 		line := systemsCaptureLine(groups, camera.failure)
 		if post == lastPost && line == lastLine {

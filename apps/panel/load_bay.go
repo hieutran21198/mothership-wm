@@ -39,12 +39,13 @@ const (
 	loadByRAM
 )
 
-// procStat is one /proc/<pid> read: CPU ticks so far and resident bytes.
+// procStat is one /proc/<pid> read: CPU ticks so far, resident bytes and the
+// part of them no other process can share.
 type procStat struct {
 	pid, ppid int
 	name      string
 	ticks     uint64
-	rss       uint64
+	rss, anon uint64
 	kernel    bool
 }
 
@@ -103,6 +104,10 @@ func readProcesses(root string, page uint64) []procStat {
 			if f := strings.Fields(string(statm)); len(f) > 1 {
 				pages, _ := strconv.ParseUint(f[1], 10, 64)
 				p.rss = pages * page
+				if len(f) > 2 {
+					shared, _ := strconv.ParseUint(f[2], 10, 64)
+					p.anon = (pages - min(pages, shared)) * page
+				}
 			}
 		}
 		out = append(out, p)

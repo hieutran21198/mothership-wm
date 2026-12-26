@@ -15,11 +15,11 @@ struct window_return_preview;
 enum {
 	// A slim metal edge around the app, deeper along the bottom, where the
 	// name, marks and actions sit. See docs/software-knowledges/system/window-frame.md.
-	WINDOW_CHROME_EDGE=6, WINDOW_CHROME_BOTTOM=20, WINDOW_CHROME_GRIP=24,
+	WINDOW_CHROME_EDGE=6, WINDOW_CHROME_BOTTOM=28, WINDOW_CHROME_GRIP=28,
 	WINDOW_PIN_TILE_CUT=4,
 	WINDOW_RETURN_PAD=10, WINDOW_RETURN_FOOTER=40,
 	// Added to the lower edge while the window's player shows its deck.
-	WINDOW_MEDIA_DECK=22, WINDOW_MEDIA_BANDS=24,
+	WINDOW_MEDIA_DECK=20, WINDOW_MEDIA_BANDS=24,
 };
 
 enum window_chrome_hit {
@@ -72,6 +72,14 @@ struct window_frame {
 	bool float_action,floating,maximized,small_actions,minimize,resizable;
 	// The group's number, on the member that carries its plate; or 0.
 	unsigned group;
+	// The window's title after the name, and the one note that needs attention,
+	// which replaces it. Either may be NULL.
+	const char *title,*note;
+	// Lit ticks of the engraved load scales, 0 to 10; 0 hides a scale.
+	unsigned char cpu,ram;
+	bool cpu_hot,ram_hot;
+	// The app records now; each shows as an icon.
+	bool microphone,camera;
 };
 void window_chrome_update(struct window_chrome *,const struct window_frame *);
 // The app's square ARGB8888 icon, copied; NULL for none. serial names the

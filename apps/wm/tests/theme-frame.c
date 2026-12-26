@@ -39,11 +39,11 @@ static void check_group_member(void) {
   f.hull_x=-414;f.hull_w=834;f.hull_h=300;
   window_chrome_update(chrome,&f);
   window_chrome_show(chrome,true);
-  assert(window_chrome_hit_at(chrome,395,290)==WINDOW_CHROME_GROUP_MINIMIZE);
-  assert(window_chrome_hit_at(chrome,383,290)==WINDOW_CHROME_TITLE);
-  assert(window_chrome_hit_at(chrome,305,290)==WINDOW_CHROME_CLOSE);
-  assert(window_chrome_hit_at(chrome,283,290)==WINDOW_CHROME_MAXIMIZE);
-  assert(window_chrome_hit_at(chrome,261,290)==WINDOW_CHROME_TITLE);
+  assert(window_chrome_hit_at(chrome,393,286)==WINDOW_CHROME_GROUP_MINIMIZE);
+  assert(window_chrome_hit_at(chrome,370,286)==WINDOW_CHROME_TITLE);
+  assert(window_chrome_hit_at(chrome,287,286)==WINDOW_CHROME_CLOSE);
+  assert(window_chrome_hit_at(chrome,261,286)==WINDOW_CHROME_MAXIMIZE);
+  assert(window_chrome_hit_at(chrome,240,286)==WINDOW_CHROME_TITLE);
   // Square where the metal continues into the neighbour.
   assert(window_chrome_hit_at(chrome,1,1)==WINDOW_CHROME_TITLE);
   assert(window_chrome_hit_at(chrome,1,298)==WINDOW_CHROME_TITLE);
@@ -67,10 +67,10 @@ static void check_chrome_hit(void) {
  assert(window_chrome_hit_at(chrome,80,290)==WINDOW_CHROME_TITLE);
  assert(window_chrome_hit_at(chrome,3,150)==WINDOW_CHROME_FRAME);
  assert(window_chrome_hit_at(chrome,417,150)==WINDOW_CHROME_FRAME);
- assert(window_chrome_hit_at(chrome,319,290)==WINDOW_CHROME_FLOAT);
- assert(window_chrome_hit_at(chrome,341,290)==WINDOW_CHROME_MINIMIZE);
- assert(window_chrome_hit_at(chrome,363,290)==WINDOW_CHROME_MAXIMIZE);
- assert(window_chrome_hit_at(chrome,385,290)==WINDOW_CHROME_CLOSE);
+ assert(window_chrome_hit_at(chrome,301,286)==WINDOW_CHROME_FLOAT);
+ assert(window_chrome_hit_at(chrome,327,286)==WINDOW_CHROME_MINIMIZE);
+ assert(window_chrome_hit_at(chrome,353,286)==WINDOW_CHROME_MAXIMIZE);
+ assert(window_chrome_hit_at(chrome,379,286)==WINDOW_CHROME_CLOSE);
  assert(window_chrome_hit_at(chrome,408,290)==WINDOW_CHROME_RESIZE);
  assert(window_chrome_hit_at(chrome,418,278)==WINDOW_CHROME_RESIZE);
  assert(window_chrome_hit_at(chrome,1,1)==WINDOW_CHROME_NONE);
@@ -118,15 +118,15 @@ static void check_media_deck(void) {
   f.scale=scales[i];
   window_chrome_update(chrome,&f);
   window_chrome_show(chrome,true);
-  assert(chrome->strips[DECK].pixels_w==(int)ceil(325*scales[i]));
-  // Pocket: x 155..480, y 362..394, between the name and the actions.
-  assert(window_chrome_hit_at(chrome,410,376)==WINDOW_CHROME_MEDIA_PREVIOUS);
-  assert(window_chrome_hit_at(chrome,436,376)==WINDOW_CHROME_MEDIA_TOGGLE);
-  assert(window_chrome_hit_at(chrome,462,376)==WINDOW_CHROME_MEDIA_NEXT);
-  assert(window_chrome_hit_at(chrome,300,391)==WINDOW_CHROME_MEDIA_SEEK);
+  assert(chrome->strips[DECK].pixels_w==(int)ceil(301*scales[i]));
+  // Pocket: x 159..460, y 358..390, between the name and the actions.
+  assert(window_chrome_hit_at(chrome,390,373)==WINDOW_CHROME_MEDIA_PREVIOUS);
+  assert(window_chrome_hit_at(chrome,416,373)==WINDOW_CHROME_MEDIA_TOGGLE);
+  assert(window_chrome_hit_at(chrome,442,373)==WINDOW_CHROME_MEDIA_NEXT);
+  assert(window_chrome_hit_at(chrome,300,387)==WINDOW_CHROME_MEDIA_SEEK);
   assert(window_chrome_hit_at(chrome,300,366)==WINDOW_CHROME_FRAME);
   assert(window_chrome_hit_at(chrome,80,376)==WINDOW_CHROME_TITLE);
-  assert(window_chrome_hit_at(chrome,300,352)==WINDOW_CHROME_NONE);
+  assert(window_chrome_hit_at(chrome,300,350)==WINDOW_CHROME_NONE);
   assert(window_chrome_hit_at(chrome,590,390)==WINDOW_CHROME_RESIZE);
   assert(window_chrome_media_seek(chrome,160)==0 && window_chrome_media_seek(chrome,478)==1);
   // Bands, then sub-bass and kick bytes.
@@ -160,8 +160,8 @@ static void check_media_deck(void) {
  // A source without skip or seek keeps play and pause only.
  m.caps=WINDOW_MEDIA_CAN_TOGGLE;
  window_chrome_media(chrome,&m);
- assert(window_chrome_hit_at(chrome,410,376)==WINDOW_CHROME_FRAME);
- assert(window_chrome_hit_at(chrome,300,391)==WINDOW_CHROME_FRAME);
+ assert(window_chrome_hit_at(chrome,390,373)==WINDOW_CHROME_FRAME);
+ assert(window_chrome_hit_at(chrome,300,387)==WINDOW_CHROME_FRAME);
  assert(window_chrome_media_seek(chrome,300)<0);
  // A narrow frame keeps the play key.
  struct window_frame f=frame(200,400,"Player");
@@ -174,8 +174,58 @@ static void check_media_deck(void) {
  f=frame(600,400,"Player");
  window_chrome_update(chrome,&f);
  assert(chrome->strips[DECK].pixels_w==0);
- assert(window_chrome_hit_at(chrome,300,376)==WINDOW_CHROME_NONE);
+ assert(window_chrome_hit_at(chrome,300,366)==WINDOW_CHROME_NONE);
  assert(window_chrome_hit_at(chrome,300,390)==WINDOW_CHROME_TITLE);
+ window_chrome_destroy(chrome);
+ wlr_scene_node_destroy(&scene->tree.node);
+}
+
+// Load scales and a note take room from the title, never from the actions, and
+// a narrow frame drops them before it drops the name.
+static void check_status(void) {
+ struct wlr_scene *scene=wlr_scene_create();
+ struct window_chrome *chrome=window_chrome_create(&scene->tree);
+ assert(scene && chrome);
+ const double scales[]={1,1.5,2};
+ for(size_t i=0;i<sizeof scales/sizeof scales[0];i++) {
+  struct window_frame f=frame(700,300,"Ghostty");
+  f.scale=scales[i];f.title="task wm:test";
+  window_chrome_update(chrome,&f);
+  window_chrome_show(chrome,true);
+  assert(!scales_layout(chrome).cpu.width && !scales_layout(chrome).ram.width);
+  assert(!strcmp(chrome->title,"task wm:test") && !chrome->note);
+  f.cpu=5;f.ram=2;
+  window_chrome_update(chrome,&f);
+  struct scales s=scales_layout(chrome);
+  assert(s.cpu.width==SCALE_W && s.ram.width==SCALE_W && s.cpu.x+s.cpu.width<s.ram.x);
+  assert(s.ram.x+s.ram.width<actions_left(chrome) && s.left==s.cpu.x);
+  assert(window_chrome_hit_at(chrome,s.cpu.x+10,290)==WINDOW_CHROME_TITLE);
+  // Room for one keeps the higher one.
+  f.width=360;f.note="Claude needs you";
+  window_chrome_update(chrome,&f);
+  assert(!scales_layout(chrome).cpu.width && !scales_layout(chrome).ram.width);
+  f.note=NULL;f.width=380;
+  window_chrome_update(chrome,&f);
+  s=scales_layout(chrome);
+  assert(s.cpu.width && !s.ram.width);
+  f.ram=8;
+  window_chrome_update(chrome,&f);
+  s=scales_layout(chrome);
+  assert(!s.cpu.width && s.ram.width);
+  // Beside a deck the scales stack and the pocket clears both ends.
+  struct window_media m={.shown=true,.playing=true,.caps=15,.title="Track",.length_ms=300000};
+  f.width=1000;f.note="Codex needs you";f.microphone=f.camera=true;
+  window_chrome_media(chrome,&m);
+  window_chrome_update(chrome,&f);
+  s=scales_layout(chrome);
+  assert(s.cpu.x==s.ram.x && s.cpu.y+s.cpu.height<s.ram.y);
+  const struct wlr_box pocket=deck_box(chrome);
+  assert(pocket.width>=300 && pocket.x+pocket.width<s.cpu.x);
+  assert(pocket.x>chin_left(chrome)+NAME_ICON+NAME_GAP+name_room(chrome)+deck_note_room(chrome)+
+   MIC_MARK_W+CAMERA_MARK_W);
+  m.shown=false;
+  window_chrome_media(chrome,&m);
+ }
  window_chrome_destroy(chrome);
  wlr_scene_node_destroy(&scene->tree.node);
 }
@@ -221,5 +271,6 @@ int main(int argc, char **argv) {
  check_group_member();
  check_chrome_hit();
  check_media_deck();
+ check_status();
  puts("Verified the display frame at 1x and 2x, group, action and key tab bounds, and media deck hits at 1x, 1.5x and 2x.");
 }

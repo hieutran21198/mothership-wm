@@ -11,7 +11,8 @@ like the preview tray's cards. Leave app artwork to the client. See the
 [shell design system](shell-design.md) for materials.
 
 - The hull is an octagon with 10 px 45° cuts. Its sides and top are 6 px and
-  its lower edge is 20 px. There is no title bar and no extra padding. Geometry
+  its lower edge is 28 px (20 px until 2026-12-26, when the owner asked for
+  larger text and more height). There is no title bar and no extra padding. Geometry
   is logical; the hull is drawn at the output scale and is never translucent.
 - The app opening drops into a dark well. Small dark fillets sit behind the
   app's corners, so a rounded window never shows wallpaper through them.
@@ -19,11 +20,12 @@ like the preview tray's cards. Leave app artwork to the client. See the
   over brighter metal. An unfocused frame is darker and has no bar. The bar
   uses the pack's focus color, or its metal focus color under the machined
   finish. Focus never changes the geometry or the app's size.
-- The lower edge carries, from the left: the 13 px app icon and the app's own
-  name in 11 px semibold, then the pin and capture marks. An app the Panel
+- The lower edge carries, from the left: the 16 px app icon and the app's own
+  name in 13 px semibold, the window title in 13 px regular, then the pin,
+  microphone, camera and capture marks. An app the Panel
   does not know shows its window title. Ellipsize the name before the actions.
 - **Actions** sit at the right of the lower edge, in this order: **Float**,
-  **Minimize**, **Maximize/Restore**, **Close**. Each target is 22 px wide and
+  **Minimize**, **Maximize/Restore**, **Close**. Each target is 26 px wide and
   as tall as the edge. Offer only the ones the current layout supports: Stage
   has Minimize and Close, and a tiled member has Maximize/Restore and Close.
   Every frame shows them, also around an app that draws its own header.
@@ -51,6 +53,26 @@ like the preview tray's cards. Leave app artwork to the client. See the
   instructions from the end instead of truncating a key. Use the shell guide
   keycaps (17 px chamfered cap, 10 px semibold Chakra Petch chord, plain action
   label after it), as in the notification and Mission Log guides.
+
+### Status
+
+The [window status flow](../flows/show-window-status.md) owns what appears and
+when. At rest the edge shows only the name and title.
+
+- **Scales.** CPU and RAM are an 11 px label and ten slanted ticks cut into
+  the metal, left of the actions. Each lit tick is 10% of the machine, in the
+  focus color, or the warning color when hot. There are no numbers.
+- **Note.** One short line after the name, behind a slanted warning lamp. It
+  replaces the title: **Not responding 12 s** or **Claude needs you**.
+- **Recording.** Small microphone and camera icons in the warning color follow
+  the title or note.
+- The warning color is amber on Classic and the pack's primary on machined
+  metal, where amber does not carry. Lamps and icons keep it on an unfocused
+  frame. Nothing here blinks, moves or takes the pointer.
+- Beside a media deck the scales stack, the title is hidden, and a frame under
+  960 px keeps only the note's lamp.
+- When space runs out, drop the lower scale, then the other, then shorten the
+  name. Keep the note, the icons and the actions.
 
 ### Groups
 

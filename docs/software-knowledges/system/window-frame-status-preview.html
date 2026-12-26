@@ -1,0 +1,81 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Window status on the lower edge</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&display=swap">
+<style>
+body{margin:24px;background:var(--background,#10151a);font:13px/1.45 var(--font-sans,system-ui,sans-serif);color:var(--foreground,#dfe7ec)}
+.bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 14px;color:var(--muted-foreground,#93a3ad);font-size:12px}
+.bar button{font:inherit;padding:3px 10px;border:1px solid var(--border,#40505a);background:transparent;color:var(--foreground,#dfe7ec);border-radius:5px;cursor:pointer}
+.bar button[aria-pressed=true]{background:var(--foreground,#dfe7ec);color:var(--background,#111)}
+section{margin:0 0 26px}h3{margin:0;font-size:15px}section p{margin:2px 0 9px;color:var(--muted-foreground,#93a3ad)}
+.wall{grid-template-columns:minmax(0,1fr);padding:12px;border-radius:var(--radius,6px);display:grid;gap:10px;background:linear-gradient(115deg,#0c1a28,#27445f 55%,#0f2132);--a:#234352;--b:#173040;--ua:#152c39;--ub:#0f212c;--hi:#4d7487;--ink:#d8edf8;--dim:#8fa9b6;--well:#06101a;--gl:#0b1b27;--gt:#d8edf8;--gd:#8ca5b1;--ln:#5d7c8b;--f:#82e6eb;--w:#f7b057;--wi:#1d1406;--off:#0a1a24;--etch:#6fa3b4}
+.atlas .wall{background:linear-gradient(115deg,#d9d2c3,#b3aa98);--a:#efe7d6;--b:#d3c8b1;--ua:#cfc6b3;--ub:#bbb29d;--hi:#fffaf0;--ink:#2a2a22;--dim:#5b584a;--well:#17180f;--gl:#23261c;--gt:#f5e3bb;--gd:#b9ad8d;--ln:#8d8470;--f:#2c7a76;--w:#b4480f;--wi:#fff6e6;--off:#a89e88;--etch:#5e7f78}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two>*{min-width:0}
+.fr{position:relative;font:600 11px/1 "Chakra Petch",sans-serif;color:var(--ink);background:linear-gradient(var(--a),var(--b));clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px));padding:0 6px}
+.fr.u{background:linear-gradient(var(--ua),var(--ub));color:var(--dim)}
+.app{height:24px;background:linear-gradient(#15191f,#1b2027);border-bottom:1px solid var(--hi)}
+.app.t{background:#0d1117;font:10px/22px ui-monospace,monospace;color:#8fa3b0;padding-left:10px;white-space:nowrap;overflow:hidden}
+.e{position:relative;height:20px;display:flex;align-items:center;gap:8px;padding:0 20px 3px 8px;box-sizing:border-box}
+.e.m{height:42px}.l{position:absolute;left:12px;right:12px;bottom:0;height:3px;background:var(--f)}.u .l{display:none}
+.ic{flex:none;width:12px;height:12px;border-radius:3px;background:#fb542b}.ic.g{background:#2f55d4}.ic.f{background:#3d8fd6}.ic.n{background:#4aa56c}
+.nm{flex:none;white-space:nowrap}.ti{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;color:var(--dim);line-height:14px}
+.sp{flex:1 1 0;min-width:0}.bt{flex:none;display:flex;gap:11px;margin-left:4px}.bt svg{display:block}
+.grip{position:absolute;right:2px;bottom:4px}
+.deck{flex:0 1 270px;min-width:120px;height:32px;background:var(--ln);--c:6px}.cut{clip-path:polygon(var(--c) 0,calc(100% - var(--c)) 0,100% var(--c),100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,var(--c) 100%,0 calc(100% - var(--c)),0 var(--c))}
+.deck>div{position:relative;margin:1px;height:30px;background:var(--gl);color:var(--gt);display:flex;align-items:center;gap:7px;padding:0 9px 0 4px;box-sizing:border-box;width:calc(100% - 2px)}
+.art{flex:none;width:22px;height:22px;background:linear-gradient(135deg,#a8476a,#3a2f63)}.tk{flex:1;min-width:0}.tk *{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:13px}.tk small{font-size:9px;color:var(--gd);font-weight:500}
+.pg{position:absolute;left:32px;right:9px;bottom:1px;height:1px;background:linear-gradient(90deg,var(--f) 29%,#ffffff30 29%)}
+.num{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}.num i{font-style:normal;font-weight:500;color:var(--dim);font-size:10px;margin-right:4px}
+.st{display:flex;flex-direction:column;gap:6px}.rw{display:flex;gap:12px}
+.warn{color:var(--w)}.sg{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:14px}.dot{display:inline-block;width:6px;height:6px;margin-right:5px;background:currentColor;transform:rotate(45deg);vertical-align:1px}
+/* B */
+.cell{flex:none;height:14px;background:var(--ln);--c:3px}.cell>div{position:relative;margin:1px;height:12px;padding:0 7px;background:var(--gl);color:var(--gt);font-size:10px;line-height:12px;white-space:nowrap;font-variant-numeric:tabular-nums;--c:2.5px}
+.cell i{font-style:normal;color:var(--gd);margin-right:4px;font-weight:500}.cell b{position:absolute;left:0;bottom:0;height:2px;background:var(--gt);opacity:.7}.cell.hot{background:#f7b057}.cell.hot>div{color:#f7b057}
+.cell.shrink{flex:0 1 auto;min-width:0}.cell.shrink>div{overflow:hidden;text-overflow:ellipsis}
+/* C */
+.sc{flex:none;display:flex;align-items:center;gap:5px;font-size:10px}.sc .n{font-weight:500;color:var(--dim)}.sc .tks{display:flex;gap:2px}.sc .tks u{width:3px;height:9px;background:var(--off);box-shadow:1px 1px 0 var(--hi);transform:skewX(-14deg)}.sc .tks u.on{background:var(--f);box-shadow:none}.sc .tks u.h{background:var(--w);box-shadow:none}
+.lamp{flex:none;width:12px;height:6px;background:var(--w);transform:skewX(-14deg)}
+/* D */
+.tr{flex:0 1 190px;min-width:60px;height:14px}.tr svg{display:block;width:100%;height:100%}.m .tr{height:30px;flex:0 0 66px}
+/* E */
+.tab{flex:0 1 auto;min-width:0;height:14px;line-height:14px;font-size:10px;padding:0 10px;background:var(--w);color:var(--wi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}.tab.c{background:var(--f);color:#06222a}.atlas .tab.c{color:#f2fffd}
+.two .tr{flex:0 0 56px;min-width:0}@media(min-width:561px){.m .deck{position:absolute;left:50%;top:4px;width:270px;transform:translateX(-50%)}}
+.u .num,.u .cell:not(.hot)>div,.u .sc,.u .tr{opacity:.72}
+@media(max-width:560px){.two{grid-template-columns:1fr}.fr .m .st,.fr .m .tr,.fr .m .num,.fr .e>.cell:not(.hot)~.cell,.fr .e>.num~.num,.fr .e>.sc~.sc{display:none}.fr .tr{flex-basis:60px}}
+</style></head><body>
+<p style="margin:0 0 14px">Compared on 2026-12-26. The owner chose C, shown only when it matters as in E, with microphone and camera icons and larger text. Sample data; not the native renderer.</p><div class="bar"><span>Theme</span><button aria-pressed="true" data-t="">Classic</button><button aria-pressed="false" data-t="atlas">Atlas</button></div>
+<div id="o"></div>
+<script>
+const W=[
+ {k:'music',ic:'',nm:'Brave',cpu:6,ram:1.8,deck:1},
+ {k:'work',ic:'g',nm:'Ghostty',ti:'task wm:test',cpu:41,ram:.9,term:'> task wm:test'},
+ {k:'call',ic:'',nm:'Brave',ti:'Weekly sync',cpu:18,ram:2.4,sig:'Mic and camera',s2:'MIC CAM'},
+ {k:'agent',ic:'g',nm:'Ghostty',ti:'claude',cpu:1,ram:.6,sig:'Claude needs you',s2:'Claude needs you',term:'Allow this command? (y/n)',u:1},
+ {k:'hung',ic:'f',nm:'Files',ti:'Downloads',cpu:0,ram:.2,sig:'Not responding 12 s',s2:'Not responding',u:1},
+ {k:'quiet',ic:'n',nm:'Notes',ti:'ideas.md',cpu:0,ram:.1,u:1}];
+const g=v=>v<1?Math.round(v*1000)+' MiB':v.toFixed(1)+' GiB';
+const ti=w=>w.ti?`<span class="ti">${w.ti}</span>`:'';
+const trace=w=>{let p=[],s=w.cpu*7+3;for(let i=0;i<=38;i++){s=(s*73+41)%101;const ramp=w.k=='work'?(i>13?1:.06):1;p.push([i*5,28-Math.min(26,(w.cpu*ramp*(.72+s/180))*.55)])}return `<span class="tr"><svg viewBox="0 0 190 30" preserveAspectRatio="none"><path d="M0 29.3H190" stroke="var(--dim)" opacity=".5" vector-effect="non-scaling-stroke"/><path d="M${p.map(a=>a.map(n=>n.toFixed(1)).join(' ')).join('L')}V30H0Z" fill="var(--etch)" opacity=".28"/><path d="M${p.map(a=>a.map(n=>n.toFixed(1)).join(' ')).join('L')}" fill="none" stroke="var(--etch)" stroke-width="1.3" vector-effect="non-scaling-stroke"/></svg></span>`};
+const scale=(n,v,hot)=>`<span class="sc"><span class="n">${n}</span><span class="tks">${[...Array(10)].map((_,i)=>`<u class="${i<v?(hot?'h':'on'):''}"></u>`).join('')}</span></span>`;
+const cell=(n,v,p)=>`<span class="cell cut"><div class="cut"><i>${n}</i>${v}<b style="width:${p}%"></b></div></span>`;
+const stack=(d,a,b)=>d?`<span class="st">${a}${b}</span>`:a+b;
+const V={
+ A:{h:'A. Plain text',p:'The window title follows the name; CPU and memory sit by the buttons. Warnings are amber text.',
+  l:w=>w.sig?`<span class="sg warn"><span class="dot"></span>${w.sig}</span>`:ti(w),
+  r:(w,n)=>n&&w.sig?'':stack(w.deck,`<span class="num"><i>CPU</i>${w.cpu}%</span>`,n?'':`<span class="num"><i>RAM</i>${g(w.ram)}</span>`)},
+ B:{h:'B. Glass readouts',p:'Small dark displays cut into the metal, matching the music player. A thin line shows the level.',
+  l:w=>w.sig?`<span class="cell cut hot shrink"><div class="cut">${w.sig}</div></span>`:ti(w),
+  r:(w,n)=>n&&w.sig?'':stack(w.deck,cell('CPU',w.cpu+'%',w.cpu),n?'':cell('RAM',g(w.ram),w.ram*8))},
+ C:{h:'C. Engraved scales',p:'Ten slanted ticks light up for CPU and memory, like the scale in Settings. No numbers.',
+  l:w=>w.sig?`<span class="lamp"></span><span class="sg">${w.sig}</span>`:ti(w),
+  r:(w,n)=>n&&w.sig?'':stack(w.deck,scale('CPU',Math.ceil(w.cpu/10)),n?'':scale('RAM',Math.ceil(w.ram*1.3)))},
+ D:{h:'D. Load trace',p:'The last 60 seconds of CPU drawn as a line on the metal, so you can see when a job started or stopped.',
+  l:w=>w.sig?`<span class="sg warn"><span class="dot"></span>${w.sig}</span>`:ti(w),
+  r:(w,n)=>n&&w.sig?'':trace(w)+`<span class="num">${w.cpu}%</span>`},
+ E:{h:'E. Only when it matters',p:'Just the title most of the time. A slanted tag appears when the app is busy, listening, stuck or waiting for you.',
+  l:w=>(w.sig?`<span class="tab">${w.sig}</span>`:w.cpu>=15?ti(w)+`<span class="tab c">CPU ${w.cpu}%</span>`:ti(w)),
+  r:()=>''}};
+const btn=`<span class="bt"><svg width="68" height="9" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M5 1H1V8H8V5M5.5 .8H8.2V3.5M8 1L4 5M20 7.5h8M40 1h7v7h-7zM59 1l7 7M66 1l-7 7"/></svg></span>`;
+const deck=`<div class="deck cut"><div class="cut"><span class="art"></span><span class="tk"><span>Night Drive</span><small>The Long Orbit</small></span><svg width="34" height="10" fill="currentColor" style="flex:none"><path d="M0 1h1.4v8H0zM7 1v8L2 5zM34 1h-1.4v8H34zM27 1v8l5-4z"/><path d="M14 0h2.4v10H14zM18.6 0H21v10h-2.4z" fill="var(--f)"/></svg><span class="pg"></span></div></div>`;
+const frame=(v,w,n)=>`<div class="fr ${w.u?'u':''} ${n?'':'wide'}"><div class="app ${w.term?'t':''}">${w.term||''}</div><div class="e ${w.deck?'m':''}"><span class="ic ${w.ic}"></span><span class="nm">${w.nm}</span>${v.l(w)}<span class="sp"></span>${w.deck?deck+'<span class="sp"></span>':''}${v.r(w,n)}${btn}<svg class="grip" width="13" height="13" stroke="currentColor" stroke-width="1.2"><path d="M2 11L11 2M7 11l4-4"/></svg></div><div class="l"></div></div>`;
+o.innerHTML=Object.values(V).map(v=>`<section><h3>${v.h}</h3><p>${v.p}</p><div class="wall">${frame(v,W[0])}${frame(v,W[1])}<div class="two">${frame(v,W[2],1)}${frame(v,W[3],1)}</div><div class="two">${frame(v,W[4],1)}${frame(v,W[5],1)}</div></div></section>`).join('');
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{document.body.className=b.dataset.t;document.querySelectorAll('[data-t]').forEach(x=>x.setAttribute('aria-pressed',x==b))});
+</script></body></html>

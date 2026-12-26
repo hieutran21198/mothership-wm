@@ -37,6 +37,7 @@ func panelTrayAttention(pids *C.int, count C.int) {
 // nodeAttentionMembership recomputes the set on the GTK thread after a
 // window, Node or WM change while a tray item or an agent needs attention.
 func nodeAttentionMembership() {
+	onGTK(syncWindowStatus)
 	if nodeAttentionLive.Load() {
 		onGTK(syncNodeAttention)
 	}

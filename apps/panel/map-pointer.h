@@ -48,6 +48,11 @@ gboolean map_pointer_preview_height_supported(void);
 void map_pointer_set_window_icon(uint64_t id,int fd,uint32_t size);
 // The app's own name for its window frame; NULL when the app is unknown.
 void map_pointer_set_window_name(uint64_t id,const char *name);
+// What a window's frame points out: lit load ticks (0-10, 0 hides a scale),
+// MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_* bits and one short note or "". False
+// when the compositor cannot take it now.
+gboolean map_pointer_window_status_available(void);
+gboolean map_pointer_set_window_status(uint64_t id,uint32_t cpu,uint32_t ram,uint32_t flags,const char *note);
 void map_pointer_refresh_window_icons(void);
 void map_pointer_set_cursor_size(int);
 gboolean map_pointer_dock_gap_available(void);

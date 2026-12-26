@@ -64,6 +64,7 @@
 enum { WINDOW_CHROME_GROUP_COLUMNS=100,WINDOW_CHROME_GROUP_ROWS };
 #include "window-chrome.h"
 #include "window-decoration.h"
+#include "window-status.h"
 #include "video-frost.h"
 #include "scene-glass.h"
 #include "render-debug.h"
@@ -473,7 +474,7 @@ struct nested {
 		struct wlr_scene_tree *tree;
 	} pin;
 	// Coarse idle for the Mission Log: no input for IDLE_SECONDS.
-	struct wl_event_source *idle_timer;
+	struct wl_event_source *idle_timer,*hung_timer;
 	// Media decks: the clock that advances playing decks, and the focus
 	// report last sent to the Panel.
 	struct wl_event_source *media_timer;
@@ -514,6 +515,11 @@ struct xdg_view {
 	struct window_chrome *chrome;
 	// The app's own name from the Panel; empty or NULL falls back to the title.
 	char *app_name;
+	// What the frame points out, from the Panel; note may be NULL.
+	struct {unsigned char cpu,ram;uint32_t flags;char *note;} status;
+	// Set while the client leaves a ping unanswered: when that ping was sent.
+	int64_t hung_since,pinged_at;
+	bool hung_ping;
 	struct window_return_preview *return_preview;
 	struct owned_preview preview_copy;
 	uint64_t preview_generation;
@@ -549,7 +555,7 @@ struct xdg_view {
 	struct wl_list link, pin_link;
 	struct wl_listener map, unmap, capture_unmap, commit, configure, destroy, tree_destroy, app_id, title;
 	struct wl_listener request_maximize, request_minimize, request_move, request_resize;
-	struct wl_listener set_parent;
+	struct wl_listener set_parent, ping_timeout;
 	struct screencast_window *cast;
 	// The Panel's player for this window, shown as a deck in its footer.
 	struct {
@@ -2773,11 +2779,23 @@ static void place_view(struct xdg_view *view) {
 		apply_view_media(view);
 		if (framed) {
 			const char *app=view->app_name && *view->app_name?view->app_name:view->toplevel->title;
+			char title[256],hung[48];
 			struct window_frame look={.width=r.width,.height=r.height,
 				.scale=(double)wm->parent_window.scale_120/120,.name=app,
+				.title=window_status_title(view->app_name,view->toplevel->title,title,sizeof(title))?title:NULL,
+				.note=view->status.note,.cpu=view->status.cpu,.ram=view->status.ram,
+				.cpu_hot=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_CPU_HOT,
+				.ram_hot=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_RAM_HOT,
+				.microphone=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_MICROPHONE,
+				.camera=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_CAMERA,
 				.focused=wm->focused==view,.lit=wm->focused==view,.pinned=!wl_list_empty(&view->pin_link),
 				.float_action=flow && !grouped,.floating=floating,.maximized=maximized,
 				.small_actions=stage || grouped,.minimize=!grouped,.resizable=!grouped && !maximized};
+			if(view->hung_since) {
+				window_status_hung(window_chrome_now_ms()-view->hung_since,hung,sizeof(hung));
+				look.note=hung;
+				look.cpu=look.ram=0;
+			}
 			if(grouped) {
 				// Members are cut from one sheet of metal. The last one, at its lower
 				// right, carries the group's number and Minimize.
@@ -4191,6 +4209,33 @@ static void map_pointer_set_window_name(struct wl_client *client,struct wl_resou
 	if(v->slot>=0 && wm->output && !v->dialog) place_view(v);
 }
 
+static bool set_view_status(struct xdg_view *v,uint32_t cpu,uint32_t ram,uint32_t flags,const char *note) {
+	if(!note) note="";
+	if(v->status.cpu==cpu && v->status.ram==ram && v->status.flags==flags &&
+		strcmp(v->status.note?v->status.note:"",note)==0) return false;
+	free(v->status.note);
+	v->status.cpu=cpu;v->status.ram=ram;v->status.flags=flags;
+	v->status.note=*note?strdup(note):NULL;
+	return true;
+}
+
+static void map_pointer_set_window_status(struct wl_client *client,struct wl_resource *resource,
+		uint32_t hi,uint32_t lo,uint32_t cpu,uint32_t ram,uint32_t flags,const char *note) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	struct xdg_view *v=authenticated_panel(wm,resource)?find_view(wm,((uint64_t)hi<<32)|lo):NULL;
+	if(!v || strlen(note)>128) return;
+	if(set_view_status(v,cpu>10?10:cpu,ram>10?10:ram,flags&15,note) && v->slot>=0 && wm->output && !v->dialog)
+		place_view(v);
+}
+
+// A replaced or missing Panel leaves no stale status behind.
+static void status_clear_all(struct nested *wm) {
+	struct xdg_view *v;
+	wl_list_for_each(v,&wm->views,link)
+		if(set_view_status(v,0,0,0,"") && v->slot>=0 && wm->output && !v->dialog) place_view(v);
+}
+
 static void map_pointer_refresh_window_icons(struct wl_client *client,struct wl_resource *resource) {
 	(void)client;
 	struct nested *wm=wl_resource_get_user_data(resource);
@@ -4405,6 +4450,7 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.set_window_icon=map_pointer_set_window_icon,
 	.refresh_window_icons=map_pointer_refresh_window_icons,
 	.set_window_name=map_pointer_set_window_name,
+	.set_window_status=map_pointer_set_window_status,
 	.set_view_motion=map_pointer_set_view_motion,.set_view_anchor=map_pointer_set_view_anchor,
 };
 
@@ -4413,6 +4459,7 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 static void map_pointer_detach(struct nested *wm) {
 	rule_pick_finish(wm,MOTHERSHIP_MAP_POINTER_V1_WINDOW_RULE_PICK_STATUS_CANCELLED,NULL);
 	media_clear_all(wm);
+	status_clear_all(wm);
 	wm->float_pending_open=false;
 	wm->pip_home_covered=false;
 	wm->node_motion.enabled=false;
@@ -8097,6 +8144,8 @@ static void on_view_tree_destroy(struct wl_listener *listener, void *data) {
 	view->tree = NULL;
 }
 
+static void on_view_ping_timeout(struct wl_listener *,void *);
+
 static void on_view_title(struct wl_listener *listener,void *data) {
 	(void)data;
 	struct xdg_view *view=wl_container_of(listener,view,title);
@@ -8179,11 +8228,13 @@ static void on_view_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->set_parent.link);
 	wl_list_remove(&view->app_id.link);
 	wl_list_remove(&view->title.link);
+	wl_list_remove(&view->ping_timeout.link);
 	wl_list_remove(&view->destroy.link);
 	if (view->tree != NULL) {
 		wl_list_remove(&view->tree_destroy.link);
 	}
 	free(view->app_name);
+	free(view->status.note);
 	if (view->chrome) window_chrome_destroy(view->chrome);
 	window_return_preview_destroy(view->return_preview);
 	wlr_scene_node_destroy(&view->frame->node);
@@ -8259,6 +8310,8 @@ static void on_toplevel(struct wl_listener *listener, void *data) {
 	wl_signal_add(&toplevel->events.set_app_id, &view->app_id);
 	view->title.notify=on_view_title;
 	wl_signal_add(&toplevel->events.set_title,&view->title);
+	view->ping_timeout.notify=on_view_ping_timeout;
+	wl_signal_add(&toplevel->base->events.ping_timeout,&view->ping_timeout);
 	wl_list_insert(wm->views.prev, &view->link);
 }
 
@@ -8303,11 +8356,67 @@ static int64_t monotonic_ms(void) {
 	clock_gettime(CLOCK_MONOTONIC,&now);
 	return now.tv_sec*1000LL+now.tv_nsec/1000000;
 }
+// A client answers xdg_wm_base pings from its main loop, so silence means the
+// app is stuck. Only input to the focused window asks; an idle session sends
+// nothing. A silent client is asked again until it answers.
+enum { PING_EVERY_MS=2000, PING_TIMEOUT_MS=5000, HUNG_TICK_MS=1000 };
+
+static bool ping_view(struct xdg_view *view) {
+	struct wlr_xdg_surface *base=view->toplevel->base;
+	if(view->frozen || !view->mapped || !base->initialized || !base->client) return false;
+	// The whole client shares one ping; a pending one counts for this window.
+	if(!base->client->ping_serial) {
+		view->pinged_at=monotonic_ms();
+		wlr_xdg_surface_ping(base);
+	}
+	return true;
+}
+
+static void view_hung(struct xdg_view *view,bool hung) {
+	struct nested *wm=view->wm;
+	if(!hung) view->hung_since=0;
+	else if(!view->hung_since) view->hung_since=monotonic_ms()-PING_TIMEOUT_MS;
+	view->hung_ping=false;
+	if(view->slot>=0 && wm->output && !view->dialog) place_view(view);
+}
+
+static int hung_tick(void *data) {
+	struct nested *wm=data;
+	struct xdg_view *view;
+	bool any=false;
+	wl_list_for_each(view,&wm->views,link) {
+		if(!view->hung_since) continue;
+		// A timeout clears hung_ping first, so a settled ping was answered.
+		if(view->frozen || !view->mapped || (view->hung_ping && !view->toplevel->base->client->ping_serial)) {
+			view_hung(view,false);
+			continue;
+		}
+		any=true;
+		if(!view->hung_ping) view->hung_ping=ping_view(view);
+		if(view->slot>=0 && wm->output && !view->dialog) place_view(view);
+	}
+	if(any) wl_event_source_timer_update(wm->hung_timer,HUNG_TICK_MS);
+	return 0;
+}
+
+static void on_view_ping_timeout(struct wl_listener *listener,void *data) {
+	(void)data;
+	struct xdg_view *view=wl_container_of(listener,view,ping_timeout);
+	struct nested *wm=view->wm;
+	if(wm->cleaning || view->frozen || !view->mapped) return;
+	if(!wm->hung_timer) wm->hung_timer=wl_event_loop_add_timer(wl_display_get_event_loop(wm->server),hung_tick,wm);
+	if(!wm->hung_timer) return;
+	view_hung(view,true);
+	wl_event_source_timer_update(wm->hung_timer,HUNG_TICK_MS);
+}
+
 // Input only resets a timestamp; nothing about it leaves the WM except the
 // end of an idle period.
 static void seat_activity(void *data) {
 	struct nested *wm=data;
 	wm->last_input_ms=monotonic_ms();
+	if(wm->focused && !wm->focused->hung_since && wm->last_input_ms-wm->focused->pinged_at>=PING_EVERY_MS)
+		ping_view(wm->focused);
 	if(wm->idle_reported) {
 		wm->idle_reported=false;
 		domain_send(wm,"active",1);
@@ -8648,6 +8757,7 @@ int mothership_wm_run(struct mothership_control *control, int stop_read_fd, int 
 	if (xdg_shell == NULL || decorations == NULL) {
 		goto done;
 	}
+	xdg_shell->ping_timeout=PING_TIMEOUT_MS;
 	wm.new_decoration.notify=on_new_decoration;
 	wl_signal_add(&decorations->events.new_toplevel_decoration,&wm.new_decoration);
 	wm.toplevel.notify = on_toplevel;
@@ -8932,6 +9042,10 @@ done:
 	if (wm.media_timer != NULL) {
 		wl_event_source_remove(wm.media_timer);
 		wm.media_timer=NULL;
+	}
+	if (wm.hung_timer != NULL) {
+		wl_event_source_remove(wm.hung_timer);
+		wm.hung_timer=NULL;
 	}
 	if (wm.idle_timer != NULL) {
 		wl_event_source_remove(wm.idle_timer);

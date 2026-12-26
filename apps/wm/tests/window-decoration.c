@@ -1,4 +1,5 @@
 #include "../window-decoration.h"
+#include "../window-status.h"
 #include <assert.h>
 
 static void kinds(void) {
@@ -47,7 +48,31 @@ static void client_grabs(void) {
 	assert(!frame_honors_client_grab(true,false,true,true,false));
 }
 
+static void titles(void) {
+	char out[64];
+	assert(window_status_title("Brave","Weekly sync - Brave",out,sizeof(out)) && !strcmp(out,"Weekly sync"));
+	assert(window_status_title("Notes","ideas.md",out,sizeof(out)) && !strcmp(out,"ideas.md"));
+	assert(window_status_title("Zed","mothership \xe2\x80\x94 Zed",out,sizeof(out)) && !strcmp(out,"mothership"));
+	// Without an app name the frame already shows the title.
+	assert(!window_status_title(NULL,"Notes",out,sizeof(out)));
+	assert(!window_status_title("","Notes",out,sizeof(out)));
+	assert(!window_status_title("Notes","Notes",out,sizeof(out)));
+	assert(!window_status_title("Notes",NULL,out,sizeof(out)));
+	// An animated spinner never reaches the frame.
+	assert(window_status_title("Ghostty","\xe2\xa0\x90 Claude Code",out,sizeof(out)) && !strcmp(out,"Claude Code"));
+	assert(window_status_title("Ghostty","\xe2\x9c\xb3 Claude Code",out,sizeof(out)) && !strcmp(out,"Claude Code"));
+	assert(window_status_title("Ghostty","~/src",out,sizeof(out)) && !strcmp(out,"~/src"));
+	// A long title ends on a whole character.
+	char small[5];
+	assert(window_status_title("A","abc\xc3\xa9",small,sizeof(small)) && !strcmp(small,"abc"));
+	window_status_hung(12400,out,sizeof(out));
+	assert(!strcmp(out,"Not responding 12 s"));
+	window_status_hung(125000,out,sizeof(out));
+	assert(!strcmp(out,"Not responding 2 min"));
+}
+
 int main(void) {
+	titles();
 	kinds();
 	fit();
 	geometry();

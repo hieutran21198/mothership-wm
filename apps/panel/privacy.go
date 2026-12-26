@@ -21,6 +21,7 @@ const (
 type capture struct {
 	App  string
 	Kind int
+	PID  int // the capturing process, or 0 when PipeWire does not say
 }
 
 // captureGroup is one app with every kind it captures.
@@ -81,10 +82,11 @@ func micCaptures(rawOutputs, rawSources []byte, own func(pid int) bool) ([]captu
 		if o.Corked || p["pulse.corked"] == "true" || monitor[o.Source] || p["stream.capture.sink"] == "true" {
 			continue
 		}
-		if pid, err := strconv.Atoi(p["application.process.id"]); err == nil && own != nil && own(pid) {
+		pid, _ := strconv.Atoi(p["application.process.id"])
+		if pid > 0 && own != nil && own(pid) {
 			continue
 		}
-		out = append(out, capture{App: captureApp(p["application.name"], p["application.process.binary"]), Kind: captureMic})
+		out = append(out, capture{App: captureApp(p["application.name"], p["application.process.binary"]), Kind: captureMic, PID: pid})
 	}
 	return out, nil
 }
@@ -194,10 +196,11 @@ func (g pwGraph) cameraCaptures(own func(pid int) bool) []capture {
 				pid = pwProp(client, "application.process.id")
 			}
 		}
-		if n, err := strconv.Atoi(pid); err == nil && own != nil && own(n) {
+		n, _ := strconv.Atoi(pid)
+		if n > 0 && own != nil && own(n) {
 			continue
 		}
-		out = append(out, capture{App: captureApp(name, binary), Kind: captureCam})
+		out = append(out, capture{App: captureApp(name, binary), Kind: captureCam, PID: n})
 	}
 	slices.SortFunc(out, func(a, b capture) int { return strings.Compare(a.App, b.App) })
 	return out
