@@ -942,6 +942,8 @@ gboolean home_dock_node_settled(void) {
 	return node_shown && settled() && mode_target==1 && gtk_widget_get_visible(dock);
 }
 
+gboolean home_dock_home_settled(void) { return mode_target==0 && mode_pos==mode_target; }
+
 // Slots hang from the outer wing edges, so faces ride the moving rim.
 // A changing face sinks into the rail and its replacement rises (8 px).
 static void place_slot(GtkWidget *b,int side,int slot,double alpha,double sink,const struct dock_shape *s) {

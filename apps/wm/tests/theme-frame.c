@@ -23,7 +23,7 @@ static double tone(uint32_t pixel) {
 
 static struct window_frame frame(int w,int h,const char *name) {
  return (struct window_frame){.width=w,.height=h,.scale=1,.name=name,.focused=true,.lit=true,
-  .controls=true,.float_action=true,.minimize=true,.resizable=true};
+  .float_action=true,.minimize=true,.resizable=true};
 }
 
 // The last member of a group carries the group's number and Minimize, and its
@@ -81,13 +81,6 @@ static void check_chrome_hit(void) {
  assert(window_chrome_hit_at(chrome,3,150)==WINDOW_CHROME_FRAME);
  assert(window_chrome_hit_at(chrome,417,150)==WINDOW_CHROME_NONE);
  window_chrome_clip(chrome,NULL);
- // An app with its own header keeps the shape and loses only the actions.
- f=frame(420,300,"Dev");
- f.controls=false;
- window_chrome_update(chrome,&f);
- assert(window_chrome_hit_at(chrome,385,290)==WINDOW_CHROME_TITLE);
- assert(window_chrome_maximize_box(chrome).width==0);
- assert(window_chrome_hit_at(chrome,408,290)==WINDOW_CHROME_RESIZE);
  // The key tab rises out of the lower edge and never takes the pointer.
  struct wlr_scene_buffer *tab=chrome->strips[KEYS].scene;
  assert(!tab->node.enabled);
@@ -172,7 +165,6 @@ static void check_media_deck(void) {
  assert(window_chrome_media_seek(chrome,300)<0);
  // A narrow frame keeps the play key.
  struct window_frame f=frame(200,400,"Player");
- f.controls=false;
  window_chrome_update(chrome,&f);
  const struct wlr_box pocket=deck_box(chrome);
  assert(window_chrome_hit_at(chrome,pocket.x+pocket.width-18,376)==WINDOW_CHROME_MEDIA_TOGGLE);
@@ -204,7 +196,7 @@ int main(int argc, char **argv) {
   double tones[2];
   for(int focused=0;focused<2;focused++) {
    struct window_chrome c={.w=scale==1?360:1440,.h=720,.scale=scale,.name="Atlas",
-    .look={.controls=true,.minimize=true,.focused=focused,.lit=focused}};
+    .look={.minimize=true,.focused=focused,.lit=focused}};
    struct chrome_pixels *low=draw_strip(&c,(struct wlr_box){0,c.h-WINDOW_CHROME_BOTTOM,c.w,WINDOW_CHROME_BOTTOM},BOTTOM);
    struct chrome_pixels *top=draw_strip(&c,(struct wlr_box){0,0,c.w,WINDOW_CHROME_EDGE},TOP);
    assert(low && top);

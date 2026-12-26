@@ -6,9 +6,10 @@ GTK owns theme discovery, widget rendering, and keyboard navigation. The Panel
 follows its [own GTK theme settings](../../architecture/README.md#gtk-theme-boundary).
 
 The user can choose the Framed variant for a GTK4 process whose window has a
-full [Mothership frame](../system/window-frame.md#app-decorations). The compositor
-supplies the outer window controls. A bezel-only frame has no window
-controls, so a client there needs its own title buttons and the plain theme.
+[Mothership frame](../system/window-frame.md#app-decorations). Every such frame
+supplies the window controls, so the variant removes the app's second set. An
+app used in a layout without a Mothership frame needs its own title buttons and
+the plain theme.
 
 ## Appearance
 

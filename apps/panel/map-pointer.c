@@ -700,6 +700,31 @@ void panel_node_strip_pointer(double x,gboolean focus) {
 	else mothership_map_pointer_v1_node_strip_hover(pointer,wl_fixed_from_double(x));
 }
 
+static struct { gboolean motion,placed,home; double x,y,radius; unsigned order; } view_switch;
+static gboolean view_switch_available(void) {
+	return pointer && mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_SET_VIEW_ANCHOR_SINCE_VERSION;
+}
+static void apply_view_anchor(void) {
+	if(view_switch.placed && view_switch_available())
+		mothership_map_pointer_v1_set_view_anchor(pointer,view_switch.home,wl_fixed_from_double(view_switch.x),
+			wl_fixed_from_double(view_switch.y),wl_fixed_from_double(view_switch.radius),view_switch.order);
+}
+static void apply_view_motion(void) {
+	if(view_switch_available()) mothership_map_pointer_v1_set_view_motion(pointer,view_switch.motion);
+}
+void panel_view_motion(gboolean enabled) {
+	if(view_switch.motion==enabled) return;
+	view_switch.motion=enabled;
+	apply_view_motion();
+}
+void panel_view_anchor(gboolean home,double x,double y,double radius,unsigned order) {
+	view_switch.placed=TRUE;
+	view_switch.home=home;
+	view_switch.x=x;view_switch.y=y;view_switch.radius=radius;
+	view_switch.order=order;
+	apply_view_anchor();
+}
+
 static void watch(void) {
 	if(!pointer || !gtk_widget_get_mapped(GTK_WIDGET(command))) return;
 	GdkSurface *surface=gtk_native_get_surface(GTK_NATIVE(command));
@@ -713,6 +738,8 @@ static void watch(void) {
 	apply_aim();
 	apply_video_frost();
 	apply_node_strip();
+	apply_view_motion();
+	apply_view_anchor();
 	apply_picker_scale();
 	apply_preview_height();
 	apply_cursor_size();

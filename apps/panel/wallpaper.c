@@ -36,6 +36,17 @@ void wallpaper_update_frost(gboolean enabled, int outer_margin) {
 	if (changed && !video) retained_wallpaper_update(wallpaper_accelerated,frost_enabled,frost_margin,frost_tray);
 }
 
+void wallpaper_fade_frost(gboolean enabled,int outer_margin,int ms) {
+	if(video) {
+		if(enabled) wallpaper_update_frost(TRUE,outer_margin);
+		return;
+	}
+	frost_enabled=enabled;
+	frost_margin=outer_margin;
+	frost_panel_gap=panel_home_gap();
+	retained_wallpaper_fade_frost(wallpaper_accelerated,enabled,outer_margin,frost_tray,ms);
+}
+
 void wallpaper_tray_corner(enum map_tray_corner corner) {
 	frost_tray=corner;
 	map_pointer_video_frost_tray(corner);

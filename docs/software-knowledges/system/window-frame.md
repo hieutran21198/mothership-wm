@@ -2,7 +2,9 @@
 
 **Status:** the **Display frame** was approved by the owner on 2026-12-24 in the
 [concept](window-frame-display-preview.html), with the window actions on the
-lower edge. Implemented the same day; awaiting native acceptance.
+lower edge. Implemented the same day; awaiting native acceptance. On 2026-12-26
+the owner chose to show the actions on every frame, also around an app that
+draws its own header.
 
 Flow and Stage frames are one slim, solid metal hull around the app, shaped
 like the preview tray's cards. Leave app artwork to the client. See the
@@ -24,7 +26,7 @@ like the preview tray's cards. Leave app artwork to the client. See the
   **Minimize**, **Maximize/Restore**, **Close**. Each target is 22 px wide and
   as tall as the edge. Offer only the ones the current layout supports: Stage
   has Minimize and Close, and a tiled member has Maximize/Restore and Close.
-  A window whose app draws its own header shows no actions, only the name.
+  Every frame shows them, also around an app that draws its own header.
   Float changes only this window's placement. Maximize overrides placement
   until Restore. Close sends the native app close request. The WM owns chrome
   hit targets; app areas keep their ordinary pointer events.
@@ -131,7 +133,7 @@ owns which window gets a player.
     keyboard's play, previous and next keys act on the focused deck and
     briefly light its key. Without a deck, the keyboard keys control the
     Panel's selected player and the Meta chords reach the app.
-- Show the deck on focused and unfocused frames, with and without actions, in
+- Show the deck on focused and unfocused frames, for both decoration modes, in
   Flow and Stage. A frame too short for a useful client keeps its plain
   lower edge. Deck presses go to that window's player and do not move focus.
 - The WM draws the deck from what the Panel sends; the Panel owns players,
@@ -192,19 +194,20 @@ from the spec.
 
 ## App decorations
 
-Choose the frame from what the client negotiates, so a window never
-shows two sets of actions. The [earlier concept](window-frame-decorations-preview.html)
+Choose the decoration mode from what the client negotiates. The Mothership
+actions stay in one place on every window, so an app that keeps its own header
+shows its own buttons as well. The [earlier concept](window-frame-decorations-preview.html)
 records the negotiation; its look is replaced by the Display frame.
 
 | Client in Flow or Stage | Decoration mode | Frame |
 | --- | --- | --- |
-| Negotiates xdg-decoration and does not request client-side mode | Server-side | **Full frame**: the Display frame with its actions |
-| Requests client-side mode, or never negotiates decorations | Client-side | **Bezel-only frame**: the same hull without actions |
+| Negotiates xdg-decoration and does not request client-side mode | Server-side | **Full frame**: the Display frame replaces the app's header |
+| Requests client-side mode, or never negotiates decorations | Client-side | **Bezel-only frame**: the same hull and actions around the app's own header |
 | Any client in Tiling, Stack, Float layout, Home, or a dialog | Client-side | No Mothership frame |
 
-Both frames have the same shape and size. In a bezel-only frame the client's
-own header carries its window controls, and Float stays on the keyboard. A
-frame that is too small for its metal draws no frame.
+Both frames have the same shape, size and actions. A GTK4 app can drop its
+second set of buttons with the [Framed theme variant](../flows/use-gtk-application-theme.md).
+A frame that is too small for its metal draws no frame.
 
 When a client creates, changes or destroys its decoration object, place
 the window again with the matching frame and size. Do not crop client
@@ -219,8 +222,8 @@ group windows; layout owns their placement.
 In a private test session, run each client with `WAYLAND_DEBUG=1` and
 record what it negotiates. Check a client that negotiates server-side mode,
 a libadwaita client that never negotiates, and a client that requests
-client-side mode. Verify one header per window, working outer or client
-controls, its own toolbar and menu, and stable configure sizes when focus
+client-side mode. Verify the Mothership actions on each window, working client
+controls where the app keeps them, its own toolbar and menu, and stable configure sizes when focus
 changes. Switch between Tiling, Flow and Stage. Drag a Float window by the
 client header. Repeat in a group at 100% and 150%.
 

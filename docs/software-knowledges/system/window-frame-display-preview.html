@@ -29,7 +29,7 @@ function hull(x,y,w,h,panes,o={}){const c=o.atlas?A:C,any=panes.some(p=>p.foc),i
   H+=`<div class=op style="left:${px}px;top:${top}px;width:${pw}px;height:${oh}px">${p.ssd?'<div class=term>mothership-wm on main\n> task wm:test\nok   mothership-wm/apps/wm\n> _</div>':`<div class="app ${o.full?'':'cv'}"></div>`}</div>`;
   const l=px+(px==M?8:4),r=w-px-pw+(px+pw>w-M-2?20:6);
   H+=`<div class=r style="left:${l}px;bottom:2px;height:${ch-3}px;color:${ink}"><span class="${p.ssd?'gh':'t3'}" style="opacity:${p.foc?1:.6}"></span>${p.ssd?'Terminal':'Browser'}</div>`;
-  if(p.ssd)H+=`<div class=r style="right:${r}px;bottom:2px;height:${ch-3}px">${btn(ink)}</div>`;
+  H+=`<div class=r style="right:${r}px;bottom:2px;height:${ch-3}px">${btn(ink)}</div>`;
   if(o.mu&&p.foc)H+=`<div class=r style="left:50%;transform:translateX(-50%);bottom:4px;height:${ch-6}px;color:${ink};gap:9px"><span class=art></span>Night Drive<span class=pl style="color:${c.f}"></span></div>`;
   if(o.meta&&p.foc)H+=`<div class=r style="left:50%;transform:translateX(-50%);bottom:${ch-1}px;height:28px;padding:0 9px 0 22px;color:${c.ink};background:${c.a};clip-path:polygon(12px 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%,0 12px)"><span class=k><b>Meta + Q</b>Close</span><span class=k><b>Meta + P</b>Pin</span></div>`;
   if(p.foc){const a=px==M?K+3:px,b=px+pw>w-M-2?w-K-3:px+pw;H+=`<div style="position:absolute;left:${a}px;width:${b-a}px;bottom:0;height:3px;background:${c.f}"></div>`}
@@ -39,8 +39,8 @@ function hull(x,y,w,h,panes,o={}){const c=o.atlas?A:C,any=panes.some(p=>p.foc),i
 function draw(){const W=document.body.clientWidth||712,z=W/2000,S=1.4;n=0;
  const col=W>=614?(W-14)/2:W,tw=Math.floor(col);
  const tile=(cls,inner,cap)=>`<div><div class="sc ${cls}" style="height:220px">${inner}</div><small>${cap}</small></div>`;
- o.innerHTML=`<section><h3>Display frame</h3><p>Approved 2026-12-24. One slim solid hull: 6 px sides and top, a 20 px lower edge with the app's name and actions, and one light bar under the focused window. Sample windows; not the native renderer.</p><div class=g>
- ${tile('wp',hull(16,18,tw-32,180,[{foc:1}]),'An app with its own header: only its name and the resize corner')}
+ o.innerHTML=`<section><h3>Display frame</h3><p>Approved 2026-12-24; buttons on every window since 2026-12-26. One slim solid hull: 6 px sides and top, a 20 px lower edge with the app's name and actions, and one light bar under the focused window. Sample windows; not the native renderer.</p><div class=g>
+ ${tile('wp',hull(16,18,tw-32,180,[{foc:1}]),'An app with its own header shows the same buttons')}
  ${tile('wp',hull(16,18,tw-32,180,[{foc:1,ssd:1}]),'An app without its own header: buttons sit in the lower edge, so no title bar is needed')}
  ${tile('wp',hull(16,18,tw-32,180,[{ssd:1}]),'Not focused: darker metal, no light bar')}
  ${tile('wp',hull(16,18,tw-32,180,[{foc:1,w:.52},{ssd:1,w:.48}]),'Group: one frame, two openings, the light under the focused one')}

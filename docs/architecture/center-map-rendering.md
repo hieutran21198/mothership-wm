@@ -1,8 +1,7 @@
 # Home fleet rendering and input
 
 desktopd publishes the WM's acknowledged selection. Panel presents one fleet
-HUD on Home and removes it when a workspace opens. A prepared Connect can
-retain the outgoing HUD through the acknowledged reveal. The WM owns the
+HUD on Home and removes it once a workspace has opened over it. The WM owns the
 workspace, seat, keyboard focus, output geometry and application surfaces.
 
 Panel fits Mothership and the live Node catalog to the available logical
@@ -48,9 +47,21 @@ durations. Pointer, layout, and state-change updates stay immediate.
 With motion enabled, the first Home presentation draws the frame and a
 single radar sweep before revealing the fleet. The paint-only Wayland
 subsurface damages the moving strip. Its GTK fallback uses the same
-monotonic timeline. Returning from a workspace shows the fleet immediately.
+monotonic timeline. Returning from a workspace skips that intro.
 Wallpaper uses the configured viewport cover or contain transform. Physical
 buffers follow output scale independently of logical input coordinates.
+
+For [Dock and slip](../software-knowledges/system/center-map-ui.md#dock-and-slip),
+the WM draws the whole switch in its scene graph from the live client
+surfaces, so no workspace image is captured. Protocol version 51 carries two
+Panel requests: `set_view_motion` states whether motion is on, and
+`set_view_anchor` gives the ship's painted center, radius and key order once
+per view change. The WM projects the destination and moves focus first, then
+holds the previous view for at most 50 ms while it waits for that anchor.
+Leaving frames move to a separate scene tree without input until their
+motion ends. The fleet surface sits below the application windows and the WM
+fades it; the Panel keeps it painted until the fade is over. At rest there is
+no animation tick.
 
 The WM sends primary-button sequences over private Wayland for uncovered
 points inside the Home frame. Panel resolves ship, label, card and blank

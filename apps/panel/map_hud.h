@@ -42,7 +42,6 @@ void map_hud_settings_room(int w,int h,int *inset,int *width,int *height);
 void map_hud_motion(int animation);
 void map_hud_open_effect(int animation);
 void map_hud_finish_effect(void);
-void map_hud_dismiss_effect(void);
 gboolean map_hud_deselect(void);
 const char *map_hud_selected(void);
 const char *map_hud_shortcut(int slot);
@@ -50,7 +49,14 @@ void map_hud_restore_selection(const char *name);
 gboolean map_hud_relay_begin(const char *name,void (*finish)(void));
 void map_hud_relay_ack(void);
 void map_hud_relay_cancel(void);
-void map_hud_retract(void (*finish)(void));
+// Close the ring on the ship of the Node that Home was opened from.
+void map_hud_returned_from(const char *name);
+// A Node's painted ship in output coordinates; "" is Mothership. FALSE means
+// it has no place on the map.
+gboolean map_hud_ship(const char *name,double *x,double *y,double *radius);
+// A Node's place in key order, for the side a Node switch slips to: its saved
+// number, then unnumbered Nodes in map order. Default Node is 1.
+unsigned map_hud_order(const char *name);
 void map_hud_pause_route(void);
 void map_hud_allow_route(gboolean enable);
 void map_hud_press(gboolean down,double x,double y);

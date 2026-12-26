@@ -548,12 +548,11 @@ state, so they appear on Home only.
 - Animated Connect asks the WM to prepare without projecting the target or
   changing focus. Send a signal glyph with two arcs above a dot. After the
   WM acknowledges preparation, send a monitor glyph back and draw the solid
-  route behind it. After it returns,
-  retract the Home fleet around viewport center as the WM expands a
-  centered clip over the real workspace. Do not capture the workspace or
-  reconfigure clients for animation frames. Keep the wallpaper still; late clients join normally when they map.
-- Home returns with the most recently connected Node selected and the route dashed again. Do not animate a
-  flying icon when returning.
+  route behind it. After it returns, the workspace opens from the ship under
+  [Dock and slip](#dock-and-slip). Keep the wallpaper still; late clients
+  join normally when they map.
+- Home returns with the most recently connected Node selected and the route dashed again. The workspace
+  closes into that ship; no separate icon flies.
 - Switching directly from Node A to B uses the same acknowledgement.
   A rejected switch leaves A selected. If WM fails to acknowledge or
   disconnects, the result is unknown; do not render B as connected.
@@ -573,11 +572,36 @@ state, so they appear on Home only.
 The outbound signal takes about 150 ms, then waits without redrawing if
 preparation is late. The monitor returns in about 180 ms. The WM
 acknowledges selection after committing the first clipped output state.
-The approximately 200 ms reveal does not scale app buffers. The WM
-blocks input to apps until the clip is fully open. A failed prepare,
-stale ticket or cancellation before reveal keeps Home selected. After reveal,
-the acknowledged projection is authoritative. Motion Off and number keys
-use the direct path. Preview remains separate and read-only.
+A failed prepare, stale ticket or cancellation before reveal keeps Home
+selected. After reveal, the acknowledged projection is authoritative.
+Number keys skip the relay and go straight to the opening. Motion Off skips
+both. Preview remains separate and read-only.
+
+### Dock and slip
+
+The owner approved this motion on 2026-12-24 as variant A of the
+[Node switch preview](node-switch-motion-preview.html). Going between Home
+and a Node is a move in depth, through that Node's ship. Going between two
+Nodes is a move sideways. Both last about 260 ms, in step with the
+[shared dock](home-panel.md#shared-dock-motion).
+
+| Switch | Motion |
+| --- | --- |
+| Home to a Node | The live workspace opens from the Node's painted ship to the full output while the fleet fades in place. A thin cut-corner contour in the focus color leads the edge and fades over the last quarter. |
+| Node to Home | The workspace closes into its ship while the fleet fades in. The ship then takes one closing ring (320 ms). |
+| Node to Node | The old windows slide at most 64 px (8% of a narrow output) and fade in 150 ms. The new windows slide in from the other side above them. A higher key number arrives from the right and a lower one from the left; unnumbered Nodes follow the numbered ones. |
+
+- The wallpaper and dock stay put. Windows keep their pixel scale and
+  receive no new size for animation frames.
+- Keyboard focus moves to the destination at once. Apps receive no pointer
+  input until the motion ends.
+- Another switch redirects from what is drawn; switches never queue.
+- Motion Off, disabled GTK animations, a new output size and a replaced
+  Panel show the destination at once.
+- Default Node opens from and closes into Mothership, without the ring.
+- If the Panel does not place the ship within 50 ms, a workspace opens from
+  the output center, closes into the ship it opened from, or, between two
+  Nodes, fades across in place.
 
 ## Fleet arcade trial
 
@@ -617,6 +641,7 @@ against this contract. Use matched zoom for geometry comparisons.
 | Exercise | Expected result |
 | --- | --- |
 | Start on Home and return from a Node | One pair of 45° frame contours, wallpaper visible, 16 logical px above the dock. The first-entry radar hands off once. Return shows the settled fleet. |
+| Enter two Nodes from Home, switch between them both ways, return Home, and switch again before each motion ends. Repeat with Motion Off | The workspace opens from and closes into the right ship, and Nodes slip by key order. A redirect continues from the drawn state. The first key pressed reaches the destination. Motion Off cuts. |
 | Resize with several ships, including an unnumbered Node and a long name | Every ship stays inside the frame. The same hull and visible name select that Node at both 100% and 150%. |
 | Drag and scroll in empty space and over a hull | Neither gesture moves the view or repositions ships. A drag ending on a ship does not select it. |
 | Select, Connect and return Home | One opaque Detail card opens and the dashed route stops short of both hulls. Connect waits for the WM. Returning Home restores selection with Detail closed. |

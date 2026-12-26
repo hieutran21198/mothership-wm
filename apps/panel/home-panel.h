@@ -42,6 +42,8 @@ int home_dock_display_top(void);
 void home_dock_node_buttons(GtkWidget *const left[3],GtkWidget *const right[3]);
 void home_dock_morph_handlers(void (*settled)(void),void (*resized)(void));
 gboolean home_dock_node_settled(void);
+// The dock no longer moves toward or away from Home's shape.
+gboolean home_dock_home_settled(void);
 int home_dock_left(void);
 int home_dock_width(void);
 int home_dock_notice_center(void);

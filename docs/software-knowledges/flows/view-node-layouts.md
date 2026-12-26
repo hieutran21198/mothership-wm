@@ -10,7 +10,8 @@ visibility, geometry, pointer hit testing and keyboard focus.
 ### F-VIEW-1
 
 Leave Dev for Home. The [framed fleet](show-center-map.md) shows Dev and
-Review. Click either ship to inspect and enter its Node. Unassigned
+Review. Click either ship to inspect and enter its Node. The view changes
+with [Dock and slip](../system/center-map-ui.md#dock-and-slip). Unassigned
 windows belong to Inbox and appear when Default Node is foregrounded.
 
 Resize the output in Home and in a Node. Verify that the
@@ -276,7 +277,9 @@ Commit and cancel take effect as the strip begins to fold away. The drag-to-Node
 strip appears and disappears immediately so its drop targets stay in sync.
 
 On commit, Shell uses the existing [Connect or Home transition](use-command-center.md#f-command-3)
-to request the destination. desktopd resolves it and publishes the
+to request the destination, and the WM plays
+[Dock and slip](../system/center-map-ui.md#dock-and-slip). A new gesture may
+start and commit while that motion runs. desktopd resolves it and publishes the
 selection after WM applies it. The WM restores the eligible focus in the
 destination as in [F-VIEW-3](#f-view-3). A missing destination or stale
 connection prevents activation.
@@ -284,7 +287,9 @@ connection prevents activation.
 With real native Wayland apps in two Nodes, switch back and forth with
 quick taps, cycle to an unnumbered or empty Node, and verify that input
 reaches the destination only after commit. Cancel with Esc and by leaving
-the nested window. Verify the original view and focus, and repeat from Home. Check the bare Meta tap and window Alt+Tab
+the nested window. Verify the original view and focus, and repeat from Home.
+Commit a second switch before the first motion ends and verify that the last
+destination owns the windows and the keyboard. Check the bare Meta tap and window Alt+Tab
 separately. If the parent reserves Meta+Tab, use a parent that delivers the
 chord. Record a full viewport and matching strip crop at 100% and 150%.
 Check intermediate frames on open and close, a rapid close and reopen, and a

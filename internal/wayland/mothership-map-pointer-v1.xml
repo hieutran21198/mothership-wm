@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="50">
+  <interface name="mothership_map_pointer_v1" version="51">
     <description summary="nested Home fleet and shell input">
       Route primary-button sequences inside the focused Home frame to the
       shell. Coordinates are logical and local to the viewport. Arcade can
@@ -841,6 +841,26 @@
       </description>
       <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
       <arg name="name" type="string"/>
+    </request>
+    <request name="set_view_motion" since="51">
+      <description summary="whether a view switch may move">
+        Follows the Panel's map Motion setting and GTK's enable-animations.
+        While it is 0, every switch between Home and a Node is immediate.
+      </description>
+      <arg name="enabled" type="uint"/>
+    </request>
+    <request name="set_view_anchor" since="51">
+      <description summary="the ship a view switch moves through">
+        Sent after each acknowledged view change. For a Node, the ship is its
+        own and order is its place in key order. For Home, home is 1 and the
+        ship is that of the Node just left. The compositor holds the old view
+        for at most 50 ms waiting for it, then moves without it. Center and
+        radius are in output coordinates; a radius of 0 means no visible ship.
+      </description>
+      <arg name="home" type="uint"/>
+      <arg name="x" type="fixed"/><arg name="y" type="fixed"/>
+      <arg name="radius" type="fixed"/>
+      <arg name="order" type="uint"/>
     </request>
   </interface>
 </protocol>

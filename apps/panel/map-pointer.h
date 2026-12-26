@@ -35,6 +35,8 @@ void panel_map_aim(gboolean,double,double);
 void panel_map_click(double x,double y);
 void panel_map_contact(uint32_t phase,double x,double y);
 void panel_node_strip(int x,int y,int w,int h,gboolean motion);
+void panel_view_motion(gboolean enabled);
+void panel_view_anchor(gboolean home,double x,double y,double radius,unsigned order);
 void panel_node_strip_pointer(double x,gboolean focus);
 
 gboolean panel_request_window_picker(void);

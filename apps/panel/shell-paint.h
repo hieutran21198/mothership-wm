@@ -135,6 +135,8 @@ static inline void map_frame_strokes(cairo_t *cr,double x,double y,double w,doub
 
 GtkWidget *wallpaper_clock(void);
 void wallpaper_update_frost(gboolean enabled, int outer_margin);
+// Fade the blur with the map. The compositor fades a video's blur itself.
+void wallpaper_fade_frost(gboolean enabled,int outer_margin,int ms);
 void wallpaper_tray_corner(enum map_tray_corner);
 
 void wallpaper_add_guide(GtkWidget *guide);

@@ -69,8 +69,7 @@ struct window_frame {
 	// lit brightens the metal: this window or another member of its group has
 	// focus. Only the focused window itself carries the light bar.
 	bool focused,lit,pinned;
-	// controls draws the window actions, for an app without its own header.
-	bool controls,float_action,floating,maximized,small_actions,minimize,resizable;
+	bool float_action,floating,maximized,small_actions,minimize,resizable;
 	// The group's number, on the member that carries its plate; or 0.
 	unsigned group;
 };

@@ -96,6 +96,8 @@ static void home_settings_layout(gboolean narrow);
 static void home_settings_show(const char *id);
 static void home_settings_page_step(int dir);
 static GtkWidget *home_guide;
+// The guide waits for the dock, so it never sits over a closing workspace.
+static gboolean home_guide_wanted;
 static guint theme_held_key;
 // The Meta chord whose press is held, so its auto-repeat cannot toggle again.
 // Cleared on release, and when focus leaves and the release goes elsewhere.
@@ -243,7 +245,7 @@ static void sync_node_reactor(void);
 static char *relay_target;
 static uint64_t relay_serial, relay_token;
 static guint relay_timeout;
-static gboolean relay_acknowledged, relay_revealing, relay_projected;
+static gboolean relay_acknowledged, relay_revealing;
 static gboolean showing, expanded, region_pending;
 static GMainLoop *loop;
 static int enabled;
@@ -541,7 +543,7 @@ static void cancel_connect_relay(void) {
 	map_hud_relay_cancel();
 	g_clear_pointer(&relay_target,g_free);
 	relay_token=0;
-	relay_acknowledged=relay_revealing=relay_projected=FALSE;
+	relay_acknowledged=relay_revealing=FALSE;
 }
 
 static void cancel_fleet_press(void) {
@@ -575,11 +577,6 @@ static void toggle_center(GtkButton *button, gpointer data) {
 
 static void open_input(GtkGestureClick *gesture, int presses, double x, double y, gpointer data) {
 	gtk_layer_set_keyboard_mode(window, KEYS_ON_DEMAND);
-}
-
-static void connect_retract_finished(void) {
-	map_hud_dismiss_effect();
-	cancel_connect_relay();
 }
 
 static gboolean connect_relay_timeout(gpointer unused) {
@@ -1361,6 +1358,21 @@ static void free_update(struct update *u) {
 	}
 }
 
+static void announce_view_motion(void) {
+	gboolean animate=TRUE;
+	g_object_get(gtk_widget_get_settings(GTK_WIDGET(window)),"gtk-enable-animations",&animate,NULL);
+	panel_view_motion(animate && map_animation!=MAP_ANIMATION_OFF);
+}
+
+// Tell the compositor which ship this view opens from, or closed into.
+static void announce_view(void) {
+	const char *name=home_visible?last_connected:default_node?"":current_node;
+	double x=0,y=0,radius=0;
+	if(!map_hud_ship(name,&x,&y,&radius)) x=y=radius=0;
+	announce_view_motion();
+	panel_view_anchor(home_visible,x,y,radius,map_hud_order(name));
+}
+
 static gboolean apply_update(gpointer data) {
 	g_mutex_lock(&update_lock);
 	struct update *u = queued;
@@ -1405,17 +1417,8 @@ static gboolean apply_update(gpointer data) {
 		g_free(last_connected);
 		last_connected=g_strdup(u->node);
 	}
-	gboolean keep_relay_paint=FALSE;
 	if (relay_target) {
-		gboolean selected=u->ready && *u->node && g_str_equal(u->node,relay_target);
-		if(relay_revealing && selected) {
-			if(!relay_projected) {
-				relay_projected=TRUE;
-				g_clear_handle_id(&relay_timeout,g_source_remove);
-				map_hud_retract(connect_retract_finished);
-			}
-			keep_relay_paint=TRUE;
-		} else if (relay_projected || !home_visible || !u->ready || u->connect_failed==relay_token) {
+		if (!home_visible || !u->ready || u->connect_failed==relay_token) {
 			if(u->connect_failed==relay_token && home_visible)
 				g_warning("Map connection: %s",u->message);
 			cancel_connect_relay();
@@ -1433,7 +1436,7 @@ static gboolean apply_update(gpointer data) {
 		panelCommsWatch(home_visible);
 		number_held=0;
 	}
-	map_hud_update(u->nodes,u->node,u->profiles,home_visible,home_visible || keep_relay_paint);
+	map_hud_update(u->nodes,u->node,u->profiles,home_visible,home_visible);
 	if(nodes_changed) slash_ui_nodes(last_nodes);
 	if(!was_home && home_visible) {
 		map_hud_open_effect(map_animation);
@@ -1442,7 +1445,9 @@ static gboolean apply_update(gpointer data) {
 			map_hud_finish_effect();
 		}
 		if(last_connected && (*last_connected || default_node_enabled)) map_hud_restore_selection(last_connected);
+		map_hud_returned_from(last_connected);
 	}
+	if(!showing || node_changed || was_home!=home_visible) announce_view();
 	map_hud_allow_route(home_visible && gtk_window_is_active(window) && map_animation!=MAP_ANIMATION_OFF);
 	map_hud_pin_membership(u->mapped_windows);
 	media_player_context(home_visible,default_node?"@default":*current_node?current_node:NULL);
@@ -1524,6 +1529,7 @@ static void apply_map_settings(const struct panel_map_settings *settings) {
 	map_animation=animate?settings->animation:MAP_ANIMATION_OFF;
 	tray_corner=settings->tray_corner;
 	map_hud_motion(map_animation);
+	announce_view_motion();
 	map_hud_set_preferences(settings->outer,settings->inner,settings->background,
 		settings->background_color,settings->fleet_size,settings->ship_mode,settings->max_fps);
 	map_hud_allow_route(home_visible && gtk_window_is_active(window) && map_animation!=MAP_ANIMATION_OFF);
@@ -2082,7 +2088,8 @@ static void update_dock(void) {
 		map_hud_viewport(output_width,output_height,comms?0:guide_space,left,
 			comms?0:guide_space?width:0,MAX(comms,muster_board_right()),bay_left,board_bottom);
 		if(comms) coordinator_preview_position_detail(map_hud_selected());
-		gtk_widget_set_visible(home_guide,show && !map_hud_arcade_active());
+		home_guide_wanted=show && !map_hud_arcade_active();
+		gtk_widget_set_visible(home_guide,home_guide_wanted && home_dock_home_settled());
 		gtk_widget_set_margin_bottom(home_guide,panel_dock_clear()+16+MAP_PANEL_GAP+lift);
 		if(show) {
 			gtk_widget_set_margin_start(home_guide,start);
@@ -3728,6 +3735,7 @@ static void init_window_picker(GtkOverlay *overlay) {
 static void dock_settled(void) {
 	// Show the Node lane and strip, or retire them, at the settled shape.
 	node_panel_update();
+	if(home_guide) gtk_widget_set_visible(home_guide,home_guide_wanted && home_dock_home_settled());
 	media_reposition();
 	systems_board_layout(output_width,output_height,home_dock_systems_center(),panel_dock_clear()+16);
 	schedule_region();

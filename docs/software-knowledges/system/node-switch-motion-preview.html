@@ -1,0 +1,829 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Node switch motion · Mothership concept</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Chakra+Petch:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --fg:var(--foreground,#dae8ef); --mute:var(--muted-foreground,#8fa6b2); --line:var(--border,#1f3440); }
+  html { background:var(--background,#05090d); }
+  * { box-sizing:border-box; }
+  body { margin:0; color:var(--fg); font:14px/1.45 "Chakra Petch",system-ui,sans-serif; }
+  main { max-width:1600px; margin:0 auto; padding:16px; display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+  .row { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; }
+  .seg { display:inline-flex; flex-wrap:wrap; gap:4px; align-items:center; border:0; margin:0; padding:0; }
+  .seg > span { color:var(--mute); font-size:12px; margin-right:4px; }
+  button { font:600 13px "Chakra Petch",system-ui,sans-serif; color:var(--fg); background:transparent; border:1px solid var(--line); padding:6px 11px; cursor:pointer; }
+  button:hover { border-color:currentColor; }
+  button:focus-visible { outline:2px solid #4fb6c4; outline-offset:2px; }
+  button[aria-pressed="true"] { background:#1d3a47; border-color:#5fb4c0; color:#d3f6fa; }
+  label { display:inline-flex; gap:6px; align-items:center; color:var(--mute); font-size:13px; }
+  #stage { justify-self:center; max-width:100%; }
+  #stage canvas { display:block; width:100%; height:100%; background:#05090d; }
+  #about { margin:0; max-width:76ch; }
+  #state { color:var(--mute); font-size:12px; font-variant-numeric:tabular-nums; min-height:18px; }
+  .note { color:var(--mute); font-size:12px; margin:0; max-width:90ch; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row">
+    <div class="seg" id="variant" role="group" aria-label="Animation"></div>
+  </div>
+  <p id="about"></p>
+  <div class="row">
+    <div class="seg" id="go" role="group" aria-label="Go to view"><span>Go to</span></div>
+    <div class="seg"><button id="tour">Play tour</button><button id="rapid">Rapid redirect</button></div>
+  </div>
+  <div id="stage"><canvas id="c" role="img" aria-label="Simulated Mothership desktop showing the selected transition"></canvas></div>
+  <div id="state" aria-live="off"></div>
+  <div class="row">
+    <div class="seg" id="speed" role="group" aria-label="Speed"><span>Speed</span></div>
+    <div class="seg" id="size" role="group" aria-label="Output size"><span>Output</span></div>
+    <label><input type="checkbox" id="off"> Motion Off</label>
+  </div>
+  <p class="note">Variant A, Dock and slip, was approved on 2026-12-24. center-map-ui.md owns its rules; B and C were not chosen.</p>
+  <p class="note">Keys 1–5 switch views. Click a ship on Home for map Connect, which plays the relay first. Windows, telemetry, fleet positions and WM timing are simulated; ships hold still here.</p>
+</main>
+<img id="wall" src="../../../themes/classic/assets/wallpaper.png" alt="" hidden>
+<script>
+(() => {
+"use strict";
+// ---- Fleet drawing, from home-map-system-preview.html ----
+const Fleet = (() => {
+const TAU = Math.PI * 2;
+const rgb = (c, a = 1) => `rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const mirror = pts => pts.map(([x, y]) => [-x, y]);
+const sym = r => r.concat(mirror(r.slice(1, -1).reverse()));
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const ease3 = t => 1 - Math.pow(1 - t, 3);
+
+// ---- Colours ------------------------------------------------------------------
+const BASE = [.080,.168,.216], CYAN = [.56,.85,.89], IDLE = [.61,.77,.81], SEAM = [.04,.10,.13], SELECTED = [.80,.97,.98];
+const AMBER = [.97,.69,.34], GLASS = [.67,.92,.94], MARK = [.44,.70,.76];
+const LAV = [.70,.62,1], READ = [.66,.94,.97], PURPLE = [.66,.55,1], GREEN = [.43,.88,.59];
+const LIGHT = (() => { const l = Math.hypot(.55, .84); return [.55 / l, -.84 / l]; })();
+const DECK = [.065,.13,.165], P1 = [.10,.19,.235], P2 = [.14,.25,.30], P3 = [.20,.34,.39];
+const TRENCH = [.02,.05,.07], BEV_HI = [.36,.57,.63], BEV_LO = [.02,.05,.07];
+const EDGE_HI = [.68,.91,.95], EDGE_LO = [.005,.02,.035], BELL = [.28,.46,.52], BELL_D = [.15,.27,.32], THROAT = [.03,.07,.09];
+
+// ---- Approved hulls (ship-hull-preview.html) ------------------------------------
+const both = (pts, c, w, dash) => [{pts, c, w, dash}, {pts: mirror(pts), c, w, dash}];
+const pair = (pts, c, raise = 1) => [{pts, c, raise}, {pts: mirror(pts), c: mix(c, DECK, .3), raise}];
+const rib = (x0, x1, ys, c = SEAM, w = .3) => ys.flatMap(y => both([[x0, y], [x1, y]], c, w));
+const seam = (pts, w = .3) => both(pts, SEAM, w);
+function greebles(seed, zones) {
+  let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const out = [];
+  for (const [x0, y0, x1, y1, n] of zones) for (let i = 0; i < n; i++) {
+    const w = .45 + rnd() * 1.1, h = .35 + rnd() * .8;
+    const x = x0 + rnd() * Math.max(0, x1 - x0 - w), y = y0 + rnd() * Math.max(0, y1 - y0 - h);
+    const r = rnd(), c = r < .45 ? P2 : r < .8 ? P3 : TRENCH;
+    out.push(...pair([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], c, c === TRENCH ? -1 : 1));
+  }
+  return out;
+}
+const SENTINEL = {
+  outline: sym([[0,-18.6],[1.4,-17.6],[2.6,-13.4],[3.4,-12.6],[3.4,-4.4],[4.4,-3.4],[4.4,2.4],[5.6,2.4],[8.2,4.4],[8.2,11.4],[7.4,12.4],[7.7,16],[4.3,16],[4.6,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]]),
+  bevel: 1, edge: 1.1,
+  parts: [
+    ...pair([[0,-16.6],[1.6,-14.6],[2.4,-12.6],[0,-12.2]], P2),
+    ...pair([[0,-4.2],[3.9,-4.2],[3.9,12],[0,12]], P1),
+    ...pair([[0,-11.8],[2.9,-11.8],[2.9,-4.8],[0,-4.8]], P2),
+    ...pair([[0,-10.8],[2,-10.8],[2.4,-10.2],[2.4,-7.8],[0,-7.8]], P3),
+    ...pair([[1,-3.4],[3.6,-3.4],[3.6,1.8],[1,1.8]], [.05,.1,.13], -1),
+    ...pair([[4.8,2.9],[5.5,2.9],[7.7,4.6],[7.7,11.2],[4.8,11.2]], P1),
+    ...greebles(71, [[.4,2.6,3.6,11.4,8],[5,5,7.4,10.8,5]]),
+    ...pair([[4.6,12.4],[7.4,12.4],[7.7,16],[4.3,16]], BELL, 0),
+    ...pair([[5,12.9],[7,12.9],[7.25,15.7],[4.75,15.7]], THROAT, -1),
+    ...pair([[0,12.4],[3.6,12.4],[3.6,13.6],[0,13.6]], BELL_D, 0),
+  ],
+  lines: [
+    ...[1.65,2.3,2.95].flatMap(x => both([[x,-3.4],[x,1.8]], MARK, .16)),
+    ...[-2.1,-.8,.5].flatMap(y => both([[1,y],[3.6,y]], MARK, .16)),
+    ...rib(4.8, 7.7, [6.4,8.4]), ...seam([[0,-12.2],[0,-16.6]], .25),
+    {pts: [[-1.8,-10.3],[1.8,-10.3]], c: GLASS, w: .55, dash: [.45,.25]},
+  ],
+  masts: [[0,-5.4,-7.4,1.6]], turrets: [[0,-13.6,.85]], nozzles: [[6,16,1.5],[-6,16,1.5]],
+};
+const CUTTER = {
+  outline: sym([[0,-13.8],[2.2,-12.2],[3.6,-8],[3.6,-4.4],[4.2,-3.8],[4.2,5.6],[3.2,7.4],[3.2,9],[1.9,9],[2.3,12.4],[0,12.4]]),
+  bevel: .85, edge: 1.1,
+  parts: [
+    ...pair([[0,-12.2],[1.8,-11],[2.8,-8],[0,-8]], P2),
+    ...pair([[0,-7.4],[2.9,-7.4],[2.9,-1],[0,-1]], P1),
+    ...pair([[3,-.4],[3.6,-.4],[3.6,5],[3,5]], P2),
+    ...greebles(17, [[.4,-6.8,2.6,-1.6,4],[.4,5.4,2.6,8.4,3]]),
+    ...pair([[0,0],[2,0],[2.4,.6],[2.4,4.6],[0,4.6]], P2),
+    ...pair([[0,.8],[1.4,.8],[1.7,1.3],[1.7,3],[0,3]], P3),
+    ...pair([[0,5.2],[2.8,5.2],[2.8,8.6],[0,8.6]], P1),
+    ...pair([[0,9],[1.9,9],[2.3,12.4],[0,12.4]], BELL, 0),
+    ...pair([[0,9.5],[1.45,9.5],[1.8,12.2],[0,12.2]], THROAT, -1),
+  ],
+  lines: [
+    ...rib(3, 3.6, [.6,1.6,2.6,3.6]), ...seam([[2.9,-7.4],[2.9,-1]]), ...seam([[0,-12.2],[0,-8]], .25),
+    {pts: [[-1,1.3],[1,1.3]], c: GLASS, w: .45, dash: [.4,.2]},
+  ],
+  nozzles: [[0,12.4,1.9]],
+};
+for (const h of [SENTINEL, CUTTER]) h.reach = Math.max(...h.outline.map(([x, y]) => Math.hypot(x, y)));
+
+function poly(ctx, pts) { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); }
+function signedArea(pts) { let a = 0; for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length]; a += x0 * y1 - x1 * y0; } return a >= 0 ? 1 : -1; }
+function edgesOf(pts, skipAxis) {
+  const s = signedArea(pts), out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length], len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < .01 || (skipAxis && Math.abs(x0) < .01 && Math.abs(x1) < .01)) continue;
+    const nx = s * (y1 - y0) / len, ny = -s * (x1 - x0) / len;
+    out.push({x0, y0, x1, y1, nx, ny, d: nx * LIGHT[0] + ny * LIGHT[1]});
+  }
+  return out;
+}
+function bevelBand(ctx, pts, b) {
+  for (const e of edgesOf(pts, false)) {
+    const t = Math.pow(clamp(e.d * .5 + .5, 0, 1), 1.6);
+    ctx.beginPath(); ctx.moveTo(e.x0, e.y0); ctx.lineTo(e.x1, e.y1);
+    ctx.lineTo(e.x1 - e.nx * b, e.y1 - e.ny * b); ctx.lineTo(e.x0 - e.nx * b, e.y0 - e.ny * b); ctx.closePath();
+    ctx.fillStyle = rgb(mix(BEV_LO, BEV_HI, t)); ctx.fill();
+  }
+}
+function litEdges(ctx, pts, w, raise) {
+  for (const e of edgesOf(pts, true)) {
+    const d = e.d * raise; if (Math.abs(d) < .15) continue;
+    ctx.beginPath(); ctx.moveTo(e.x0, e.y0); ctx.lineTo(e.x1, e.y1);
+    ctx.strokeStyle = d > 0 ? rgb(EDGE_HI, .2 + .6 * d) : rgb(EDGE_LO, .3 + .6 * -d); ctx.lineWidth = w; ctx.stroke();
+  }
+}
+function drawHull(ctx, hull, x, y, scale, heading, edge, thrust, cloaked) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(heading); ctx.scale(scale, scale); ctx.lineJoin = "miter";
+  if (thrust > 0 && !cloaked) for (const [nx, ny, hw] of hull.nozzles) {
+    const len = 2 + thrust * 9, g = ctx.createLinearGradient(0, ny, 0, ny + len);
+    g.addColorStop(0, rgb([.70,.96,.98], .8)); g.addColorStop(.3, rgb(CYAN, .45)); g.addColorStop(1, rgb(CYAN, 0));
+    ctx.beginPath(); ctx.moveTo(nx - hw, ny); ctx.lineTo(nx + hw, ny); ctx.lineTo(nx + hw * .35, ny + len * .6);
+    ctx.lineTo(nx, ny + len); ctx.lineTo(nx - hw * .35, ny + len * .6); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+  }
+  ctx.globalAlpha = cloaked ? .5 : 1;
+  poly(ctx, hull.outline); ctx.fillStyle = rgb(BASE); ctx.fill();
+  ctx.save(); poly(ctx, hull.outline); ctx.clip();
+  const r = hull.reach, g = ctx.createLinearGradient(r * .45, -r, -r * .45, r);
+  g.addColorStop(0, rgb(mix(DECK, [.22,.38,.44], .4))); g.addColorStop(1, rgb(mix(DECK, [0,0,0], .35)));
+  poly(ctx, hull.outline); ctx.fillStyle = g; ctx.fill();
+  bevelBand(ctx, hull.outline, hull.bevel);
+  for (const p of hull.parts) { poly(ctx, p.pts); ctx.fillStyle = rgb(p.c); ctx.fill(); if (p.raise) litEdges(ctx, p.pts, .26, p.raise); }
+  for (const l of hull.lines) {
+    ctx.beginPath(); l.pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
+    ctx.setLineDash(l.dash || []); ctx.strokeStyle = rgb(l.c); ctx.lineWidth = l.w; ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  for (const [tx, ty, tr] of hull.turrets || []) {
+    ctx.beginPath(); for (const bx of [-.38 * tr, .38 * tr]) { ctx.moveTo(tx + bx, ty - tr * .5); ctx.lineTo(tx + bx, ty - tr * 2.5); }
+    ctx.strokeStyle = rgb(EDGE_HI, .85); ctx.lineWidth = .3 * tr; ctx.stroke();
+    const hp = [[-tr,tr*.7],[-tr,-tr*.15],[-tr*.5,-tr*.75],[tr*.5,-tr*.75],[tr,-tr*.15],[tr,tr*.7]].map(([hx, hy]) => [tx + hx, ty + hy]);
+    poly(ctx, hp); ctx.fillStyle = rgb(P3); ctx.fill(); litEdges(ctx, hp, .26, 1);
+  }
+  for (const [mx, y0, y1, cw] of hull.masts || []) {
+    ctx.beginPath(); ctx.moveTo(mx, y0); ctx.lineTo(mx, y1); ctx.moveTo(mx - cw, y1 + .9); ctx.lineTo(mx + cw, y1 + .9);
+    ctx.strokeStyle = rgb(EDGE_HI, .8); ctx.lineWidth = .3; ctx.stroke();
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+  poly(ctx, hull.outline); ctx.strokeStyle = rgb(edge); ctx.lineWidth = hull.edge / scale;
+  if (cloaked) ctx.setLineDash([2.4 / scale * 2, 1.6 / scale * 2]);
+  ctx.stroke(); ctx.setLineDash([]);
+  ctx.restore();
+}
+
+function chamferPath(c, x, y, w, h, cut) {
+  c.beginPath(); c.moveTo(x + cut, y); c.lineTo(x + w - cut, y); c.lineTo(x + w, y + cut); c.lineTo(x + w, y + h - cut);
+  c.lineTo(x + w - cut, y + h); c.lineTo(x + cut, y + h); c.lineTo(x, y + h - cut); c.lineTo(x, y + cut); c.closePath();
+}
+function tagPath(c, x, y, w, h, cut) {
+  c.beginPath(); c.moveTo(x + cut, y); c.lineTo(x + w, y); c.lineTo(x + w, y + h - cut);
+  c.lineTo(x + w - cut, y + h); c.lineTo(x, y + h); c.lineTo(x, y + cut); c.closePath();
+}
+function fit(c, text, max) {
+  if (c.measureText(text).width <= max) return text;
+  let t = text; while (t.length > 1 && c.measureText(t + "…").width > max) t = t.slice(0, -1);
+  return t + "…";
+}
+// Glass tag: text, optional joined compartment {text|draw, w, fill, ink, seam}, edge colour, active bar.
+const TAG_FONT = "15px 'Black Ops One', 'Chakra Petch', sans-serif";
+const SMALL_FONT = "600 12px 'Chakra Petch', sans-serif";
+function tag(c, x, cy, text, o = {}) {
+  const font = o.font || TAG_FONT, h = o.h || 24, cut = 5, px = 7, y = cy - h / 2;
+  c.font = font; c.textBaseline = "middle";
+  const w = c.measureText(text).width, tw0 = px * 2 + w + (o.lead || 0);
+  let segW = 0;
+  if (o.seg) { c.font = SMALL_FONT; segW = o.seg.w || Math.max(h - 2, c.measureText(o.seg.text).width + 12); c.font = font; }
+  const tw = tw0 + segW;
+  tagPath(c, x, y, tw, h, cut); c.fillStyle = "rgba(6,14,20,.8)"; c.fill();
+  if (o.seg) {
+    c.save(); tagPath(c, x, y, tw, h, cut); c.clip(); c.fillStyle = o.seg.fill; c.fillRect(x + tw0, y, segW, h); c.restore();
+    c.beginPath(); c.moveTo(x + tw0 + .5, y + 1); c.lineTo(x + tw0 + .5, y + h - 1); c.strokeStyle = o.seg.seam; c.lineWidth = 1; c.stroke();
+    if (o.seg.draw) o.seg.draw(x + tw0, segW);
+    else { c.font = SMALL_FONT; c.textAlign = "center"; c.fillStyle = o.seg.ink; c.fillText(o.seg.text, x + tw0 + segW / 2 - 1, cy + .5); c.textAlign = "left"; c.font = font; }
+  }
+  tagPath(c, x, y, tw, h, cut); c.strokeStyle = o.edge || rgb(CYAN, .35); c.lineWidth = 1; c.stroke();
+  if (o.bar) { c.fillStyle = o.bar; c.fillRect(x + .5, y + cut, 2.5, h - cut - .5); }
+  if (o.leadDraw) o.leadDraw(x + px, cy);
+  c.font = font; c.fillStyle = o.ink || "#eef7f9"; c.fillText(text, x + px + (o.lead || 0), cy + .5);
+  return x + tw;
+}
+return {rgb, CYAN, SELECTED, IDLE, SENTINEL, CUTTER, drawHull, chamferPath, tagPath, tag};
+})();
+// ---- Shared dock, from home-node-morph-preview.html ----
+const Dock = (() => {
+let OUT_W=1600;
+const easeIO=x=>x,lerp=(a,b,x)=>a+(b-a)*x,clamp01=x=>Math.max(0,Math.min(1,x));
+const DOCK_H=62, variant="B";
+const FACE=44, FACE_H=36, GAP=8, INSET=13;
+const SEAM=3.6, BAY=0x0b161d;
+let panelW=1100;
+const hex=c=>'#'+c.toString(16).padStart(6,'0');
+const font=(s,w)=>`${w} ${s}px "Chakra Petch", system-ui, sans-serif`;
+
+function wingWidth(f){return 2*INSET+f*FACE+Math.max(0,f-1)*GAP;}
+function wingFit(wing,f){
+  if(wing>=wingWidth(f)) return {face:FACE,gap:GAP,inset:INSET};
+  const gap=wing>=150?8:wing>=100?5:wing>=66?3:1, inset=wing>=150?13:wing>=100?9:wing>=66?6:3;
+  return {face:Math.max(4,Math.min(FACE,Math.floor((wing-2*inset-(f-1)*gap)/f))),gap,inset};
+}
+// Same offset contour as home-panel.c: intersect displaced edge lines.
+function contour(ctx,p,inset){
+  ctx.beginPath();
+  const n=p.length;
+  for(let i=0;i<n;i++){
+    const a=p[(i+n-1)%n],b=p[i],c=p[(i+1)%n];
+    const al=Math.hypot(b.x-a.x,b.y-a.y),bl=Math.hypot(c.x-b.x,c.y-b.y);
+    const u={x:-(b.y-a.y)/al,y:(b.x-a.x)/al},v={x:-(c.y-b.y)/bl,y:(c.x-b.x)/bl};
+    const d=1+u.x*v.x+u.y*v.y;
+    const x=b.x+inset*(u.x+v.x)/d,y=b.y+inset*(u.y+v.y)/d;
+    i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+  }
+  ctx.closePath();
+}
+const P=a=>a.map(([x,y])=>({x,y}));
+function strokes(ctx,p){
+  ctx.lineWidth=1;
+  contour(ctx,p,.5);ctx.strokeStyle=hex(0x5c7c8c);ctx.stroke();
+  contour(ctx,p,SEAM);ctx.strokeStyle=hex(0x314d5a);ctx.stroke();
+}
+function housing(ctx,p,fill){
+  contour(ctx,p,.5);ctx.fillStyle=hex(fill);ctx.fill();strokes(ctx,p);
+}
+function box(ctx,x,y,w,h,cut,fill,rim,seam){
+  const p=P([[x+cut,y],[x+w-cut,y],[x+w,y+cut],[x+w,y+h-cut],[x+w-cut,y+h],[x+cut,y+h],[x,y+h-cut],[x,y+cut]]);
+  contour(ctx,p,.5);ctx.fillStyle=hex(fill);ctx.fill();
+  ctx.lineWidth=1;contour(ctx,p,.5);ctx.strokeStyle=hex(rim);ctx.stroke();
+  contour(ctx,p,SEAM);ctx.strokeStyle=hex(seam);ctx.stroke();
+}
+
+// --- Node dock face (home_node_dock_face) ---
+function nodeFace(ctx,w,left,trayW){
+  const right=left+trayW;
+  const p=P([[13,10],[left-10,10],[left,0],[right,0],[right+10,10],[w-13,10],[w,23],[w,49],[w-13,62],[13,62],[0,49],[0,23]]);
+  ctx.save();contour(ctx,p,.5);ctx.clip();
+  ctx.fillStyle=hex(0x182832);ctx.fillRect(0,0,w,DOCK_H);
+  const floor=DOCK_H-SEAM,join=SEAM*(Math.SQRT2-1),top=SEAM+1;
+  const l=left-10+join,r=right+10-join;
+  const rec=P([[l+10,top],[r-10,top],[r,top+10],[r,floor-9],[r-9,floor],[l+9,floor],[l,floor-9],[l,top+10]]);
+  ctx.save();contour(ctx,rec,0);ctx.clip();
+  ctx.fillStyle=hex(BAY);ctx.fillRect(0,0,w,DOCK_H);
+  const strength=[.22,.15,.12,.12,.13,.13,.16,.18];
+  for(let i=0;i<rec.length;i++){
+    const a=rec[i],b=rec[(i+1)%rec.length],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),fade=i===0?4:3.5;
+    const g=ctx.createLinearGradient(a.x,a.y,a.x-dy/len*fade,a.y+dx/len*fade);
+    g.addColorStop(0,`rgba(0,0,0,${strength[i]})`);g.addColorStop(.45,`rgba(0,0,0,${strength[i]*.34})`);g.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=g;ctx.fillRect(0,0,w,DOCK_H);
+  }
+  ctx.save();ctx.translate((l+r)/2,floor+1);ctx.scale((r-l)*.37,5);
+  const rg=ctx.createRadialGradient(0,0,0,0,0,1);
+  rg.addColorStop(0,'rgba(82,125,145,.08)');rg.addColorStop(1,'rgba(82,125,145,0)');
+  ctx.fillStyle=rg;ctx.fillRect(-2,-2,4,4);ctx.restore();
+  ctx.restore();ctx.restore();
+  strokes(ctx,p);
+}
+
+// --- Mechanical button face + glyphs ---
+function button(ctx,x,y,w,h,glyph,bright){
+  ctx.save();ctx.translate(x,y);
+  const cut=Math.min(5,(Math.min(w,h)-2)*.5);
+  const p=P([[cut,0],[w-cut,0],[w,cut],[w,h-cut],[w-cut,h],[cut,h],[0,h-cut],[0,cut]]);
+  contour(ctx,p,.6);ctx.save();ctx.clip();
+  ctx.fillStyle=hex(bright?0x244553:0x182933);ctx.fillRect(0,0,w,h);
+  ctx.fillStyle='rgba(8,19,28,.72)';ctx.fillRect(0,h-3,w,3);
+  ctx.fillStyle=hex(bright?0x547989:0x3d5665);ctx.fillRect(cut,.92,w-2*cut,1);
+  ctx.restore();
+  contour(ctx,p,.6);ctx.strokeStyle=hex(bright?0x83c7d2:0x3c5968);ctx.lineWidth=1;ctx.stroke();
+  ctx.translate(w/2,h/2);
+  if(w<30){const s=Math.max(.1,Math.min(.85,(w-3)/17));ctx.scale(s,s);}
+  ctx.strokeStyle=hex(0xb2cad5);ctx.lineWidth=1.25;ctx.lineCap='round';ctx.lineJoin='round';
+  glyph(ctx);ctx.restore();
+}
+const line=(c,a,b,x,y)=>{c.moveTo(a,b);c.lineTo(x,y);};
+const G={
+  reload(c){c.beginPath();c.arc(0,0,6,-2.70,-.24);c.moveTo(6*Math.cos(.44),6*Math.sin(.44));c.arc(0,0,6,.44,2.9);
+    c.moveTo(3,-1);c.lineTo(6,-1);c.lineTo(7,-4);c.moveTo(-3,1);c.lineTo(-6,1);c.lineTo(-7,4);c.stroke();},
+  systems(c){c.beginPath();[2,-3,4].forEach((k,i)=>{const x=-5+5*i;line(c,x,-7,x,k-1.6);line(c,x,k+1.6,x,7);c.rect(x-2,k-1.6,4,3.2);});c.stroke();},
+  lock(c){c.beginPath();c.rect(-7,-1,14,9);c.moveTo(-4,-1);c.lineTo(-4,-4);c.arc(0,-4,4,Math.PI,2*Math.PI);c.lineTo(4,-1);line(c,0,3,0,5);c.stroke();},
+  bell(c){c.beginPath();c.moveTo(-7,4);c.bezierCurveTo(-4,2,-5,-1,-4,-4);c.bezierCurveTo(-3,-8,3,-8,4,-4);c.bezierCurveTo(5,-1,4,2,7,4);c.closePath();
+    c.moveTo(2,4);c.arc(0,4,2,0,Math.PI);c.stroke();
+    c.fillStyle='#77dce8';c.beginPath();c.arc(9,-9,2.4,0,2*Math.PI);c.fill();},
+  home(c){c.strokeStyle='#abdbeb';c.lineWidth=1.5;c.beginPath();c.moveTo(-7,5);c.lineTo(0,-7);c.lineTo(7,5);c.lineTo(0,2);c.closePath();line(c,0,-3,0,1);c.stroke();},
+  sliders(c){c.strokeStyle='#abdbeb';c.lineWidth=1.5;c.beginPath();for(let i=0;i<3;i++){const y=-5+5*i,x=i==1?3:-3;line(c,-7,y,7,y);line(c,x,y-1.8,x,y+1.8);}c.stroke();},
+  moon(c){c.strokeStyle='#abdbeb';c.lineWidth=1.5;c.beginPath();c.arc(0,0,7,Math.PI*.30,Math.PI*1.70);c.arc(3.2,0,5.4,Math.PI*1.62,Math.PI*.38,true);c.closePath();c.stroke();},
+  speaker(c){c.beginPath();c.moveTo(-7,-2);c.lineTo(-4,-2);c.lineTo(0,-6);c.lineTo(0,6);c.lineTo(-4,2);c.lineTo(-7,2);c.closePath();
+    c.moveTo(3,-3);c.quadraticCurveTo(5,0,3,3);c.moveTo(5,-5.5);c.quadraticCurveTo(9,0,5,5.5);c.stroke();},
+};
+
+// --- Telemetry (paint_telemetry, sample data) ---
+const T={cpu:23,cores:[12,30,8,44,18,61,9,27,15,35,5,22],ramU:11.4,ramT:31.2,down:4.2,up:.6,clock:'14:32',date:'29/11',
+  rx:[1,2,1.5,3,4,2.5,3.8,4.2,3.1,2.2,2.9,4.6,3.9,4.2,3.3,2.8,3.5,4.1,4.4,4.2],tx:[.3,.4,.2,.5,.8,.6,.4,.6,.5,.3,.4,.7,.6,.5,.4,.6,.5,.7,.6,.6]};
+function text(ctx,s,x,y,size,w,col,align='left'){ctx.font=font(size,w);ctx.fillStyle=hex(col);ctx.textAlign=align;ctx.textBaseline='top';ctx.fillText(s,x,y);}
+function health(ctx,x,y){
+  ctx.save();ctx.translate(x+14,y+14);
+  ctx.strokeStyle='#3b5a68';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,11,0,2*Math.PI);ctx.stroke();
+  const g=ctx.createRadialGradient(0,0,0,0,0,7);g.addColorStop(0,'rgba(120,230,170,.95)');g.addColorStop(1,'rgba(120,230,170,0)');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,7,0,2*Math.PI);ctx.fill();ctx.restore();
+}
+function telemetry(ctx,x0,y0,w,boxed){
+  ctx.save();ctx.translate(x0,y0);
+  if(boxed) box(ctx,0,0,w,51,10,BAY,0x637f8c,0x324e5b);
+  const label=0xaac1ce,value=0xdae8ef,signal=0x79b6c2;
+  if(w<106){if(w>=53)text(ctx,T.clock,w/2,10,12,700,value,'center');if(w>=46)text(ctx,T.date,w/2,29,9,500,label,'center');ctx.restore();return;}
+  const hs=w>=156?37:0;
+  if(hs) health(ctx,10,12);
+  if(w<304){
+    text(ctx,`CPU ${T.cpu}%`,11+hs,6,9,600,value);
+    text(ctx,`RAM ${Math.round(100*T.ramU/T.ramT)}%`,11+hs,20,9,500,label);
+    if(w>=165)text(ctx,'NET active',11+hs,34,9,500,label);
+    text(ctx,T.clock,w-43,9,12,700,value);text(ctx,T.date,w-40,28,9,500,label);
+    ctx.restore();return;
+  }
+  const gut=12,edge=14,clock=58,y=6,fill=(a,b,c,d,col)=>{ctx.fillStyle=hex(col);ctx.fillRect(a,b,c,d);};
+  const lead=hs?edge+hs-9:0;
+  if(hs) fill(lead,9,1,32,0x2b4150);
+  let x=hs?lead+1+gut:edge;const right=w-edge;
+  const space=Math.max(30,right-x-clock-3*(2*gut+1));
+  const cw=Math.floor(space*.29),rw=Math.floor(space*.30),nw=space-cw-rw;
+  text(ctx,'CPU',x,y,9,600,label);text(ctx,T.cpu+'%',x+cw,y,9,500,value,'right');
+  const pitch=(cw+2)/T.cores.length;
+  if(pitch>=3)T.cores.forEach((c,i)=>{const bx=x+i*pitch,bw=pitch-2;fill(bx,23,bw,16,0x29414c);fill(bx,39-16*c/100,bw,16*c/100,signal);});
+  x+=cw+gut;fill(x,9,1,32,0x2b4150);x+=1+gut;
+  text(ctx,'RAM',x,y,9,600,label);text(ctx,`${T.ramU.toFixed(1)} / ${T.ramT.toFixed(0)} GiB`,x,18,10,600,value);
+  fill(x,35,rw,4,0x29414c);fill(x,35,rw*T.ramU/T.ramT,4,signal);
+  x+=rw+gut;fill(x,9,1,32,0x2b4150);x+=1+gut;
+  text(ctx,'NET',x,y,9,600,label);
+  const peak=Math.max(.1,...T.rx,...T.tx);
+  [[T.rx,signal],[T.tx,0xa59375]].forEach(([v,col])=>{ctx.beginPath();v.forEach((s,i)=>{const px=x+nw*i/(v.length-1),py=19+7-7*s/peak;i?ctx.lineTo(px,py):ctx.moveTo(px,py);});ctx.strokeStyle=hex(col);ctx.lineWidth=1;ctx.stroke();});
+  text(ctx,`↓${T.down.toFixed(1)}  ↑${T.up.toFixed(1)} Mb/s`,x,29,9,500,value);
+  x+=nw+gut;fill(x,9,1,32,0x2b4150);x+=1+gut;
+  const mid=(x+right)/2;text(ctx,T.clock,mid,7,14,700,value,'center');text(ctx,T.date,mid,26,9,500,label,'center');
+  ctx.restore();
+}
+
+function homeLayout(){
+  const w=Math.min(panelW,OUT_W-24), maxWing=wingWidth(3);
+  const faceWing=Math.max(28,Math.min(maxWing,Math.floor((w-48)/2)));
+  const center=Math.max(0,w-2*faceWing-14), tw=Math.min(center,600);
+  const tray=Math.max(30,tw+14), wing=Math.floor((w-tray)/2);
+  return {w,wing,tray,fit:wingFit(faceWing,3),tel:{x:wing+7,w:tw,a:1},
+    left:[G.reload],right:[G.bell,G.lock,G.systems]};
+}
+function nodeLayout(){
+  const tel=OUT_W>=1024;
+  const inset=7,gap=16,minPrev=208,maxWing=wingWidth(3);
+  let w=Math.min(panelW,OUT_W-24);
+  if(tel) w=Math.max(w,Math.min(2*(maxWing+inset)+gap+minPrev+380,OUT_W-24));
+  const wing=Math.max(46,Math.min(maxWing,Math.floor((w-2*inset-minPrev)/2))),tray=w-2*wing,inner=tray-2*inset;
+  const show=tel && inner>=156+gap+minPrev;
+  const readout=show?Math.min(600,Math.min(Math.max(Math.floor((inner-gap)/2),380),inner-gap-minPrev)):0;
+  const start=wing+inset+(show?readout+gap:0),strip=inner-(show?readout+gap:0);
+  return {w,wing,tray,fit:wingFit(wing,3),tel:show?{x:wing+inset,w:readout,a:1}:null,start,strip,
+    left:[G.home,G.sliders,G.moon],right:[G.bell,G.speaker]};
+}
+
+function face(ctx,x,y,w,h,alpha){
+  ctx.save();ctx.globalAlpha=alpha;ctx.translate(x,y);
+  const cut=Math.min(5,(Math.min(w,h)-2)*.5);
+  const pts=P([[cut,0],[w-cut,0],[w,cut],[w,h-cut],[w-cut,h],[cut,h],[0,h-cut],[0,cut]]);
+  contour(ctx,pts,.6);ctx.save();ctx.clip();
+  ctx.fillStyle=hex(0x182933);ctx.fillRect(0,0,w,h);
+  ctx.fillStyle='rgba(8,19,28,.72)';ctx.fillRect(0,h-3,w,3);
+  ctx.fillStyle=hex(0x3d5665);ctx.fillRect(cut,.92,w-2*cut,1);
+  ctx.restore();contour(ctx,pts,.6);ctx.strokeStyle=hex(0x3c5968);ctx.lineWidth=1;ctx.stroke();
+  ctx.restore();
+}
+function glyph(ctx,x,y,w,h,g,alpha){
+  if(alpha<=0) return;
+  ctx.save();ctx.globalAlpha=alpha;ctx.translate(x+w/2,y+h/2);
+  ctx.strokeStyle=hex(0xb2cad5);ctx.lineWidth=1.25;ctx.lineCap='round';ctx.lineJoin='round';g(ctx);ctx.restore();
+}
+
+// Slots anchor to the outer wing edges, so they ride the dock edges.
+function slotX(side,i,w,fit){return side<0?fit.inset+i*(fit.face+fit.gap):w-fit.inset-fit.face-i*(fit.face+fit.gap);}
+function drawButtons(ctx,w,fit,H,N,e){
+  for(const side of [-1,1]) {
+    const a=side<0?H.left:H.right,b=side<0?N.left:N.right;
+    for(let i=0;i<Math.max(a.length,b.length);i++){
+      const x=slotX(side,i,w,fit),old=a[i],neu=b[i];
+      const outA=1-clamp01(e*2), inA=clamp01(e*2-1);
+      if(old && neu && old===neu){face(ctx,x,18,fit.face,FACE_H,1);glyph(ctx,x,18,fit.face,FACE_H,neu,1);continue;}
+      if(variant==='A'){
+        if(old && neu){face(ctx,x,18,fit.face,FACE_H,1);glyph(ctx,x,18,fit.face,FACE_H,old,outA);glyph(ctx,x,18,fit.face,FACE_H,neu,inA);}
+        else if(old){face(ctx,x,18,fit.face,FACE_H,outA);glyph(ctx,x,18,fit.face,FACE_H,old,outA);}
+        else {face(ctx,x,18,fit.face,FACE_H,inA);glyph(ctx,x,18,fit.face,FACE_H,neu,inA);}
+      } else {
+        ctx.save();ctx.beginPath();ctx.rect(-50,0,w+100,DOCK_H-4);ctx.clip();
+        if(old){const dy=8*clamp01(e*2);face(ctx,x,18+dy,fit.face,FACE_H,outA);glyph(ctx,x,18+dy,fit.face,FACE_H,old,outA);}
+        if(neu){const dy=8*(1-clamp01(e*2-1));face(ctx,x,18+dy,fit.face,FACE_H,inA);glyph(ctx,x,18+dy,fit.face,FACE_H,neu,inA);}
+        ctx.restore();
+      }
+    }
+  }
+}
+// e is the eased morph: 0 Home, 1 Node. trayView holds the preview cards.
+function draw(ctx,outW,oy,e,trayView){
+  OUT_W=outW;
+  const H=homeLayout(),N=nodeLayout(),w=lerp(H.w,N.w,e),half=w/2;
+  const dl=lerp(H.wing-H.w/2,N.wing-N.w/2,e),dr=lerp(H.wing+H.tray-H.w/2,N.wing+N.tray-N.w/2,e),wing=dl+half,tray=dr-dl;
+  ctx.save();ctx.translate(outW/2-half,oy);nodeFace(ctx,w,wing,tray);
+  const ht={x:H.tel.x-H.w/2,w:H.tel.w},nt=N.tel?{x:N.tel.x-N.w/2,w:N.tel.w}:null;
+  const tx=nt?lerp(ht.x,nt.x,e):ht.x,tw=nt?lerp(ht.w,nt.w,e):ht.w,ta=nt?1:1-clamp01(e*2);
+  if(ta>0&&tw>=32){ctx.save();ctx.globalAlpha=ta;ctx.beginPath();ctx.rect(wing+2,0,tray-4,DOCK_H);ctx.clip();telemetry(ctx,tx+half,6,Math.round(tw),false);ctx.restore();}
+  if(nt&&e>.98){ctx.strokeStyle=hex(0x385762);ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(N.start-7.5,9);ctx.lineTo(N.start-7.5,DOCK_H-9);ctx.stroke();}
+  drawButtons(ctx,w,{inset:lerp(H.fit.inset,N.fit.inset,e),gap:lerp(H.fit.gap,N.fit.gap,e),face:lerp(H.fit.face,N.fit.face,e)},H,N,e);
+  if(trayView&&trayView.a>0){
+    ctx.save();ctx.globalAlpha=trayView.a;ctx.beginPath();ctx.rect(N.start,0,N.strip,DOCK_H);ctx.clip();
+    trayView.list.forEach(({r,src},i)=>{
+      const k=src.width/outW,x=N.start+6+i*80,cw=72,ch=41,cy=11,s=Math.max(cw/r.w,ch/r.h),sw=cw/s,sh=ch/s;
+      ctx.drawImage(src,r.x*k,r.y*k,sw*k,sh*k,x,cy,cw,ch);
+      if(i===0){ctx.strokeStyle='#77dce8';ctx.lineWidth=1.4;ctx.beginPath();for(const [a,b,c,f] of [[x,cy,1,1],[x+cw,cy,-1,1],[x,cy+ch,1,-1],[x+cw,cy+ch,-1,-1]]){ctx.moveTo(a,b+f*8);ctx.lineTo(a,b);ctx.lineTo(a+c*8,b);}ctx.stroke();}
+    });
+    ctx.restore();
+  }
+  ctx.restore();
+}
+return {draw};
+})();
+// ---- Scene --------------------------------------------------------------------
+const $ = id => document.getElementById(id);
+const {rgb, CYAN, SELECTED, IDLE, SENTINEL, CUTTER, drawHull, chamferPath, tagPath, tag} = Fleet;
+const clamp01 = x => Math.max(0, Math.min(1, x)), lerp = (a, b, x) => a + (b - a) * x;
+const io = x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;   // the dock's curve
+const easeOut = x => 1 - Math.pow(1 - x, 3), easeIn = x => x * x * x, linear = x => x;
+const TAU = Math.PI * 2, DUR = 260;
+const NODES = {
+  2: {name: "Ops", wins: [["term", "ops@atlas: deploy", .33], ["chart", "Service health", .40], ["web", "Runbook", .27]]},
+  3: {name: "Research", wins: [["web", "Wayland protocols", .58], ["doc", "Notes", .42]]},
+  4: {name: "Design", wins: [["board", "Shell studies", 1]]},
+  5: {name: "Lab", wins: []},
+};
+const label = v => v === 1 ? "Home" : `0${v} ${NODES[v].name}`;
+const SIZES = {
+  Desktop: {w: 1600, h: 900, k: 1, max: 3, ships: {1: [260, 340], 2: [610, 590], 3: [860, 200], 4: [1190, 560], 5: [1330, 190]}},
+  Tablet: {w: 834, h: 1112, k: .8, max: 2, ships: {1: [180, 260], 2: [150, 640], 3: [500, 200], 4: [520, 560], 5: [430, 850]}},
+  Mobile: {w: 420, h: 800, k: .55, max: 1, ships: {1: [90, 130], 2: [70, 330], 3: [230, 230], 4: [235, 440], 5: [90, 570]}},
+};
+const DPR = Math.min(2, window.devicePixelRatio || 1);
+const canvas = $("c"), g = canvas.getContext("2d"), wall = $("wall");
+let size = "Desktop", W, H, K, dockY, mapBottom, layers = {};
+let variant = "A", speed = 1, off = false;
+
+function layer(paint) {
+  const c = document.createElement("canvas"); c.width = W * DPR; c.height = H * DPR;
+  const x = c.getContext("2d"); x.scale(DPR, DPR); paint(x); return c;
+}
+const cached = (key, paint) => layers[key] || (layers[key] = layer(paint));
+const blit = c => g.drawImage(c, 0, 0, W, H);
+function paper(c, blur) {
+  const iw = wall.naturalWidth, ih = wall.naturalHeight;
+  if (!iw) { c.fillStyle = "#0a1820"; c.fillRect(0, 0, W, H); return; }
+  const s = Math.max(W / iw, H / ih), p = blur ? 24 : 0, dw = iw * s, dh = ih * s;
+  if (blur) c.filter = `blur(${6 * DPR}px)`;
+  c.drawImage(wall, (W - dw) / 2 - p, (H - dh) / 2 - p, dw + 2 * p, dh + 2 * p); c.filter = "none";
+}
+const ship = v => { const [x, y] = SIZES[size].ships[v]; return {x, y, mother: v === 1, v}; };
+const scaleOf = s => 2.7 * K * (s.mother ? 1.5 : 1);
+const reach = s => (s.mother ? SENTINEL : CUTTER).reach * scaleOf(s);
+const HEAD = {1: 1.35, 2: -.6, 3: .5, 4: -1.1, 5: 2.1};
+function paintShip(c, s, sel) { drawHull(c, s.mother ? SENTINEL : CUTTER, s.x, s.y, scaleOf(s), HEAD[s.v], s.mother ? CYAN : sel ? SELECTED : IDLE, s.mother || sel ? 0 : .5, false); }
+function ends(a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L, ra = reach(a) + 7, rb = reach(b) + 9;
+  return [a.x + ux * ra, a.y + uy * ra, b.x - ux * rb, b.y - uy * rb];
+}
+function keyGuide(c, x, y, keys) {
+  c.textBaseline = "middle"; c.font = "12px 'Chakra Petch', sans-serif";
+  const ws = keys.map(([, l]) => 24 + c.measureText(l).width), w = 12 + ws.reduce((a, b) => a + b, 0) + 14 * (keys.length - 1);
+  tagPath(c, x + .5, y + .5, w, 26, 5); c.fillStyle = "rgba(6,14,20,.82)"; c.fill(); c.strokeStyle = rgb(CYAN, .35); c.lineWidth = 1; c.stroke();
+  let cx = x + 6;
+  keys.forEach(([k, l], i) => {
+    tagPath(c, cx + .5, y + 4.5, 18, 18, 3); c.fillStyle = "rgba(24,44,54,.95)"; c.fill(); c.strokeStyle = rgb(CYAN, .45); c.stroke();
+    c.font = "600 11px 'Chakra Petch', sans-serif"; c.textAlign = "center"; c.fillStyle = "#e6f3f6"; c.fillText(k, cx + 9.5, y + 14);
+    c.font = "12px 'Chakra Petch', sans-serif"; c.textAlign = "left"; c.fillStyle = "#9fbcc6"; c.fillText(l, cx + 24, y + 14); cx += ws[i] + 14;
+  });
+}
+// Home HUD over the shared wallpaper: backdrop, frame, route, ships, tags, guide.
+const hud = sel => cached("hud" + sel, c => {
+  const x = 12, y = 12, w = W - 24, h = mapBottom - 12;
+  c.save(); chamferPath(c, x, y, w, h, 14); c.clip(); paper(c, true);
+  c.fillStyle = "rgba(3,8,14,.26)"; c.fillRect(0, 0, W, H);
+  const v = c.createRadialGradient(W / 2, H * .42, H * .25, W / 2, H * .45, Math.max(W, H) * .62);
+  v.addColorStop(0, "rgba(2,6,10,0)"); v.addColorStop(1, "rgba(2,6,10,.55)"); c.fillStyle = v; c.fillRect(0, 0, W, H);
+  const b = c.createLinearGradient(0, H * .55, 0, mapBottom); b.addColorStop(0, "rgba(2,6,10,0)"); b.addColorStop(1, "rgba(2,6,10,.5)"); c.fillStyle = b; c.fillRect(0, 0, W, H);
+  c.restore();
+  c.lineWidth = 1; chamferPath(c, x + .5, y + .5, w - 1, h - 1, 14); c.strokeStyle = "rgba(111,145,172,.7)"; c.stroke();
+  chamferPath(c, x + 5.5, y + 5.5, w - 11, h - 11, 12); c.strokeStyle = "rgba(111,145,172,.38)"; c.stroke();
+  if (sel) {
+    const [x0, y0, x1, y1] = ends(ship(1), ship(sel)), s = ship(sel), r = reach(s) + 6;
+    c.setLineDash([7, 6]); c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.strokeStyle = rgb(CYAN, .75); c.lineWidth = 1.3; c.stroke(); c.setLineDash([]);
+    c.beginPath(); for (let i = 0; i < 12; i++) { const a = i * TAU / 12; c.moveTo(s.x + Math.cos(a) * r, s.y + Math.sin(a) * r); c.arc(s.x, s.y, r, a, a + .6 * TAU / 12); }
+    c.strokeStyle = rgb(SELECTED, .94); c.lineWidth = 1.15; c.stroke();
+  }
+  for (const v of [1, 2, 3, 4, 5]) {
+    const s = ship(v); paintShip(c, s, v === sel);
+    tag(c, s.x + reach(s) + 9, s.y, v === 1 ? "Mothership" : label(v), {bar: v === sel ? "#eaffff" : null, edge: v === sel ? rgb(SELECTED, .8) : rgb(CYAN, .35)});
+  }
+  if (W > 600) keyGuide(c, 34, mapBottom - 42, [["/", "Slash"], [",", "Settings"], ["N", "Notices"], ["C", "Comms"]]);
+});
+
+// ---- Node windows (sample apps in the current frame style) ----------------------
+function boxes(v) {
+  const list = NODES[v].wins.slice(0, SIZES[size].max), total = list.reduce((a, w) => a + w[2], 0), gap = 16, room = W - 32 - gap * (list.length - 1);
+  let x = 16;
+  return list.map(([kind, title, share]) => { const w = Math.round(room * share / total), r = {kind, title, x, y: 16, w, h: dockY - 32}; x += w + gap; return r; });
+}
+const lines = (c, x, y, w, n, step, col, seed) => { c.fillStyle = col; for (let i = 0; i < n; i++) c.fillRect(x, y + i * step, w * (.45 + ((i * 53 + seed * 29) % 50) / 100), 6); };
+const CLIENT = {
+  term(c, x, y, w, h) {
+    c.fillStyle = "#0a0f12"; c.fillRect(x, y, w, h); c.font = "13px ui-monospace,monospace"; c.textBaseline = "top";
+    const t = ["$ task deploy -- atlas", "→ build     ok  4.1s", "→ migrate   ok  0.8s", "→ rollout   3/3 ready", "", "$ task logs", "12:04:11 api   GET /health 200", "12:04:12 api   GET /nodes 200", "12:04:14 jobs  sweep done", "12:04:15 api   GET /health 200", "", "$ ▍"];
+    t.forEach((s, i) => { c.fillStyle = s[0] === "$" ? "#8fe3c0" : s[0] === "→" ? "#d8c27a" : "#a9b8bd"; c.fillText(s, x + 16, y + 16 + i * 22); });
+  },
+  chart(c, x, y, w, h) {
+    c.fillStyle = "#14191f"; c.fillRect(x, y, w, h);
+    const rows = 3, rh = (h - 32) / rows;
+    for (let r = 0; r < rows; r++) {
+      const by = y + 16 + r * rh; c.fillStyle = "#1b222a"; c.fillRect(x + 16, by, w - 32, rh - 14);
+      c.fillStyle = "#93a3ad"; c.font = "600 12px system-ui"; c.textBaseline = "top"; c.fillText(["Requests", "Latency p95", "Errors"][r], x + 30, by + 12);
+      c.beginPath(); for (let i = 0; i <= 40; i++) { const px = x + 30 + i * (w - 60) / 40, py = by + rh * .55 + Math.sin(i * .5 + r * 2) * rh * .13 + Math.sin(i * 1.3 + r) * rh * .06; i ? c.lineTo(px, py) : c.moveTo(px, py); }
+      c.strokeStyle = ["#6fb1f2", "#e3b25e", "#e5796d"][r]; c.lineWidth = 2; c.stroke();
+    }
+  },
+  web(c, x, y, w, h) {
+    c.fillStyle = "#f4f2ee"; c.fillRect(x, y, w, h); c.fillStyle = "#ded9d0"; c.fillRect(x, y, w, 38); c.fillStyle = "#fbfaf8"; c.fillRect(x + 14, y + 8, w - 28, 22);
+    c.fillStyle = "#2b3138"; c.fillRect(x + 28, y + 66, w * .52, 18); lines(c, x + 28, y + 106, w - 56, 6, 16, "#a9aaa8", 1);
+    c.fillStyle = "#cfdbe2"; c.fillRect(x + 28, y + 220, w - 56, Math.min(170, h * .24)); lines(c, x + 28, y + 238 + Math.min(170, h * .24), w - 56, 12, 16, "#b7b7b4", 4);
+  },
+  doc(c, x, y, w, h) {
+    c.fillStyle = "#23262b"; c.fillRect(x, y, w, h); c.fillStyle = "#e6dfcf"; c.fillRect(x + 28, y + 36, w * .4, 16);
+    for (let s = 0; s < 4; s++) { c.fillStyle = "#c9a15c"; c.fillRect(x + 28, y + 84 + s * 140, w * .24, 9); lines(c, x + 28, y + 108 + s * 140, w - 56, 5, 17, "#6f757d", s); }
+  },
+  board(c, x, y, w, h) {
+    c.fillStyle = "#e9e9ec"; c.fillRect(x, y, w, h); c.fillStyle = "#cfd0d6"; for (let i = 24; i < w; i += 32) for (let j = 24; j < h; j += 32) c.fillRect(x + i, y + j, 2, 2);
+    const cols = ["#33485a", "#b9603d", "#7a8f6a", "#d8b25f", "#5d5a86", "#8fb6bf"], n = w > 700 ? 3 : 2, cw = (w - 80 - (n - 1) * 32) / n, ch = (h - 80 - 32) / 2;
+    for (let i = 0; i < n * 2; i++) { const cx = x + 40 + (i % n) * (cw + 32), cy = y + 40 + Math.floor(i / n) * (ch + 32); c.fillStyle = "#fff"; c.fillRect(cx, cy, cw, ch); c.fillStyle = cols[i]; c.fillRect(cx + 14, cy + 14, cw - 28, ch * .6); lines(c, cx + 14, cy + ch * .6 + 32, cw - 28, 3, 16, "#b4b6bd", i); }
+  },
+};
+function paintWindow(c, r, focus) {
+  const {x, y, w, h} = r, hh = 32, fh = 26;
+  c.fillStyle = "rgba(8,17,24,.84)"; c.fillRect(x, y, w, h);
+  c.save(); c.beginPath(); c.rect(x + 4, y + hh, w - 8, h - hh - fh); c.clip(); CLIENT[r.kind](c, x + 4, y + hh, w - 8, h - hh - fh); c.restore();
+  c.font = "600 13px 'Chakra Petch', sans-serif"; c.textBaseline = "middle"; c.fillStyle = focus ? "#dff0f4" : "#8ea5ae"; c.fillText(r.title, x + 14, y + hh / 2 + 1);
+  c.strokeStyle = focus ? "#b9d5dc" : "#6b838d"; c.lineWidth = 1.2; c.beginPath();
+  const ix = x + w - 18, iy = y + hh / 2; c.moveTo(ix - 4, iy - 4); c.lineTo(ix + 4, iy + 4); c.moveTo(ix + 4, iy - 4); c.lineTo(ix - 4, iy + 4); c.rect(ix - 29, iy - 4, 8, 8); c.moveTo(ix - 54, iy + 4); c.lineTo(ix - 46, iy + 4); c.stroke();
+  if (focus && w > 300) { c.font = "600 10px 'Chakra Petch', sans-serif"; c.fillStyle = "#b8d2da"; c.fillText("Meta + Q", x + 14, y + h - fh / 2 + 1); c.font = "10px 'Chakra Petch', sans-serif"; c.fillStyle = "#89a2ac"; c.fillText("Close", x + 66, y + h - fh / 2 + 1); }
+  const a = focus ? 16 : 11, q = 7; c.strokeStyle = focus ? rgb(CYAN) : "rgba(125,155,168,.7)"; c.lineWidth = focus ? 2 : 1.1; c.beginPath();
+  for (const [ox, oy, sx, sy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) { c.moveTo(ox, oy + sy * a); c.lineTo(ox, oy + sy * q); c.lineTo(ox + sx * q, oy); c.lineTo(ox + sx * a, oy); }
+  c.stroke();
+  if (focus) { c.lineWidth = 1.4; c.setLineDash([7, 5]); c.beginPath(); const m = 40; c.moveTo(x + w / 2 - m, y); c.lineTo(x + w / 2 + m, y); c.moveTo(x + w / 2 - m, y + h); c.lineTo(x + w / 2 + m, y + h); c.moveTo(x, y + h / 2 - m); c.lineTo(x, y + h / 2 + m); c.moveTo(x + w, y + h / 2 - m); c.lineTo(x + w, y + h / 2 + m); c.stroke(); c.setLineDash([]); }
+}
+const nodeLayer = v => cached("node" + v, c => { const b = boxes(v); b.forEach((r, i) => paintWindow(c, r, i === 0)); if (!b.length) keyGuide(c, 20, dockY - 46, [["/", "Slash"], ["A", "Apps"]]); });
+const thumbs = v => boxes(v).map(r => ({r, src: nodeLayer(v)}));
+
+// ---- Motion ----------------------------------------------------------------------
+let vt = 0, last = 0, raf = 0, freeze = Infinity;
+class Tween {
+  constructor(v) { this.from = this.to = v; this.t0 = 0; this.dur = 0; this.ease = linear; }
+  get v() { return this.dur && vt < this.t0 + this.dur ? lerp(this.from, this.to, this.ease(clamp01((vt - this.t0) / this.dur))) : this.to; }
+  get busy() { return this.dur > 0 && vt < this.t0 + this.dur; }
+  go(to, dur, ease = io, delay = 0) { this.from = this.v; this.to = to; this.t0 = vt + delay; this.dur = off ? 0 : dur; this.ease = ease; }
+  set(v) { this.from = this.to = v; this.dur = 0; }
+}
+let view = 1, prev = 1, sel = 0, startAt = -1e9, total = 0;
+const dock = new Tween(0), tray = new Tween(1); let trayNode = 0, trayOld = 0;
+const hudA = new Tween(1);
+let win = {}, ring = null, wipe = null, lock = null, relay = null, center = null, shown = 1, timers = [];
+const fresh = () => ({x: new Tween(0), a: new Tween(0), ap: new Tween(0)});
+function settle() {
+  win = {}; for (const v of [2, 3, 4, 5]) win[v] = fresh();
+  if (view !== 1) { win[view].a.set(1); win[view].ap.set(1); }
+  hudA.set(view === 1 ? 1 : 0); dock.set(view === 1 ? 0 : 1); tray.set(1); trayNode = view === 1 ? trayNode : view;
+  ring = wipe = lock = relay = center = null; shown = view;
+}
+const later = (ms, fn) => timers.push({at: vt + ms, fn});
+const stopQueue = () => { timers = []; relay = null; };
+
+function motionA(to, from) {
+  const D = DUR, slip = Math.min(64, W * .08), dir = to > from ? 1 : -1, deep = to === 1 || hudA.v > .5;
+  if (deep) {
+    hudA.go(to === 1 ? 1 : 0, D);
+    for (const v of [2, 3, 4, 5]) {
+      const l = win[v];
+      if (v === to) { if (l.a.v < .02) { l.ap.set(0); l.x.set(0); } l.a.go(1, l.a.v < .02 ? 0 : 90); l.x.go(0, D); l.ap.go(1, D); }
+      else if (l.a.v > .01) { l.ap.go(0, D); if (to === 1) { l.x.go(0, D); l.a.go(1, 90); } if (v === from && to === 1 && !off) ring = {v, at: vt + D}; }
+    }
+  } else {
+    hudA.go(0, 90);
+    for (const v of [2, 3, 4, 5]) {
+      const l = win[v];
+      if (v === to) { if (l.a.v < .02) { l.ap.set(1); l.x.set(dir * slip); } l.ap.go(1, 120); l.a.go(1, 130, easeOut, 30); l.x.go(0, 230, easeOut, 30); }
+      else if (l.a.v > .01) { l.a.go(0, 150, easeIn); l.x.go(-dir * slip, 150, easeIn); }
+    }
+  }
+}
+function still(v) { return v === 1 ? hud(sel) : nodeLayer(v); }
+function motionB(to, from) {
+  const dir = to > from ? -1 : 1;
+  if (wipe && wipe.s.busy && wipe.from === to) { const s = wipe.s; [wipe.from, wipe.to] = [wipe.to, wipe.from]; [wipe.a, wipe.b] = [wipe.b, wipe.a]; wipe.flip = !wipe.flip; s.go(s.from, DUR * Math.abs(s.v - s.from), io); return; }
+  // A third target wipes over the frame that is on screen now.
+  const a = wipe && wipe.s.busy ? layer(c => { const keep = wipe; drawWipe(c, keep, false); }) : still(from);
+  const s = new Tween(dir < 0 ? 1 : 0); s.go(dir < 0 ? 0 : 1, DUR);
+  wipe = {from, to, a, b: still(to), s, dir, flip: false};
+}
+function motionC(to) {
+  const gap = lock ? lock.g.v : 1, g0 = lock ? lock.g : new Tween(1);
+  g0.set(gap); g0.go(0, 110 * gap, easeIn); lock = {g: g0, to, phase: "close"};
+}
+let go = function (to, opt = {}) {
+  if (to === view) return;
+  const from = view, viaMap = opt.map && from === 1 && !off;
+  if (viaMap && !opt.ready) { relay = {to, t0: vt}; startAt = vt; total = 370; later(370, () => { relay = null; go(to, {map: true, ready: true}); }); wake(); return; }
+  prev = from; view = to; if (to !== 1) sel = to; startAt = vt; total = off ? 0 : variant === "Today" ? 0 : DUR;
+  if (off) { settle(); trayNode = view === 1 ? trayNode : view; wake(); return; }
+  if (to === 1) dock.go(0, DUR * dock.v);
+  else if (dock.v < 1) { trayNode = to; dock.go(1, DUR * (1 - dock.v)); tray.set(0); tray.go(1, 150, linear, DUR * (1 - dock.v)); }
+  else { trayOld = trayNode; trayNode = to; tray.set(0); tray.go(1, 180, linear); }
+  if (variant === "A") motionA(to, from);
+  else if (variant === "B") motionB(to, from);
+  else if (variant === "C") motionC(to);
+  else { shown = to; center = viaMap ? {to, t: new Tween(0)} : null; if (center) { center.t.go(1, 200, x => x * x * (3 - 2 * x)); total = 200; } }
+  wake();
+}
+function aperture(v, p) {
+  const s = v ? ship(v) : {x: W / 2, y: H / 2}, r = v ? reach(s) * .8 : 1;
+  const x0 = lerp(s.x - r, 0, p), y0 = lerp(s.y - r, 0, p), x1 = lerp(s.x + r, W, p), y1 = lerp(s.y + r, H, p);
+  return {x: x0, y: y0, w: x1 - x0, h: y1 - y0, cut: Math.min(18, (x1 - x0) * .2)};
+}
+function drawA() {
+  if (hudA.v > .004) { g.globalAlpha = hudA.v; blit(hud(sel)); g.globalAlpha = 1; }
+  // The arriving Node draws last, over the one that leaves.
+  for (const v of [2, 3, 4, 5].sort((a, b) => (a === view) - (b === view))) {
+    const l = win[v], a = l.a.v, p = l.ap.v; if (a < .004 || p < .002) continue;
+    g.save(); g.globalAlpha = a;
+    if (p < 1) {
+      const q = aperture(v, p);
+      // The target hull stays lit under the opening until the workspace covers it.
+      if (hudA.v < 1) { g.globalAlpha = 1 - clamp01((p - .25) / .4); paintShip(g, ship(v), true); g.globalAlpha = a; }
+      g.save(); chamferPath(g, q.x, q.y, q.w, q.h, q.cut); g.clip(); g.translate(l.x.v, 0); blit(nodeLayer(v)); g.restore();
+      const e = 1 - clamp01((p - .75) / .25); g.lineWidth = 1.5;
+      chamferPath(g, q.x + .5, q.y + .5, q.w - 1, q.h - 1, q.cut); g.strokeStyle = rgb(SELECTED, .9 * e); g.stroke();
+      if (q.w > 24) { g.lineWidth = 1; chamferPath(g, q.x + 5, q.y + 5, q.w - 10, q.h - 10, Math.max(1, q.cut - 2.9)); g.strokeStyle = rgb(CYAN, .35 * e); g.stroke(); }
+    } else { g.translate(l.x.v, 0); blit(nodeLayer(v)); }
+    g.restore();
+  }
+  if (ring) {
+    const t = (vt - ring.at) / 320;
+    if (t >= 1 || view !== 1) ring = null;
+    else if (t >= 0) { const s = ship(ring.v); g.beginPath(); g.arc(s.x, s.y, reach(s) + 6 + (1 - easeOut(t)) * 24, 0, TAU); g.strokeStyle = rgb(CYAN, .9 * (1 - t)); g.lineWidth = 1.6; g.stroke(); }
+  }
+}
+function drawWipe(c, w, edge = true) {
+  const s = w.s.v * (W + H), right = (w.dir < 0) !== w.flip, far = W + H + 40;
+  c.drawImage(w.a, 0, 0, W, H);
+  c.save(); c.beginPath();
+  if (right) { c.moveTo(s, -1); c.lineTo(far, -1); c.lineTo(far, H + 1); c.lineTo(s - H - 1, H + 1); } else { c.moveTo(s, -1); c.lineTo(-far, -1); c.lineTo(-far, H + 1); c.lineTo(s - H - 1, H + 1); }
+  c.closePath(); c.clip(); c.clearRect(-far, 0, 2 * far, H); if (!edge) { /* composite snapshot keeps its own wallpaper below */ } else blit(wallLayer()); c.drawImage(w.b, 0, 0, W, H); c.restore();
+  if (!edge) return;
+  const line = (d, col, lw) => { c.beginPath(); c.moveTo(s + d, 0); c.lineTo(s + d - H, H); c.strokeStyle = col; c.lineWidth = lw; c.stroke(); };
+  for (let i = 1; i <= 5; i++) line((right ? -1 : 1) * (6 + i * 7), `rgba(2,7,11,${.26 - i * .045})`, 6);
+  line(0, rgb(SELECTED, .95), 2); line(right ? -6 : 6, rgb(CYAN, .4), 1); line(right ? 6 : -6, rgb(CYAN, .4), 1);
+}
+function plate(side, gap) {
+  const j = Math.min(44, W * .09), cx = W / 2, m = H * .46, shift = side * gap * (W / 2 + j + 12);
+  const pts = side < 0 ? [[-W, -20], [cx + j, -20], [cx + j, m - j], [cx - j, m + j], [cx - j, H + 20], [-W, H + 20]] : [[2 * W, -20], [cx + j, -20], [cx + j, m - j], [cx - j, m + j], [cx - j, H + 20], [2 * W, H + 20]];
+  const edge = d => { g.beginPath(); g.moveTo(cx + j + d, -20); g.lineTo(cx + j + d, m - j + d * .414); g.lineTo(cx - j + d, m + j + d * .414); g.lineTo(cx - j + d, H + 20); };
+  g.save(); g.translate(shift, 0); g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
+  g.fillStyle = "#14232c"; g.fill(); g.save(); g.clip();
+  const f = g.createLinearGradient(0, 0, 0, H); f.addColorStop(0, "rgba(120,160,178,.10)"); f.addColorStop(.5, "rgba(0,0,0,0)"); f.addColorStop(1, "rgba(0,0,0,.28)"); g.fillStyle = f; g.fillRect(-W, 0, 3 * W, H);
+  // One recessed bay per plate and panel seams.
+  const bx = side < 0 ? W * .06 : cx + j + W * .06, bw = W / 2 - j - W * .12;
+  for (const [y, h] of [[H * .12, H * .22], [H * .58, H * .22]]) { chamferPath(g, bx, y, bw, h, 16); g.fillStyle = "#0e1a21"; g.fill(); g.lineWidth = 1; g.strokeStyle = "#2b4552"; g.stroke(); chamferPath(g, bx + 4, y + 4, bw - 8, h - 8, 14.3); g.strokeStyle = "#1c313c"; g.stroke(); }
+  g.restore();
+  edge(side * 1); g.strokeStyle = "#7fa3b2"; g.lineWidth = 1.5; g.stroke(); edge(side * 6); g.strokeStyle = "#35525f"; g.lineWidth = 1; g.stroke();
+  g.restore();
+}
+function drawC() {
+  if (lock) {
+    if (lock.phase === "close" && !lock.g.busy) { shown = lock.to; lock.phase = "hold"; lock.at = vt + 20; }
+    if (lock.phase === "hold" && vt >= lock.at) { lock.g.go(1, 130, easeOut); lock.phase = "open"; }
+    else if (lock.phase === "open" && !lock.g.busy) lock = null;
+  }
+  blit(still(shown)); if (lock) { const p = lock.g.v; plate(-1, p); plate(1, p); }
+}
+function drawToday() {
+  if (center) {
+    const p = center.t.v; if (p >= 1) center = null;
+    else {
+      // Current map Connect: the fleet retracts to screen center, then the clip opens.
+      g.save(); g.globalAlpha = 1 - p; g.translate(W / 2, H / 2); g.scale(1 - p, 1 - p); g.translate(-W / 2, -H / 2); blit(hud(sel)); g.restore();
+      const q = aperture(0, p); g.save(); g.beginPath(); g.rect(q.x, q.y, q.w, q.h); g.clip(); blit(nodeLayer(center.to)); g.restore(); return;
+    }
+  }
+  blit(still(shown));
+}
+function drawRelay() {
+  const t = vt - relay.t0, a = ship(1), b = ship(relay.to), [x0, y0, x1, y1] = ends(a, b), out = clamp01(t / 150), back = clamp01((t - 190) / 180);
+  if (back > 0) { g.beginPath(); g.moveTo(x1, y1); g.lineTo(lerp(x1, x0, back), lerp(y1, y0, back)); g.strokeStyle = rgb(SELECTED, .9); g.lineWidth = 1.6; g.stroke(); }
+  const q = back > 0 ? 1 - back : out, x = lerp(x0, x1, q), y = lerp(y0, y1, q);
+  g.strokeStyle = rgb(SELECTED); g.fillStyle = rgb(SELECTED); g.lineWidth = 1.8; g.beginPath();
+  if (back > 0) { g.rect(x - 9, y - 7, 18, 12); g.moveTo(x - 5, y + 9); g.lineTo(x + 5, y + 9); g.stroke(); }
+  else { g.arc(x, y + 5, 6, -2.4, -.74); g.moveTo(x + 11 * Math.cos(-2.4), y + 5 + 11 * Math.sin(-2.4)); g.arc(x, y + 5, 11, -2.4, -.74); g.stroke(); g.beginPath(); g.arc(x, y + 5, 2, 0, TAU); g.fill(); }
+}
+const wallLayer = () => cached("wall", c => paper(c, false));
+function render() {
+  g.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0); blit(wallLayer());
+  ({A: drawA, B() { if (wipe && !wipe.s.busy) wipe = null; wipe ? drawWipe(g, wipe) : blit(still(view)); }, C: drawC, Today: drawToday})[variant]();
+  if (relay) drawRelay();
+  const e = dock.v, steady = e >= 1 && view !== 1, t = tray.v;
+  Dock.draw(g, W, dockY, e, steady ? (dock.busy ? 0 : trayOld && t < .4 ? {list: thumbs(trayOld), a: 1 - t / .4} : {list: thumbs(trayNode), a: trayOld ? clamp01((t - .4) / .6) : t}) : null);
+  if (t >= 1) trayOld = 0;
+  const ms = Math.min(total, Math.round(vt - startAt)), route = relay ? `Relay to ${label(relay.to)}` : startAt < 0 ? "Home" : `${label(prev)} → ${label(view)}`;
+  $("state").textContent = startAt < 0 ? "Home · choose a view" : `${route} · ${ms} of ${total} ms${off ? " · Motion Off" : ""}${relay ? "" : ` · keyboard focus: ${label(view)} from 0 ms`}`;
+}
+const busy = () => timers.length || relay || ring || lock || center || (wipe && wipe.s.busy) || dock.busy || tray.busy || hudA.busy || vt - startAt < total || Object.values(win).some(l => l.a.busy || l.x.busy || l.ap.busy);
+function runTimers() { for (let i = 0; i < 8; i++) { const due = timers.filter(q => q.at <= vt); if (!due.length) return; timers = timers.filter(q => q.at > vt); due.forEach(q => q.fn()); } }
+function frame(now) {
+  raf = 0; const dt = last ? Math.min(50, now - last) : 0; last = now; vt = Math.min(freeze, vt + dt / speed);
+  runTimers(); render(); if (busy() && vt < freeze) raf = requestAnimationFrame(frame); else last = 0;
+}
+function wake() { if (!raf) raf = requestAnimationFrame(frame); }
+
+// ---- Page ------------------------------------------------------------------------
+const ABOUT = {
+  Today: "What ships now. Everything above the dock cuts. Only map Connect (click a ship) animates: the fleet retracts and the workspace opens from screen center.",
+  A: "Home and Nodes are a depth move: the workspace opens from its ship and closes back into it, ending in the delivery ring. Node to Node slips up to 64 px sideways by key number.",
+  B: "One 45° seam crosses the screen with the old view on one side and the new view on the other. It travels by key number, with Home as 1.",
+  C: "Two chamfered plates close over the old view and open on the new one. The dock stays in front.",
+};
+function seg(id, items, get, set) {
+  const el = $(id), bs = items.map(([v, text]) => { const b = document.createElement("button"); b.textContent = text; b.onclick = () => { set(v); sync(); wake(); }; el.append(b); return [b, v]; });
+  return () => bs.forEach(([b, v]) => b.setAttribute("aria-pressed", String(get() === v)));
+}
+const user = v => { stopQueue(); go(v); };
+const syncs = [
+  seg("variant", [["Today", "Today"], ["A", "A · Dock and slip"], ["B", "B · Seam wipe"], ["C", "C · Airlock"]], () => variant, v => { stopQueue(); variant = v; startAt = -1e9; settle(); $("about").textContent = ABOUT[v]; }),
+  seg("go", [1, 2, 3, 4, 5].map(v => [v, `${v} ${v === 1 ? "Home" : NODES[v].name}`]), () => view, user),
+  seg("speed", [[1, "1×"], [4, "4× slow"], [10, "10× slow"]], () => speed, v => { speed = v; }),
+  seg("size", Object.keys(SIZES).map(s => [s, `${s} ${SIZES[s].w}`]), () => size, resize),
+];
+function sync() { syncs.forEach(f => f()); }
+const go0 = go; go = (to, opt) => { go0(to, opt); sync(); };
+function resize(s) {
+  size = s; ({w: W, h: H, k: K} = SIZES[s]); dockY = H - 12 - 62; mapBottom = dockY - 16; layers = {}; canvas.width = W * DPR; canvas.height = H * DPR;
+  const el = $("stage"); el.style.aspectRatio = `${W} / ${H}`; el.style.width = `min(100%, ${Math.round(860 * W / H)}px)`; stopQueue(); settle();
+}
+$("tour").onclick = () => { stopQueue(); if (view !== 1) go(1); const gap = 950; [2, 3, 5, 4, 2, 1].forEach((v, i) => later((i + (view === 1 && !busy() ? 0 : 1)) * gap + 50, () => go(v))); wake(); };
+$("rapid").onclick = () => { stopQueue(); const a = view === 1 ? [2, 4] : [view === 5 ? 3 : view + 1, 1]; go(a[0]); later(110, () => go(a[1])); wake(); };
+$("off").onchange = e => { off = e.target.checked; stopQueue(); settle(); sync(); wake(); };
+canvas.onclick = e => {
+  if (view !== 1) return; const r = canvas.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * H / r.height;
+  const v = [2, 3, 4, 5].find(v => { const s = ship(v); return Math.hypot(s.x - x, s.y - y) < reach(s) + 8 || (x > s.x && x < s.x + reach(s) + 130 && Math.abs(y - s.y) < 14); });
+  if (v) { stopQueue(); go(v, {map: true}); }
+};
+addEventListener("keydown", e => { if (e.metaKey || e.ctrlKey || e.altKey) return; const v = +e.key; if (v >= 1 && v <= 5) user(v); });
+if (matchMedia("(prefers-reduced-motion: reduce)").matches) { off = true; $("off").checked = true; }
+
+// #v=A&path=1,3&at=120&size=Mobile holds one frame, for review captures.
+function start() {
+  const q = new URLSearchParams(location.hash.slice(1)); variant = ABOUT[q.get("v")] ? q.get("v") : "A"; $("about").textContent = ABOUT[variant]; resize(SIZES[q.get("size")] ? q.get("size") : "Desktop"); sync();
+  if (q.get("path")) {
+    off = $("off").checked = false; const p = q.get("path").split(",").map(Number); view = p[0]; if (view !== 1) sel = view; settle(); sync();
+    const at = +q.get("at") || 0, step = +q.get("step") || 0; let n = 0;
+    go(p[1], {map: q.has("map")}); if (p[2]) later(step, () => go(p[2]));
+    while (n < at) { vt += Math.min(4, at - n); n += 4; runTimers(); render(); } freeze = vt;
+  }
+  render(); wake();
+}
+const fonts = Promise.all(["15px 'Black Ops One'", "600 12px 'Chakra Petch'"].map(f => document.fonts.load(f))).catch(() => 0);
+const image = wall.complete ? 0 : new Promise(r => { wall.onload = wall.onerror = r; });
+Promise.all([Promise.race([fonts, new Promise(r => setTimeout(r, 1500))]), image]).then(start);
+fonts.then(() => { if (W) { layers = {}; render(); } });   // repaint if fonts arrive late
+})();
+</script>
+</body>
+</html>

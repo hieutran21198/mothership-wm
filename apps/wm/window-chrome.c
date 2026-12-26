@@ -179,7 +179,7 @@ static struct wlr_box control(const struct window_chrome *c,int which) {
 	const struct window_frame *f=&c->look;
 	// Stage has no Maximize; a group minimizes from its plate.
 	const bool has[4]={f->float_action && !f->small_actions,!(f->small_actions && f->minimize),f->minimize,true};
-	if(!f->controls || which<0 || which>3 || !has[which]) return (struct wlr_box){0};
+	if(which<0 || which>3 || !has[which]) return (struct wlr_box){0};
 	int count=0,position=0;
 	for(int i=0;i<4;i++) {
 		if(order[i]==which) position=count;
@@ -191,7 +191,7 @@ static struct wlr_box control(const struct window_chrome *c,int which) {
 	return (struct wlr_box){right-(count-position)*size,c->h-h,size,h};
 }
 
-// Left end of the actions, or of whatever follows the name without them.
+// Left end of the actions, or of whatever follows the name when none fit.
 static int actions_left(const struct window_chrome *c) {
 	int left=chin_right(c);
 	for(int i=0;i<4;i++) {
@@ -1463,7 +1463,7 @@ void window_chrome_icon(struct window_chrome *c,struct wlr_buffer *icon,uint64_t
 static bool same_look(const struct window_frame *a,const struct window_frame *b) {
 	return a->focused==b->focused && a->pinned==b->pinned && a->float_action==b->float_action &&
 		a->floating==b->floating && a->maximized==b->maximized && a->small_actions==b->small_actions &&
-		a->minimize==b->minimize && a->resizable==b->resizable && a->controls==b->controls &&
+		a->minimize==b->minimize && a->resizable==b->resizable &&
 		a->group==b->group;
 }
 

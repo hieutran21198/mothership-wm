@@ -14,8 +14,8 @@ enum frame_client {
 
 enum frame_kind { FRAME_NONE, FRAME_FULL, FRAME_BEZEL };
 
-// Logical metal around the client. Both frames share one shape; only the full
-// frame carries the window actions.
+// Logical metal around the client. Both frames share one shape and the same
+// window actions; the bezel surrounds a client that keeps its own header.
 static inline int frame_top(enum frame_kind kind) {
 	return kind==FRAME_NONE?0:WINDOW_CHROME_EDGE;
 }
@@ -28,9 +28,8 @@ static inline int frame_edge(enum frame_kind kind) {
 	return kind==FRAME_NONE?0:WINDOW_CHROME_EDGE;
 }
 
-// Only Flow and Stage draw a Mothership frame. A client that keeps its
-// own header gets a frame without actions, so a window never shows two
-// sets. A slot too small for its metal draws no frame.
+// Only Flow and Stage draw a Mothership frame. A slot too small for its
+// metal draws no frame.
 static inline enum frame_kind frame_kind_for(bool frame_layout,int width,int height,
 		enum frame_client client) {
 	if(!frame_layout) return FRAME_NONE;
@@ -40,8 +39,8 @@ static inline enum frame_kind frame_kind_for(bool frame_layout,int width,int hei
 	return kind;
 }
 
-// Server-side mode lets the client drop its header; only the full frame
-// replaces it with Mothership controls.
+// Server-side mode lets the client drop its header. A client that asked to
+// keep it stays client-side.
 static inline bool frame_server_side(enum frame_kind kind) {
 	return kind==FRAME_FULL;
 }

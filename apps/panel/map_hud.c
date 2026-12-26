@@ -55,17 +55,17 @@ static void stop_home_void(void);
 #define MUSIC_PLUME_MAX 22.0
 static gboolean arcade_playing;
 static void sync_arcade_layout(void);
+static void sync_frost(void);
 static struct map_relay_motion relay_motion;
 static char *relay_node;
 static guint relay_tick;
 static gboolean route_allowed;
 enum { ROUTE_DASH_PITCH=10 };
 static void (*relay_finish)(void);
-static GtkWidget *stage_widget;
-static guint retract_tick;
-static gint64 retract_start;
-static double retract_scale=1;
-static void (*retract_finish)(void);
+// The map stays painted while the compositor fades it under an opening Node,
+// and the ship closes its ring once its Node has shut.
+static guint leave_timer,return_timer;
+static char *return_node;
 static char fps_label_next[32];
 static GtkWidget *fps;
 static guint fps_idle,fps_label_update;
@@ -316,7 +316,7 @@ static void start_notice_transit(int animation);
 static unsigned notice_count(const char *);
 static guint intro_tick;
 static gint64 intro_start, intro_elapsed, intro_scan_us;
-static gboolean intro_suppressed,native_radar,radar_tried;
+static gboolean native_radar,radar_tried;
 #define TRANSIT_ARRIVAL .79
 
 /* HUD language entity events (center-map-ui.md#hud-language). Each event
@@ -397,7 +397,7 @@ static double fx_progress(gint64 start,gint64 now,gint64 us) {
 }
 
 static gboolean fx_visible(void) {
-	return showing_map && on_home && !intro_tick && !intro_suppressed && !arcade_playing &&
+	return showing_map && on_home && !intro_tick && !arcade_playing &&
 		annotations && gtk_widget_get_visible(annotations);
 }
 
@@ -677,7 +677,7 @@ void map_hud_viewport(int width,int height,int guide,int guide_left,int guide_w,
 	int gap=panel_home_gap();
 	gboolean gap_changed=gap!=last_gap;
 	last_gap=gap;
-	if(gap_changed) wallpaper_update_frost(showing_map && map_background==MAP_BACKGROUND_BLUR,outer_margin);
+	if(gap_changed) sync_frost();
 	if (!gap_changed && view_w==width && view_h==height && guide_height==guide &&
 			guide_x==guide_left && guide_width==guide_w && comms_right==comms && bay_left==bay && goal_bottom==board_bottom) return;
 	gboolean fleet_changed=gap_changed || view_w!=width || view_h!=height || guide_height!=guide || comms_right!=comms || bay_left!=bay || goal_bottom!=board_bottom;
@@ -731,7 +731,7 @@ void map_hud_set_preferences(int outer,int inner,int background,const char *colo
 	}
 	if(frame_changed || size_changed) fit_fleet();
 	if(frame_changed || background_changed) {
-		wallpaper_update_frost(showing_map && map_background==MAP_BACKGROUND_BLUR,outer_margin);
+		sync_frost();
 		if(canvas) gtk_widget_queue_draw(canvas);
 	}
 	if(mode!=map_ship_mode) {
@@ -1688,7 +1688,7 @@ static void sync_arcade_layout(void) {
 
 static void sync_layers(void) {
 	if (!intro_layer) return;
-	gboolean paint=showing_map && !intro_suppressed;
+	gboolean paint=showing_map;
 	gboolean intro=paint && intro_tick!=0;
 	gint64 reveal_start=MAP_INTRO_FRAME_US+intro_scan_us;
 	gboolean frame=paint && (!intro || intro_elapsed>=MAP_INTRO_FRAME_US);
@@ -1713,7 +1713,7 @@ static void sync_layers(void) {
 	sync_wifi_detail();
 	gtk_widget_set_visible(fps,fps_enabled && world && !intro);
 	gtk_widget_set_visible(GTK_WIDGET(hud),paint);
-	gboolean tray=world && on_home && !intro && !relay_node && !retract_tick;
+	gboolean tray=world && on_home && !intro && !relay_node;
 	if(tray_visible!=tray) {
 		tray_visible=tray;
 		if(tray_visibility_changed) tray_visibility_changed(tray);
@@ -1728,7 +1728,7 @@ static void sync_layers(void) {
 gboolean map_hud_arcade_active(void) {return arcade_playing;}
 
 gboolean map_hud_arcade_start(void) {
-	if(!arcade_layer || !showing_map || !on_home || intro_suppressed ||
+	if(!arcade_layer || !showing_map || !on_home ||
 	   !map_frame_available(view_w,view_h,panel_home_gap()) || arcade_playing) return FALSE;
 	arcade_playing=TRUE;
 	sync_arcade_layout();
@@ -1811,7 +1811,7 @@ static gboolean intro_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer data
 		gtk_widget_queue_draw(intro_layer);
 	} else if (intro_elapsed<MAP_INTRO_FRAME_US+intro_scan_us) {
 		if (native_radar) {
-			int w=gtk_widget_get_width(stage_widget),h=gtk_widget_get_height(stage_widget);
+			int w=gtk_widget_get_width(GTK_WIDGET(hud)),h=gtk_widget_get_height(GTK_WIDGET(hud));
 			double inset;
 			struct plane frame=border_plane(w,h,&inset);
 			graphene_rect_t bounds=GRAPHENE_RECT_INIT(frame.x,frame.y,frame.width,frame.height);
@@ -1845,7 +1845,6 @@ void map_hud_open_effect(int animation) {
 	static gboolean shown_before;
 	stop_intro();
 	start_notice_transit(animation);
-	intro_suppressed=FALSE;
 	struct map_frame_box box=map_frame_layout(view_w,view_h,outer_margin,panel_home_gap());
 	intro_scan_us=map_intro_scan_us(box.width);
 	if (!shown_before && animation!=MAP_ANIMATION_OFF)
@@ -1858,12 +1857,6 @@ void map_hud_finish_effect(void) {
 	stop_intro();
 	sync_layers();
 	if (annotations) gtk_widget_queue_draw(annotations);
-}
-
-void map_hud_dismiss_effect(void) {
-	intro_suppressed=TRUE;
-	map_hud_finish_effect();
-	wallpaper_update_frost(FALSE,outer_margin);
 }
 
 static gboolean content_contains(struct plane frame,double inset,double x,double y) {
@@ -1979,7 +1972,7 @@ static gboolean refresh_detail_age(gpointer unused) {
 static void sync_detail(void) {
 	if (!detail_layer) return;
 	gboolean visible=!comms_right && ((detail_open && selected_node) || detail_fold) && on_home && showing_map &&
-		!intro_tick && !intro_suppressed && !arcade_playing && !relay_node && !retract_tick;
+		!intro_tick && !arcade_playing && !relay_node;
 	gtk_widget_set_visible(detail_layer,visible);
 	if (!visible) {
 		detail_pressed=0;
@@ -2298,7 +2291,7 @@ static const char *fleet_next(const char *from,gboolean reverse) {
 }
 
 void map_hud_click(double px,double py,void (*connect)(const char *)) {
-	if (!annotations || !showing_map || intro_tick || intro_suppressed) return;
+	if (!annotations || !showing_map || intro_tick) return;
 	if(planet_card_click(px,py)) return;
 	if(wifi_card_click(px,py)) return;
 	int w=gtk_widget_get_width(annotations),h=gtk_widget_get_height(annotations);
@@ -2607,8 +2600,8 @@ static void draw_pin_counts(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointe
 }
 
 static gboolean pins_visible(void) {
-	return on_home && showing_map && !intro_tick && !intro_suppressed &&
-		!arcade_playing && !relay_node && !retract_tick && !pins_covered && !planet_confirming && !wifi_confirming &&
+	return on_home && showing_map && !intro_tick &&
+		!arcade_playing && !relay_node && !pins_covered && !planet_confirming && !wifi_confirming &&
 		hud && gtk_widget_get_mapped(GTK_WIDGET(hud)) && map_frame_available(view_w,view_h,panel_home_gap());
 }
 
@@ -3025,7 +3018,7 @@ static void set_hover_ship(const char *name) {
 }
 
 static const char *ship_hover_target(double x,double y) {
-	if(!fx_visible() || relay_node || retract_tick || home_dragging || home_window_covered(x,y)) return NULL;
+	if(!fx_visible() || relay_node || home_dragging || home_window_covered(x,y)) return NULL;
 	return node_at(view_w,view_h,x,y);
 }
 
@@ -3779,7 +3772,7 @@ static gint64 drift_last;
 
 static gboolean drift_can_move(void) {
 	return route_allowed && transit_motion() && showing_map && on_home && !arcade_playing &&
-		!intro_tick && !intro_suppressed && annotations && gtk_widget_get_visible(annotations);
+		!intro_tick && annotations && gtk_widget_get_visible(annotations);
 }
 
 // Start every ship from its slot, so the first frame matches Motion Off.
@@ -3933,7 +3926,7 @@ static void sync_drift_motion(void) {
 		}
 	}
 	if(!drift_started && map_ship_mode==MAP_SHIPS_DOCKED && showing_map && on_home &&
-			!intro_tick && !intro_suppressed && view_w>0 && view_h>0) drift_seed();
+			!intro_tick && view_w>0 && view_h>0) drift_seed();
 	if(fleet_should_tick()) {
 		if(!drift_tick) drift_tick=gtk_widget_add_tick_callback(annotations,drift_frame,NULL,NULL);
 	} else if(drift_tick) {
@@ -4062,8 +4055,8 @@ static void reset_planet_target(void) {
 }
 
 static gboolean planet_detail_allowed(void) {
-	return on_home && showing_map && !intro_tick && !intro_suppressed && !arcade_playing &&
-		!relay_node && !retract_tick && map_frame_available(view_w,view_h,panel_home_gap());
+	return on_home && showing_map && !intro_tick && !arcade_playing &&
+		!relay_node && map_frame_available(view_w,view_h,panel_home_gap());
 }
 
 // The device and network cards share one layer.
@@ -4947,71 +4940,7 @@ static void map_relay_init(MapRelay *self) {
 	gtk_widget_set_hexpand(GTK_WIDGET(self),TRUE);gtk_widget_set_vexpand(GTK_WIDGET(self),TRUE);
 }
 
-enum { MAP_RETRACT_US=200000 };
-
-typedef GtkWidget MapStage;
-typedef GtkWidgetClass MapStageClass;
-G_DEFINE_TYPE(MapStage,map_stage,GTK_TYPE_WIDGET)
-
-static void map_stage_snapshot(GtkWidget *widget,GtkSnapshot *snap) {
-	GtkWidget *child=gtk_widget_get_first_child(widget);
-	if(!child || retract_scale<=0) return;
-	if(retract_scale>=1) {gtk_widget_snapshot_child(widget,child,snap);return;}
-	double x=gtk_widget_get_width(widget)*.5,y=gtk_widget_get_height(widget)*.5;
-	graphene_point_t center=GRAPHENE_POINT_INIT(x,y),back=GRAPHENE_POINT_INIT(-x,-y);
-	gtk_snapshot_save(snap);
-	gtk_snapshot_translate(snap,&center);
-	gtk_snapshot_scale(snap,retract_scale,retract_scale);
-	gtk_snapshot_translate(snap,&back);
-	gtk_widget_snapshot_child(widget,child,snap);
-	gtk_snapshot_restore(snap);
-}
-
-static void map_stage_dispose(GObject *object) {
-	GtkWidget *child=gtk_widget_get_first_child(GTK_WIDGET(object));
-	if(child) gtk_widget_unparent(child);
-	G_OBJECT_CLASS(map_stage_parent_class)->dispose(object);
-}
-static void map_stage_class_init(MapStageClass *c) {
-	GTK_WIDGET_CLASS(c)->snapshot=map_stage_snapshot;
-	G_OBJECT_CLASS(c)->dispose=map_stage_dispose;
-	gtk_widget_class_set_layout_manager_type(GTK_WIDGET_CLASS(c),GTK_TYPE_BIN_LAYOUT);
-}
-static void map_stage_init(MapStage *self) {(void)self;}
-
-static gboolean retract_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
-	(void)widget;(void)data;
-	if(!map_hud_animation_frame(clock)) return G_SOURCE_CONTINUE;
-	gint64 now=gdk_frame_clock_get_frame_time(clock);
-	if(!retract_start) retract_start=now;
-	double t=CLAMP((now-retract_start)/(double)MAP_RETRACT_US,0,1);
-	retract_scale=1-t*t*(3-2*t);
-	gtk_widget_queue_draw(stage_widget);
-	if(t<1) return G_SOURCE_CONTINUE;
-	void (*finish)(void)=retract_finish;
-	retract_tick=0;
-	if(finish) finish();
-	return G_SOURCE_REMOVE;
-}
-
-void map_hud_retract(void (*finish)(void)) {
-	if(retract_tick) gtk_widget_remove_tick_callback(wallpaper_clock(),retract_tick);
-	retract_start=0;
-	retract_scale=1;
-	retract_finish=finish;
-	retract_tick=gtk_widget_add_tick_callback(wallpaper_clock(),retract_frame,NULL,NULL);
-	sync_pin_layout();
-}
-
 void map_hud_relay_cancel(void) {
-	if(retract_tick) {
-		gtk_widget_remove_tick_callback(wallpaper_clock(),retract_tick);
-		retract_tick=0;
-	}
-	if(retract_scale!=1 && stage_widget) gtk_widget_queue_draw(stage_widget);
-	retract_start=0;
-	retract_scale=1;
-	retract_finish=NULL;
 	if(relay_tick) gtk_widget_remove_tick_callback(wallpaper_clock(),relay_tick);
 	relay_tick=0;
 	relay_motion=(struct map_relay_motion){0};
@@ -6301,9 +6230,7 @@ void map_hud_init(void) {
 	canvas=g_object_new(map_steady_frame_get_type(),NULL);
 	gtk_widget_set_hexpand(canvas,TRUE);
 	gtk_widget_set_vexpand(canvas,TRUE);
-	stage_widget=g_object_new(map_stage_get_type(),NULL);
-	gtk_widget_set_parent(overlay,stage_widget);
-	gtk_window_set_child(hud,stage_widget);
+	gtk_window_set_child(hud,overlay);
 	gtk_overlay_set_child(GTK_OVERLAY(overlay),canvas);
 	intro_layer=g_object_new(map_opening_get_type(),NULL);
 	gtk_overlay_add_overlay(GTK_OVERLAY(overlay),intro_layer);
@@ -6375,6 +6302,70 @@ static gint prior_slot_order(gconstpointer a,gconstpointer b,gpointer data) {
 	return strcmp(left,right);
 }
 
+// A little longer than the compositor's own fade.
+enum { MAP_LEAVE_MS=HOME_DOCK_MORPH_US/1000+60 };
+
+static void sync_frost(void) {
+	// While the map leaves, its backdrop is already fading out.
+	if(!leave_timer) wallpaper_update_frost(showing_map && map_background==MAP_BACKGROUND_BLUR,outer_margin);
+}
+
+static gboolean map_left(gpointer unused) {
+	(void)unused;
+	leave_timer=0;
+	showing_map=FALSE;
+	map_hud_deselect();
+	stop_intro();
+	sync_frost();
+	if(hud) sync_layers();
+	return G_SOURCE_REMOVE;
+}
+
+static void stop_return(void) {
+	g_clear_handle_id(&return_timer,g_source_remove);
+	g_clear_pointer(&return_node,g_free);
+}
+
+static gboolean map_returned(gpointer unused) {
+	(void)unused;
+	return_timer=0;
+	if(return_node && slots && g_hash_table_contains(slots,return_node)) {
+		struct ship_fx *fx=ship_fx_for(return_node);
+		fx->dock=fx_start();
+		if(fx->dock) fx_kick();
+	}
+	g_clear_pointer(&return_node,g_free);
+	return G_SOURCE_REMOVE;
+}
+
+// The Node just left closes into its ship, which then closes its ring.
+void map_hud_returned_from(const char *name) {
+	stop_return();
+	if(!name || !*name || !transit_motion()) return;
+	return_node=g_strdup(name);
+	return_timer=g_timeout_add(HOME_DOCK_MORPH_US/1000,map_returned,NULL);
+}
+
+gboolean map_hud_ship(const char *name,double *x,double *y,double *radius) {
+	if(!name || !hud || view_w<=0 || view_h<=0) return FALSE;
+	if(!*name) {
+		map_origin_point(x,y);
+		*radius=FLEET_MOTHERSHIP_REACH*fleet.hull_scale;
+		return TRUE;
+	}
+	if(!marker(node_plane(view_w,view_h),name,x,y)) return FALSE;
+	*radius=painted_marker_radius(name);
+	return TRUE;
+}
+
+unsigned map_hud_order(const char *name) {
+	if(!name || !*name) return 1;
+	const struct profile_data *record=profile_for(name);
+	if(record && record->shortcut>0) return (unsigned)record->shortcut;
+	unsigned slot=slots?GPOINTER_TO_UINT(g_hash_table_lookup(slots,name)):0;
+	return MIN(9+slot,4096);
+}
+
 void map_hud_update(const char *node_names,const char *node,const char *rows,
 		gboolean home, gboolean visible) {
 	gboolean changed = g_strcmp0(listed_names, node_names) != 0 || on_home != home;
@@ -6426,18 +6417,28 @@ void map_hud_update(const char *node_names,const char *node,const char *rows,
 		active_name = g_strdup(node);
 		changed = TRUE;
 	}
-	on_home = home;
-	showing_map = visible;
-	if (!visible) {
+	const gboolean moves=on_home!=home && transit_motion();
+	const gboolean fade_in=moves && visible && map_background==MAP_BACKGROUND_BLUR;
+	if(visible) g_clear_handle_id(&leave_timer,g_source_remove);
+	else {
+		stop_return();
+		if(moves && showing_map && !leave_timer) {
+			leave_timer=g_timeout_add(MAP_LEAVE_MS,map_left,NULL);
+			wallpaper_fade_frost(FALSE,outer_margin,HOME_DOCK_MORPH_US/1000);
+		}
 		if(home_fly_tick) stop_home_flight();
 		map_hud_window_cancel();
 		map_hud_arcade_stop();
 		map_hud_relay_cancel();
+	}
+	on_home = home;
+	showing_map = visible || leave_timer;
+	if (!showing_map) {
 		map_hud_deselect();
 		stop_intro();
-		intro_suppressed=FALSE;
 	}
-	wallpaper_update_frost(showing_map && map_background==MAP_BACKGROUND_BLUR, outer_margin);
+	if(fade_in) wallpaper_fade_frost(TRUE,outer_margin,HOME_DOCK_MORPH_US/1000);
+	else sync_frost();
 	if (hud == NULL) return;
 	gboolean was_visible=gtk_widget_get_visible(annotations);
 	sync_layers();

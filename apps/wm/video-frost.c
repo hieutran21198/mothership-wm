@@ -36,13 +36,17 @@ struct video_frost *video_frost_create(struct wlr_scene_tree *tree,struct wlr_ou
 	if (!f) return NULL;
 	f->output=output;f->layer=wlr_scene_buffer_create(tree,NULL);
 	if (!f->layer) {free(f);return NULL;}
-	wlr_scene_buffer_set_opacity(f->layer,.82f);
+	video_frost_fade(f,1);
 	wlr_scene_node_set_enabled(&f->layer->node,false);
 	return f;
 }
 
 void video_frost_raise(struct video_frost *f) {
 	if (f) wlr_scene_node_raise_to_top(&f->layer->node);
+}
+
+void video_frost_fade(struct video_frost *f,double share) {
+	if (f) wlr_scene_buffer_set_opacity(f->layer,(float)(.82*share));
 }
 
 void video_frost_hide(struct video_frost *f) {

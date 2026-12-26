@@ -77,6 +77,16 @@ tasks:
         cc -std=c11 -Wall -Wextra -Werror apps/wm/tests/strip-motion.c -lm -o "$out"
         "$out"
 
+  wm:test-node-motion:
+    desc: Test Dock and slip timing, redirects and the ship aperture
+    cmds:
+      - |
+        set -eu
+        out="$(mktemp)"
+        trap 'rm -f "$out"' EXIT
+        cc -std=c11 -Wall -Wextra -Werror apps/wm/tests/node-motion.c -lm -o "$out"
+        "$out"
+
   wm:test-attention:
     desc: Test attention mark pulse choice and preview card geometry
     cmds:
@@ -290,7 +300,7 @@ tasks:
         candidate="$(mktemp -d "$PWD/bin/candidates/build-XXXXXXXX")"
         trap 'rm -rf -- "$candidate"' EXIT
         export MOTHERSHIP_BUILD_DIR="$candidate"
-        devenv shell --offline --profile wm-native -- task wm:test wm:test-frost wm:test-theme wm:test-flow-group wm:test-flow-order wm:test-decoration wm:test-strip-motion wm:test-attention wm:test-panel-identity wm:test-night-watch wm:test-input-popup desktopd:test wm:build desktopd:build
+        devenv shell --offline --profile wm-native -- task wm:test wm:test-frost wm:test-theme wm:test-flow-group wm:test-flow-order wm:test-decoration wm:test-strip-motion wm:test-node-motion wm:test-attention wm:test-panel-identity wm:test-night-watch wm:test-input-popup desktopd:test wm:build desktopd:build
         devenv shell --offline --profile panel-native -- task panel:test panel:test-native panel:test-slash panel:test-map-drift panel:build theme:build
         go test ./cmd/mothership ./internal/appbus
         go build -o "$candidate/mothership" ./cmd/mothership

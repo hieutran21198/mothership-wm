@@ -8,7 +8,7 @@ static void kinds(void) {
 	// The WM chooses server-side when the client accepts it.
 	assert(frame_kind_for(true,800,600,FRAME_CLIENT_ANY)==FRAME_FULL);
 	assert(frame_kind_for(true,800,600,FRAME_CLIENT_SERVER)==FRAME_FULL);
-	// A client that keeps its header gets the frame without actions.
+	// A client that keeps its header keeps client-side mode in the same frame.
 	assert(frame_kind_for(true,800,600,FRAME_CLIENT_CLIENT)==FRAME_BEZEL);
 	assert(frame_kind_for(true,800,600,FRAME_CLIENT_NONE)==FRAME_BEZEL);
 }

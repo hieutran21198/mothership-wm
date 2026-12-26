@@ -24,6 +24,11 @@ typedef struct {
 	int last_w,last_h,last_margin,last_gap;
 	enum map_tray_corner tray,last_tray;
 	gboolean contain,frost,blur_attempted;
+	// The blur's opacity share, from where its fade began.
+	double frost_from;
+	gint64 frost_start;
+	int frost_ms;
+	guint frost_tick;
 } RetainedPaint;
 
 typedef struct { GtkWidgetClass parent_class; } RetainedPaintClass;
@@ -72,6 +77,15 @@ GdkTexture *wallpaper_image_texture(cairo_surface_t *surface) {
 	return texture;
 }
 
+static double frost_level(RetainedPaint *p) {
+	const double to=p->frost?1:0;
+	if(!p->frost_tick || p->frost_ms<=0) return to;
+	GdkFrameClock *clock=gtk_widget_get_frame_clock(GTK_WIDGET(p));
+	gint64 now=clock?gdk_frame_clock_get_frame_time(clock):g_get_monotonic_time();
+	const double t=CLAMP((now-p->frost_start)/(p->frost_ms*1000.),0,1);
+	return p->frost_from+(to-p->frost_from)*t*t*(3-2*t);
+}
+
 static void snapshot_layer(RetainedPaint *p,GtkSnapshot *snap,GdkTexture *texture,GdkTexture *blur,
 		gboolean contain,int w,int h) {
 	graphene_rect_t screen=GRAPHENE_RECT_INIT(0,0,w,h);
@@ -81,10 +95,11 @@ static void snapshot_layer(RetainedPaint *p,GtkSnapshot *snap,GdkTexture *textur
 	struct map_wallpaper_fit fit=map_screen_wallpaper(w,h,iw,ih,contain);
 	graphene_rect_t box=GRAPHENE_RECT_INIT(fit.x,fit.y,fit.width,fit.height);
 	gtk_snapshot_append_texture(snap,texture,&box);
-	if (p->frost && blur && map_frame_available(w,h,panel_home_gap())) {
+	const double frost=frost_level(p);
+	if (frost>0 && blur && map_frame_available(w,h,panel_home_gap())) {
 		paths(p,w,h,p->margin);
 		gtk_snapshot_push_fill(snap,p->frame,GSK_FILL_RULE_WINDING);
-		gtk_snapshot_push_opacity(snap,.82);
+		gtk_snapshot_push_opacity(snap,.82*frost);
 		gtk_snapshot_append_texture(snap,blur,&box);
 		gtk_snapshot_pop(snap);
 		gtk_snapshot_pop(snap);
@@ -137,6 +152,20 @@ static gboolean fade_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer data)
 	return G_SOURCE_REMOVE;
 }
 
+static void end_frost_fade(RetainedPaint *p) {
+	if(p->frost_tick) gtk_widget_remove_tick_callback(GTK_WIDGET(p),p->frost_tick);
+	p->frost_tick=0;
+}
+
+static gboolean frost_frame(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
+	(void)data;
+	RetainedPaint *p=(RetainedPaint *)widget;
+	gtk_widget_queue_draw(widget);
+	if(gdk_frame_clock_get_frame_time(clock)-p->frost_start<p->frost_ms*(gint64)1000) return G_SOURCE_CONTINUE;
+	p->frost_tick=0;
+	return G_SOURCE_REMOVE;
+}
+
 static void prepare_frost(RetainedPaint *p) {
 	if (!p->context || !p->image || !p->frost || p->blur_attempted) return;
 	p->blur_attempted=TRUE;
@@ -157,6 +186,7 @@ static void retained_realize(GtkWidget *widget) {
 static void retained_unrealize(GtkWidget *widget) {
 	RetainedPaint *p=(RetainedPaint *)widget;
 	end_fade(p);
+	end_frost_fade(p);
 	g_clear_object(&p->texture);
 	g_clear_object(&p->blur);
 	g_clear_object(&p->context);
@@ -211,9 +241,24 @@ void retained_wallpaper_source(GtkWidget *widget,cairo_surface_t *image,gboolean
 void retained_wallpaper_update(GtkWidget *widget,gboolean frost,int margin,enum map_tray_corner tray) {
 	if(!widget) return;
 	RetainedPaint *p=(RetainedPaint *)widget;
+	if(p->frost!=frost) end_frost_fade(p);
 	p->frost=frost;p->margin=margin;p->tray=tray;
 	prepare_frost(p);
 	gtk_widget_queue_draw(widget);
+}
+
+void retained_wallpaper_fade_frost(GtkWidget *widget,gboolean frost,int margin,enum map_tray_corner tray,int ms) {
+	if(!widget) return;
+	RetainedPaint *p=(RetainedPaint *)widget;
+	const double from=frost_level(p);
+	retained_wallpaper_update(widget,frost,margin,tray);
+	end_frost_fade(p);
+	if(ms<=0 || !gtk_widget_get_mapped(widget) || from==(frost?1:0)) return;
+	GdkFrameClock *clock=gtk_widget_get_frame_clock(widget);
+	p->frost_from=from;
+	p->frost_start=clock?gdk_frame_clock_get_frame_time(clock):g_get_monotonic_time();
+	p->frost_ms=ms;
+	p->frost_tick=gtk_widget_add_tick_callback(widget,frost_frame,NULL,NULL);
 }
 
 void retained_wallpaper_crossfade(GtkWidget *widget,cairo_surface_t *image,gboolean contain,int ms) {
