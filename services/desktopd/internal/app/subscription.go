@@ -50,8 +50,6 @@ type Snapshot struct {
 	Requests  []domainipc.AgentRequest
 	// Cryo maps a Node in Cryosleep to the Unix time it went to sleep.
 	Cryo map[string]int64
-
-	CoordinatorRevision *uint64
 }
 
 type Update struct {
@@ -66,8 +64,6 @@ type Update struct {
 	Agent     domainipc.Agent
 	Request   domainipc.AgentRequest
 	Since     int64 // NodeCryoChanged: sleep start, or 0 when awake
-
-	CoordinatorRevision uint64
 }
 
 // Snapshot returns a copy of the current view, including when WM is absent.
@@ -91,10 +87,6 @@ func (s *Service) snapshot() Snapshot {
 		for name, since := range s.cryo {
 			v.Cryo[name] = since
 		}
-	}
-	if p := s.coordinatorPreview; p != nil {
-		revision := p.viewRevision()
-		v.CoordinatorRevision = &revision
 	}
 	return v
 }

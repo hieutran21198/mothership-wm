@@ -216,9 +216,9 @@ void notification_log_close_guide_draw(cairo_t *cr,int width) {
 // selected, and the selection's keys while a ship is. D, L, T, R and G keep
 // working; Slash and ? list them with every other command.
 struct guide_item { const char *key,*caption; };
-static const struct guide_item fleet_keys[]={{"/","Slash"},{"Tab","Fleet"},{"2–9","Connect"},{"C","Comms"},{"?","Keys"}};
+static const struct guide_item fleet_keys[]={{"/","Slash"},{"Tab","Fleet"},{"2–9","Connect"},{"?","Keys"}};
 static const struct guide_item ship_keys[]={{"↵","Connect"},{"Space","Detail"},{"/","Slash"},{"Esc","Clear"}};
-enum { GUIDE_ITEMS=5, GUIDE_CAP=18, GUIDE_CAP_PAD=5, GUIDE_CAP_CUT=3, GUIDE_CAPTION_GAP=6, GUIDE_ITEM_GAP=14, GUIDE_PAD=6, GUIDE_CUT=5 };
+enum { GUIDE_ITEMS=4, GUIDE_CAP=18, GUIDE_CAP_PAD=5, GUIDE_CAP_CUT=3, GUIDE_CAPTION_GAP=6, GUIDE_ITEM_GAP=14, GUIDE_PAD=6, GUIDE_CUT=5 };
 
 // Linear metrics: the width native.c reserves matches the painted width at
 // any output scale.
@@ -259,7 +259,6 @@ static int guide_items(int context,int *widths,int *caps,const struct guide_item
 	PangoLayout *glyph=guide_layout(NULL,11,PANGO_WEIGHT_SEMIBOLD),*label=guide_layout(NULL,12,PANGO_WEIGHT_NORMAL);
 	int n=0;
 	for(int i=0;i<count;i++) {
-		if(g_str_equal(list[i].key,"C") && !(context&HOME_GUIDE_COMMS)) continue;
 		int w,h;
 		pango_layout_set_text(glyph,list[i].key,-1);
 		pango_layout_get_pixel_size(glyph,&w,&h);

@@ -133,9 +133,6 @@ func main() {
 		windowCatalogChanged: refreshComms, membershipChanged: nodeAttentionMembership,
 		agentsChanged: panelAgentsChanged,
 	}
-	if os.Getenv(domainipc.CoordinatorPreviewEnv) != "" {
-		active.coordinatorChanged = coordinatorChanged
-	}
 	checkSilentMarker()
 	apps = &appLauncher{
 		ctx: appCtx, display: filepath.Join(filepath.Dir(path), socket),

@@ -23,7 +23,6 @@ type controller struct {
 	windowCatalogChanged                      func()
 	membershipChanged                         func()
 	agentsChanged                             func(before, after domainipc.Snapshot, e domainipc.Event)
-	coordinatorChanged                        func(available bool)
 	nodeSwitch                                nodeSwitch
 	trail                                     viewTrail
 	mu                                        sync.Mutex
@@ -237,9 +236,6 @@ func (c *controller) run() {
 		c.mu.Unlock()
 		c.notifyMembership()
 		c.notifyAgents(domainipc.Snapshot{}, domainipc.Snapshot{}, domainipc.Event{})
-		if c.coordinatorChanged != nil {
-			c.coordinatorChanged(false)
-		}
 		select {
 		case <-time.After(time.Second):
 		case <-c.ctx.Done():
@@ -299,9 +295,6 @@ func (c *controller) subscribe() error {
 	c.mu.Unlock()
 	c.notifyMembership()
 	c.notifyAgents(domainipc.Snapshot{}, agents, domainipc.Event{})
-	if c.coordinatorChanged != nil {
-		c.coordinatorChanged(s.CoordinatorRevision != nil)
-	}
 	for {
 		packet, err := domainipc.Read(conn)
 		if err != nil {
@@ -314,7 +307,6 @@ func (c *controller) subscribe() error {
 		c.mu.Lock()
 		windowCount := len(c.state.Windows)
 		agentEvent := e.Event == domainipc.AgentUpdatedEvent || e.Event == domainipc.AgentRemovedEvent || e.Event == domainipc.RequestUpdatedEvent
-		coordinatorEvent := e.Event == domainipc.CoordinatorPreviewEvent
 		var agentsBefore, agentsAfter domainipc.Snapshot
 		if agentEvent {
 			agentsBefore = c.agentView()
@@ -334,7 +326,7 @@ func (c *controller) subscribe() error {
 			}
 			// The rendered view holds no agent fields; their surfaces
 			// update through notifyAgents without redrawing the shell.
-			if !agentEvent && !coordinatorEvent {
+			if !agentEvent {
 				c.render()
 			}
 		}
@@ -344,14 +336,6 @@ func (c *controller) subscribe() error {
 		}
 		if agentEvent {
 			c.notifyAgents(agentsBefore, agentsAfter, e)
-			continue
-		}
-		if coordinatorEvent || e.Event == "domain.created" || e.Event == domainipc.DomainRenamedEvent || e.Event == domainipc.DomainDeletedEvent {
-			if c.coordinatorChanged != nil {
-				c.coordinatorChanged(s.CoordinatorRevision != nil)
-			}
-		}
-		if coordinatorEvent {
 			continue
 		}
 		if c.windowCatalogChanged != nil && (e.Event == "window.updated" || e.Event == "window.closed" || e.Event == domainipc.DomainRenamedEvent) {

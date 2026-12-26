@@ -85,7 +85,6 @@ func ServeWithConfig(ctx context.Context, l *net.UnixListener, useCases *app.Ser
 	}
 	d := desktop{service: useCases, removeNode: remove, configPath: configPath, shortcuts: shortcuts,
 		reactorRoot: os.Getenv(reactor.RootEnv)}
-	useCases.UseCoordinatorDesktop(d.relay)
 	cancel := context.AfterFunc(ctx, func() {
 		l.Close()
 		d.mu.Lock()

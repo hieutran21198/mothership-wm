@@ -21,6 +21,11 @@ static struct dock_shape home_shape,node_shape,shape_from,drawn;
 static double mode_pos,mode_target;
 static double shape_k=1;
 static gint64 mode_last,shape_start;
+// The gap under the dock glides on its own clock: a maximized window drops
+// the dock to the output edge without disturbing the settled face.
+static int gap_target,drawn_gap;
+static double gap_from,gap_now,gap_k=1;
+static gint64 gap_start;
 static guint morph_tick;
 static gboolean home_shown,node_shown,node_ready,ever_shown;
 static int drawn_x,drawn_w,drawn_wing,drawn_tray,drawn_rise,drawn_bell_center;
@@ -839,16 +844,27 @@ void home_mechanical_button(GtkWidget *button,gboolean primary) {
 	g_object_unref(label);
 }
 
+static void paint_node_telemetry(GtkDrawingArea *,cairo_t *,int,int,gpointer);
+// While only a Node rail's width changes, the dock stands in for the Node
+// telemetry layer, so it uses that layer's layout at that layer's height.
+static void paint_dock_telemetry(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user) {
+	if(!home_dock_node_lane(NULL,NULL,NULL)) {paint_telemetry(a,cr,w,h,user);return;}
+	cairo_translate(cr,0,NODE_TELEMETRY_LAYER_TOP-HOME_DISPLAY_TOP);
+	paint_node_telemetry(a,cr,w,h,user);
+}
+
 GtkWidget *home_dock_new(void (*action)(enum home_action)) {
 	on_action=action;
 	dock=gtk_fixed_new();
 	gtk_widget_set_direction(dock,GTK_TEXT_DIR_LTR);
 	gtk_widget_set_halign(dock,GTK_ALIGN_START);
 	gtk_widget_set_valign(dock,GTK_ALIGN_END);
-	gtk_widget_set_margin_bottom(dock,panel_gap());
+	gap_target=drawn_gap=panel_gap();
+	gap_now=gap_target;
+	gtk_widget_set_margin_bottom(dock,drawn_gap);
 	rail=gtk_drawing_area_new();telemetry=gtk_drawing_area_new();
 	GtkWidget *areas[]={rail,telemetry};
-	GtkDrawingAreaDrawFunc draw[]={paint_rail,paint_telemetry};
+	GtkDrawingAreaDrawFunc draw[]={paint_rail,paint_dock_telemetry};
 	for(size_t i=0;i<G_N_ELEMENTS(areas);i++){
 		gtk_widget_set_can_target(areas[i],FALSE);
 		gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(areas[i]),draw[i],NULL,NULL);
@@ -941,6 +957,7 @@ static gboolean motion_allowed(void) {
 	return allowed && gtk_widget_get_mapped(dock);
 }
 static gboolean settled(void) {return mode_pos==mode_target && shape_k>=1;}
+static gboolean still(void) {return settled() && gap_k>=1;}
 gboolean home_dock_node_settled(void) {
 	return node_shown && settled() && mode_target==1 && gtk_widget_get_visible(dock);
 }
@@ -972,6 +989,7 @@ static void place_slot(GtkWidget *b,int side,int slot,double alpha,double sink,c
 	place(b,x,drawn_rise+18+(int)lround(8*sink),face,HOME_BUTTON_HEIGHT);
 }
 int home_dock_rise(void) {return drawn_rise;}
+int home_dock_drawn_gap(void) {return drawn_gap;}
 int home_dock_display_top(void) {return HOME_DISPLAY_TOP+drawn_rise;}
 static void apply_shape(void) {
 	if(!dock) return;
@@ -986,7 +1004,10 @@ static void apply_shape(void) {
 	base.tel_a=mix(home_shape.tel_a,target_node.tel_a,unit(2*e));
 	drawn=shape_k<1?mix_shape(&shape_from,&base,ease(shape_k)):base;
 	int w=MAX(1,(int)lround(drawn.w));
-	int old_x=drawn_x,old_width=drawn_w,old_bell=drawn_bell_center,old_rise=drawn_rise;
+	int old_x=drawn_x,old_width=drawn_w,old_bell=drawn_bell_center,old_rise=drawn_rise,old_gap=drawn_gap;
+	gap_now=gap_k<1?mix(gap_from,gap_target,ease(gap_k)):gap_target;
+	drawn_gap=(int)lround(gap_now);
+	gtk_widget_set_margin_bottom(dock,drawn_gap);
 	drawn_w=w;
 	drawn_wing=(int)lround(drawn.wing);
 	drawn_tray=(int)lround(drawn.tray);
@@ -1011,7 +1032,7 @@ static void apply_shape(void) {
 	gtk_widget_queue_draw(telemetry);
 	place(health_lamp,tel_x+10,display_top+12,HEALTH_LAMP_SIZE,HEALTH_LAMP_SIZE);
 	gtk_widget_set_opacity(health_lamp,unit(drawn.tel_a));
-	gtk_widget_set_visible(health_lamp,tel && tel_w>=HEALTH_MIN_WIDTH);
+	gtk_widget_set_visible(health_lamp,tel && tel_w>=HEALTH_MIN_WIDTH && !home_dock_node_lane(NULL,NULL,NULL));
 	// The Status slot holds the left of the display in both modes; only
 	// settled Home adds its opener. A Node's slot takes no input or focus.
 	int status_w=(int)lround(drawn.status);
@@ -1055,13 +1076,15 @@ static void apply_shape(void) {
 	for(int i=1;i<3;i++) place_slot(node_right[i],1,i,in,1-in,&drawn);
 	// The preview lane rides every step of a changing rail.
 	const gboolean rides=shape_k<1 && home_dock_node_lane(NULL,NULL,NULL);
-	if((rides || drawn_x!=old_x || w!=old_width || drawn_rise!=old_rise || drawn_bell_center!=old_bell) && on_resize_cb)
+	if((rides || drawn_x!=old_x || w!=old_width || drawn_rise!=old_rise || drawn_bell_center!=old_bell ||
+			drawn_gap!=old_gap) && on_resize_cb)
 		on_resize_cb();
 }
 static gboolean morph_step(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
 	(void)widget;(void)data;
 	gint64 now=gdk_frame_clock_get_frame_time(clock);
-	if(!motion_allowed()) {mode_pos=mode_target;shape_k=1;}
+	const gboolean changing=!settled();
+	if(!motion_allowed()) {mode_pos=mode_target;shape_k=1;gap_k=1;}
 	if(mode_pos!=mode_target) {
 		if(!mode_last) mode_last=now;
 		double step=(now-mode_last)/(double)HOME_DOCK_MORPH_US;
@@ -1072,8 +1095,16 @@ static gboolean morph_step(GtkWidget *widget,GdkFrameClock *clock,gpointer data)
 		if(!shape_start) shape_start=now;
 		shape_k=MIN(1.,(now-shape_start)/(double)HOME_DOCK_MORPH_US);
 	}
+	if(gap_k<1) {
+		if(!gap_start) gap_start=now;
+		gap_k=MIN(1.,(now-gap_start)/(double)HOME_DOCK_MORPH_US);
+	}
 	apply_shape();
-	if(!settled()) return G_SOURCE_CONTINUE;
+	if(!still()) {
+		// The shape can settle first; its lane and readouts do not wait.
+		if(changing && settled() && on_settled) on_settled();
+		return G_SOURCE_CONTINUE;
+	}
 	morph_tick=0;
 	if(on_settled) on_settled();
 	return G_SOURCE_REMOVE;
@@ -1091,10 +1122,10 @@ static gboolean settle_later(gpointer data) {
 }
 static void morph_run(void) {
 	if(!gtk_widget_get_visible(dock)) return;
-	if(settled() || !motion_allowed()) {
-		gboolean moved=!settled();
+	if(still() || !motion_allowed()) {
+		gboolean moved=!still();
 		morph_stop();
-		mode_pos=mode_target;shape_k=1;
+		mode_pos=mode_target;shape_k=1;gap_k=1;
 		apply_shape();
 		// Callers are often mid-layout; report the snapped shape afterwards.
 		if(moved && !settle_idle) settle_idle=g_idle_add(settle_later,NULL);
@@ -1103,6 +1134,16 @@ static void morph_run(void) {
 	mode_last=0;
 	if(!morph_tick) morph_tick=gtk_widget_add_tick_callback(dock,morph_step,NULL,NULL);
 	apply_shape();
+}
+void home_dock_set_gap(int gap,gboolean node) {
+	if(gap_target==gap) return;
+	// Home's frame takes a new gap at once, so its dock does too.
+	const gboolean glide=gtk_widget_get_visible(dock) && (node || mode_pos>0 || mode_target>0);
+	gap_from=gap_now;
+	gap_target=gap;
+	gap_k=glide?0:1;gap_start=0;
+	morph_run();
+	if(!gtk_widget_get_visible(dock)) apply_shape();
 }
 static void retarget(struct dock_shape *target,const struct dock_shape *next,gboolean weighted,gboolean snap) {
 	if(shape_equal(target,next)) return;
@@ -1178,7 +1219,7 @@ void home_dock_layout(int output_width,gboolean reload) {
 	if(output_width==output && home_shape.w>0) return;
 	output=output_width;
 	mode_pos=mode_target;
-	shape_k=1;
+	shape_k=1;gap_k=1;
 	set_home_shape(TRUE);
 	morph_run();
 }

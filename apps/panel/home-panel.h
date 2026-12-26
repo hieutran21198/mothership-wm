@@ -14,7 +14,7 @@ enum { NODE_TELEMETRY_SCREEN_HEIGHT=51, NODE_TELEMETRY_FULL_WIDTH=380,
 	NODE_TELEMETRY_GAP=16, NODE_TELEMETRY_MIN_WIDTH=156, NODE_PREVIEW_MIN_WIDTH=208 };
 // Readouts sit inside the shared Node display: 7 px side inset, and the
 // same vertical offset as the Node telemetry layer (dock top + 4, centered 47 px).
-enum { HOME_DISPLAY_INSET=7, HOME_DISPLAY_TOP=6 };
+enum { HOME_DISPLAY_INSET=7, HOME_DISPLAY_TOP=6, NODE_TELEMETRY_LAYER_TOP=4 };
 // Home and Node dock buttons share one fixed face. A wing is sized to hold
 // its faces; only an output too narrow for that wing compacts them.
 enum { HOME_BUTTON_WIDTH=44, HOME_BUTTON_HEIGHT=36, HOME_BUTTON_GAP=8, HOME_BUTTON_INSET=13 };
@@ -38,6 +38,10 @@ void home_dock_node_shape(struct home_dock_geometry geometry,int tel_w,int lane_
 // Clear space above the rail for standing tray cards, and the y of the
 // rail's readouts below it.
 int home_dock_rise(void);
+// The space under the dock. It glides to a new gap in a Node and on the way
+// to or from one, and applies at once in Home. drawn_gap is the current step.
+void home_dock_set_gap(int gap,gboolean node);
+int home_dock_drawn_gap(void);
 int home_dock_display_top(void);
 void home_dock_node_buttons(GtkWidget *const left[3],GtkWidget *const right[3]);
 void home_dock_morph_handlers(void (*settled)(void),void (*resized)(void));

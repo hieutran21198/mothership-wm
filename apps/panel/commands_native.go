@@ -30,7 +30,6 @@ func panelCommandContext() commandContext {
 		Screenshot:         C.panel_screenshot_enabled() != 0,
 		WindowActions:      C.panel_window_actions_available() != 0,
 		NativeSession:      os.Getenv("MOTHERSHIP_NATIVE_SESSION") == "1",
-		CoordinatorPreview: os.Getenv(domainipc.CoordinatorPreviewEnv) != "",
 	}
 	if active != nil {
 		active.mu.Lock()

@@ -70,11 +70,8 @@ path carries frames or input, and the WM is involved only when an approved
 view command runs.
 
 The external presence bridge uses stdio MCP so it can work with multiple
-independently started runtimes. Home Comms can also supervise local Codex
-App Server and Claude Agent SDK turns in the regular session. The provider
-owns sign-in, inference, native sessions, and tool execution. desktopd
-owns scoped delegation, operator decisions, attempt state, and the visible
-conversation. See [Home Comms](#home-comms).
+independently started runtimes. Mothership starts no agent itself: each
+runtime owns sign-in, inference, its session and tool execution.
 
 **Trust boundary.** The socket is private to the user and the session.
 desktopd identifies a peer with `SO_PEERCRED` and `/proc`: it places an
@@ -158,33 +155,6 @@ tray see one window. Opening another tab hands it the frame's bounds, state,
 order and tray card. desktopd keeps the Node membership of each window and does
 not know about tabs. The joining rules are in `apps/wm/window-tabs.h`. See the
 [flow](../software-knowledges/flows/group-app-windows-as-tabs.md).
-
-### Home Comms
-
-The supply of work is the conversation inside the left side of Home. The
-Center Map reflows into the remaining frame. A fleet selection and the
-matching delegation row address the same Node. Panel keeps the draft
-and selected detail locally. The WM changes only authenticated pointer
-routing, so a focused composer and fleet contacts can coexist.
-
-desktopd extends its existing Coordinator journal and ordered subscription.
-A typed operator command or a scoped provider tool commits intent before
-running a provider effect. Provider session IDs, starts, approvals and
-outcomes return as facts. Text deltas are coalesced into an in-memory
-projection and published at most five times a second per active turn.
-Goal, task and conversation queries share this journal. A goal groups delegated attempts under the first task ID and keeps the operator’s intent, completion mode, causal handoff and last decision revision. A scoped goal query pages its member tasks. The Panel can read earlier pending goals by cursor. A task’s returned file locator is scoped to its original workspace, attempt, path and recorded digest. Panel reads and verifies the file locally on demand. Rendering and input stay off this stream. After restart, active runs are recorded as interrupted with unknown
-outcomes. Starting another turn is an explicit decision.
-
-| Boundary | Owner |
-| --- | --- |
-| Runtime | Codex App Server uses stdio JSON-RPC. The optional Claude runner uses the official Agent SDK and in-process MCP tools. Both retain native permission and session semantics. Provider processes are bounded to a turn in this candidate. |
-| Coordination | An operator turn creates a goal when Home delegates work. Terminal ship events and operator feedback queue a scoped Home turn for that goal. Home can try a distinct check, send a revision to another ship, request the missing information or deliver the result. desktopd checks the goal, cause, workspace and live work before committing each effect. Older journal entries without a goal keep their summary-only behavior. |
-| Switch | Home chooses a provider between turns. The visible conversation remains continuous, with a bounded handoff of up to six recent messages when needed. Each provider resumes its own history. Each ship attempt and retry stays bound to its original provider and workspace. When a Codex Home thread predates the desktop tools, the next operator message starts a thread with the current tools and a bounded handoff. The original native transcript and visible conversation remain in their stores. Existing scoped goal evaluation threads retain their own session. |
-| Trust | Only Home has coordination tools. A direct operator turn can also use the desktop command registry through the existing Panel relay. The exact action waits for a Comms approval. Ship runtime processes cannot speak to the private desktop socket as the operator. Provider sandboxes and permission modes govern filesystem, shell and network behavior. |
-| Recovery | A local private bounded journal stores orchestration facts, provider session locators, visible messages and compact results. Provider history remains in the runtime's own store. No separate broker, database, or inference service is required. |
-
-See [Work with agents](../software-knowledges/flows/work-with-agents.md#home-comms)
-and [Home Comms profiles and setup](../../services/desktopd/README.md#home-comms).
 
 ### GTK theme boundary
 

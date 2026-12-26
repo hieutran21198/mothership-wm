@@ -213,7 +213,6 @@ type Snapshot struct {
 	Requests []AgentRequest `json:"requests,omitempty"`
 
 	// A non-nil value advertises the opt-in prototype, including at revision zero.
-	CoordinatorRevision *uint64 `json:"coordinator_revision,omitempty"`
 }
 
 type Event struct {

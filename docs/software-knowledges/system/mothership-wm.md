@@ -14,12 +14,11 @@ interpret it for review; they do not add behavior beyond the linked Goals.
 | Principle | Commitment | Owner |
 | --- | --- | --- |
 | Native | Applications are ordinary Wayland clients and keep their own toolkits, windows and files. Mothership adds no browser adapter or app wrapper. | WM; [Window](../artifacts/window.md) |
-| Home-first | Home is the one space to navigate, notice and coordinate: the fleet of Nodes, their state and attention, the agents at work and Comms. | Panel; [Home fleet UI](center-map-ui.md) |
+| Home-first | Home is the one space to navigate, notice and coordinate: the fleet of Nodes, their state and attention, and the agents at work. | Panel; [Home fleet UI](center-map-ui.md) |
 | Keyboard- and command-driven | A user action is a named command in one registry, reachable from the keyboard and Slash. Shell controls run the same command or operation. | `internal/command`; [Command Center](../goals/manage-windows.md#organize-open-windows-from-slash) |
 | Agents have their own seats | An agent is a participant with its own session, identity, state and Node. It reads structured state and acts through the same commands as the human, without taking the human's input, focus or view. A change outside its seat waits for the human's approval. | desktopd; [Agent](../artifacts/agent.md) |
 | Connect, don't replace | Mothership does not host models, run agent harnesses or replace the user's tools. Codex, Claude Code and other runtimes connect through `mothership mcp`; each keeps its own model, credentials, sandbox and transcript. | [agentbridge](../../../internal/agentbridge/README.md) |
 | Desktop first | Mothership is a complete desktop with no agent connected. A stalled, failed or missing agent never stops window management or the human's work. | WM, Panel |
-| Shared goals | A person gives Home one goal and follows the participating Nodes, agents and handoffs to an exact result they accept or revise. | desktopd, Panel; [Home Comms](../flows/work-with-agents.md#home-comms) |
 
 A **seat** is a product term for an agent's place on the shared desktop. It
 is not a Wayland `wl_seat`: an agent gets no pointer or keyboard and never

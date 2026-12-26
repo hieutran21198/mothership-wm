@@ -41,7 +41,6 @@ const (
 	ScreenshotRequired
 	NestedHostRequired
 	NamedNodeIfInside
-	CoordinatorPreviewRequired
 )
 
 // Access is what a caller other than the human needs before a command runs
@@ -81,7 +80,6 @@ type Context struct {
 	InNode, Confirmed                                     bool
 	Node, Session                                         string
 	Screenshot, DefaultNode, NativeSession, WindowActions bool
-	CoordinatorPreview                                    bool
 }
 
 type Spec struct {
@@ -174,7 +172,6 @@ var Registry = []Spec{
 	{Name: "wallpaper previous", Description: "Return to the previous folder wallpaper", Scope: Global, Route: Shell, Operation: "previous"},
 	{Name: "wallpaper pause", Description: "Pause wallpaper slideshow rotation", Scope: Global, Route: Shell, Operation: "pause"},
 	{Name: "wallpaper resume", Description: "Resume wallpaper slideshow rotation", Scope: Global, Route: Shell, Operation: "resume"},
-	{Name: "comms", Description: "Talk to Mothership or inspect this Node's agent", Arguments: "text?", Scope: Global, Route: Shell, Requires: CoordinatorPreviewRequired},
 	{Name: "lock", Description: "Lock the host session", Scope: Home, Requires: NestedHostRequired},
 	{Name: "terminal", Description: "Open a Ghostty terminal", Scope: Global, Access: NodeAccess},
 	{Name: "files", Description: "Open COSMIC Files", Scope: Global, Access: NodeAccess},
@@ -203,8 +200,6 @@ func (spec Spec) Available(ctx Context) bool {
 		return !ctx.NativeSession
 	case NamedNodeIfInside:
 		return !ctx.InNode || ctx.Node != ""
-	case CoordinatorPreviewRequired:
-		return ctx.CoordinatorPreview && (!ctx.InNode || ctx.Node != "")
 	default:
 		return true
 	}

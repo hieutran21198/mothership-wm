@@ -14,7 +14,6 @@ func TestCommandKeyFollowsTheViewAndTheSavedShortcuts(t *testing.T) {
 		want   string
 	}{
 		{"notices", false, "N"}, {"notices", true, "Meta + N"},
-		{"comms", false, "C"}, {"comms", true, "Meta + C"},
 		{"help", false, "?"}, {"help", true, "Meta + ?"},
 		{"settings", false, ","}, {"settings", true, "Meta + ,"},
 		{"nodes connect", false, "2–9"}, {"nodes connect", true, "Meta + 2–9"},
@@ -46,7 +45,7 @@ func TestCommandKeyFollowsTheViewAndTheSavedShortcuts(t *testing.T) {
 			_ = commandKey(spec.Name, inNode, saved)
 		}
 	}
-	for _, name := range []string{"notices", "comms", "help", "settings", "nodes", "nodes connect", "screenshot", "home", "windows close",
+	for _, name := range []string{"notices", "help", "settings", "nodes", "nodes connect", "screenshot", "home", "windows close",
 		"windows pin", "windows unpin", "windows reorder", "windows move", "windows home", "windows next", "nodes save-loadout",
 		"systems", "missions", "theme", "wallpaper", "settings reload", "arcade"} {
 		if _, found := lookupCommand(name); !found {

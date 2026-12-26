@@ -134,43 +134,13 @@ still keeps clear of the others and brakes when selected.
   A new Node in Docked mode appears in a free spot and a deleted Node
   disappears. Other Home effects still follow Motion.
 
-**C** opens Comms in the left bay inside Home's frame
-at normal desktop widths. The fleet fits the remaining frame on the right
-and keeps its hull and label contacts while the composer has keyboard focus.
-A delegation row locates its actual ship. Select a ship to open its Detail,
-with delegated work and exact approval actions when available. Close Comms
-to restore the fleet's full frame. The draft stays in the composer.
-On narrow outputs, Comms uses its compact layout. See
-[Home Comms](../flows/work-with-agents.md#home-comms).
-
-The CPU / RAM readout or `telemetry` opens **Load** in the right bay, a
-mirrored Comms case with the grip flange on the outer edge. The case sizes
-to its shown rows and names within a cap, and hides quiet rows. The fleet fits
-between the bays and stays usable; both bays can be open. Selecting an app
+The CPU / RAM readout or `telemetry` opens **Load** in the right bay
+inside Home's frame at normal desktop widths, a case with the grip flange on
+the outer edge. The case sizes to its shown rows and names within a cap, and
+hides quiet rows. The fleet fits the remaining frame on the left and stays
+usable. Close the bay to restore the fleet's full frame. Selecting an app
 row marks its ship and route without Detail. See
 [Watch what loads the machine](../flows/watch-machine-load.md).
-
-### Goals on the fleet
-
-A goal appears above the fleet when desktopd has recorded work. Its title
-and current step remain visible with Comms closed. Open the title to see
-the participating ships and their tasks, or choose **Goals** to switch goals.
-When work needs attention, the control shows the number waiting on the
-current page and opens the requests. Older goals and tasks remain reachable
-from the list. On focused Home, **O** focuses the goal title. Tab moves
-between its controls and Escape closes the expanded list.
-
-Each participating ship carries its latest task state for the selected goal
-in a joined compartment. The compartment uses a short mark when the full
-state does not fit. Select the ship or open the goal title to read the task
-and state. A new Node with the same name starts without the old ship's state.
-
-A new recorded handoff sends one packet between the two known ship positions.
-The status keeps both endpoint names after the packet arrives. Motion Off
-shows the same status immediately. Reopening Home shows the saved state.
-Select a task to inspect that ship and attempt, or open the whole goal in
-Comms to read its report and respond. See the
-[Home Comms flow](../flows/work-with-agents.md#home-comms).
 
 Click a hull or its label to select it, open Detail and draw the named
 Node's dashed route to Mothership. Escape or a blank click clears the
@@ -653,8 +623,6 @@ against this contract. Use matched zoom for geometry comparisons.
 | Hover, select and dock an unassigned window, then minimize it | Compare the full map and marker crops at 100% and 150%. Check the installed icon and fallback. With motion on the rim traces once per pointer entry, and Motion Off draws the static rim and selection marks. The window preview is read-only. The dashed line follows the pointer, snaps to the highlighted ship, and clears on release or cancel. The acknowledged drop sends the same icon into the ship. Minimize returns to Home and the window remains in its Node. |
 | Hold a window-marker drag over open space, then aim at a ship or its name | Eligible Nodes brighten and settle in about 150 ms. Their hull and label hit positions hold while local activity and the Void orbit continue. A full Node stays dim. The aimed Node shows its ring. Release, Escape and focus loss clear the cues and let the fleet resume. Repeat with Motion Off. |
 | Drop a marker into the Void | Check the text-free aperture, fixed drop area, warning corners and shudder at 100% and 150%. Only the grabbed window gets a close request. After unmap, its icon spirals fully into the center before the rim and orbit collapse in place. Check cancellation and Motion Off. See [F-HOME-4](../flows/use-home-inbox.md#f-home-4). |
-| Open four concurrent ship requests, including two attempts on the same ship | All four remain individually reachable. Open a row and check the exact task and attempt. Repeat using the keyboard with Comms initially closed. |
-| Transfer work from one ship to another, open its goal, then turn Motion Off | The handoff plays once while Home is visible. The step and both endpoint names persist. Compare full Home and the selected Detail at 100% and 150%, including a compact frame and a long goal title. Reconnecting shows the current state. |
 | Open Slash, Settings and arcade | Each owns its keys. Dismissal restores Home. The arcade keeps its own movement and aim within the playfield. |
 | Preview Atlas from Classic with an active Node, unread count and secured Wi-Fi beacon | The active bar and unread count follow the draft's focus colors. Attention remains distinct, the lock reads on the tag face, and cancel restores the active pack's colors. |
 | Open the System Tray in each frame corner | Compare full Home and detail crops at 100% and 150%. The shoulder and tip cuts line up with the pocket, and the card clears the inner frame. Follow [F-TRAY-1](../flows/use-system-tray.md#f-tray-1) for input and dismissal. |

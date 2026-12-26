@@ -20,8 +20,6 @@
 #include "home-panel.h"
 #include "map-guide.h"
 #include "slash-ui.h"
-#include "coordinator-preview.h"
-#include "goal-map.h"
 #include "analog-glass.h"
 #include "analog-button.h"
 #include "mission-log.h"
@@ -197,16 +195,13 @@ static void open_slash_with(gboolean in_node,const char *terms);
 static void open_node_notice(GtkButton *,gpointer);
 static void open_system_tray(GtkButton *,gpointer);
 static void close_slash(void);
-static void close_coordinator(void);
-static gboolean open_coordinator(const char *prefill);
-static void open_coordinator_button(void);
 static void close_dock_settings(void);
 static void open_dock_settings(void);
 static void dock_cancel(GtkButton *,gpointer);
 static void home_action(enum home_action);
 static gboolean editing_input(void);
 static gboolean home_fleet_input(void);
-static gboolean home_fleet_pointer(void);
+static gboolean home_fleet_input(void);
 static void open_map_settings(GtkButton *,gpointer);
 static void cancel_map_settings(GtkButton *,gpointer);
 
@@ -326,18 +321,7 @@ void panel_node_slash(void) {
 	open_slash(TRUE);
 }
 
-// Meta + C and Meta + ? over an app in a Node.
-void panel_node_comms(void) {
-	if(!node_dock_shown()) return;
-	// The WM has already handed the shell the keyboard for this chord, so a
-	// surface must take it. Where Comms cannot open, Slash does.
-	if(coordinator_preview_widget() && current_node && *current_node) {
-		invoke_command("comms");
-		if(coordinator_preview_visible()) return;
-	}
-	open_slash(TRUE);
-}
-
+// Meta + ? over an app in a Node.
 void panel_node_help(void) {
 	if(node_dock_shown()) open_slash_with(TRUE,"help");
 }
@@ -353,7 +337,7 @@ static void return_keys(void) {
 
 static void schedule_region(void);
 
-static gboolean home_split_comms(void) {
+static gboolean home_split_bay(void) {
 	return home_visible && map_pointer_comms_supported() && output_width>=800;
 }
 
@@ -364,7 +348,7 @@ static gboolean set_input_region(gpointer data) {
 		return G_SOURCE_REMOVE;
 	}
 	cairo_region_t *region=cairo_region_create();
-	if(transmit_picker_visible() || theme_switcher_visible() || wallpaper_picker_visible() || turn_back_target || screenshot_visible() || slash_open || (coordinator_preview_visible() && !home_split_comms()) || notice_log_visible() || mission_log_visible() || systems_board_visible() || readout_board_shown() || node_volume_keys || media_keys || tray_keys || (window_picker && gtk_widget_get_visible(window_picker)) || card_menu_visible() ||
+	if(transmit_picker_visible() || theme_switcher_visible() || wallpaper_picker_visible() || turn_back_target || screenshot_visible() || slash_open || notice_log_visible() || mission_log_visible() || systems_board_visible() || readout_board_shown() || node_volume_keys || media_keys || tray_keys || (window_picker && gtk_widget_get_visible(window_picker)) || card_menu_visible() ||
 		(node_settings && gtk_widget_get_visible(node_settings))) {
 		// Receive the surrounding press/release pair while a popup is
 		// open so its dismiss click never reaches the underlying app.
@@ -372,8 +356,6 @@ static gboolean set_input_region(gpointer data) {
 		cairo_region_union_rectangle(region,&outside);
 	}
 	GtkWidget *part[]={dock,node_settings,entry_button,form,notice_log_visible()?notice_log_widget():NULL,
-		coordinator_preview_visible()?coordinator_preview_widget():NULL,
-		coordinator_preview_detail_widget(),coordinator_preview_opener_widget(),goal_map_widget(),
 		mission_log_visible()?mission_log_widget():NULL,systems_board_visible()?systems_board_widget():NULL,
 		readout_board_shown()?readout_board_widget():NULL,
 		load_bay_visible()?load_bay_widget():NULL,
@@ -436,7 +418,6 @@ static gboolean readout_opener_hit(double x,double y) {
 static GtkWidget *active_dock_popup(void) {
 	if(theme_switcher_visible()) return theme_switcher_widget();
 	if(wallpaper_picker_visible()) return wallpaper_picker_widget();
-	if(coordinator_preview_visible() && !home_split_comms()) return coordinator_preview_widget();
 	return card_menu_visible()?card_menu_widget():media_player_visible()?media_player_widget():
 		systems_board_visible()?systems_board_widget():readout_board_shown()?readout_board_widget():
 		notice_log_visible()?notice_log_widget():
@@ -448,8 +429,6 @@ static GtkWidget *active_dock_popup(void) {
 static GtkWidget *toast_anchor_dialog(void) {
 	if(turn_back_target) return turn_back_card;
 	if(expanded) return form;
-	GtkWidget *detail=coordinator_preview_detail_widget();
-	if(home_split_comms() && detail && gtk_widget_get_visible(detail)) return detail;
 	return active_dock_popup();
 }
 static void dismiss_popup_press(GtkGestureClick *click,int count,double x,double y,gpointer data) {
@@ -469,7 +448,7 @@ static void dismiss_popup_press(GtkGestureClick *click,int count,double x,double
 		return;
 	}
 	GtkWidget *popup=active_dock_popup();
-	if(!popup || popup_click_inside(popup,x,y) || (popup!=coordinator_preview_widget() && readout_opener_hit(x,y)) ||
+	if(!popup || popup_click_inside(popup,x,y) || readout_opener_hit(x,y) ||
 		(popup==node_settings && popup_click_inside(node_actions[2],x,y)) ||
 		(popup==node_volume_widget() && popup_click_inside(node_speaker,x,y)) ||
 		(popup==media_player_widget() && popup_click_inside(media_player_strip(),x,y)) ||
@@ -488,7 +467,6 @@ static void dismiss_popup_release(GtkGestureClick *click,int count,double x,doub
 	if(theme_switcher_visible()) {theme_switcher_cancel();return;}
 	if(wallpaper_picker_visible()) {wallpaper_picker_cancel();return;}
 	if(card_menu_close()) return;
-	if(coordinator_preview_visible() && !home_split_comms()) {close_coordinator();return;}
 	if(slash_open) close_slash();
 	else if(window_picker && gtk_widget_get_visible(window_picker)) dismiss_window_picker(0);
 	else if(media_player_close() || systems_board_close() || readout_board_close()) return;
@@ -821,19 +799,16 @@ static void loadout_action(GtkButton *button,gpointer data) {
 }
 
 void panel_map_click(double x,double y) {
-	if (!home_fleet_pointer() || map_hud_arcade_active()) return;
+	if (!home_fleet_input() || map_hud_arcade_active()) return;
 	// Wayland fleet contacts bypass GTK's normal click-to-focus handling.
 	GtkWidget *focused=gtk_window_get_focus(window);
 	if(focused && gtk_widget_is_ancestor(focused,system_tray_strip())) gtk_window_set_focus(window,NULL);
 	map_hud_click(x,y,connect_map_selection);
-	if(home_split_comms() && coordinator_preview_visible())
-		panelCoordinatorMapSelected((char *)map_hud_selected());
-	else if (!coordinator_preview_visible()) panelGoalMapContact((char *)map_hud_selected());
 }
 
 // The WM sends the contact sequence only on uncovered Home background.
 void panel_map_contact(uint32_t phase,double x,double y) {
-	if (phase==MOTHERSHIP_MAP_POINTER_V1_CONTACT_PHASE_CANCEL || !home_fleet_pointer() ||
+	if (phase==MOTHERSHIP_MAP_POINTER_V1_CONTACT_PHASE_CANCEL || !home_fleet_input() ||
 			map_hud_arcade_active()) {
 		cancel_fleet_press();
 		map_hud_window_cancel();
@@ -859,11 +834,7 @@ void panel_map_contact(uint32_t phase,double x,double y) {
 }
 
 void panel_home_hover(int valid,double x,double y) {
-	map_hud_window_hover(valid && home_fleet_pointer(),x,y);
-}
-
-void panel_coordinator_select(const char *name) {
-	map_hud_select_contact(name);
+	map_hud_window_hover(valid && home_fleet_input(),x,y);
 }
 
 static void lose_window_focus(GObject *window, GParamSpec *prop, gpointer data) {
@@ -881,7 +852,6 @@ static void lose_window_focus(GObject *window, GParamSpec *prop, gpointer data) 
 		cancel_fleet_press();
 		map_hud_window_cancel();
 		if (slash_open) close_slash();
-		close_coordinator();
 		if(picker_mouse) dismiss_window_picker(0);
 		card_menu_close();
 		if(media_keys)media_player_close();
@@ -911,7 +881,7 @@ static gboolean editing_input(void) {
 // What the Home guide should list: the selection's keys, or the daily ones.
 static int home_guide_context(void) {
 	const char *selected=map_hud_selected();
-	return (selected && *selected?HOME_GUIDE_SHIP:0)|(coordinator_preview_widget()?HOME_GUIDE_COMMS:0);
+	return selected && *selected?HOME_GUIDE_SHIP:0;
 }
 
 // A selection made inside the map re-lays the guide once, after the caller returns.
@@ -926,16 +896,12 @@ static void map_selection_changed(void) {
 	if(!guide_refresh) guide_refresh=g_idle_add(refresh_home_guide,NULL);
 }
 
-static gboolean home_fleet_pointer(void) {
+static gboolean home_fleet_input(void) {
 	return home_visible && enabled && gtk_window_is_active(window) && !expanded && !turn_back_target &&
 		!theme_switcher_visible() && !wallpaper_picker_visible() &&
-		!slash_open && (coordinator_preview_visible()?home_split_comms():!editing_input()) && !relay_target &&
+		!slash_open && !editing_input() && !relay_target &&
 		!notice_log_visible() && !mission_log_visible() && !systems_board_visible() && !readout_board_shown() &&
 		!screenshot_visible() && !picker_serial && !node_switcher_visible() && !node_volume_keys && !media_keys && !tray_keys;
-}
-
-static gboolean home_fleet_input(void) {
-	return home_fleet_pointer() && !coordinator_preview_visible();
 }
 
 static gboolean start_arcade(void) {
@@ -976,7 +942,7 @@ void panel_refresh_theme_availability(void) {
 // keyboard, and always on Home, the chord arrives here.
 static gboolean shell_meta_key(guint key) {
 	guint lower=gdk_keyval_to_lower(key);
-	if(lower!=GDK_KEY_slash && lower!=GDK_KEY_question && lower!=GDK_KEY_n && lower!=GDK_KEY_comma && lower!=GDK_KEY_c)
+	if(lower!=GDK_KEY_slash && lower!=GDK_KEY_question && lower!=GDK_KEY_n && lower!=GDK_KEY_comma)
 		return FALSE;
 	gboolean in_node=node_dock_shown();
 	if((!enabled && !in_node) || relay_target || turn_back_target || map_hud_arcade_active()) return FALSE;
@@ -1000,9 +966,6 @@ static gboolean shell_meta_key(guint key) {
 		else if(node_settings && gtk_widget_get_visible(node_settings)) node_settings_close();
 		else invoke_command("settings");
 		break;
-	default:
-		if(coordinator_preview_visible()) close_coordinator();
-		else if(coordinator_preview_widget()) invoke_command("comms");
 	}
 	return TRUE;
 }
@@ -1040,7 +1003,6 @@ static gboolean shell_key_repeat(GtkEventControllerKey *keys,guint key,guint cod
 	}
 	if(screenshot_visible()) return screenshot_key(key,mods);
 	if((settings_comma_held && key==GDK_KEY_comma) || (planet_key_held && key==planet_key_held)) return TRUE;
-	if(goal_map_has_focus()) return FALSE;
 	// Resolve the Home target before a dock widget handles Tab or Enter.
 	if(!home_fleet_input()) return FALSE;
 	// Tab walks the fleet, then the devices, then the dock. While a dock
@@ -1050,7 +1012,6 @@ static gboolean shell_key_repeat(GtkEventControllerKey *keys,guint key,guint cod
 	GtkWidget *focused=gtk_window_get_focus(window);
 	if(tab && focused && dock && gtk_widget_is_ancestor(focused,dock)) return FALSE;
 	if(!map_hud_device_key(key,mods)) return FALSE;
-	if(tab) panelGoalMapContact((char *)map_hud_selected());
 	if(key==GDK_KEY_Escape || key==GDK_KEY_Return || key==GDK_KEY_KP_Enter || key==GDK_KEY_space)
 		planet_key_held=key;
 	return TRUE;
@@ -1062,29 +1023,6 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
 	if(screenshot_visible() || theme_switcher_visible() || wallpaper_picker_visible()) return FALSE;
 	const GdkModifierType commands=GDK_SHIFT_MASK|GDK_CONTROL_MASK|GDK_ALT_MASK|GDK_SUPER_MASK|GDK_META_MASK|GDK_HYPER_MASK;
 	guint lower=gdk_keyval_to_lower(key);
-	if(goal_map_has_focus()) {
-		if(key==GDK_KEY_Escape && goal_map_escape()) return TRUE;
-		if(key==GDK_KEY_Return || key==GDK_KEY_KP_Enter || key==GDK_KEY_space ||
-				key==GDK_KEY_Tab || key==GDK_KEY_ISO_Left_Tab) return FALSE;
-	}
-	if(lower==GDK_KEY_o && !(mods & commands) && home_fleet_input() && goal_map_focus()) return TRUE;
-	if(coordinator_preview_visible()) {
-		if(key==GDK_KEY_Escape) {
-			if(coordinator_preview_composing()) return FALSE;
-			if(coordinator_preview_close_choice()) return TRUE;
-			close_coordinator();
-			return TRUE;
-		}
-		if(key==GDK_KEY_c && !(mods & commands) && home_visible && !editing_input()) {
-			close_coordinator();
-			return TRUE;
-		}
-		if(key==GDK_KEY_slash && !(mods & commands) && home_visible && !editing_input()) {
-			open_slash(FALSE);
-			return TRUE;
-		}
-		return FALSE;
-	}
 	if(notice_log_visible() && (lower==GDK_KEY_w || lower==GDK_KEY_a)) return FALSE;
 	// The Mission Log owns its day keys and Escape; L, its opener, closes it too.
 	if(mission_log_visible() && (lower==GDK_KEY_a || lower==GDK_KEY_d || key==GDK_KEY_Left ||
@@ -1131,8 +1069,6 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
 		arcade_entry_held=TRUE;
 		return TRUE;
 	}
-	if(key==GDK_KEY_c && !(mods & commands) && home_fleet_input() && coordinator_preview_widget())
-		return open_coordinator("");
 	if (relay_target && home_visible) {
 		if(key==GDK_KEY_Escape && !(mods & commands) && !relay_revealing)
 			cancel_connect_relay();
@@ -1402,7 +1338,6 @@ static gboolean apply_update(gpointer data) {
 	gboolean node_changed=default_node!=(u->default_node!=0) ||
 		g_strcmp0(current_node?current_node:"",u->node)!=0;
 	gboolean entered_node=node_changed && (*u->node || u->default_node);
-	if(node_changed || was_home!=home_visible) close_coordinator();
 	if(slash_open && slash_in_node && node_changed) close_slash();
 	default_node=u->default_node;
 	g_free(current_node);
@@ -1938,10 +1873,13 @@ static int node_card_height(void) {
 	return map_pointer_preview_height_supported()?
 		shell_preview_height(saved_node_preview_height,output_height):SHELL_PREVIEW_HEIGHT_DEFAULT;
 }
-int panel_dock_clear(void) {
+static int dock_clear_at(int gap) {
 	const gboolean node=default_node || (current_node && *current_node);
-	return HOME_HEIGHT+panel_gap()+(node?shell_preview_rise(node_card_height()):0);
+	return HOME_HEIGHT+gap+(node?shell_preview_rise(node_card_height()):0);
 }
+int panel_dock_clear(void) { return dock_clear_at(panel_gap()); }
+// The same clearance while the dock glides to a new gap.
+static int drawn_dock_clear(void) { return dock_clear_at(home_dock_drawn_gap()); }
 
 static void update_dock(void) {
 	if(!dock) return;
@@ -1961,7 +1899,7 @@ static void update_dock(void) {
 	map_hud_tray_corner(active_corner);
 
 	home_dock_shown=visible;
-	if(dock) gtk_widget_set_margin_bottom(dock,panel_gap());
+	home_dock_set_gap(panel_gap(),default_node || (current_node && *current_node));
 	home_dock_layout(output_width,enabled && !expanded && !slash_open && home_visible);
 	home_dock_show_home(visible);
 	node_panel_update();
@@ -1975,7 +1913,7 @@ static void update_dock(void) {
 	}
 	notice_top_clearance=active_corner==MAP_TRAY_TOP_LEFT || active_corner==MAP_TRAY_TOP_RIGHT?
 		MAX(24,mounted.y+mounted.height+8):24;
-	notice_layout(output_width,output_height,home_dock_notice_center(),panel_dock_clear()+16,notice_top_clearance);
+	notice_layout(output_width,output_height,home_dock_notice_center(),drawn_dock_clear()+16,notice_top_clearance);
 	mission_log_layout(output_width,output_height,output_width/2,panel_dock_clear()+16);
 	// Leave room for the machined frame even while previewing a glass pack.
 	const struct map_frame_box theme_room=map_frame_opening(frame,map_frame_bands(TRUE,tray_corner));
@@ -1983,12 +1921,12 @@ static void update_dock(void) {
 		MAX(panel_dock_clear()+16,output_height-theme_room.y-theme_room.height+8));
 	wallpaper_picker_layout(MIN(output_width,theme_room.width+8),output_height,
 		MAX(panel_dock_clear()+16,output_height-theme_room.y-theme_room.height+8));
-	gboolean split=home_split_comms();
-	// Comms lays out in the map: the frame box, or the machined frame's opening.
+	gboolean split=home_split_bay();
+	// The bays lay out in the map: the frame box, or the machined frame's opening.
 	const struct map_frame_box map=map_frame_opening(frame,map_frame_bands(shell.machined,active_corner));
-	int comms_top=map.y+18;
-	if(active_corner==MAP_TRAY_TOP_LEFT && !shell.machined) comms_top+=MAP_TRAY_DEPTH;
-	// The Load bay mirrors Comms in the right bay; it is Home scope and needs the split layout.
+	int muster_top=map.y+18;
+	if(active_corner==MAP_TRAY_TOP_LEFT && !shell.machined) muster_top+=MAP_TRAY_DEPTH;
+	// The Load bay takes the right side; it is Home scope and needs the split layout.
 	int bay_top=map.y+18+(active_corner==MAP_TRAY_TOP_RIGHT && !shell.machined?MAP_TRAY_DEPTH:0);
 	// The cap; the case sizes to its rows and names inside it.
 	int bay_w=split?MIN(MAX(0,map.width-36-160),CLAMP((int)(output_width*.32),330,560)):0;
@@ -1998,17 +1936,12 @@ static void update_dock(void) {
 	// A pinned bay opens whenever Home has room, without taking the keys.
 	else if(load_bay_pinned() && !load_bay_visible() && bay_room && bay_w>0) load_bay_open(FALSE);
 	const int bay_left=load_bay_reserved_left();
-	const int map_right=bay_left?bay_left:map.x+map.width-18;
 	// A pinned bay is part of Home, so its readout stays unlit; an opened bay lights it.
 	home_dock_readout_open(HOME_READOUT_LOAD,readout_board_shown()==READOUT_BOARD_LOAD || (load_bay_visible() && !load_bay_pinned()));
-	coordinator_preview_layout(output_width,output_height,map.x+18,comms_top,
-		map_right,map.y+map.height-15,split);
-	muster_board_layout(map.x+18,comms_top,map.width-36,map.y+map.height-15-comms_top);
+	muster_board_layout(map.x+18,muster_top,map.width-36,map.y+map.height-15-muster_top);
 	// The roll is Home scope: leaving Home answers Later.
 	if(muster_board_visible() && (!visible || in_node)) muster_board_close();
-	coordinator_preview_opener(home_visible && visible && !expanded && !slash_open && !relay_target &&
-		!coordinator_preview_visible() && !notice_log_visible() && !map_hud_arcade_active());
-	map_pointer_comms_map(split && (coordinator_preview_visible() || load_bay_visible()));
+	map_pointer_comms_map(split && load_bay_visible());
 	systems_board_layout(output_width,output_height,home_dock_systems_center(),
 		panel_dock_clear()+16);
 	// Systems is Mothership scope: it never stays open inside a Node.
@@ -2067,29 +2000,14 @@ static void update_dock(void) {
 		gboolean show=saved_home_guide && visible && width>0 &&
 			output_height>=panel_dock_clear()+16+height+24+lift &&
 			!expanded && !slash_open && !theme_switcher_visible() && !wallpaper_picker_visible() &&
-			!mission_log_visible() && !notice_log_visible() && !coordinator_preview_visible() && home_visible;
+			!mission_log_visible() && !notice_log_visible() && home_visible;
 		// Reserve the guide's footprint even while a popup temporarily hides it.
 		int guide_space=saved_home_guide && width>0 ? height+2*MAP_PANEL_GAP : 0;
 		int start=MAX(home_dock_left(),map_hud_outer_margin()+MAP_PANEL_GAP);
 		int left=gtk_widget_get_direction(home_guide)==GTK_TEXT_DIR_RTL ? output_width-start-width : start;
-		int comms=coordinator_preview_reserved();
-		int board_x=comms?comms+4:map.x+18;
-		int board_y=comms_top;
-		if(!comms && coordinator_preview_opener_widget() && gtk_widget_get_visible(coordinator_preview_opener_widget())) {
-			int h=0;
-			gtk_widget_measure(coordinator_preview_opener_widget(),GTK_ORIENTATION_VERTICAL,-1,&h,NULL,NULL,NULL);
-			board_y+=MAX(24,h-comms_top)+6;
-		}
-		int board_bottom=goal_map_layout(home_visible && visible && !expanded && !slash_open &&
-			!relay_target && !map_hud_arcade_active() && !turn_back_target && !picker_serial &&
-			!mission_log_visible() && !notice_log_visible() && !systems_board_visible() && !readout_board_shown() &&
-			!screenshot_visible() && !media_keys && !tray_keys && (!coordinator_preview_visible() || split) &&
-			!muster_board_visible(),
-			board_x,board_y,map_right,map.y+map.height-15);
-		// Ships keep clear of the Muster roll as they do of Comms.
-		map_hud_viewport(output_width,output_height,comms?0:guide_space,left,
-			comms?0:guide_space?width:0,MAX(comms,muster_board_right()),bay_left,board_bottom);
-		if(comms) coordinator_preview_position_detail(map_hud_selected());
+		// Ships keep clear of the Muster roll.
+		map_hud_viewport(output_width,output_height,guide_space,left,
+			guide_space?width:0,muster_board_right(),bay_left);
 		home_guide_wanted=show && !map_hud_arcade_active();
 		gtk_widget_set_visible(home_guide,home_guide_wanted && home_dock_home_settled());
 		gtk_widget_set_margin_bottom(home_guide,panel_dock_clear()+16+MAP_PANEL_GAP+lift);
@@ -2234,7 +2152,6 @@ static void open_slash(gboolean in_node) {
 static void open_slash_with(gboolean in_node,const char *terms) {
 	if(expanded || slash_open) return;
 	if(in_node && gtk_widget_get_visible(node_settings)) return;
-	close_coordinator();
 	media_player_close();
 	dismiss_window_picker(0);
 	notice_log_close();
@@ -2334,35 +2251,6 @@ static void close_slash(void) {
 	slash_ui_hide();
 	return_keys();
 	update_dock();
-}
-static void close_coordinator(void) {
-	if(!coordinator_preview_hide()) return;
-	if(load_bay_visible() && !load_bay_pinned()) load_bay_focus(); else return_keys();
-	update_dock();
-}
-static gboolean open_coordinator(const char *prefill) {
-	if(!coordinator_preview_widget() || expanded || !enabled || turn_back_target || relay_target ||
-			screenshot_visible() || map_hud_arcade_active() || (!home_visible && !node_dock_shown()))
-		return FALSE;
-	close_slash();
-	slash_ui_finish_close();
-	media_player_close();
-	notice_log_close();
-	mission_log_dismiss();
-	systems_board_close();
-	readout_board_close();
-	system_tray_close();
-	node_volume_close();
-	dismiss_window_picker(0);
-	gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
-	// Settle the split geometry before the conversation starts and an
-	// existing selection positions its detail.
-	coordinator_preview_show(prefill);
-	update_dock();
-	return TRUE;
-}
-static void open_coordinator_button(void) {
-	open_coordinator("");
 }
 static void display_close(void) {
 	if(dock_settings_open && gtk_widget_get_visible(display_settings_body))dock_cancel(NULL,NULL);
@@ -2878,7 +2766,7 @@ static void media_reposition(void) {
 	struct home_dock_geometry g=home_dock_measure(output_width,node,saved_node_telemetry);
 	const int width=media_player_tray_width();
 	media_player_layout(output_width,output_height,g.x+g.left_wing+g.tray-HOME_DISPLAY_INSET-width/2,
-		panel_dock_clear()+16);
+		drawn_dock_clear()+16);
 }
 static void media_region_changed(void) {
 	if(media_keys && !media_player_visible()) {
@@ -2965,19 +2853,16 @@ static gboolean load_bay_relayout(gpointer unused) {
 	update_dock();
 	return G_SOURCE_REMOVE;
 }
-// Leaving the bay gives the keys to Comms if it is open, else to the fleet.
+// Leaving the bay gives the keys to the fleet.
 static void load_bay_release_keys(void) {
-	if(coordinator_preview_visible() && home_split_comms()) {
-		GtkWidget *comms=coordinator_preview_widget();
-		if(comms) gtk_widget_child_focus(comms,GTK_DIR_TAB_FORWARD);
-	} else if(!readout_keys && !systems_keys) return_keys();
+	if(!readout_keys && !systems_keys) return_keys();
 }
 // Closing the bay restores the fleet's frame.
 static void load_bay_closed(void) {
 	load_bay_release_keys();
 	g_idle_add(load_bay_relayout,NULL);
 }
-// The case changed size: the fleet and Comms follow its left edge.
+// The case changed size: the fleet follows its left edge.
 static void load_bay_resized(void) {g_idle_add(load_bay_relayout,NULL);}
 static void load_bay_keys(gboolean want) {
 	if(want) gtk_layer_set_keyboard_mode(window,KEYS_ON_DEMAND);
@@ -2985,7 +2870,7 @@ static void load_bay_keys(gboolean want) {
 }
 static void open_readout_board(enum readout_board_kind kind) {
 	if(node_dock_shown() || expanded || slash_open || relay_target) return;
-	if(kind==READOUT_BOARD_LOAD && dock && home_dock_shown && home_split_comms()) {
+	if(kind==READOUT_BOARD_LOAD && dock && home_dock_shown && home_split_bay()) {
 		toggle_load_bay();
 		return;
 	}
@@ -3090,7 +2975,6 @@ static void close_notice_navigation_popups(void) {
 	close_turn_back();
 	if(expanded) set_expanded(FALSE);
 	close_slash();
-	close_coordinator();
 	node_settings_close();
 	system_tray_close();
 	node_volume_close();
@@ -3125,14 +3009,14 @@ static void node_panel_layout(void) {
 	gboolean shown=desktop_ready && (default_node || (current_node && *current_node)) &&
 		!expanded;
 	node_dock_shown_flag=shown;
-	gtk_widget_set_margin_bottom(node_annotations,panel_dock_clear()+SHELL_NODE_GUIDE_GAP);
-	gtk_widget_set_margin_bottom(node_settings,panel_dock_clear()+16);
-	if(window_picker) gtk_widget_set_margin_bottom(window_picker,panel_dock_clear()+16);
+	gtk_widget_set_margin_bottom(node_annotations,drawn_dock_clear()+SHELL_NODE_GUIDE_GAP);
+	gtk_widget_set_margin_bottom(node_settings,drawn_dock_clear()+16);
+	if(window_picker) gtk_widget_set_margin_bottom(window_picker,drawn_dock_clear()+16);
 	node_volume_context(shown?node_notice_source():NULL);
 	node_stage_settings_sync();
 	if(picker_serial && (!shown || notice_log_visible() || gtk_widget_get_visible(node_settings))) dismiss_window_picker(0);
 	if(card_menu_visible() && (!shown || g_strcmp0(card_menu_node,node_notice_source())!=0)) card_menu_close();
-	else if(card_menu_visible()) card_menu_layout(output_width,panel_dock_clear()+16);
+	else if(card_menu_visible()) card_menu_layout(output_width,drawn_dock_clear()+16);
 	if(!shown && gtk_widget_get_visible(node_settings)) {
 		gtk_widget_set_visible(node_settings,FALSE);
 		return_keys();
@@ -3143,7 +3027,7 @@ static void node_panel_layout(void) {
 	node_left=g.x;
 	int bell_w=g.fit.face;
 	int speaker_x=g.width-g.fit.inset-2*bell_w-g.fit.gap;
-	node_volume_layout(output_width,output_height,node_left+speaker_x+bell_w/2,panel_dock_clear()+16);
+	node_volume_layout(output_width,output_height,node_left+speaker_x+bell_w/2,drawn_dock_clear()+16);
 	gboolean tray_available=shown && g.tray>=44;
 	gboolean previews=tray_available && !gtk_widget_get_visible(node_settings);
 	gboolean log_open=notice_log_visible();
@@ -3161,7 +3045,7 @@ static void node_panel_layout(void) {
 	// changes, as Now Playing comes or goes, the lane rides along: hiding it
 	// would drop and reload every thumbnail.
 	const int card=node_card_height(),rise=shell_preview_rise(card),pitch=shell_preview_pitch(card);
-	const int rail_center=rise+HOME_HEIGHT/2,dock_top=shell_dock_top(output_height,panel_gap()+rise);
+	const int rail_center=rise+HOME_HEIGHT/2,dock_top=shell_dock_top(output_height,home_dock_drawn_gap()+rise);
 	home_dock_node_shape(g,readout,start,tray_space,telemetry_visible,status,rise);
 	home_dock_show_node(shown);
 	gboolean settled=home_dock_node_settled();
@@ -3212,7 +3096,7 @@ static void node_panel_layout(void) {
 	}
 	if(telemetry_visible) {
 		gtk_layer_set_margin(node_telemetry_layer,LEFT_EDGE,rest_left+g.left_wing+inset+status);
-		gtk_layer_set_margin(node_telemetry_layer,TOP_EDGE,dock_top+rise+4);
+		gtk_layer_set_margin(node_telemetry_layer,TOP_EDGE,dock_top+rise+NODE_TELEMETRY_LAYER_TOP);
 		gtk_widget_set_size_request(node_readout,readout,NODE_TELEMETRY_SCREEN_HEIGHT);
 	}
 	gtk_widget_set_visible(GTK_WIDGET(node_telemetry_layer),shown && settled && telemetry_visible);
@@ -3540,11 +3424,6 @@ const char *panel_native_command(const char *name,const char *arg) {
 			map_hud_arcade_active() || screenshot_visible())
 		return "The shell is busy. Try again after the current action.";
 
-	if(strcmp(name,"comms")==0) {
-		if(!home_visible && arg && *arg) return "Return to Home to talk to Mothership.";
-		return open_coordinator(arg)?NULL:"Comms is unavailable.";
-	}
-	close_coordinator();
 	if(g_str_has_prefix(name,"media ")) {
 		return media_player_transport(name+sizeof("media ")-1)?NULL:"No player in this view supports that action.";
 	}
@@ -3765,7 +3644,8 @@ static void dock_settled(void) {
 }
 static void dock_moved(void) {
 	if(home_dock_node_lane(NULL,NULL,NULL)) node_panel_update();
-	notice_layout(output_width,output_height,home_dock_notice_center(),panel_dock_clear()+16,notice_top_clearance);
+	if(media_player_visible()) media_reposition();
+	notice_layout(output_width,output_height,home_dock_notice_center(),drawn_dock_clear()+16,notice_top_clearance);
 	schedule_region();
 }
 
@@ -4240,8 +4120,6 @@ static void init_home_controls(GtkOverlay *overlay) {
 	gtk_overlay_add_overlay(overlay,slash_box);
 	notice_init(overlay,notice_region_changed);
 	mission_log_init(overlay,schedule_region);
-	goal_map_init(overlay,update_dock);
-	coordinator_preview_init(overlay,close_coordinator,open_coordinator_button,schedule_region);
 	node_volume_init(overlay,volume_region_changed);
 	transmit_picker_init(overlay,transmit_changed);
 	muster_board_init(overlay,muster_changed);

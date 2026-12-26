@@ -2,8 +2,7 @@
 #define MOTHERSHIP_LOAD_BAY_H
 #include <gtk/gtk.h>
 
-// The Load bay: live CPU and RAM by app or process in Home's right bay,
-// built as a mirrored Comms case
+// The Load bay: live CPU and RAM by app or process in Home's right bay
 // (docs/software-knowledges/flows/watch-machine-load.md).
 // keys(TRUE) asks for the keyboard on a click; keys(FALSE) hands it back
 // when Esc leaves a pinned bay.

@@ -193,8 +193,7 @@ static void node_slash(void *data,struct mothership_map_pointer_v1 *p) {
 // Meta chords the WM recognizes over an app in a Node.
 static void node_shortcut(void *data,struct mothership_map_pointer_v1 *p,uint32_t shortcut) {
 	(void)data;(void)p;
-	if(shortcut==MOTHERSHIP_MAP_POINTER_V1_NODE_SHORTCUT_COMMS) panel_node_comms();
-	else if(shortcut==MOTHERSHIP_MAP_POINTER_V1_NODE_SHORTCUT_HELP) panel_node_help();
+	if(shortcut==MOTHERSHIP_MAP_POINTER_V1_NODE_SHORTCUT_HELP) panel_node_help();
 }
 static void node_save_loadout(void *data,struct mothership_map_pointer_v1 *p) {
 	(void)data;(void)p;panel_node_save_loadout();

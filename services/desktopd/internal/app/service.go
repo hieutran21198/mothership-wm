@@ -46,9 +46,6 @@ type Service struct {
 	agentGen          uint64
 	requests          map[uint64]*requestEntry
 	requestSeq        uint64
-
-	coordinatorPreview *coordinatorPreview
-	coordinatorDesktop func(domainipc.ShellRun) error
 }
 
 // New loads durable Node records; no session reference crosses a restart.
@@ -250,9 +247,6 @@ func (s *Service) RenameNode(from, to string) error {
 	}
 	if s.names.Exists(to) {
 		return errors.New("that Node name already exists")
-	}
-	if s.providerRunningIn(from) {
-		return errors.New("stop or finish this Node's delegated turn before renaming it")
 	}
 	if s.cryo[from] != 0 {
 		return ErrAsleep

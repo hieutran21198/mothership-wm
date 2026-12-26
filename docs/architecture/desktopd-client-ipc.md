@@ -239,31 +239,3 @@ that did not answer in five seconds.
 
 Subscriptions from clients other than the session's Panel share twelve of
 the sixteen places, so agents cannot keep a restarted Panel out.
-
-### Home Comms
-
-When desktopd opens a chat profile, `coordinator_revision` appears in the snapshot.
-`coordinator-preview.changed` advances this revision for durable records
-and coalesced live updates. The Panel retrieves content with
-`coordinator-preview.get`. An empty body returns the compact summary;
-`conversation: true` pages Home messages and `objective` plus `node`
-selects a ship attempt. Message and request IDs use the durable journal
-sequence independent of transient view revisions.
-
-The operator sends `coordinator-preview.command` with an `op`.
-`say` requires a request key and text. `provider` chooses a provider
-and optionally sets its model, effort, mode and speed. A provider switch
-without settings restores that provider's saved choices. `stop-home`
-stops the active Home turn. `provider.approval` and `provider.deny`
-require its current request ID. Ship `approve`, `deny`, `cancel`,
-`retry` and `steer` require the objective, Node and attempt. An approval
-also requires the exact request. The response acknowledges the
-orchestration change; provider confirmation arrives on the event stream.
-
-The operator can read provider model and reasoning choices on demand with
-`coordinator-preview.models` and a provider ID. The response is a bounded
-catalogue from the provider and creates no conversation event or model turn.
-
-Provider tools have separate scoped callbacks inside the active turn. They
-reach the same desktopd decision and journal boundary without access to
-operator IPC. See [Home Comms](README.md#home-comms).

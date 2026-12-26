@@ -41,7 +41,6 @@ Home-only command dimmed; Enter returns Home and runs it there.
 | Go back to the previous view | Slash `back`; Meta + Tab tap for the previous Node | | `back` |
 | Connect to a Node | Meta + 2–9 | 2–9, or Tab then Enter | `nodes connect` |
 | Open Attention | Meta + A | A | `attention` |
-| Open Comms | Meta + C | C | `comms` |
 | Open Notices | Meta + N | N | `notices` |
 | Open settings for this view | Meta + , | , | `settings` |
 | List commands and keys | Meta + ? | ? | `help` |
@@ -80,14 +79,12 @@ answers a question. Tab is the next request.
 | Go into a Node | **Connect** | Fly, Enter Node, Switch to |
 | Leave to Home | **Home**, "Return Home" | Disconnect |
 | The command line | **Slash** | Command Center |
-| Talking to Mothership or an agent | **Comms** | Home Chat, coordinate |
 | A window shown beside its ship on Home | **Pinned**, "Pin to Home" | Pin as comms |
 | What waits on you | **Attention** | waiting, pending |
 | Settle a request | **Approve / Deny** | Reject, Allow |
 | Ask an agent to stop | **Stop** | interrupt |
 | The log | **Notices**, the Notices board | Notification Log |
 | The modifier | **Meta** | Win |
-| The Home agent | **Mothership** | Home, coordinator |
 
 Model and wire names such as `Domain` and the `interrupt` directive stay as
 they are; they are not shown to a person or an agent.
@@ -100,8 +97,8 @@ session.
 
 | Step | Built | Not built |
 | --- | --- | --- |
-| 1. Words and leftovers | Registry: `comms`, `notices`, `layout`, `volume`, `windows next`, `agents stop`, `theme`; `nodes launch [node]` and `nodes silent [mode] [node]` replace the `node` forms; `nodes connect` works in every view by name or number, and number 1 is Home; `nodes number`, `settings dock` and `command-center` are gone. Labels follow [Words](#words). | The old Command Center form is still the fallback shown when no dock is up. The `app_grid` shortcut, `map show`, `map hide` and the `node_apps` and `legacy_pin` protocol entries remain, because removing them changes a contract between parts. |
-| 2. Keys | Meta + `/`, `?`, N, `,` and C work on Home, from a shell text field, and over an app in a Node; the chord that opened a surface closes it. `?` opens Slash on `help`. Q no longer closes the logs. `back` returns to the previous view. Arrows join W A S D in the Notices board, the card menu, the window grid and the theme switcher. | Meta + A waits for Attention. Meta + Tab still lists Nodes only, so Home is reached with a Meta tap. |
+| 1. Words and leftovers | Registry: `notices`, `layout`, `volume`, `windows next`, `agents stop`, `theme`; `nodes launch [node]` and `nodes silent [mode] [node]` replace the `node` forms; `nodes connect` works in every view by name or number, and number 1 is Home; `nodes number`, `settings dock` and `command-center` are gone. Labels follow [Words](#words). | The old Command Center form is still the fallback shown when no dock is up. The `app_grid` shortcut, `map show`, `map hide` and the `node_apps` and `legacy_pin` protocol entries remain, because removing them changes a contract between parts. |
+| 2. Keys | Meta + `/`, `?`, N and `,` work on Home, from a shell text field, and over an app in a Node; the chord that opened a surface closes it. `?` opens Slash on `help`. Q no longer closes the logs. `back` returns to the previous view. Arrows join W A S D in the Notices board, the card menu, the window grid and the theme switcher. | Meta + A waits for Attention. Meta + Tab still lists Nodes only, so Home is reached with a Meta tap. |
 | 3. Fleet walk | Tab walks ships, then planets and beacons, then the dock. Space opens Detail. The Home guide shows the keys for what is selected. | Unassigned window markers are not in the ring. |
 | 4. Slash | A command's row shows its key, and so does `help`. A Home-only command typed in a Node reads **Returns Home**; Enter returns Home and runs it there. | The contextual empty prompt, subject chips, Tell rows and `@name`. The card menu is still its own component. |
 | 5. Attention | | All of it. Its marks need a shell-design preview first. `agents approve`, `deny` and `answer` remain until then. |
@@ -119,5 +116,5 @@ Known exceptions to the rules:
   target. On the Home Settings rail every movement key walks the rail and
   the lit section follows the focus. `[` and `]` page between sections.
 - **IM-2, rebinding.** The shortcut editor still accepts a letter a built-in
-  chord owns. A custom key wins over Meta + C, M and S; Meta + N and P win
+  chord owns. A custom key wins over Meta + M and S; Meta + N and P win
   over a custom key.

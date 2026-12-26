@@ -52,7 +52,6 @@ func syncNodeAttention() {
 	}
 	// A Node where an agent waits for the human needs attention the same way.
 	waiting := agentAttentionNodes(agentSnapshot(active))
-	waiting = append(waiting, coordinatorAttentionNodes()...)
 	for _, name := range waiting {
 		if !slices.Contains(names, name) {
 			names = append(names, name)

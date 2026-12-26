@@ -166,15 +166,6 @@ func (s *Snapshot) Apply(e Event) error {
 		if v.State == RequestOpen {
 			s.Requests = append(s.Requests, v)
 		}
-	case CoordinatorPreviewEvent:
-		v, err := Decode[PreviewRevision](e.Body)
-		if err != nil {
-			return err
-		}
-		if s.CoordinatorRevision == nil || v.Revision != *s.CoordinatorRevision+1 {
-			return errors.New("coordinator preview revision gap")
-		}
-		s.CoordinatorRevision = &v.Revision
 	default:
 		return fmt.Errorf("unknown desktopd event %q", e.Event)
 	}

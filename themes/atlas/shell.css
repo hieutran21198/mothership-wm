@@ -17,7 +17,6 @@
 .node-dock-action:checked .home-mechanical-label { color: @mht_accent; }
 
 .slash-suggestions .slash-row-detail,
-.coordinator-composer .shell-readout,
 .notification-meta {
   color: mix(@mht_accent, @mht_glass, .34);
 }
@@ -27,30 +26,16 @@
   outline-offset: -2px;
 }
 
-/* Comms case: the title rides the plate, the rest sits in the display. The
+/* Load bay case: the title rides the plate, the rest sits in the display. The
    paddings clear the grip flange, the right edge and the foot of the case. */
-.coordinator-content.comms-case { padding: 9px 30px 30px 48px; }
-.comms-case .case-head { min-height: 34px; }
-.comms-case .case-head label.coordinator-title {
+.bay-content.bay-case { padding: 9px 30px 30px 48px; }
+.bay-case .case-head { min-height: 34px; }
+.bay-case .case-head label.bay-title {
   color: @mht_metal_ink;
   font-size: 22px;
 }
-.comms-case .case-head .coordinator-meta { color: alpha(@mht_metal_ink, .8); }
-.comms-case .case-head separator {
+.bay-case .case-head .bay-meta { color: alpha(@mht_metal_ink, .8); }
+.bay-case .case-head separator {
   background: mix(@mht_metal, black, .4);
   min-width: 1px;
-}
-.comms-case .coordinator-sender,
-.comms-case .coordinator-operator { color: @mht_accent; }
-.comms-case .coordinator-message {
-  border-left: 1px solid alpha(@mht_accent, .45);
-  padding: 0 0 6px 10px;
-}
-.comms-case .coordinator-composer entry {
-  background: mix(@mht_glass, black, .4);
-  color: @mht_text;
-  caret-color: @mht_accent;
-  border: 1px solid alpha(@mht_accent, .7);
-  border-radius: 0;
-  padding: 1px var(--mht-inset-control);
 }

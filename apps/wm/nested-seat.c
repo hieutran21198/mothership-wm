@@ -1112,10 +1112,8 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 	// Meta+M opens the focused window's card menu unless M is rebound.
 	bool card_menu=node_scope && key==KEY_M && key!=seat->close_key && key!=seat->settings_key &&
 		!seat->panel_focus && seat->selected;
-	// Meta+C opens Comms for the Node unless C is rebound. Meta+? (Shift
-	// with the Slash key) lists the Node's commands and keys.
-	bool node_comms=node_scope && key==KEY_C && key!=seat->close_key && key!=seat->settings_key;
-	bool node_panel_key=node_notifications || card_menu || node_comms || key==seat->settings_key || key==KEY_SLASH;
+	// Meta+? (Shift with the Slash key) lists the Node's commands and keys.
+	bool node_panel_key=node_notifications || card_menu || key==seat->settings_key || key==KEY_SLASH;
 	if((key==seat->close_key || node_slot || node_panel_key) && seat->keys_held[key] && !was_held &&
 			(seat->keys_held[KEY_LEFTMETA]!=seat->keys_held[KEY_RIGHTMETA])) {
 		bool alone=true;
@@ -1131,7 +1129,7 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 			else if(node_scope && !seat->blocked_count) {
 				// Use the existing action identifiers regardless of the bound key.
 				struct wlr_surface *panel=seat->node_panel_key(seat->data,
-					node_notifications?KEY_N:card_menu?KEY_M:node_comms?KEY_C:help?KEY_HELP:
+					node_notifications?KEY_N:card_menu?KEY_M:help?KEY_HELP:
 					key==KEY_SLASH?KEY_SLASH:KEY_COMMA);
 				if(panel && panel==keyboard_target(seat)) {
 					// In an empty Default Node the panel already has focus.

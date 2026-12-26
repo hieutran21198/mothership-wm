@@ -15,14 +15,9 @@ void map_hud_arcade_focus(gboolean);
 gboolean map_hud_arcade_key(guint,gboolean);
 void map_hud_pip_home_area(int x,int y,int width,int height);
 // bay_left: the Load bay's left edge, or 0; the fleet stays left of it.
-void map_hud_viewport(int width,int height,int guide_height,int guide_x,int guide_width,int comms_right,int bay_left,int goal_bottom);
-void map_hud_handoff(const char *from,const char *to);
-void map_hud_work_clear(void);
-void map_hud_work_ship(const char *name,gint64 created,const char *state);
-void map_hud_work_finish(void);
+void map_hud_viewport(int width,int height,int guide_height,int guide_x,int guide_width,int muster_right,int bay_left);
 // Muster marks: "name\tghost\tlabel\tamber" lines; NULL clears them.
 void map_hud_muster(const char *rows);
-gint64 map_hud_node_created(const char *name);
 void map_hud_set_reactors(const char *rows);
 gboolean map_hud_reactor(const char *name,double *cpu,double *ram);
 // The installed name for an app ID, or NULL when none matches.
@@ -30,10 +25,7 @@ char *map_hud_app_name(const char *app);
 // The installed icon for an app ID, or NULL when none matches.
 GtkIconPaintable *map_hud_app_icon(GtkWidget *widget,const char *app,int size,int scale);
 void map_hud_contact_art(cairo_t *cr,gboolean flagship,double x,double y,double width,double height);
-void map_hud_select_contact(const char *name);
 void map_hud_mark_contact(const char *name);
-gboolean map_hud_place_contact_detail(const char *name,int width,int height,
-	int left,int top,int right,int bottom,int *x,int *y);
 void map_hud_tray_corner(enum map_tray_corner corner);
 void map_hud_tray_visibility_handler(void (*changed)(gboolean));
 gboolean map_hud_tray_overlaps_pip(struct map_frame_box box);

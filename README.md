@@ -51,8 +51,7 @@ task versions
 
 `go.mod` is the Go version authority. The initial Nix input lock is carried
 over from the Platform toolchain, using the same input definitions. The base
-desktop does not require Node.js. The [Claude provider](services/desktopd/README.md#home-comms)
-uses an optional Node runner.
+desktop does not require Node.js.
 
 ### Build a candidate beside the current session
 
@@ -65,9 +64,6 @@ session from the candidate, use the exact printed directory:
 ```sh
 devenv shell --offline --profile panel-native -- /path/to/candidate/mothership
 ```
-
-Press **C** on Home to open [Home Comms](services/desktopd/README.md#home-comms)
-in a regular nested or selected Mothership Dev session.
 
 This task does not apply an update. Keep the previous known-good build
 available until the candidate passes a session test. See [Mothership Dev

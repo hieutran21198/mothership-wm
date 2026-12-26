@@ -59,7 +59,5 @@ folder, worktree and profile remain unless removal was ticked.
   limit. `manifest.set` and `node.manifest` mirror `loadout.set` and
   `node.loadout`. The Node profile carries the manifest.
 - [Domain](../artifacts/domain.md) durable fields gain the manifest.
-- Agents: a [Home Comms](../../architecture/README.md#home-comms) ship
-  attempt for a Node uses the manifest folder as its default workspace.
 - Open: whether a manifest folder may be a non-git folder (assumed yes);
   whether CI should support providers other than GitHub (assumed no).

@@ -8,10 +8,8 @@ Serving part: [desktopd](../../../services/desktopd/README.md).
 An Agent is an external program that takes part in the desktop through its
 own session: Codex, Claude Code or any runtime that speaks the
 [agent contract](../../architecture/desktopd-client-ipc.md#agent-sessions).
-For an independently started agent, Mothership owns the environment and
-the connection to it. [Home Comms](#home-comms) also supports managed
-provider sessions. The provider owns the model, runtime, credentials,
-native transcript and tool execution.
+Mothership owns the environment and the connection to it. The runtime owns
+its model, credentials, transcript and tool execution.
 
 Owns: the agent's identity for the session, its lifecycle state, the Node
 it works in, its open request to the human, the messages the human sends
@@ -87,35 +85,3 @@ window titles (they stay in the Panel), the keyboard target, pixels,
 notification text and anything on the machine-wide boards.
 
 Verification: [Work with agents](../flows/work-with-agents.md).
-
-
-## Home Comms
-
-A managed assignment binds an objective and attempt to a Node identity,
-a configured work directory, and one provider. Its native session ID is
-opaque and never moves between providers. Home has its own independent
-session per provider. The operator can switch Home between turns. A ship
-can keep working through the switch.
-
-- Home may start work during an operator turn or extend that same goal when a ship reports back. A follow-up is bound to the source event, original goal and current evaluation. Ship reports count as evidence. Only Home can delegate. At most four ship turns run at a time, and a
-  canonical work directory admits one managed turn at a time.
-- A native provider permission request identifies one live attempt and one
-  decision. A stopped, replaced, expired or recovered request cannot
-  approve a new attempt.
-- A stop becomes confirmed when the provider confirms it; disconnects and
-  restarts can leave an unknown outcome. Retry is explicit and stays
-  within the original provider and workspace.
-- A direct operator turn can read the desktop and request commands with an
-  agent access class. A follow-up from a ship report has no desktop access.
-  Comms asks for approval of every desktop change. The command, arguments,
-  target Nodes, view and WM session are fixed when the request opens. The
-  Panel refuses a stale context and applies the same command checks as Slash.
-  Home learns whether the command ran. A launch accepted by the Panel can
-  still be waiting for a new window to map.
-- Model and reasoning settings remain provider-native. The application
-  stores choices by provider and passes supported values through.
-
-A goal decision records the exact revision the operator saw. Acceptance keeps the returned evidence. Feedback and answers append to the journal and resume that goal. A returned text artifact can include a bounded snapshot and digest from the assigned workspace. Later edits leave that recorded version intact.
-
-[Home Comms flow](../flows/work-with-agents.md#home-comms) ·
-[Technical contract](../../architecture/README.md#home-comms)

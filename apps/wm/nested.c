@@ -8241,10 +8241,10 @@ static struct wlr_surface *node_panel_key(void *data,uint32_t key) {
 		else if(key==KEY_SLASH &&
 			wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_NODE_SLASH_SINCE_VERSION)
 			mothership_map_pointer_v1_send_node_slash(wm->map_pointer);
-		else if((key==KEY_C || key==KEY_HELP) &&
+		else if(key==KEY_HELP &&
 			wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_NODE_SHORTCUT_SINCE_VERSION)
-			mothership_map_pointer_v1_send_node_shortcut(wm->map_pointer,key==KEY_C?
-				MOTHERSHIP_MAP_POINTER_V1_NODE_SHORTCUT_COMMS:MOTHERSHIP_MAP_POINTER_V1_NODE_SHORTCUT_HELP);
+			mothership_map_pointer_v1_send_node_shortcut(wm->map_pointer,
+				MOTHERSHIP_MAP_POINTER_V1_NODE_SHORTCUT_HELP);
 		else if(key==KEY_COMMA &&
 			wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_NODE_SETTINGS_SINCE_VERSION)
 			mothership_map_pointer_v1_send_node_settings(wm->map_pointer);

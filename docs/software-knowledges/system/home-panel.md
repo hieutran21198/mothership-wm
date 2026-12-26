@@ -30,7 +30,7 @@ insets equally. Keep every control reachable.
 Entering or leaving a Node reshapes the shared dock. Over 260 ms with one
 ease-in-out curve, the rail, display edges and telemetry move between the
 two shapes around the fixed center of the display. The bottom anchor and painted top
-stay put. Wing faces hang from the outer edges and ride them. A face that
+stay put unless the gap differs. Wing faces hang from the outer edges and ride them. A face that
 changes sinks 8 px into the rail and fades during the first half; its
 replacement rises during the second half. The bell keeps the outer right
 slot in both modes and does not sink. Without a Node readout, telemetry
@@ -39,6 +39,10 @@ offer, keyboard guide and telemetry layer appear only after the shape
 settles, and leave as soon as the dock starts back toward Home. When only the
 rail's width changes inside a Node, as Now Playing comes or goes, the
 preview lane stays and rides with the rail; its thumbnails never reload.
+When the [panel gap](#home-panel-settings) changes in a Node, as focus moves to or
+from a maximized window, the whole dock glides to its new height over the same
+time and curve. The preview lane, telemetry, keyboard guide, toasts and open
+popups ride with it, and Now Playing stays shown. Home applies a new gap at once.
 The Home key guide likewise waits for the Home shape to settle. Another
 switch reverses from the drawn state. A new output size, or disabled GTK
 animations, applies the shape immediately. Input follows the drawn dock.
@@ -200,8 +204,8 @@ Show a small, noninteractive key strip inside the fleet frame above the
 left side of the dock. It lists what applies now (approved 2026-12-03 with
 the [interaction model](interaction-model.md); the strip itself was approved
 2026-11-30 in the [Home map system preview](home-map-system-preview.html)).
-With nothing selected: **/** Slash, **Tab** Fleet, **2–9** Connect, **C**
-Comms (only where Comms exists) and **?** Keys. With a ship selected:
+With nothing selected: **/** Slash, **Tab** Fleet, **2–9** Connect and
+**?** Keys. With a ship selected:
 **↵** Connect, **Space** Detail, **/** Slash and **Esc** Clear. **,**, **N**,
 **D**, **L**, **T**, **B**, **R** and **G** keep working; Slash and **?** list them
 beside their commands. Use one glass strip in the map tag shape, 26
@@ -280,9 +284,9 @@ sampling the display.
   `stop` and `resume` steer it; `agents attach <id> <node>`, `detach`
   and `disconnect` manage its place. They work in every view. Agent rows
   read **Name · Node · state · activity** with the ID at the right.
-- On Home, `calendar` and `telemetry` open the [readout boards](../flows/open-readout-boards.md); `telemetry` toggles the [Load bay](../flows/watch-machine-load.md) where Comms can split the frame.
+- On Home, `calendar` and `telemetry` open the [readout boards](../flows/open-readout-boards.md); `telemetry` toggles the [Load bay](../flows/watch-machine-load.md) where Home can split the frame.
 - Use `notices` to open the Notices board, `screenshot` to open the capture
-  tool, `comms` to open Comms and, on Home, `theme` to open the theme
+  tool and, on Home, `theme` to open the theme
   switcher or `wallpaper` to open the wallpaper picker (`wallpaper next`,
   `previous`, `pause` and `resume` steer an active folder slideshow in any
   view). In a Node, `layout <mode>` changes the layout, `volume` opens
@@ -634,8 +638,8 @@ session; changing Default Node does not change any named Node.
 Node Panel Settings saves the independent preference
 `node_panel.show_keyboard_guide` (default true). The guide displays `Meta`,
 `Alt + Tab`, `Meta + Tab`, `Meta + /`, `Meta + N`, and `Meta + ,`, one
-keycap per action. **Meta + C** opens Comms for the Node and **Meta + ?**
-opens Slash on `help`; the guide does not list them yet. [Meta + Tab](../flows/view-node-layouts.md#f-view-7)
+keycap per action. **Meta + ?** opens Slash on
+`help`; the guide does not list it yet. [Meta + Tab](../flows/view-node-layouts.md#f-view-7)
 opens the Node switcher. **Meta + /** opens Slash in the active Node without
 requiring pointer focus on the panel. **Meta + N** opens the
 [Notices board](../flows/show-notifications.md#reading) for that Node.

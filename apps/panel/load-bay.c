@@ -15,7 +15,7 @@ extern void panelLoadBayView(int mode,int sort);
 extern void panelLoadBayTerminal(void);
 extern void panelLoadBayOpened(void);
 
-// The Comms case, mirrored: the flange is on the outer right edge.
+// The flange is on the outer right edge.
 enum { CASE_FLANGE=32, CASE_EDGE=14, CASE_FOOT=16, ROW_H=28, HISTORY=60,
 	STRIP_H=30, STRIPS_H=78, OPEN_MS=220, CLOSE_MS=180, MOVE_MS=160 };
 // The case sizes to its rows and longest name and Node, within the bay's cap.
@@ -79,10 +79,10 @@ static int pad_top(void) {return shell.machined?9:16;}
 static int pad_bottom(void) {return shell.machined?30:16;}
 static void install_inset(GtkWidget *w) {
 	GtkCssProvider *css=gtk_css_provider_new();
-	g_autofree char *rule=g_strdup_printf(".coordinator-content.load-case { padding: %dpx %dpx %dpx %dpx; }",
+	g_autofree char *rule=g_strdup_printf(".bay-content.load-case { padding: %dpx %dpx %dpx %dpx; }",
 		pad_top(),pad_right(),pad_bottom(),pad_left());
 	gtk_css_provider_load_from_string(css,rule);
-	// Above the pack (APPLICATION+3), which styles the shared Comms case.
+	// Above the pack (APPLICATION+3), which styles the case.
 	gtk_style_context_add_provider_for_display(gtk_widget_get_display(w),GTK_STYLE_PROVIDER(css),
 		GTK_STYLE_PROVIDER_PRIORITY_APPLICATION+4);
 	g_object_unref(css);
@@ -135,7 +135,7 @@ static void draw_surface(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer u
 		graphene_rect_t r;
 		if(head && gtk_widget_compute_bounds(head,GTK_WIDGET(area),&r)) crown=r.origin.y+r.size.height+4;
 		if(w<CASE_FLANGE+CASE_EDGE+60 || h<crown+CASE_FOOT+40) return;
-		// Comms' plate mirrored: the large cut faces the fleet on the left.
+		// The large cut faces the fleet on the left.
 		const struct shell_point plate[]={{22,0},{w-12,0},{w,12},{w,h-12},{w-12,h},{12,h},{0,h-12},{0,22}};
 		shell_metal(cr,plate,G_N_ELEMENTS(plate),NULL,0,shell.metal,0,0);
 		shell_fastener(cr,w-21,crown*.5,4.6,TRUE);
@@ -658,17 +658,17 @@ void load_bay_init(GtkOverlay *root,void (*closed)(void),void (*wants_keys)(gboo
 	gtk_overlay_set_child(GTK_OVERLAY(pane),surface);
 
 	content=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);
-	gtk_widget_add_css_class(content,"coordinator-content");
+	gtk_widget_add_css_class(content,"bay-content");
 	gtk_widget_add_css_class(content,"load-case");
-	if(shell.machined) gtk_widget_add_css_class(content,"comms-case");
+	if(shell.machined) gtk_widget_add_css_class(content,"bay-case");
 	install_inset(content);
 	gtk_overlay_add_overlay(GTK_OVERLAY(pane),content);
 	gtk_overlay_set_measure_overlay(GTK_OVERLAY(pane),content,TRUE);
 
 	head=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,10);
-	gtk_widget_add_css_class(head,shell.machined?"case-head":"coordinator-rule");
+	gtk_widget_add_css_class(head,shell.machined?"case-head":"bay-rule");
 	GtkWidget *title=gtk_label_new("Load");
-	gtk_widget_add_css_class(title,"coordinator-title");
+	gtk_widget_add_css_class(title,"bay-title");
 	gtk_widget_add_css_class(title,"shell-system-title");
 	gtk_widget_set_valign(title,GTK_ALIGN_CENTER);
 	gtk_box_append(GTK_BOX(head),title);
@@ -677,7 +677,7 @@ void load_bay_init(GtkOverlay *root,void (*closed)(void),void (*wants_keys)(gboo
 	gtk_widget_set_size_request(rule,1,18);
 	gtk_box_append(GTK_BOX(head),rule);
 	GtkWidget *scope=gtk_label_new("Mothership");
-	gtk_widget_add_css_class(scope,"coordinator-meta");
+	gtk_widget_add_css_class(scope,"bay-meta");
 	gtk_widget_set_hexpand(scope,TRUE);
 	gtk_label_set_xalign(GTK_LABEL(scope),0);
 	gtk_widget_set_valign(scope,GTK_ALIGN_CENTER);
@@ -709,7 +709,7 @@ void load_bay_init(GtkOverlay *root,void (*closed)(void),void (*wants_keys)(gboo
 	gtk_widget_set_hexpand(sorts,TRUE);
 	gtk_widget_set_halign(sorts,GTK_ALIGN_END);
 	GtkWidget *sort_label=gtk_label_new("Sort");
-	gtk_widget_add_css_class(sort_label,"coordinator-meta");
+	gtk_widget_add_css_class(sort_label,"bay-meta");
 	gtk_widget_set_valign(sort_label,GTK_ALIGN_CENTER);
 	gtk_widget_set_margin_end(sort_label,4);
 	gtk_box_append(GTK_BOX(sorts),sort_label);

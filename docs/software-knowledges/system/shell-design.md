@@ -18,7 +18,7 @@ The `machined` finish draws opaque metal: a lathe sheen, a light top edge, a dar
 - The Home fleet frame is a plate around the map. Its header bar carries the scope label and seats the tray; map content lives in the opening.
 - Each window sits in the [Display frame](window-frame.md): one slim hull of light metal with engraved lettering on its lower edge. The focused frame is brighter and carries one light bar in the pack's metal focus color. A group is one hull with an opening for each member.
 - Keys are raised caps. A latched key sinks to the dark well and lights its glyph. Keys retain their edges at compact widths.
-- Node Detail is a card with a header plate, a chart sheet and a dark register. Comms is a case around its display. Both keep the layout and rows of the glass finish.
+- Node Detail is a card with a header plate, a chart sheet and a dark register. The Load bay is a case around its display. Both keep the layout and rows of the glass finish.
 - Ship labels are printed on the map with a leader. Analog displays stay glass.
 
 The [Atlas preview](atlas-shell-preview.html) is the reviewed reference for the Atlas pack.
@@ -56,11 +56,10 @@ glass finish and interaction rules.
 - **Fleet:** explore a fitted corner and header-to-rail junction in the existing
   machined plate. The map opening, tray, wallpaper and 16 logical px dock gap
   remain governed by [Home fleet](center-map-ui.md). Compare tray positions,
-  compact widths and Comms open and closed.
-- **Comms:** treat the existing case and display as an installed communication
-  instrument. Show a fitted header, case shoulder and recessed conversation,
-  while preserving the real conversation, composer, options and approval flows.
-  Comms reflows the fleet; it is not a generic channel list.
+  compact widths and the Load bay open and closed.
+- **Load bay:** treat the existing case and display as an installed
+  instrument with a fitted header, case shoulder and recessed list. It reflows
+  the fleet.
 - **Systems:** study the real sound, network, power and Bluetooth board layouts.
   Clarify hierarchy with an instrument face, readable gauges and controls; do
   not assume all modules have the same contents or wrap each readout in metal.
@@ -75,8 +74,8 @@ glass finish and interaction rules.
 
 ### Rendering and review
 
-The current Fleet plate is painted in `apps/panel/map-intro.c`; Comms uses
-`apps/panel/coordinator-preview.c`; Systems draws its board in
+The current Fleet plate is painted in `apps/panel/map-intro.c`; the Load bay
+uses `apps/panel/load-bay.c`; Systems draws its board in
 `apps/panel/systems-board.c`; and the WM draws window chrome in
 `apps/wm/window-chrome.c`. `internal/shellpaint` already supplies palette-based
 contours, bevels, metal, wells, inner shadows and key travel. First test how
@@ -93,7 +92,7 @@ than assuming a cache or a clip improves performance. See the
 [Cairo clipping FAQ](https://www.cairographics.org/FAQ/).
 
 Before implementation, show a functional-scale procedural concept in the full
-existing desktop and matched current/proposed crops of Fleet, Comms, Systems
+existing desktop and matched current/proposed crops of Fleet, the Load bay, Systems
 and window chrome. Include compact and normal layouts, real controls, focus and
 representative states, plus Atlas and Classic behavior. Identify simulated data
 and any unmeasured geometry. Review cuts and fitted gaps using the shared
@@ -222,7 +221,7 @@ output's width in logical px, after scaling:
 | --- | --- | --- |
 | Mobile | below 600 | The base layout: one column, full-width boards with a 12 px gutter, stacked controls and actions that wrap. |
 | Tablet | 600–1023 | Adds columns or a side-by-side pane where content gains from them, such as 3-card grids. |
-| Desktop | 1024 and up | Adds the widest arrangement, such as 4-card grids and split Comms, capped at the surface's maximum width. |
+| Desktop | 1024 and up | Adds the widest arrangement, such as 4-card grids and the split Load bay, capped at the surface's maximum width. |
 
 - Design and build the mobile layout first, then add to it at each larger
   class. Never squeeze a desktop layout down. Each step only adds columns,

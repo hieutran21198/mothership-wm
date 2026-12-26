@@ -526,7 +526,7 @@
       <arg name="status" type="uint" enum="window_action_status"/>
     </event>
     <request name="set_comms_map" since="39">
-      <description summary="keep uncovered Home fleet contacts while Comms takes keyboard focus">
+      <description summary="keep uncovered Home fleet contacts while a Home bay takes keyboard focus">
         The authenticated Panel can enable primary contacts and hover on the
         uncovered Home frame. Normal Wayland pointer targets keep priority.
       </description>
@@ -645,7 +645,6 @@
       <arg name="width" type="uint"/><arg name="height" type="uint"/>
     </request>
     <enum name="node_shortcut">
-      <entry name="comms" value="1" summary="open Comms for the active Node"/>
       <entry name="help" value="2" summary="list the commands and keys of the active Node"/>
       <entry name="attention" value="3" summary="open what waits on the person"/>
     </enum>

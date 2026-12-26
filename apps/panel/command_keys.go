@@ -21,8 +21,6 @@ func commandKey(name string, inNode bool, s domainipc.Shortcuts) string {
 	switch name {
 	case "notices":
 		return meta("N")
-	case "comms":
-		return meta("C")
 	case "help":
 		return meta("?")
 	case "settings":

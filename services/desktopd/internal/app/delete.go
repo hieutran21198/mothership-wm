@@ -51,9 +51,6 @@ func (s *Service) BeginDelete(name string, force bool) (NodeDeletion, error) {
 	if s.deleting != "" {
 		return NodeDeletion{}, errors.New("Node deletion in progress")
 	}
-	if s.providerRunningIn(name) {
-		return NodeDeletion{}, errors.New("stop or finish this Node's delegated turn before deleting it")
-	}
 	if s.cryo[name] != 0 {
 		return NodeDeletion{}, ErrAsleep
 	}

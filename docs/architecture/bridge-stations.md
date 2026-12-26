@@ -40,7 +40,7 @@ stores a station key from the start so it needs no format change.
 
 ## Not chosen
 
-- A Home map spanning outputs: the fleet frame, Comms and the dock assume one
+- A Home map spanning outputs: the fleet frame, the Load bay and the dock assume one
   rectangle, and ships would cut at the bezel.
 - Exposing `wlr-output-management` for kanshi or wlr-randr: a second writer
   of the arrangement would race the Displays module.

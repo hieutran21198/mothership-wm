@@ -144,22 +144,12 @@ func runMode(ctx context.Context, bin string, original []string, out, stderr io.
 		k, _, _ := strings.Cut(entry, "=")
 		switch k {
 		case "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "MOTHERSHIP_NATIVE_SESSION",
-			screenshotPanelFD, replacementEnv, appbus.AddressEnv,
-			domainipc.CoordinatorPreviewEnv, domainipc.CoordinatorProvidersEnv:
+			screenshotPanelFD, replacementEnv, appbus.AddressEnv:
 			continue
 		}
 		env = append(env, entry)
 	}
 	env = append(env, "XDG_RUNTIME_DIR="+owned)
-	chatEnv, releaseChat, err := prepareHomeChat(bin, initial)
-	if err != nil {
-		fmt.Fprintln(stderr, "mothership: Home Chat:", err)
-	} else {
-		if releaseChat != nil {
-			defer releaseChat()
-		}
-		env = append(env, chatEnv...)
-	}
 	if native {
 		env = append(env, "MOTHERSHIP_NATIVE_SESSION=1")
 		if initial["PIPEWIRE_RUNTIME_DIR"] == "" {

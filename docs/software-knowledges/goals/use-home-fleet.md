@@ -51,7 +51,7 @@ step.
 | G-HOME-LOAD-2 | **Sort.** The user sorts by CPU or RAM and switches between apps and single processes from the pointer or the keyboard; selection stays on the same row. | [F-PROC-2](../flows/watch-machine-load.md#f-proc-2) |
 | G-HOME-LOAD-3 | **Live and calm.** Values update every second without rows swapping on noise, honour Motion Off, and process data is read only while the bay is open. | [F-PROC-3](../flows/watch-machine-load.md#f-proc-3) |
 | G-HOME-LOAD-4 | **Terminal.** One key opens a terminal process monitor from the bay. | [F-PROC-4](../flows/watch-machine-load.md#f-proc-4) |
-| G-HOME-LOAD-5 | **Beside the fleet.** The load view opens in Home's bay like Comms; the fleet stays usable beside it, and an app row can point at its ship. | [F-PROC-5](../flows/watch-machine-load.md#f-proc-5) |
+| G-HOME-LOAD-5 | **Beside the fleet.** The load view opens in a bay inside Home's frame; the fleet stays usable beside it, and an app row can point at its ship. | [F-PROC-5](../flows/watch-machine-load.md#f-proc-5) |
 | G-HOME-LOAD-6 | **Always shown.** The user can keep the Load bay open in Home from Home Panel Settings without it taking the keyboard. | [F-PROC-7](../flows/watch-machine-load.md#f-proc-7) |
 | G-HOME-LOAD-7 | **Quiet and fitted.** Rows under both usage thresholds are hidden with a count and a way to show them, and the bay is only as large as the shown rows need, within a cap. | [F-PROC-8](../flows/watch-machine-load.md#f-proc-8) |
 
@@ -126,6 +126,6 @@ preview](../system/load-board-processes-preview.html).
 The desktop user needs to see which app is loading the machine when the CPU
 or RAM readout climbs, and to reach a full process monitor in one step,
 because the 60 s history shows that load rose but not who caused it. It
-replaces the floating Load board of the readout slice with a bay built like
-Comms, so the fleet stays in view, and keeps the Home-only scope: the
+replaces the floating Load board of the readout slice with a bay inside
+Home's frame, so the fleet stays in view, and keeps the Home-only scope: the
 machine is Mothership's, not a Node's.

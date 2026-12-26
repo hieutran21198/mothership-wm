@@ -17,7 +17,7 @@ connection. The WM returns the effective gap when window or group
 maximization changes it. Panel and WM use the same logical dock geometry
 for the Home frame, its clips and hit tests, the Node work area and the tray.
 
-Comms reserves or releases fleet space once when it opens or closes. The
+The Load bay reserves or releases fleet space once when it opens or closes. The
 split pane keeps its full allocation during the slide and clips the translated
 child at the pane edge. Compact layouts and disabled GTK animations settle
 immediately.

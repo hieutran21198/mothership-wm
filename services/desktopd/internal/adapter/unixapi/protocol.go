@@ -75,56 +75,6 @@ func (d *desktop) request(ctx context.Context, c *net.UnixConn, packet string) {
 			return
 		}
 		sendSuccess(c, req.ID)
-	case domainipc.CoordinatorPreviewGet:
-		// Home uses the same private operator socket and process-tree guard
-		// as the rest of the shell. Provider tools take a scoped in-process path.
-		b, err := domainipc.Decode[domainipc.PreviewQuery](req.Body)
-		if err != nil || (b.Node != "" && !domain.ValidName(b.Node)) {
-			badBody()
-			return
-		}
-		v, err := d.service.CoordinatorPreviewView(b)
-		if err != nil {
-			sendCommandError(c, req.ID, err)
-			return
-		}
-		_ = sendBody(c, req.ID, v)
-	case domainipc.CoordinatorModelsGet:
-		b, err := domainipc.Decode[domainipc.PreviewModelQuery](req.Body)
-		if err != nil || !domain.ValidName(b.Provider) {
-			badBody()
-			return
-		}
-		models, err := d.service.CoordinatorModels(ctx, b.Provider)
-		if err != nil {
-			sendCommandError(c, req.ID, err)
-			return
-		}
-		_ = sendBody(c, req.ID, domainipc.PreviewModels{Models: models})
-	case domainipc.CoordinatorArtifactGet:
-		b, err := domainipc.Decode[domainipc.PreviewArtifactQuery](req.Body)
-		if err != nil || !domain.ValidName(b.Node) {
-			badBody()
-			return
-		}
-		location, err := d.service.CoordinatorArtifact(b)
-		if err != nil {
-			sendCommandError(c, req.ID, err)
-			return
-		}
-		_ = sendBody(c, req.ID, location)
-	case domainipc.CoordinatorPreviewCommand:
-		b, err := domainipc.Decode[domainipc.PreviewCommand](req.Body)
-		if err != nil || (b.Node != "" && !domain.ValidName(b.Node)) {
-			badBody()
-			return
-		}
-		v, err := d.service.CoordinatorPreviewCommand(b)
-		if err != nil {
-			sendCommandError(c, req.ID, err)
-			return
-		}
-		_ = sendBody(c, req.ID, v)
 	case domainipc.CreateMethod:
 		b, err := domainipc.Decode[domainipc.CreateBody](req.Body)
 		if err != nil || !domain.ValidName(b.Domain) || !domain.ValidDescription(b.Description) {
@@ -352,8 +302,6 @@ func sendCommandError(c *net.UnixConn, id uint64, err error) {
 		code = "outcome_unknown"
 	case errors.Is(err, app.ErrUnavailable):
 		code = "wm_unavailable"
-	case errors.Is(err, app.ErrCoordinatorPreviewDisabled):
-		code = "unavailable"
 	case errors.Is(err, domain.ErrStaleSession):
 		code = "stale_session"
 	case errors.Is(err, domain.ErrUnknownWindow):
@@ -410,7 +358,7 @@ func sendSnapshot(c *net.UnixConn, id uint64, s app.Snapshot) bool {
 	wire := domainipc.Snapshot{
 		Revision: s.Revision, WMReady: s.WMReady, Session: s.Session, Domains: s.Domains, MapVisible: s.WMReady && s.Selection.Kind == app.SelectionAcknowledged && s.Selection.Home && !s.Selection.DefaultNode,
 		Windows: make([]domainipc.Window, 0, len(s.Windows)), Selection: selectionWire(s.Selection),
-		Agents: s.Agents, Requests: s.Requests, CoordinatorRevision: s.CoordinatorRevision,
+		Agents: s.Agents, Requests: s.Requests,
 	}
 	for _, n := range s.Nodes {
 		wire.NodeProfiles = append(wire.NodeProfiles, nodeWireCryo(n, s.Cryo))
@@ -456,8 +404,6 @@ func eventWire(u app.Update) domainipc.Event {
 		body = domainipc.AgentRef{Agent: u.Agent.ID}
 	case app.RequestUpdated:
 		body = u.Request
-	case domainipc.CoordinatorPreviewEvent:
-		body = domainipc.PreviewRevision{Revision: u.CoordinatorRevision}
 	}
 	raw, _ := json.Marshal(body)
 	return domainipc.Event{Revision: u.Revision, Event: u.Kind, Body: raw}
