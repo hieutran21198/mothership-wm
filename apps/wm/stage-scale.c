@@ -28,9 +28,9 @@ static void retain_layer(struct wlr_scene_buffer *src,int x,int y,void *data) {
 	struct wlr_scene_surface *surface=wlr_scene_surface_try_from_buffer(src);
 	bool explicit=surface && surface_has_explicit_sync(surface->surface);
 	// Borrow only compositor-owned copies of explicit-sync app pixels.
-	// Popups and subsurfaces without such a copy stay out of the transient sprite.
+	// That copy holds the app's subsurfaces too; popups stay out of the sprite.
 	if(explicit && surface->surface!=scale->owned_surface)return;
-	if(explicit && (!scale->owned || !scale->owned->buffer)) {scale->failed=true;return;}
+	if(explicit && !scale->copy.buffer) {scale->failed=true;return;}
 	struct wlr_buffer *buffer=src->buffer;
 	if(!buffer && surface && surface->surface->buffer) buffer=&surface->surface->buffer->base;
 	if(!buffer) return;
@@ -48,8 +48,8 @@ static void retain_layer(struct wlr_scene_buffer *src,int x,int y,void *data) {
 	scale->layers[i].box=(struct wlr_box){x-scale->full.x,y-scale->full.y,w,h};
 	struct wlr_fbox source=src->src_box;
 	if(explicit) {
-		owned_preview_bind(scale->owned,sprite);
-		buffer=scale->owned->buffer;
+		owned_preview_bind(&scale->copy,sprite);
+		buffer=scale->copy.buffer;
 		source=owned_source_crop(src,surface->surface,buffer);
 	} else {
 		wlr_scene_buffer_set_transform(sprite,src->transform);
@@ -65,17 +65,22 @@ static void retain_layer(struct wlr_scene_buffer *src,int x,int y,void *data) {
 
 bool stage_scale_capture(struct stage_scale *scale,struct wlr_scene_tree *parent,
 		struct wlr_scene_tree *source,struct wlr_box full,
-		struct wlr_surface *owned_surface,struct owned_preview *owned) {
+		struct wlr_surface *surface,struct wlr_output *output,struct wl_event_loop *loop) {
 	stage_scale_clear(scale);
 	if(full.width<=0 || full.height<=0) return false;
+	// The sprite stands in for the window at full size, where the small tray
+	// preview would flash blurred.
+	if(surface_has_explicit_sync(surface) && !owned_preview_full(&scale->copy,output,surface,loop)) {
+		owned_preview_clear(&scale->copy);
+		return false;
+	}
 	scale->full=full;
-	scale->owned_surface=owned_surface;
-	scale->owned=owned;
+	scale->owned_surface=surface;
 	scale->tree=wlr_scene_tree_create(parent);
-	if(!scale->tree) return false;
+	if(!scale->tree) {stage_scale_clear(scale);return false;}
 	wlr_scene_node_set_enabled(&scale->tree->node,false);
 	wlr_scene_node_for_each_buffer(&source->node,retain_layer,scale);
-	scale->owned_surface=NULL;scale->owned=NULL;
+	scale->owned_surface=NULL;
 	if(scale->failed || !scale->has_surface) {stage_scale_clear(scale);return false;}
 	return true;
 }
@@ -138,5 +143,6 @@ void stage_scale_draw_clip(struct stage_scale *scale,const struct wlr_box *clip)
 
 void stage_scale_clear(struct stage_scale *scale) {
 	if(scale->tree) wlr_scene_node_destroy(&scale->tree->node);
+	owned_preview_clear(&scale->copy);
 	*scale=(struct stage_scale){0};
 }

@@ -590,7 +590,11 @@ struct xdg_view {
 		char *title,*artist;
 		unsigned char *art;
 		int art_w,art_h;
-		bool shown,art_dirty;
+		unsigned char levels[WINDOW_MEDIA_BANDS+2];
+		int level_count;
+		bool shown,art_dirty,levels_dirty;
+		// When another tab handed the player over, until the Panel confirms it.
+		int64_t lent;
 	} media;
 	// The app icon on the tray card, and the round and size last asked for.
 	struct {
@@ -997,6 +1001,9 @@ static void place_view(struct xdg_view *);
 static void media_scrub_start(struct nested *,struct xdg_view *,double x);
 static void media_scrub(struct nested *,enum nested_move_phase,double x,double y);
 static void media_hover(struct nested *,bool inside,double x,double y);
+static void media_aim_at(struct nested *,struct xdg_view *,double fraction,bool dragging);
+static void media_forget(struct xdg_view *);
+static void media_clock(struct nested *);
 static bool media_wheel(struct nested *,double x,double y,unsigned axis,double delta);
 static void send_focused_window(struct nested *);
 static void send_window_units(struct nested *);
@@ -1008,6 +1015,7 @@ static void flow_reorder_finish(struct nested *);
 static void decorate_frames(struct nested *);
 static void keys_frame(struct nested *,int64_t);
 static void tab_hold_clear(struct nested *);
+static bool tab_hold_capture(struct xdg_view *,struct wlr_scene_tree *parent);
 static void tab_hold_frame(struct nested *);
 static void resize_cancel(struct nested *);
 static bool group_large(struct nested *wm) {
@@ -2784,6 +2792,10 @@ static void apply_view_media(struct xdg_view *view) {
 		view->media.art_dirty=false;
 		window_chrome_media_art(view->chrome,view->media.art,view->media.art_w,view->media.art_h);
 	}
+	if(view->media.levels_dirty) {
+		view->media.levels_dirty=false;
+		if(m.playing) window_chrome_media_levels(view->chrome,view->media.levels,view->media.level_count);
+	}
 }
 
 static void place_view(struct xdg_view *view) {
@@ -4218,6 +4230,11 @@ static int media_tick(void *data) {
 	bool playing=false;
 	struct xdg_view *v;
 	wl_list_for_each(v,&wm->views,link) {
+		if(v->media.lent && window_chrome_now_ms()-v->media.lent>=900) {
+			// The Panel kept the player elsewhere.
+			media_forget(v);
+			if(v->slot>=0) place_view(v);
+		}
 		if(!v->chrome || !v->media.shown ||
 				v->media.state!=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_PLAYING) continue;
 		window_chrome_media_tick(v->chrome);
@@ -4244,6 +4261,27 @@ static void media_forget(struct xdg_view *v) {
 	v->media.art=NULL;
 	v->media.art_w=v->media.art_h=0;
 	v->media.art_dirty=true;
+	v->media.level_count=0;
+	v->media.levels_dirty=false;
+	v->media.lent=0;
+}
+
+// An app has one player for all its windows, and the Panel moves it to the one
+// focused last. Between tabs of one frame it moves with the switch, so the
+// lower edge keeps its height and plates.
+static void media_handoff(struct xdg_view *from,struct xdg_view *to) {
+	const uint32_t none=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE;
+	struct nested *wm=from->wm;
+	if(from->media.state==none || to->media.state!=none || (!to->focus_on_show && wm->focused!=from) ||
+			from->toplevel->base->client->client!=to->toplevel->base->client->client) return;
+	if(wm->media_aim==from->id) media_aim_at(wm,NULL,-1,false);
+	const __typeof__(to->media) media=to->media;
+	to->media=from->media;
+	from->media=media;
+	from->media.shown=false;
+	from->media.art_dirty=to->media.art_dirty=to->media.levels_dirty=true;
+	to->media.lent=window_chrome_now_ms();
+	media_clock(wm);
 }
 
 // Adding or removing the deck resizes the client once; a play state change
@@ -4278,6 +4316,7 @@ static void map_pointer_set_window_media(struct wl_client *client,struct wl_reso
 	const uint32_t was=v->media.state;
 	if(state>MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_PAUSED) state=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE;
 	if(state==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE) media_forget(v);
+	v->media.lent=0;
 	v->media.state=state;
 	v->media.caps=caps&(WINDOW_MEDIA_CAN_TOGGLE|WINDOW_MEDIA_CAN_PREVIOUS|WINDOW_MEDIA_CAN_NEXT|WINDOW_MEDIA_CAN_SEEK|
 		WINDOW_MEDIA_CAN_VOLUME);
@@ -4492,6 +4531,8 @@ static void map_pointer_set_window_media_levels(struct wl_client *client,struct 
 	struct xdg_view *v=find_view(wm,((uint64_t)hi<<32)|lo);
 	if(!v || !v->chrome) return;
 	const size_t count=levels->size<WINDOW_MEDIA_BANDS+2?levels->size:WINDOW_MEDIA_BANDS+2;
+	if(count) memcpy(v->media.levels,levels->data,count);
+	v->media.level_count=(int)count;
 	window_chrome_media_levels(v->chrome,levels->data,(int)count);
 }
 
@@ -5347,12 +5388,8 @@ static bool flight_capture(struct nested *wm,struct stage_scale *scale,struct xd
 	if(wm->tab_hold.id==view->id) tab_hold_clear(wm);
 	struct rect r=view->placement;
 	struct wlr_surface *surface=view->toplevel->base->surface;
-	struct owned_preview *owned=NULL;
-	if(surface_has_explicit_sync(surface) &&
-		owned_preview_update(&view->preview_copy,wm->output,surface,view->preview_generation,
-			wl_display_get_event_loop(wm->server)))owned=&view->preview_copy;
 	return stage_scale_capture(scale,overlay,view->frame,
-		(struct wlr_box){r.x,r.y,r.width,r.height},surface,owned);
+		(struct wlr_box){r.x,r.y,r.width,r.height},surface,wm->output,wl_display_get_event_loop(wm->server));
 }
 
 static bool window_motion_allowed(struct nested *wm) {
@@ -5425,8 +5462,7 @@ static void on_view_capture_unmap(struct wl_listener *listener,void *data) {
 	if(view->slot>=0 && view->frame->node.enabled && tab_members(view,stack)) {
 		// The next tab takes over a frame that stays. Its picture must be kept
 		// before the client's pixels go.
-		if(wm->tab_hold.id!=view->id &&
-				flight_capture(wm,&wm->tab_hold.sprite,view,wm->maximize_overlay)) wm->tab_hold.id=view->id;
+		if(wm->tab_hold.id!=view->id && tab_hold_capture(view,wm->maximize_overlay)) wm->tab_hold.id=view->id;
 		return;
 	}
 	if(!window_motion_allowed(wm) || view->slot<0 || !view->frame->node.enabled ||
@@ -6330,7 +6366,17 @@ static bool tab_hold_blocks(struct wlr_scene_buffer *buffer,double *x,double *y)
 	return false;
 }
 
-// Keep the frame's picture while the tab that takes it over redraws.
+// Only the app is held: the edge and the key guide belong to the frame, which
+// shows the new tab at once.
+static bool tab_hold_capture(struct xdg_view *from,struct wlr_scene_tree *parent) {
+	struct nested *wm=from->wm;
+	const bool framed=window_chrome_show(from->chrome,false);
+	const bool held=flight_capture(wm,&wm->tab_hold.sprite,from,parent);
+	if(framed) window_chrome_show(from->chrome,true);
+	return held;
+}
+
+// Keep the app's picture while the tab that takes the frame over redraws.
 static void tab_hold_start(struct xdg_view *from,struct xdg_view *to) {
 	struct nested *wm=from->wm;
 	if(from==to || !wm->output || wm->revealing || from->opening.started) return;
@@ -6342,7 +6388,7 @@ static void tab_hold_start(struct xdg_view *from,struct xdg_view *to) {
 		tab_hold_clear(wm);
 		int x,y;
 		if(from->slot<0 || !from->mapped || !wlr_scene_node_coords(&from->frame->node,&x,&y) ||
-				!flight_capture(wm,sprite,from,to->frame)) return;
+				!tab_hold_capture(from,to->frame)) return;
 	}
 	for(int i=0;i<sprite->count;i++) sprite->layers[i].buffer->point_accepts_input=tab_hold_blocks;
 	stage_scale_draw_box(sprite,(struct wlr_box){0,0,sprite->full.width,sprite->full.height});
@@ -6372,7 +6418,8 @@ static void tab_hold_frame(struct nested *wm) {
 		tab_hold_clear(wm);
 		return;
 	}
-	wlr_scene_node_raise_to_top(&wm->tab_hold.sprite.tree->node);
+	if(view->chrome) window_chrome_cover(view->chrome,&wm->tab_hold.sprite.tree->node);
+	else wlr_scene_node_raise_to_top(&wm->tab_hold.sprite.tree->node);
 	// The covered window gets no frame callback from the scene.
 	stage_prime(view);
 	wlr_output_schedule_frame(wm->output);
@@ -6396,6 +6443,7 @@ static void tab_handoff(struct xdg_view *from,struct xdg_view *to) {
 	from->floating=(struct rect){0};
 	from->flowed_out=from->maximized=from->minimized=from->group_maximized=false;
 	from->group_id=from->group_order=0;
+	media_handoff(from,to);
 	uint64_t order=to->node_order;
 	to->node_order=from->node_order;from->node_order=order;
 	order=to->home_order;

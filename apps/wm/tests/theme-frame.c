@@ -360,6 +360,39 @@ static void check_tabs(void) {
  wlr_scene_node_destroy(&scene->tree.node);
 }
 
+// Hinting makes text up to a pixel wider at a fractional scale. A name with
+// room is never cut there.
+static void check_name_width(void) {
+ assert(window_chrome_add_font("internal/shellfonts/fonts/chakra-petch/ChakraPetch-SemiBold.ttf"));
+ shell_fonts("Chakra Petch","Sans");
+ struct wlr_scene *scene=wlr_scene_create();
+ struct window_chrome *chrome=window_chrome_create(&scene->tree);
+ const struct window_frame_tab tabs[]={{.title="Inbox"},{.title="Calendar"}};
+ const char *names[]={"Brave","Ghostty","Files","Zed","Slack"};
+ for(int step=0;step<=8;step++) for(size_t i=0;i<sizeof names/sizeof names[0];i++) {
+  struct window_frame f=frame(1200,300,names[i]);
+  f.scale=1+step*.125;f.tabs=tabs;f.tab_count=2;
+  window_chrome_update(chrome,&f);
+  const int room=tabs_layout(chrome).name;
+  assert(room>0 && room<TAB_NAME);
+  cairo_surface_t *image=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,1,1);
+  cairo_t *cr=cairo_create(image);
+  cairo_scale(cr,f.scale,f.scale);
+  PangoLayout *layout=text_layout(cr,CHIN_TEXT,true);
+  pango_layout_set_width(layout,room*PANGO_SCALE);
+  pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
+  pango_layout_set_text(layout,names[i],-1);
+  assert(!pango_layout_is_ellipsized(layout));
+  g_object_unref(layout);
+  cairo_destroy(cr);
+  cairo_surface_destroy(image);
+ }
+ window_chrome_destroy(chrome);
+ wlr_scene_node_destroy(&scene->tree.node);
+ window_chrome_clear_fonts();
+ shell_fonts("Sans","Sans");
+}
+
 int main(int argc, char **argv) {
  if(argc!=5) return 2;
  shell=(struct shell_palette){.machined=true,.fasteners=true,.grain=true,
@@ -404,5 +437,6 @@ int main(int argc, char **argv) {
  check_status();
  check_load_switch();
  check_tabs();
+ check_name_width();
  puts("Verified the display frame at 1x and 2x, group, action and key tab bounds, and media deck hits at 1x, 1.5x and 2x.");
 }

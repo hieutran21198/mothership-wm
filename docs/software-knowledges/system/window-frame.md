@@ -109,9 +109,16 @@ a frame. A frame with one window looks as described above.
   moves the load scales or makes them blink.
 - A plate press opens the tab on release. A drag lifts a small ghost of the
   window, and four corners mark a frame that would accept it.
-- A switch or a close changes the frame once. The old picture stays until the
-  new window has redrawn with focus: normally two or three frames, at most
-  160 ms. Keyboard input moves at once. A raised key tab stays up.
+- A switch or a close changes the frame once. The app's old picture stays until
+  the new window has redrawn with focus: normally two or three frames, at most
+  160 ms. Keyboard input moves at once. The lower edge shows the new tab at once
+  and is never covered by the old picture. A raised key tab stays up.
+- Tabs of one process share its player, so its [deck](#media-deck) stays on the
+  frame and the lower edge keeps its height and numbered plates. The WM hands
+  the deck over with the switch. It drops the deck after about a second if the
+  Panel does not confirm it.
+- A picture that stands in for a window, here and while a window flies, grows or
+  closes, is always a full-size copy. The small tray preview would flash blurred.
 - A frame that takes a new tab, or opens another one, keeps its bounds, state
   and place in a group.
 

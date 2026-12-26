@@ -25,5 +25,9 @@ struct owned_preview {
 void owned_preview_clear(struct owned_preview *p);
 struct wlr_buffer *owned_preview_update(struct owned_preview *p, struct wlr_output *output,
 	struct wlr_surface *surface, uint64_t generation, struct wl_event_loop *loop);
+// One sharp copy at the surface's own resolution, with the subsurfaces that
+// use explicit sync. It replaces the held copy and ignores generations.
+struct wlr_buffer *owned_preview_full(struct owned_preview *p, struct wlr_output *output,
+	struct wlr_surface *surface, struct wl_event_loop *loop);
 void owned_preview_bind(struct owned_preview *p, struct wlr_scene_buffer *image);
 #endif

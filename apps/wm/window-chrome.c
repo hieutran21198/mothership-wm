@@ -1840,10 +1840,12 @@ void window_chrome_transmit(struct window_chrome *c,bool on) {
 	c->theme_generation=0;
 }
 
-void window_chrome_show(struct window_chrome *c,bool shown) {
-	if (!c) return;
+bool window_chrome_show(struct window_chrome *c,bool shown) {
+	if (!c) return false;
+	const bool was=c->tree->node.enabled;
 	wlr_scene_node_set_enabled(&c->tree->node,shown);
 	wlr_scene_node_set_enabled(&c->under->node,shown);
+	return was;
 }
 
 void window_chrome_clip(struct window_chrome *c,const struct wlr_box *clip) {
@@ -1917,12 +1919,14 @@ static void tabs_free(struct chrome_tab tabs[WINDOW_TABS]) {
 	for(int i=0;i<WINDOW_TABS;i++) g_free(tabs[i].title);
 }
 
-// Widths the plates want, measured once here so hits and drawing agree.
+// Widths the plates want, measured once here so hits and drawing agree. Text is
+// up to a pixel wider at a fractional scale, so measure at the frame's own.
 static void tabs_measure(struct window_chrome *c) {
 	cairo_surface_t *probe=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,1,1);
 	cairo_t *cr=cairo_create(probe);
-	c->name_width=c->name?chin_text_width(cr,c->name):0;
-	c->note_width=c->note?chin_text_width(cr,c->note):0;
+	cairo_scale(cr,c->scale,c->scale);
+	c->name_width=c->name?chin_text_width(cr,c->name)+1:0;
+	c->note_width=c->note?chin_text_width(cr,c->note)+1:0;
 	cairo_destroy(cr);
 	cairo_surface_destroy(probe);
 }
@@ -2055,6 +2059,10 @@ void window_chrome_keys(struct window_chrome *c,const char *hints,double risen) 
 	c->keys.risen=(int)lround(KEYS_H*fmin(1,risen));
 	s->box=(struct wlr_box){(c->w-c->keys.width)/2,c->h-chrome_bottom(c)-c->keys.risen,c->keys.width,KEYS_H};
 	crop(c);
+}
+
+void window_chrome_cover(struct window_chrome *c,struct wlr_scene_node *node) {
+	if(c && node->parent==c->tree->node.parent) wlr_scene_node_place_below(node,&c->tree->node);
 }
 
 bool window_chrome_owns_node(const struct window_chrome *c,const struct wlr_scene_node *node) {

@@ -58,7 +58,8 @@ struct window_media {
 
 struct window_chrome *window_chrome_create(struct wlr_scene_tree *);
 void window_chrome_destroy(struct window_chrome *);
-void window_chrome_show(struct window_chrome *,bool);
+// Returns whether it was shown before.
+bool window_chrome_show(struct window_chrome *,bool);
 // Transmit: a TX lamp after the name and lit cuts at the top corners while the
 // window is captured. The next update repaints the frame.
 void window_chrome_transmit(struct window_chrome *,bool);
@@ -138,6 +139,8 @@ void window_chrome_media_refresh(struct window_chrome *);
 long long window_chrome_now_ms(void);
 // The aperture is relative to the outer frame. NULL restores all strips.
 void window_chrome_clip(struct window_chrome *,const struct wlr_box *);
+// Keep a picture of the app between the app and the frame's edges and guide.
+void window_chrome_cover(struct window_chrome *,struct wlr_scene_node *);
 bool window_chrome_owns_node(const struct window_chrome *,const struct wlr_scene_node *);
 struct wlr_box window_chrome_maximize_box(const struct window_chrome *);
 enum window_chrome_hit window_chrome_hit_at(const struct window_chrome *,double x,double y);
