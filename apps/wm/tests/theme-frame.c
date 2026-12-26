@@ -295,6 +295,87 @@ static void check_load_switch(void) {
  wlr_scene_node_destroy(&scene->tree.node);
 }
 
+// A sliding edge blends two layouts. Every step keeps its parts apart and inside
+// the edge, starts and ends at the resting layouts and grows one way.
+static void check_deck_slide(void) {
+ struct wlr_scene *scene=wlr_scene_create();
+ struct window_chrome *chrome=window_chrome_create(&scene->tree);
+ assert(scene && chrome);
+ window_chrome_show(chrome,true);
+ const struct window_frame_tab tabs[]={{.title="Wayland docs"},{.title="Inbox",.attention=true},{.title="A rather long page title that has to be cut"}};
+ int most=0;
+ for(int n=0;n<=3;n+=n?1:2) for(int noted=0;noted<2;noted++) for(int w=170;w<=2300;w+=71) {
+  struct window_frame f=frame(w,300,"Brave");
+  f.scale=1.5;f.tabs=tabs;f.tab_count=n;f.tab_open=1;f.title="A page title";f.load=true;f.cpu=4;f.ram=2;
+  f.load_switch=WINDOW_LOAD_FOCUSED;f.pinned=true;
+  if(noted) f.note="Claude needs you";
+  struct window_media m={.playing=true,.caps=15,.title="Track",.artist="Artist",.length_ms=300000};
+  window_chrome_media(chrome,&m);
+  window_chrome_update(chrome,&f);
+  const struct tab_row plain=tabs_layout(chrome);
+  const struct scales before=scales_layout(chrome);
+  m.shown=true;
+  window_chrome_media(chrome,&m);
+  window_chrome_update(chrome,&f);
+  const struct wlr_box rest=deck_box(chrome);
+  const struct tab_row deck=tabs_layout(chrome);
+  int depth=WINDOW_CHROME_BOTTOM,width=0;
+  for(int step=0;step<=20;step++) {
+   m.sunk=1-step/20.;
+   window_chrome_media(chrome,&m);
+   window_chrome_update(chrome,&f);
+   const int bottom=chrome_bottom(chrome);
+   assert(bottom>=depth && bottom<=WINDOW_CHROME_BOTTOM+WINDOW_MEDIA_DECK);
+   assert(chrome->strips[BOTTOM].box.y==300-bottom && chrome->strips[BOTTOM].box.height==bottom);
+   depth=bottom;
+   const struct tab_row row=tabs_layout(chrome);
+   const struct scales s=scales_layout(chrome);
+   const struct wlr_box pocket=deck_box(chrome);
+   for(int i=0;i<row.count;i++) {
+    assert(row.box[i].y>=300-bottom && row.box[i].y+TAB_H<=300-LIGHT_BAR);
+    assert(row.box[i].x>=chin_left(chrome) && row.box[i].x+row.box[i].width<=actions_left(chrome));
+    if(i) assert(row.box[i].x>row.box[i-1].x+row.box[i-1].width);
+    if(chrome->strips[DECK].pixels_w) assert(row.box[i].x+row.box[i].width<=pocket.x);
+   }
+   if(chrome->strips[DECK].pixels_w) {
+    const struct wlr_scene_buffer *glass=chrome->strips[DECK].scene;
+    assert(pocket.x+pocket.width<=rest.x+rest.width && pocket.width>=width);
+    assert(pocket.x+pocket.width<s.left);
+    assert(glass->node.y>300-bottom && glass->node.y+glass->dst_height<=300-LIGHT_BAR);
+    width=pocket.width;
+    most=width>most?width:most;
+   }
+   if(!step) {
+    assert(!chrome->strips[DECK].pixels_w && s.left==before.left && row.count==(plain.count==deck.count?plain.count:deck.count));
+    for(int i=0;i<row.count && plain.count==deck.count;i++) assert(row.box[i].x==plain.box[i].x && row.box[i].width==plain.box[i].width);
+   }
+  }
+  const struct wlr_box end=deck_box(chrome);
+  assert(depth==WINDOW_CHROME_BOTTOM+WINDOW_MEDIA_DECK && end.x==rest.x && end.y==rest.y && end.width==rest.width);
+  // A leaving deck keeps its track but takes no press, and the plain edge is back.
+  m=(struct window_media){.sunk=.2,.leaving=true};
+  window_chrome_media(chrome,&m);
+  window_chrome_update(chrome,&f);
+  assert(chrome->media.shown && !strcmp(chrome->media.title,"Track"));
+  const struct wlr_box gone=deck_box(chrome);
+  if(gone.width) assert(window_chrome_hit_at(chrome,gone.x+gone.width-18,gone.y+15)<WINDOW_CHROME_MEDIA_TOGGLE);
+  m=(struct window_media){.sunk=1};
+  window_chrome_media(chrome,&m);
+  window_chrome_update(chrome,&f);
+  assert(chrome_bottom(chrome)==WINDOW_CHROME_BOTTOM && !chrome->strips[DECK].pixels_w);
+ }
+ assert(most==DECK_WIDEST);
+ // One step on a wide frame, for the frame budget.
+ struct window_frame f=frame(2560,1400,"Brave");
+ f.scale=1.5;f.tabs=tabs;f.tab_count=3;f.load=true;
+ struct window_media m={.shown=true,.playing=true,.caps=15,.title="Track",.artist="Artist",.length_ms=300000};
+ const long long start=window_chrome_now_ms();
+ for(int i=0;i<60;i++) {m.sunk=1-i/60.;window_chrome_media(chrome,&m);window_chrome_update(chrome,&f);}
+ printf("deck slide step: %.2f ms\n",(window_chrome_now_ms()-start)/60.);
+ window_chrome_destroy(chrome);
+ wlr_scene_node_destroy(&scene->tree.node);
+}
+
 // Same-app tabs: plates follow the name, give way in order and never reach the
 // actions, at any width, count and output scale.
 static void check_tabs(void) {
@@ -437,6 +518,7 @@ int main(int argc, char **argv) {
  check_status();
  check_load_switch();
  check_tabs();
+ check_deck_slide();
  check_name_width();
  puts("Verified the display frame at 1x and 2x, group, action and key tab bounds, and media deck hits at 1x, 1.5x and 2x.");
 }

@@ -170,9 +170,15 @@ lower edge on 2026-12-24. The [Now Playing flow](../flows/control-media-playback
 owns which window gets a player.
 
 - While a window's player is playing or paused, its lower edge deepens from
-  20 to 42 px. The outer frame keeps its bounds; the client gets one smaller
+  28 to 48 px. The outer frame keeps its bounds; the client gets one smaller
   size when the deck appears and one larger size when the player stops or
   exits. Pausing never resizes it.
+- The edge slides between the two depths: 180 ms up and 140 ms down, version B
+  of the [edge motion concept](window-frame-edge-motion-preview.html), approved
+  on 2026-12-26. The deck fades with it. Tabs narrow to their numbers, or widen
+  back to titles, in step. The client's new size follows the rise and comes
+  before the sink, so the edge always covers the difference. A tab switch, a
+  layout change and reduced motion show the resting edge at once.
 - Seat a 32 px analog glass deck in a milled pocket between the name and the
   actions, centered in the frame when there is room and at most 640 px wide.
   Left to right: 24 px artwork (a disc without art), track and artist,

@@ -596,6 +596,9 @@ struct xdg_view {
 		// When another tab handed the player over, until the Panel confirms it.
 		int64_t lent;
 	} media;
+	// The lower edge slides when a deck comes or goes: sunk is 1 at the plain
+	// edge and 0 with the whole deck. It waits for the app to grow first.
+	struct { double sunk,from; int64_t start; bool up,waits; } deck;
 	// The app icon on the tray card, and the round and size last asked for.
 	struct {
 		struct wlr_buffer *buffer;
@@ -1003,6 +1006,7 @@ static void media_scrub(struct nested *,enum nested_move_phase,double x,double y
 static void media_hover(struct nested *,bool inside,double x,double y);
 static void media_aim_at(struct nested *,struct xdg_view *,double fraction,bool dragging);
 static void media_forget(struct xdg_view *);
+static void media_place(struct xdg_view *,bool had,bool relabel);
 static void media_clock(struct nested *);
 static bool media_wheel(struct nested *,double x,double y,unsigned axis,double delta);
 static void send_focused_window(struct nested *);
@@ -1014,6 +1018,7 @@ static void group_frame(struct nested *,struct timespec);
 static void flow_reorder_finish(struct nested *);
 static void decorate_frames(struct nested *);
 static void keys_frame(struct nested *,int64_t);
+static void deck_slides_frame(struct nested *,int64_t);
 static void tab_hold_clear(struct nested *);
 static bool tab_hold_capture(struct xdg_view *,struct wlr_scene_tree *parent);
 static void tab_hold_frame(struct nested *);
@@ -2408,6 +2413,7 @@ static void on_frame(struct wl_listener *listener, void *data) {
 		render_debug_source(wm->render_debug,RENDER_MOTION);
 	if(timed) {flow_reorder_frame(wm,now);draw_pip(wm,now);}
 	if (timed) {node_motion_frame(wm,now);flow_slide_frame(wm,now);mode_slide_frame(wm,now);maximize_frame(wm,now);stage_scale_frame(wm,now);strip_draw(wm,now);pin_draw(wm,now);picker_draw(wm);picker_focus_draw(wm,now);group_frame(wm,now);tray_flights_frame(wm,now);
+		deck_slides_frame(wm,now.tv_sec*1000LL+now.tv_nsec/1000000);
 		keys_frame(wm,now.tv_sec*1000LL+now.tv_nsec/1000000);tab_hold_frame(wm);}
 	if(timed && window_motion_frame(wm,now) && tracing)
 		render_debug_source(wm->render_debug,RENDER_MOTION);
@@ -2782,12 +2788,13 @@ static void keys_frame(struct nested *wm,int64_t ms) {
 static void apply_view_media(struct xdg_view *view) {
 	if(!view->chrome) return;
 	const struct window_media m={
-		.shown=view->media.shown,
+		.shown=view->media.shown,.sunk=view->deck.sunk,.leaving=!view->media.shown && view->deck.start,
 		.playing=view->media.state==MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_PLAYING,
 		.caps=view->media.caps,.title=view->media.title,.artist=view->media.artist,
 		.position_ms=view->media.position,.length_ms=view->media.length,.sampled_ms=view->media.sampled,
 	};
 	window_chrome_media(view->chrome,&m);
+	if(m.leaving) return;
 	if(view->media.art_dirty) {
 		view->media.art_dirty=false;
 		window_chrome_media_art(view->chrome,view->media.art,view->media.art_w,view->media.art_h);
@@ -2868,7 +2875,12 @@ static void place_view(struct xdg_view *view) {
 	// outer frame stays put, so the client gets one smaller size.
 	view->media.shown=framed && view->media.state!=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE &&
 		r.width>=200 && r.height-bar-bottom-WINDOW_MEDIA_DECK>=80;
-	if(view->media.shown) bottom+=WINDOW_MEDIA_DECK;
+	if(view->deck.up!=view->media.shown) view->deck.start=0;
+	if(!view->deck.start) view->deck.sunk=view->media.shown?0:1;
+	// The app gets one new size, while the edge covers the difference: before
+	// the edge sinks, or once it has risen.
+	const int kept=bottom+(view->media.shown && !view->deck.start?WINDOW_MEDIA_DECK:0);
+	if(view->media.shown || view->deck.start) bottom+=window_media_rise(view->deck.sunk);
 	struct rect moved=r;
 	if(wm->mode_slide_view==view){r.x+=wm->mode_slide_x;r.y+=wm->mode_slide_y;}
 	if(wm->reorder.active) {
@@ -2960,7 +2972,7 @@ static void place_view(struct xdg_view *view) {
 		wlr_xdg_toplevel_set_tiled(view->toplevel,tiled?
 			WLR_EDGE_TOP|WLR_EDGE_BOTTOM|WLR_EDGE_LEFT|WLR_EDGE_RIGHT:0);
 	}
-	int request_w=node?r.width-2*edge:0, request_h=node?r.height-bar-bottom:0;
+	int request_w=node?r.width-2*edge:0, request_h=node?r.height-bar-kept:0;
 	if (!view->frozen && (request_w != view->configure_w || request_h != view->configure_h)) {
 		view->configure_w = request_w;
 		view->configure_h = request_h;
@@ -4233,7 +4245,7 @@ static int media_tick(void *data) {
 		if(v->media.lent && window_chrome_now_ms()-v->media.lent>=900) {
 			// The Panel kept the player elsewhere.
 			media_forget(v);
-			if(v->slot>=0) place_view(v);
+			media_place(v,true,false);
 		}
 		if(!v->chrome || !v->media.shown ||
 				v->media.state!=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_PLAYING) continue;
@@ -4284,10 +4296,58 @@ static void media_handoff(struct xdg_view *from,struct xdg_view *to) {
 	media_clock(wm);
 }
 
+// Only a frame on screen slides, and only for its own player: a tab switch or a
+// layout change shows the resting edge at once.
+enum { DECK_RISE_MS=180, DECK_SINK_MS=140, DECK_GROW_MS=160 };
+static bool deck_can_slide(const struct xdg_view *v) {
+	const struct nested *wm=v->wm;
+	return wm->strip_motion && wm->output && v->chrome && v->mapped && v->slot>=0 && !v->minimized &&
+		v->frame->node.enabled && v->frame_kind!=FRAME_NONE && !v->frozen && !v->opening.started &&
+		!wm->revealing && !wm->node_motion.active && !wm->maximize.view && wm->resize.view!=v;
+}
+
+static void deck_slide_start(struct xdg_view *v,bool up) {
+	v->deck.start=0;
+	if(!deck_can_slide(v)) return;
+	v->deck.from=v->deck.sunk;
+	v->deck.up=up;
+	v->deck.waits=!up;
+	v->deck.start=window_chrome_now_ms();
+	wlr_output_schedule_frame(v->wm->output);
+}
+
+static void deck_slides_frame(struct nested *wm,int64_t ms) {
+	struct xdg_view *v;
+	wl_list_for_each(v,&wm->views,link) {
+		if(!v->deck.start) continue;
+		if(!deck_can_slide(v)) {
+			v->deck.start=0;
+			place_view(v);
+			continue;
+		}
+		const struct wlr_xdg_surface *base=v->toplevel->base;
+		if(v->deck.waits && base->current.configure_serial!=base->scheduled_serial &&
+				ms-v->deck.start<DECK_GROW_MS) {
+			wlr_output_schedule_frame(wm->output);
+			continue;
+		}
+		if(v->deck.waits) {v->deck.waits=false;v->deck.start=ms;}
+		const double t=(double)(ms-v->deck.start)/(v->deck.up?DECK_RISE_MS:DECK_SINK_MS);
+		// Gentler than the tray's ease-out, which covers 20 px in three frames.
+		const double left=pow(1-fmax(0,fmin(1,t)),3);
+		v->deck.sunk=(v->deck.up?0:1)*(1-left)+v->deck.from*left;
+		if(t>=1) v->deck.start=0;
+		else wlr_output_schedule_frame(wm->output);
+		place_view(v);
+	}
+}
+
 // Adding or removing the deck resizes the client once; a play state change
 // only relabels the focused frame's keys. place_view sends no repeat size.
 static void media_place(struct xdg_view *v,bool had,bool relabel) {
-	if(had!=(v->media.state!=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE) || relabel) place_view(v);
+	const bool has=v->media.state!=MOTHERSHIP_MAP_POINTER_V1_WINDOW_MEDIA_STATE_NONE;
+	if(had!=has) deck_slide_start(v,has);
+	if(had!=has || relabel) place_view(v);
 	else apply_view_media(v);
 }
 
@@ -6443,6 +6503,7 @@ static void tab_handoff(struct xdg_view *from,struct xdg_view *to) {
 	from->floating=(struct rect){0};
 	from->flowed_out=from->maximized=from->minimized=from->group_maximized=false;
 	from->group_id=from->group_order=0;
+	from->deck.start=to->deck.start=0;
 	media_handoff(from,to);
 	uint64_t order=to->node_order;
 	to->node_order=from->node_order;from->node_order=order;

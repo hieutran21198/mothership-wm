@@ -54,7 +54,13 @@ struct window_media {
 	const char *title, *artist;
 	unsigned position_ms, length_ms;
 	long long sampled_ms;
+	// While the edge slides: how far the deck still is from its full height, 1
+	// for a plain edge. A leaving deck keeps what it showed until it is gone.
+	double sunk;
+	bool leaving;
 };
+// What a deck adds to the lower edge now.
+int window_media_rise(double sunk);
 
 struct window_chrome *window_chrome_create(struct wlr_scene_tree *);
 void window_chrome_destroy(struct window_chrome *);
@@ -114,7 +120,8 @@ void window_chrome_keys(struct window_chrome *,const char *hints,double risen);
 bool window_chrome_add_font(const char *path);
 void window_chrome_clear_fonts(void);
 // Set the deck before the next update. Showing or hiding it changes the
-// lower edge's height, so the caller must place the client again.
+// lower edge's height, so the caller must place the client again. So does each
+// step of a slide.
 void window_chrome_media(struct window_chrome *,const struct window_media *);
 // Premultiplied ARGB8888 with stride width*4; NULL or a zero size clears it.
 void window_chrome_media_art(struct window_chrome *,const unsigned char *pixels,int width,int height);

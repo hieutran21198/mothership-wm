@@ -1,0 +1,63 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lower edge motion when a player appears</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&display=swap">
+<style>
+body{margin:0;font:13px/1.45 var(--font-sans,system-ui,sans-serif);color:var(--foreground,#dfe7ec)}
+.bar{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;margin:0 0 16px;color:var(--muted-foreground,#93a3ad)}.bar span{display:flex;gap:6px;align-items:center}
+.bar button{font:inherit;padding:4px 11px;border:1px solid var(--border,#40505a);background:transparent;color:var(--foreground,#dfe7ec);border-radius:5px;cursor:pointer}
+.bar button[aria-pressed=true],#go{background:var(--foreground,#dfe7ec);color:var(--background,#111)}
+.bar button:focus-visible{outline:2px solid var(--ring,#82e6eb);outline-offset:2px}
+section{margin:0 0 20px}h3{margin:0;font-size:15px}p{margin:2px 0 8px;color:var(--muted-foreground,#93a3ad)}
+.wall{padding:12px;border-radius:var(--radius,6px);background:linear-gradient(115deg,#0c1a28,#27445f 55%,#0f2132)}
+.fr{position:relative;height:176px;overflow:hidden;font:600 13px/1 "Chakra Petch",sans-serif;color:#d8edf8;background:#1c3440;clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px)}
+.app{position:absolute;left:6px;right:6px;top:6px;background:#eef0f4;color:#46505c;overflow:hidden}
+.vid{position:absolute;left:14px;top:12px;bottom:34px;aspect-ratio:16/9;background:linear-gradient(135deg,#a8476a,#3a2f63)}
+.ln{position:absolute;right:14px;top:14px;width:38%}.ln i{display:block;height:7px;margin-bottom:9px;background:#b9c1cd}
+.st{position:absolute;left:0;right:0;bottom:0;height:22px;background:#d6dbe3;font:11px/22px system-ui,sans-serif;padding-left:14px}
+.edge{position:absolute;left:0;right:0;bottom:0;background:#1c3440;overflow:hidden}
+.light{position:absolute;left:8px;right:8px;bottom:0;height:3px;background:#82e6eb}
+.edge>*{position:absolute}
+.tab{height:19px;overflow:hidden;background:#0a1a24;color:#a9c0cc;clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px)}
+.tab.on{background:#82e6eb;color:#06222a}.tab span{position:absolute;left:10px;top:0;line-height:19px;white-space:nowrap}.tab em{position:absolute;right:8px;top:0;line-height:18px;font-style:normal}
+.deck{height:32px;background:#7895a5;clip-path:polygon(5px 0,calc(100% - 5px) 0,100% 5px,100% calc(100% - 5px),calc(100% - 5px) 100%,5px 100%,0 calc(100% - 5px),0 5px)}
+.deck div{position:absolute;inset:1px;background:#33252f;clip-path:inherit}.deck b,.deck small,.deck u,.deck s{position:absolute;white-space:nowrap}
+.art{position:absolute;left:4px;top:4px;width:22px;height:22px;background:linear-gradient(135deg,#a8476a,#3a2f63)}
+.deck b{left:34px;top:3px;font-size:11px}.deck small{left:34px;top:15px;font-size:9px;font-weight:500;color:#b7a6b0}.deck u{left:34px;bottom:2px;height:1px;width:34%;background:#82e6eb}.deck s{right:10px;top:9px;text-decoration:none;font-size:11px}
+.bt{width:12px;height:12px}
+.deck b,.deck small{max-width:calc(100% - 160px);overflow:hidden;text-overflow:ellipsis;line-height:12px}
+@media(max-width:560px){.deck b,.deck small{max-width:calc(100% - 40px)}.deck s,.ln{display:none}}
+</style></head><body>
+<p style="margin:0 0 12px">Owner decision, 2026-12-26: version <b>B</b>, 180 ms up and 140 ms down. The others are kept for reference.</p>
+<div class="bar"><span><button id="go"></button></span><span>Speed <button data-s="1" aria-pressed="false">Real</button><button data-s="6" aria-pressed="true">Slow, 6×</button></span><span id="info"></span></div>
+<div id="o"></div>
+<script>
+const V=[['now','Today','The edge jumps 20 px, and the tab names and player swap in the same frame.'],
+['a','A. Slide','The edge slides over the app. The player fades with it. Tab names still swap at once.'],
+['b','B. Slide with the tabs','Same slide. The tabs narrow to their numbers, or widen back to names, and the player takes the room they leave.']];
+const UP=180,DOWN=140,T=['Wayland docs','let happiness come…','Inbox (12)'],OPEN=1,BASE=28,DECK=20,H=176;
+const X='<svg class="bt" viewBox="0 0 12 12" fill="none" stroke="#d8edf8" stroke-width="1.4">';
+o.innerHTML=V.map(v=>`<section><h3>${v[1]}</h3><p>${v[2]}</p><div class="wall"><div class="fr" id="${v[0]}"><div class="app"><div class="vid"></div><div class="ln"><i></i><i style="width:80%"></i><i style="width:92%"></i><i style="width:60%"></i></div><div class="st">Bottom of the app</div></div><div class="edge"><svg class="ic" width="16" height="16" viewBox="0 0 16 16"><path d="M8 1l5 2 1 4-3 6-3 2-3-2-3-6 1-4z" fill="#fb542b"/><path d="M5 6l3 5 3-5-3 1z" fill="#fff"/></svg><div class="nm">Brave</div>${T.map((t,i)=>`<div class="tab${i==OPEN?' on':''}"><span class="n">${i+1}</span><span class="t">${t}</span><em>×</em></div>`).join('')}<div class="deck"><div></div><i class="art"></i><b>let happiness come naturally</b><small>A Good Day Playlist</small><u></u><s>⏮&nbsp; ⏸&nbsp; ⏭ &nbsp; 0:42 / 3:10</s></div>${X}<path d="M1 10h10"/></svg>${X}<path d="M1.5 3.5h7v7h-7zM4 3.500V1.500h6.500v7H8.500"/></svg>${X}<path d="M2 2l8 8M10 2l-8 8"/></svg><div class="light"></div></div></div></div></section>`).join('');
+const mix=(a,b,t)=>a+(b-a)*t,cl=t=>Math.max(0,Math.min(1,t)),q=(e,s)=>e.querySelector(s);
+// p: height, d: player ink, n: tabs as numbers, small: the size the app was given
+function draw(id,p,d,n,small){const f=document.getElementById(id),W=f.clientWidth,e=q(f,'.edge'),narrow=W<560,h=Math.round(BASE+DECK*p),mid=(h-3)/2;
+ e.style.height=h+'px';q(f,'.app').style.height=H-6-BASE-(small?DECK:0)+'px';
+ const at=(el,x,w,eh)=>{el.style.left=x+'px';el.style.top=Math.round(mid-eh/2)+'px';if(w!=null)el.style.width=w+'px'};
+ at(q(f,'.ic'),10,16,16);const nm=q(f,'.nm');nm.style.display=narrow?'none':'';at(nm,33,null,13);
+ let x=narrow?32:78;const full=narrow?Math.floor((W-32-84-10)/3):150,tabs=f.querySelectorAll('.tab');
+ tabs.forEach((t,i)=>{const on=i==OPEN,w=on?mix(full,narrow?24:112,n):mix(full,24,n);at(t,x,w,19);x+=w+5;
+  const num=q(t,'.n'),ti=q(t,'.t'),keep=on&&!narrow;num.style.opacity=cl(n*2-1);ti.style.opacity=keep?1:cl(1-n*2);ti.style.left=(keep?mix(10,23,n):10)+'px';
+  ti.style.right='auto';ti.style.maxWidth=Math.max(0,w-(keep?mix(10,23,n):10)-22)+'px';ti.style.overflow='hidden';ti.style.textOverflow='ellipsis';q(t,'em').style.opacity=keep?1:cl(1-n*2);});
+ const dk=q(f,'.deck'),end=W-86,l=x+10;at(dk,l,Math.max(0,end-l),32);dk.style.opacity=d;dk.style.visibility=d>0?'':'hidden';
+ f.querySelectorAll('.bt').forEach((b,i)=>at(b,W-74+i*22,12,12));}
+let on=false,slow=6,raf=0,cur=0;const ease=t=>1-Math.pow(1-t,3);
+function rest(v){cur=v;V.forEach(x=>draw(x[0],v,v,v,v==1));label()}
+function label(){go.textContent=on?'Stop the player':'Start the player';info.textContent=`Up ${UP} ms, down ${DOWN} ms${slow>1?', shown '+slow+'× slower':''}`}
+function run(){cancelAnimationFrame(raf);const from=cur,to=on?1:0,D=(on?UP:DOWN)*slow,t0=performance.now();label();
+ if(matchMedia('(prefers-reduced-motion:reduce)').matches){rest(to);return}
+ draw('now',to,to,to,on);
+ (function step(now){const t=cl((now-t0)/D),p=mix(from,to,ease(t)),done=t==1,ink=cl((p-.25)/.75);cur=p;
+  draw('a',p,ink,on||!done?1:0,on&&done);draw('b',p,ink,p,on&&done);if(!done)raf=requestAnimationFrame(step)})(t0)}
+go.onclick=()=>{on=!on;run()};
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{slow=+b.dataset.s;document.querySelectorAll('[data-s]').forEach(c=>c.setAttribute('aria-pressed',c==b));label()});
+addEventListener('resize',()=>rest(on?1:0));
+rest(0);
+</script></body></html>
