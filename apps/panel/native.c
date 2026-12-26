@@ -392,7 +392,7 @@ static gboolean set_input_region(gpointer data) {
 			if(rise>0) {
 				// Only the cards standing above the rail take input there.
 				cairo_rectangle_int_t cards={r.x+node_strip_x,r.y,node_cards_width,rise};
-				if(home_dock_node_settled() && cards.width>0) cairo_region_union_rectangle(region,&cards);
+				if(home_dock_node_lane(NULL,NULL,NULL) && cards.width>0) cairo_region_union_rectangle(region,&cards);
 				r.y+=rise;r.height-=rise;
 			}
 			cairo_region_union_rectangle(region,&r);
@@ -3113,8 +3113,15 @@ void panel_open_notice_entry(const char *source,const char *name,unsigned int id
 	notice_log_open_entry(source,name,id);
 }
 
+static gboolean node_panel_updating;
+static void node_panel_layout(void);
 static void node_panel_update(void) {
-	if(!node_dock)return;
+	if(!node_dock || node_panel_updating)return;
+	node_panel_updating=TRUE;
+	node_panel_layout();
+	node_panel_updating=FALSE;
+}
+static void node_panel_layout(void) {
 	gboolean shown=desktop_ready && (default_node || (current_node && *current_node)) &&
 		!expanded;
 	node_dock_shown_flag=shown;
@@ -3132,7 +3139,7 @@ static void node_panel_update(void) {
 	}
 	const int inset=HOME_DISPLAY_INSET,gap=NODE_TELEMETRY_GAP;
 	struct home_dock_geometry g=home_dock_measure(output_width,TRUE,saved_node_telemetry);
-	gboolean moved=g.x!=node_left;
+	const int was_left=node_left;
 	node_left=g.x;
 	int bell_w=g.fit.face;
 	int speaker_x=g.width-g.fit.inset-2*bell_w-g.fit.gap;
@@ -3150,14 +3157,21 @@ static void node_panel_update(void) {
 	int start=g.left_wing+inset+status+(telemetry_visible?readout+gap:0);
 	int tray_space=MAX(1,inner-(telemetry_visible?readout+gap:0));
 	// Home and Node share one dock. The preview lane and readout layer wait
-	// until the housing has settled into this shape.
+	// until the housing has left Home's shape. When only the rail's width
+	// changes, as Now Playing comes or goes, the lane rides along: hiding it
+	// would drop and reload every thumbnail.
 	const int card=node_card_height(),rise=shell_preview_rise(card),pitch=shell_preview_pitch(card);
 	const int rail_center=rise+HOME_HEIGHT/2,dock_top=shell_dock_top(output_height,panel_gap()+rise);
-	home_dock_node_shape(g,readout,telemetry_visible?start-gap/2:0,status,rise);
+	home_dock_node_shape(g,readout,start,tray_space,telemetry_visible,status,rise);
 	home_dock_show_node(shown);
 	gboolean settled=home_dock_node_settled();
-	previews=previews && settled;
-	if(shown)media_player_place(g.left_wing+g.tray-inset-g.media,previews?g.media:0);
+	const int rest_left=node_left;
+	int lane_left,lane_x,lane_w;
+	if(home_dock_node_lane(&lane_left,&lane_x,&lane_w)) {
+		node_left=lane_left;start=lane_x;tray_space=MAX(1,lane_w);
+	} else previews=FALSE;
+	const gboolean moved=node_left!=was_left;
+	if(shown)media_player_place(g.left_wing+g.tray-inset-g.media,previews && settled?g.media:0);
 	gboolean reserve_button=previews && !log_open && node_window_count>1 &&
 		(int)node_window_count*pitch-6>tray_space;
 	int strip=MAX(1,tray_space-(reserve_button?PICKER_BUTTON_SIZE+4:0));
@@ -3197,7 +3211,7 @@ static void node_panel_update(void) {
 		schedule_region();
 	}
 	if(telemetry_visible) {
-		gtk_layer_set_margin(node_telemetry_layer,LEFT_EDGE,node_left+g.left_wing+inset+status);
+		gtk_layer_set_margin(node_telemetry_layer,LEFT_EDGE,rest_left+g.left_wing+inset+status);
 		gtk_layer_set_margin(node_telemetry_layer,TOP_EDGE,dock_top+rise+4);
 		gtk_widget_set_size_request(node_readout,readout,NODE_TELEMETRY_SCREEN_HEIGHT);
 	}
@@ -3750,6 +3764,7 @@ static void dock_settled(void) {
 	schedule_region();
 }
 static void dock_moved(void) {
+	if(home_dock_node_lane(NULL,NULL,NULL)) node_panel_update();
 	notice_layout(output_width,output_height,home_dock_notice_center(),panel_dock_clear()+16,notice_top_clearance);
 	schedule_region();
 }

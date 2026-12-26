@@ -16,14 +16,15 @@ static void (*on_action)(enum home_action);
 static int output,node_output,home_left,home_media;
 // One dock serves Home and the active Node. Each mode has a target shape;
 // the drawn shape blends between them, then toward any changed target.
-struct dock_shape { double w,wing,tray,face,gap,inset,tel_x,tel_w,tel_a,status,rise; };
+struct dock_shape { double w,wing,tray,face,gap,inset,tel_x,tel_w,tel_a,status,rise,lane_x,lane_w; };
 static struct dock_shape home_shape,node_shape,shape_from,drawn;
 static double mode_pos,mode_target;
 static double shape_k=1;
 static gint64 mode_last,shape_start;
 static guint morph_tick;
 static gboolean home_shown,node_shown,node_ready,ever_shown;
-static int drawn_x,drawn_w,drawn_wing,drawn_tray,drawn_rise,drawn_bell_center,node_divider;
+static int drawn_x,drawn_w,drawn_wing,drawn_tray,drawn_rise,drawn_bell_center;
+static gboolean node_divider;
 static GtkWidget *node_left[3],*node_right[3];
 static void (*on_settled)(void),(*on_resize_cb)(void);
 static int home_cpu=-1, cores[256], ncpu;
@@ -178,14 +179,15 @@ void home_node_dock_face(cairo_t *cr,int w,int tray_x,int tray_width) {
 static void paint_rail(GtkDrawingArea *a,cairo_t *cr,int w,int h,gpointer user) {
 	(void)a;(void)h;(void)user;
 	if(w<100 || drawn_wing<25) return;
-	// Home and Node share this housing. Only a settled Node adds the
-	// divider between its telemetry and preview lane.
+	// Home and Node share this housing. Only a Node adds the divider between
+	// its telemetry and preview lane, once it has left Home's shape.
 	home_node_dock_face(cr,w,drawn_wing,drawn_tray);
-	if(node_divider>0 && home_dock_node_settled()) {
+	if(node_divider && home_dock_node_lane(NULL,NULL,NULL)) {
+		const double x=lround(drawn.lane_x)-NODE_TELEMETRY_GAP/2+.5;
 		ink(cr,shell_mix(shell.edge,shell.glass,.6));
 		cairo_set_line_width(cr,1);
-		cairo_move_to(cr,node_divider+.5,9);
-		cairo_line_to(cr,node_divider+.5,HOME_HEIGHT-9);
+		cairo_move_to(cr,x,9);
+		cairo_line_to(cr,x,HOME_HEIGHT-9);
 		cairo_stroke(cr);
 	}
 }
@@ -927,7 +929,8 @@ static struct dock_shape mix_shape(const struct dock_shape *a,const struct dock_
 	return (struct dock_shape){mix(a->w,b->w,x),mix(a->wing,b->wing,x),mix(a->tray,b->tray,x),
 		mix(a->face,b->face,x),mix(a->gap,b->gap,x),mix(a->inset,b->inset,x),
 		mix(a->tel_x,b->tel_x,x),mix(a->tel_w,b->tel_w,x),mix(a->tel_a,b->tel_a,x),
-		mix(a->status,b->status,x),mix(a->rise,b->rise,x)};
+		mix(a->status,b->status,x),mix(a->rise,b->rise,x),
+		mix(a->lane_x,b->lane_x,x),mix(a->lane_w,b->lane_w,x)};
 }
 static gboolean shape_equal(const struct dock_shape *a,const struct dock_shape *b) {
 	return memcmp(a,b,sizeof *a)==0;
@@ -940,6 +943,13 @@ static gboolean motion_allowed(void) {
 static gboolean settled(void) {return mode_pos==mode_target && shape_k>=1;}
 gboolean home_dock_node_settled(void) {
 	return node_shown && settled() && mode_target==1 && gtk_widget_get_visible(dock);
+}
+
+gboolean home_dock_node_lane(int *left,int *x,int *width) {
+	if(left) *left=drawn_x;
+	if(x) *x=(int)lround(drawn.lane_x);
+	if(width) *width=(int)lround(drawn.lane_w);
+	return node_shown && mode_target==1 && mode_pos==1 && gtk_widget_get_visible(dock);
 }
 
 gboolean home_dock_home_settled(void) { return mode_target==0 && mode_pos==mode_target; }
@@ -1043,7 +1053,9 @@ static void apply_shape(void) {
 	place_slot(buttons[HOME_LOCK],1,1,1-out,out,&drawn);
 	place_slot(buttons[HOME_AUDIO],1,2,1-out,out,&drawn);
 	for(int i=1;i<3;i++) place_slot(node_right[i],1,i,in,1-in,&drawn);
-	if((drawn_x!=old_x || w!=old_width || drawn_rise!=old_rise || drawn_bell_center!=old_bell) && on_resize_cb)
+	// The preview lane rides every step of a changing rail.
+	const gboolean rides=shape_k<1 && home_dock_node_lane(NULL,NULL,NULL);
+	if((rides || drawn_x!=old_x || w!=old_width || drawn_rise!=old_rise || drawn_bell_center!=old_bell) && on_resize_cb)
 		on_resize_cb();
 }
 static gboolean morph_step(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
@@ -1137,9 +1149,9 @@ void home_dock_show_node(gboolean shown) {
 	if(node_shown==shown && gtk_widget_get_visible(dock)==(home_shown||node_shown)) return;
 	node_shown=shown;resolve_mode();
 }
-void home_dock_node_shape(struct home_dock_geometry g,int tel_w,int divider,int status,int rise) {
+void home_dock_node_shape(struct home_dock_geometry g,int tel_w,int lane_x,int lane_w,gboolean divider,int status,int rise) {
 	struct dock_shape next={g.width,g.left_wing,g.tray,g.fit.face,g.fit.gap,g.fit.inset,
-		g.left_wing+HOME_DISPLAY_INSET+status,tel_w,tel_w>0,status,rise};
+		g.left_wing+HOME_DISPLAY_INSET+status,tel_w,tel_w>0,status,rise,lane_x,lane_w};
 	if(node_divider!=divider) {node_divider=divider;gtk_widget_queue_draw(rail);}
 	// The Status slot appears or goes at once, with the preview lane.
 	gboolean snap=!node_ready || node_output!=output || (int)lround(node_shape.status)!=status;

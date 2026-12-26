@@ -34,7 +34,7 @@ GtkWidget *home_dock_widget(void);
 void home_dock_show_home(gboolean shown);
 void home_dock_media_changed(void);
 void home_dock_show_node(gboolean shown);
-void home_dock_node_shape(struct home_dock_geometry geometry,int tel_w,int divider,int status,int rise);
+void home_dock_node_shape(struct home_dock_geometry geometry,int tel_w,int lane_x,int lane_w,gboolean divider,int status,int rise);
 // Clear space above the rail for standing tray cards, and the y of the
 // rail's readouts below it.
 int home_dock_rise(void);
@@ -42,6 +42,9 @@ int home_dock_display_top(void);
 void home_dock_node_buttons(GtkWidget *const left[3],GtkWidget *const right[3]);
 void home_dock_morph_handlers(void (*settled)(void),void (*resized)(void));
 gboolean home_dock_node_settled(void);
+// The drawn dock's x and its preview lane. TRUE in a Node, also while only the
+// rail's width changes; FALSE on the way to or from Home.
+gboolean home_dock_node_lane(int *left,int *x,int *width);
 // The dock no longer moves toward or away from Home's shape.
 gboolean home_dock_home_settled(void);
 int home_dock_left(void);

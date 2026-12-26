@@ -36,8 +36,10 @@ replacement rises during the second half. The bell keeps the outer right
 slot in both modes and does not sink. Without a Node readout, telemetry
 fades in place during the first half. The Node preview lane, `+N`, launch
 offer, keyboard guide and telemetry layer appear only after the shape
-settles, and leave as soon as the dock starts back toward Home. The Home
-key guide likewise waits for the Home shape to settle. Another
+settles, and leave as soon as the dock starts back toward Home. When only the
+rail's width changes inside a Node, as Now Playing comes or goes, the
+preview lane stays and rides with the rail; its thumbnails never reload.
+The Home key guide likewise waits for the Home shape to settle. Another
 switch reverses from the drawn state. A new output size, or disabled GTK
 animations, applies the shape immediately. Input follows the drawn dock.
 
