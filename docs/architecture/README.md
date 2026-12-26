@@ -142,7 +142,11 @@ are a meter, not frame data; pointer events stay in the WM.
 Implemented 2026-12-26, map-pointer v52; v53 adds quiet scales. The Panel owns process load, captures
 and agents and sends `set_window_status` (lit scale ticks, flags and one note)
 for a window when it changes. The WM owns the title and whether a client
-answers `xdg_wm_base` pings, and shows its own note first. See the
+answers `xdg_wm_base` pings, and shows its own note first. In v55 the WM names
+the windows of each shared frame (`window_unit`), and the Panel returns their
+summed load (`set_window_total`). The WM flips between the two on a click and
+reports it (`frame_load_total`); the Panel saves it and sends it back at start
+(`set_frame_load_total`). See the
 [flow](../software-knowledges/flows/show-window-status.md).
 
 ### App window tabs

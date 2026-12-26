@@ -245,6 +245,56 @@ static void check_status(void) {
  wlr_scene_node_destroy(&scene->tree.node);
 }
 
+// The switch between the focused window and the total stands left of both
+// scales and leaves together with them.
+static void check_load_switch(void) {
+ struct wlr_scene *scene=wlr_scene_create();
+ struct window_chrome *chrome=window_chrome_create(&scene->tree);
+ const struct window_frame_tab tabs[]={{.title="task wm:build"},{.title="nvim notes.md"},{.title="journalctl"}};
+ for(int deck=0;deck<2;deck++) for(int n=0;n<=3;n+=3) for(int group=0;group<2;group++) {
+  const struct window_media m={.shown=deck,.playing=true,.caps=15,.title="Track",.length_ms=300000};
+  window_chrome_media(chrome,&m);
+  window_chrome_show(chrome,true);
+  int seen=0;
+  for(int w=340;w<=2560;w+=20) {
+   struct window_frame f=frame(w,300,"Ghostty");
+   f.title="task wm:test";f.tabs=tabs;f.tab_count=n;f.group=group?1:0;f.small_actions=group;
+   f.load=true;f.cpu=4;f.ram=2;
+   window_chrome_update(chrome,&f);
+   assert(!scales_layout(chrome).change.width);
+   for(int total=0;total<2;total++) {
+    f.load_switch=total?WINDOW_LOAD_TOTAL:WINDOW_LOAD_FOCUSED;
+    window_chrome_update(chrome,&f);
+    const struct scales s=scales_layout(chrome);
+    assert(window_chrome_load_switch_fits(chrome,&f)==(s.change.width>0));
+    assert(!s.change.width==!s.cpu.width && !s.cpu.width==!s.ram.width);
+    if(!s.change.width) {assert(!seen);continue;}
+    seen=w;
+    assert(s.left==s.change.x && s.change.x+s.change.width<s.cpu.x);
+    assert(s.change.y>=300-chrome_bottom(chrome) && s.change.y+s.change.height<=300);
+    const double x=s.change.x+s.change.width*.5;
+    assert(window_chrome_hit_at(chrome,x,285)==WINDOW_CHROME_LOAD_SWITCH);
+    assert(window_chrome_hit_at(chrome,s.change.x+1,285)==WINDOW_CHROME_LOAD_SWITCH);
+    assert(window_chrome_hit_at(chrome,s.cpu.x+4,285)==WINDOW_CHROME_TITLE);
+    assert(window_chrome_hit_at(chrome,x,100)!=WINDOW_CHROME_LOAD_SWITCH);
+    if(n) assert(tabs_layout(chrome).end<s.change.x);
+    if(deck) assert(deck_box(chrome).x+deck_box(chrome).width<s.change.x && deck_box(chrome).width>=DECK_KEY);
+   }
+  }
+  assert(seen);
+  // A high scale alone needs no switch.
+  struct window_frame f=frame(500,300,"Ghostty");
+  f.load=f.cpu_high=true;f.cpu=5;f.load_switch=WINDOW_LOAD_TOTAL;
+  if(!deck && !n && !group) {
+   window_chrome_update(chrome,&f);
+   const struct scales s=scales_layout(chrome);
+   assert(s.cpu.width && !s.ram.width && !s.change.width);
+  }
+ }
+ window_chrome_destroy(chrome);
+ wlr_scene_node_destroy(&scene->tree.node);
+}
+
 // Same-app tabs: plates follow the name, give way in order and never reach the
 // actions, at any width, count and output scale.
 static void check_tabs(void) {
@@ -281,9 +331,14 @@ static void check_tabs(void) {
    assert(window_chrome_hit_at(chrome,x,290)==WINDOW_CHROME_TAB);
    assert(window_chrome_tab_at(chrome,x,290)==(row.count==1?2%n:i));
    assert(window_chrome_tab_at(chrome,x,100)<0);
+   // Every titled plate has the same width and ends in its own Close.
+   const bool titled=tab_titled(chrome,&row,i);
+   assert(b.width<=TAB_FIXED && (row.numbers || b.width==row.box[0].width));
+   assert(!window_chrome_tab_close_at(chrome,b.x+4,290));
+   assert(window_chrome_tab_close_at(chrome,b.x+b.width-6,290)==titled);
   }
   assert(window_chrome_hit_at(chrome,control(chrome,3).x+5,290)==WINDOW_CHROME_CLOSE);
-  if(!deck && w>=940 && n==2) assert(row.name && !row.numbers && scales_layout(chrome).cpu.width);
+  if(!deck && w>=940 && n==2) assert(row.name && !row.numbers && row.box[1].width==TAB_FIXED && scales_layout(chrome).cpu.width);
  }
  struct window_media m={0};
  window_chrome_media(chrome,&m);
@@ -347,6 +402,7 @@ int main(int argc, char **argv) {
  check_chrome_hit();
  check_media_deck();
  check_status();
+ check_load_switch();
  check_tabs();
  puts("Verified the display frame at 1x and 2x, group, action and key tab bounds, and media deck hits at 1x, 1.5x and 2x.");
 }

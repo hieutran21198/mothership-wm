@@ -7,6 +7,7 @@ package main
 #cgo LDFLAGS: -lgtk4-layer-shell
 #include <stdlib.h>
 #include "native.h"
+#include "map-pointer.h"
 #include "map_hud.h"
 #include "app-grid.h"
 #include "shortcut-settings.h"
@@ -105,6 +106,7 @@ func main() {
 	C.panel_set_home_guide(cBool(preferences.homeGuide))
 	setLoadBayPrefs(preferences.loadBay)
 	C.panel_set_node_preferences(cBool(preferences.nodeGuide), cBool(preferences.nodeTelemetry), cBool(preferences.groupByApp), C.int(preferences.nodePreviewZoom), C.int(preferences.nodePreviewHeight))
+	C.map_pointer_frame_load_total(cBool(preferences.frameLoadTotal))
 	C.panel_set_toast_mode(C.int(preferences.toastMode))
 	panelNotices = openNotificationLog()
 	renderNotificationLog()
@@ -451,6 +453,7 @@ func panelReloadConfig() C.int {
 	C.panel_set_home_guide(cBool(next.homeGuide))
 	setLoadBayPrefs(next.loadBay)
 	C.panel_set_node_preferences(cBool(next.nodeGuide), cBool(next.nodeTelemetry), cBool(next.groupByApp), C.int(next.nodePreviewZoom), C.int(next.nodePreviewHeight))
+	C.map_pointer_frame_load_total(cBool(next.frameLoadTotal))
 	C.panel_set_toast_mode(C.int(next.toastMode))
 	C.panel_set_video_enabled(cBool(next.wallpaper.allowsVideo()))
 	C.panel_set_default_node_enabled(0)

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="54">
+  <interface name="mothership_map_pointer_v1" version="55">
     <description summary="nested Home fleet and shell input">
       Route primary-button sequences inside the focused Home frame to the
       shell. Coordinates are logical and local to the viewport. Arcade can
@@ -895,5 +895,39 @@
       </description>
       <arg name="enabled" type="uint"/>
     </request>
+    <event name="window_unit" since="55">
+      <description summary="the windows one frame shows">
+        Windows that share a tabbed frame or a side-by-side group have the same
+        nonzero unit. Zero means the window stands alone. Sent to the watched
+        Panel for every window, then when it changes.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="unit_high" type="uint"/><arg name="unit_low" type="uint"/>
+    </event>
+    <request name="set_window_total" since="55">
+      <description summary="the load of all windows in this window's unit">
+        cpu, ram and flags are as in set_window_status. Without the load flag
+        there is no total, and the frame offers no choice between the two:
+        the windows share one process, or the total is not known.
+      </description>
+      <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
+      <arg name="cpu" type="uint"/>
+      <arg name="ram" type="uint"/>
+      <arg name="flags" type="uint" enum="window_flag"/>
+    </request>
+    <request name="set_frame_load_total" since="55">
+      <description summary="what the load scales of a shared frame measure">
+        Nonzero shows the total of all its windows, zero the focused window.
+        The compositor starts with zero and keeps the last value when the
+        shell leaves.
+      </description>
+      <arg name="enabled" type="uint"/>
+    </request>
+    <event name="frame_load_total" since="55">
+      <description summary="the person changed that choice on a frame">
+        The compositor already shows it. The shell saves it.
+      </description>
+      <arg name="enabled" type="uint"/>
+    </event>
   </interface>
 </protocol>

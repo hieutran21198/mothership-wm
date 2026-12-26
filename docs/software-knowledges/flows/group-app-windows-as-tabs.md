@@ -36,7 +36,7 @@ received, and starts with separate windows.
 | Separate | WM | Drag a tab off the lower edge, or press **Meta + T**. The window gets its own frame after the old one and takes focus. |
 | Rejoin | WM | Drop a tab on the lower edge of a frame of the same app. In Flow, a separated window can also be dragged by its own lower edge. **Meta + T** on a separate window joins it to the most recently used frame of its app. |
 | Act | WM | Float, Minimize, Maximize, resize and side-by-side placement apply to the frame. Close, Pin and Move to Node apply to the open window. |
-| Close | WM | When the open tab closes, the most recently used tab opens in the same frame. |
+| Close | WM | The ✕ on a plate closes that window only, also a hidden one. When the open tab closes, the most recently used tab opens in the same frame. |
 | Attention | WM | A hidden tab that [asks for attention](mark-window-attention.md), or whose window has a [status note](show-window-status.md), shows the slanted lamp on its plate. The tray card shows the attention corner. |
 | Tray | WM | The frame has one card with the open window's preview, and a small count of its windows. |
 | Setting | Panel → WM | **Save** applies the setting at once. On gathers the open windows of each app; off gives each window its own frame again. |
@@ -52,7 +52,8 @@ window opened as a tab with focus, and the frame did not move or change size.
 ### F-TABS-2
 
 Click the first tab, then press **Meta + `** twice. The open window, the filled
-plate and keyboard input change together. Hold **Alt** and press **Tab**: both
+plate and keyboard input change together, in one step: no dimmed or half-drawn
+window appears in between. Hold **Alt** and press **Tab**: both
 tabs and the other app are offered.
 
 ### F-TABS-3
@@ -63,7 +64,7 @@ separate window's tab, or press **Meta + T**: it is a tab again.
 
 ### F-TABS-4
 
-Close the open tab: the other tab opens in the same place. Float, minimize and
+Press ✕ on a hidden tab: only that window closes. Close the open tab: the other tab opens in the same place. Float, minimize and
 restore, then maximize the frame: the tabs stay together, and switching keeps
 the state. Repeat in Stage and in a side-by-side group.
 
@@ -83,5 +84,6 @@ Open the tab: both clear.
   player still controls it.
 - Holding **Meta** lists the tab keys on the focused frame. Without tabs, **Meta + `**
   and **Meta + T** reach the app as before.
-- Load scales and recording marks belong to the app, so every tab of an app
-  shows the same ones.
+- Load scales and recording marks belong to a process, so tabs of one process
+  show the same ones. Tabs of different processes also get a
+  [switch to their total](show-window-status.md).

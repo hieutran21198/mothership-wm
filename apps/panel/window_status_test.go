@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -142,5 +143,61 @@ func TestWindowStatusesPlaceNotes(t *testing.T) {
 		if got[id] != status {
 			t.Errorf("window %d = %+v, want %+v", id, got[id], status)
 		}
+	}
+}
+
+// A frame that shows windows of several processes also has their total.
+func TestWindowLoadTotals(t *testing.T) {
+	windows := []domainipc.Window{{ID: 1, PID: 100, Mapped: true}, {ID: 2, PID: 200, Mapped: true},
+		{ID: 3, PID: 100, Mapped: true}, {ID: 4, PID: 300, Mapped: true}, {ID: 5, PID: 300, Mapped: true}}
+	const total = 100 << 20
+	l := windowLoad{units: map[uint64]uint64{1: 1, 2: 1, 3: 1, 4: 4, 5: 4}}
+	a, b, second := uint64(0), uint64(0), 0
+	read := func(ta, tb uint64) map[int]frameStatus {
+		a, b = a+ta, b+tb
+		out := l.update([]procStat{{pid: 100, ppid: 1, ticks: a, anon: 8 << 20}, {pid: 200, ppid: 1, ticks: b, anon: 8 << 20},
+			{pid: 300, ppid: 1, ticks: 1, anon: 1 << 20}}, windows, time.Unix(1000+int64(second), 0), 4, total)
+		second++
+		return out
+	}
+	read(0, 0)
+	if _, known := l.totals[1]; known {
+		t.Fatal("a total without a reading must not be reported")
+	}
+	if one, known := l.totals[4]; !known || one != (frameStatus{}) {
+		t.Fatalf("windows of one process = %+v, want an empty total", one)
+	}
+	// Two windows at 9% of four cores each: neither is high, their sum is. The
+	// process with two windows counts once.
+	for i := 0; i < 12; i++ {
+		own := read(36, 36)
+		if own[100].highCPU || own[200].highCPU {
+			t.Fatalf("second %d: own load marked: %+v", i, own)
+		}
+	}
+	got := l.totals[1]
+	if got != (frameStatus{cpu: 5, ram: 5, load: true, highCPU: true, highRAM: true}) {
+		t.Fatalf("total = %+v, want five high ticks each", got)
+	}
+	// A window leaves: the new total is known at once and has no old mark.
+	windows = append(windows, domainipc.Window{ID: 6, PID: 300, Mapped: true})
+	l.units = map[uint64]uint64{2: 2, 6: 2}
+	read(0, 0)
+	if got := l.totals[2]; !got.load || got.highCPU || got.highRAM || got.ram != 3 {
+		t.Fatalf("changed frame = %+v, want a quiet total", got)
+	}
+	if len(l.totals) != 1 || len(l.quiet) != 4 {
+		t.Fatalf("old totals kept: %+v, %d readings", l.totals, len(l.quiet))
+	}
+}
+
+func TestWindowTotalsHoldUntilMeasured(t *testing.T) {
+	windows := []domainipc.Window{{ID: 1, Mapped: true}, {ID: 2, Mapped: true}, {ID: 3, Mapped: true}, {ID: 4}}
+	units := map[uint64]uint64{1: 1, 2: 2}
+	sent := map[uint64]frameStatus{2: {cpu: 4, load: true}, 3: {cpu: 9, load: true}}
+	got := windowTotals(windows, units, map[uint64]frameStatus{1: {cpu: 2, load: true}}, sent)
+	want := map[uint64]frameStatus{1: {cpu: 2, load: true}, 2: {cpu: 4, load: true}, 3: {}}
+	if !maps.Equal(got, want) {
+		t.Fatalf("totals = %+v, want %+v", got, want)
 	}
 }

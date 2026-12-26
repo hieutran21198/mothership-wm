@@ -200,6 +200,19 @@ func TestNodeKeyboardGuideDoesNotChangeHomeGuide(t *testing.T) {
 	if p.homeGuide || p.nodeGuide || !p.nodeTelemetry || !p.groupByApp || p.nodePreviewZoom != 178 {
 		t.Fatal("wrong saved settings")
 	}
+	if p.frameLoadTotal {
+		t.Fatal("frame scales must start on the focused window")
+	}
+	if err := p.saveFrameLoadTotal(path, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.saveNodePanel(path, false, true, true, 178, defaultPreviewHeight); err != nil {
+		t.Fatal(err)
+	}
+	p = loadPanelPreferences(paths, warn)
+	if !p.frameLoadTotal || !p.groupByApp || p.nodePreviewZoom != 178 {
+		t.Fatal("the frame's choice and the Node settings must keep each other")
+	}
 	data, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(data), `"keep": 3`) {
 		t.Fatalf("lost sibling settings: %s %v", data, err)

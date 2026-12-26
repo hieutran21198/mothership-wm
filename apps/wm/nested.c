@@ -452,7 +452,9 @@ struct nested {
 	bool group_by_app;
 	uint64_t next_tab_id;
 	// A press on one tab: a click opens it, a drag takes it off the frame.
-	struct { uint64_t tab,over; double x,y,from_x,from_y; bool moved; } tab_grab;
+	struct { uint64_t tab,over; double x,y,from_x,from_y; bool moved,close; } tab_grab;
+	// The previous tab's picture, over the frame of the tab that is opening.
+	struct { struct stage_scale sprite; uint64_t id; int64_t start,redrawn; uint32_t serial; int redraws; } tab_hold;
 	struct {
 		uint64_t id;
 		int64_t started;
@@ -490,6 +492,8 @@ struct nested {
 	// report last sent to the Panel.
 	struct wl_event_source *media_timer;
 	uint64_t media_focus_sent;
+	// The scales of a shared frame show all its windows, not the focused one.
+	bool load_total;
 	int media_focus_deck;
 	// The deck under a seek-line hover or drag, wheel steps toward one deck's
 	// volume, and the timer that clears readouts and key lights.
@@ -533,7 +537,12 @@ struct xdg_view {
 	// The app's own name from the Panel; empty or NULL falls back to the title.
 	char *app_name;
 	// What the frame points out, from the Panel; note may be NULL.
-	struct {unsigned char cpu,ram;uint32_t flags;char *note;} status;
+	struct view_load {unsigned char cpu,ram;uint32_t flags;char *note;} status;
+	// The load of every window in this one's frame, and the frame the Panel
+	// was last told: the oldest window's ID, or 0 for a window alone.
+	struct view_load total;
+	bool load_shared; // this frame shows its group's pair of scales
+	uint64_t unit_sent;
 	// Set while the client leaves a ping unanswered: when that ping was sent.
 	int64_t hung_since,pinged_at;
 	bool hung_ping;
@@ -990,11 +999,16 @@ static void media_scrub(struct nested *,enum nested_move_phase,double x,double y
 static void media_hover(struct nested *,bool inside,double x,double y);
 static bool media_wheel(struct nested *,double x,double y,unsigned axis,double delta);
 static void send_focused_window(struct nested *);
+static void send_window_units(struct nested *);
+static void window_units_forget(struct nested *);
+static void frame_load(struct xdg_view *,struct xdg_view **,int,struct window_frame *);
 static void strip_reveal_window(struct nested *,struct xdg_view *);
 static void group_frame(struct nested *,struct timespec);
 static void flow_reorder_finish(struct nested *);
 static void decorate_frames(struct nested *);
 static void keys_frame(struct nested *,int64_t);
+static void tab_hold_clear(struct nested *);
+static void tab_hold_frame(struct nested *);
 static void resize_cancel(struct nested *);
 static bool group_large(struct nested *wm) {
 	return (is_flow(wm) || is_stage(wm)) && wm->parent_window.width>=FLOW_GROUP_MIN_WIDTH &&
@@ -2368,6 +2382,7 @@ static void on_frame(struct wl_listener *listener, void *data) {
 	if(wm->hw_session && !wm->hw_session->active) return;
 	send_dock_gap(wm);
 	send_focused_window(wm);
+	send_window_units(wm);
 	rule_pick_frame(wm);
 	if(wm->display_request.pending && wm->map_pointer && !wm->output->frame_pending) {
 		wm->display_request.pending=false;
@@ -2385,7 +2400,7 @@ static void on_frame(struct wl_listener *listener, void *data) {
 		render_debug_source(wm->render_debug,RENDER_MOTION);
 	if(timed) {flow_reorder_frame(wm,now);draw_pip(wm,now);}
 	if (timed) {node_motion_frame(wm,now);flow_slide_frame(wm,now);mode_slide_frame(wm,now);maximize_frame(wm,now);stage_scale_frame(wm,now);strip_draw(wm,now);pin_draw(wm,now);picker_draw(wm);picker_focus_draw(wm,now);group_frame(wm,now);tray_flights_frame(wm,now);
-		keys_frame(wm,now.tv_sec*1000LL+now.tv_nsec/1000000);}
+		keys_frame(wm,now.tv_sec*1000LL+now.tv_nsec/1000000);tab_hold_frame(wm);}
 	if(timed && window_motion_frame(wm,now) && tracing)
 		render_debug_source(wm->render_debug,RENDER_MOTION);
 	enum video_frost_result frost=FROST_OFF;
@@ -2888,12 +2903,7 @@ static void place_view(struct xdg_view *view) {
 				.scale=(double)wm->parent_window.scale_120/120,.name=app,
 				.title=!tabs && window_status_title(view->app_name,view->toplevel->title,title,sizeof(title))?title:NULL,
 				.tabs=row,.tab_count=tabs,.tab_open=open,
-				.note=view->status.note,.cpu=view->status.cpu,.ram=view->status.ram,
-				.load=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_LOAD,
-				.cpu_high=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_CPU_HIGH,
-				.ram_high=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_RAM_HIGH,
-				.cpu_hot=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_CPU_HOT,
-				.ram_hot=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_RAM_HOT,
+				.note=view->status.note,
 				.microphone=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_MICROPHONE,
 				.camera=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_CAMERA,
 				.focused=wm->focused==view,.lit=wm->focused==view,.pinned=!wl_list_empty(&view->pin_link),
@@ -2911,6 +2921,7 @@ static void place_view(struct xdg_view *view) {
 				for(int i=0;i<count;i++) look.lit|=wm->focused==layout_group[i];
 				if(view->group_maximized || layout_group[count-1]==view) look.group=(unsigned)view->group_id;
 			}
+			frame_load(view,layout_group,grouped?count:0,&look);
 			window_chrome_icon(view->chrome,view->icon.buffer,view->icon.serial);
 			window_chrome_update(view->chrome,&look);
 		}
@@ -3554,6 +3565,7 @@ static void screenshot_auth_result(struct nested *wm) {
 		mothership_map_pointer_v1_send_screenshot_available(resource, screenshot_allowed(wm, resource));
 	// A newly authenticated Panel learns the focused window at once.
 	wm->media_focus_sent=UINT64_MAX;
+	window_units_forget(wm);
 	wm->media_focus_deck=-1;
 	send_focused_window(wm);
 }
@@ -3814,6 +3826,7 @@ static void map_pointer_watch(struct wl_client *client, struct wl_resource *reso
 		attention_replay(wm);
 		pip_home_event(wm);
 		wm->media_focus_sent=UINT64_MAX;
+		window_units_forget(wm);
 		wm->media_focus_deck=-1;
 		send_focused_window(wm);
 		if(wm->focused) place_view(wm->focused);
@@ -4332,6 +4345,89 @@ static void map_pointer_set_window_name(struct wl_client *client,struct wl_resou
 	if(v->slot>=0 && wm->output && !v->dialog) place_view(v);
 }
 
+static void window_units_forget(struct nested *wm) {
+	struct xdg_view *v;
+	wl_list_for_each(v,&wm->views,link) v->unit_sent=UINT64_MAX;
+}
+// Tell the Panel which windows share a frame, so it can add up their load.
+static void send_window_units(struct nested *wm) {
+	if(!media_events(wm) || wl_resource_get_version(wm->map_pointer)<MOTHERSHIP_MAP_POINTER_V1_WINDOW_UNIT_SINCE_VERSION) return;
+	const bool large=group_large(wm);
+	struct xdg_view *v,*part;
+	wl_list_for_each(v,&wm->views,link) {
+		uint64_t unit=0;
+		struct xdg_view *front=tab_front(v);
+		if(v->mapped && (v->tab_id || (large && front->group_id))) {
+			int n=0;
+			wl_list_for_each(part,&wm->views,link) {
+				if(!part->mapped || (part!=v && !(v->tab_id && part->tab_id==v->tab_id) &&
+					!(large && front->group_id && tab_front(part)->group_id==front->group_id))) continue;
+				if(!n++ || part->id<unit) unit=part->id;
+			}
+			if(n<2) unit=0;
+		}
+		if(unit==v->unit_sent) continue;
+		v->unit_sent=unit;
+		mothership_map_pointer_v1_send_window_unit(wm->map_pointer,v->id>>32,(uint32_t)v->id,unit>>32,(uint32_t)unit);
+	}
+}
+
+static void look_load(struct window_frame *look,const struct view_load *load) {
+	look->cpu=load->cpu;look->ram=load->ram;
+	look->load=load->flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_LOAD;
+	look->cpu_high=load->flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_CPU_HIGH;
+	look->ram_high=load->flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_RAM_HIGH;
+	look->cpu_hot=load->flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_CPU_HOT;
+	look->ram_hot=load->flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_RAM_HOT;
+}
+// What a frame's scales show. A group has one pair beside its plate; its other
+// members keep only a high scale of their own. Without room for that pair and
+// its switch, every member shows itself.
+static void frame_load(struct xdg_view *view,struct xdg_view **group,int count,struct window_frame *look) {
+	struct nested *wm=view->wm;
+	const bool known=view->total.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_LOAD;
+	look_load(look,&view->status);
+	bool shared=false;
+	if(count) {
+		struct xdg_view *recent=view,*plate=view->group_maximized?view:group[count-1];
+		for(int i=0;i<count;i++) if(recent_rank(wm,group[i])>recent_rank(wm,recent)) recent=group[i];
+		if(plate!=view) {
+			if(!plate->load_shared) return;
+			look->load=false;
+			// The shared pair shows the focused member already.
+			if(recent==view && !wm->load_total) look->cpu_high=look->ram_high=false;
+			return;
+		}
+		if(known) {
+			struct window_frame pair=*look;
+			look_load(&pair,wm->load_total?&view->total:&recent->status);
+			pair.load_switch=wm->load_total?WINDOW_LOAD_TOTAL:WINDOW_LOAD_FOCUSED;
+			if((shared=window_chrome_load_switch_fits(view->chrome,&pair))) *look=pair;
+		}
+	} else if(known && view->tab_id) {
+		if(wm->load_total) look_load(look,&view->total);
+		look->load_switch=wm->load_total?WINDOW_LOAD_TOTAL:WINDOW_LOAD_FOCUSED;
+	}
+	if(view->load_shared==shared) return;
+	view->load_shared=shared;
+	for(int i=0;i<count;i++) if(group[i]!=view) place_view(group[i]);
+}
+// Repaint a window's frame and the group whose scales may show its load.
+static void place_shared(struct xdg_view *v) {
+	struct xdg_view *group[FLOW_GROUP_MAX];
+	struct nested *wm=v->wm;
+	v=tab_front(v);
+	const int count=group_members(wm,v,group,true);
+	if(count<2) {place_view(v);return;}
+	for(int i=0;i<count;i++) place_view(group[i]);
+}
+static void set_load_total(struct nested *wm,bool on) {
+	if(wm->load_total==on) return;
+	wm->load_total=on;
+	for(int i=0;wm->output && i<wm->visible_count;i++)
+		if(wm->slots[i] && !wm->slots[i]->minimized) place_view(wm->slots[i]);
+}
+
 static bool set_view_status(struct xdg_view *v,uint32_t cpu,uint32_t ram,uint32_t flags,const char *note) {
 	if(!note) note="";
 	if(v->status.cpu==cpu && v->status.ram==ram && v->status.flags==flags &&
@@ -4349,14 +4445,35 @@ static void map_pointer_set_window_status(struct wl_client *client,struct wl_res
 	struct xdg_view *v=authenticated_panel(wm,resource)?find_view(wm,((uint64_t)hi<<32)|lo):NULL;
 	if(!v || strlen(note)>128) return;
 	if(set_view_status(v,cpu>10?10:cpu,ram>10?10:ram,flags&127,note) && wm->output && !v->dialog)
-		place_view(tab_front(v));
+		place_shared(v);
+}
+static bool set_view_total(struct xdg_view *v,uint32_t cpu,uint32_t ram,uint32_t flags) {
+	if(v->total.cpu==cpu && v->total.ram==ram && v->total.flags==flags) return false;
+	v->total=(struct view_load){.cpu=cpu,.ram=ram,.flags=flags};
+	return true;
+}
+static void map_pointer_set_window_total(struct wl_client *client,struct wl_resource *resource,
+		uint32_t hi,uint32_t lo,uint32_t cpu,uint32_t ram,uint32_t flags) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	struct xdg_view *v=authenticated_panel(wm,resource)?find_view(wm,((uint64_t)hi<<32)|lo):NULL;
+	// Every member gets the total, so each one repaints only itself.
+	if(v && set_view_total(v,cpu>10?10:cpu,ram>10?10:ram,flags&127) && wm->output && !v->dialog && tab_front(v)==v)
+		place_view(v);
+}
+static void map_pointer_set_frame_load_total(struct wl_client *client,struct wl_resource *resource,uint32_t enabled) {
+	(void)client;
+	struct nested *wm=wl_resource_get_user_data(resource);
+	if(wm->map_pointer==resource) set_load_total(wm,enabled!=0);
 }
 
 // A replaced or missing Panel leaves no stale status behind.
 static void status_clear_all(struct nested *wm) {
 	struct xdg_view *v;
-	wl_list_for_each(v,&wm->views,link)
-		if(set_view_status(v,0,0,0,"") && wm->output && !v->dialog) place_view(tab_front(v));
+	wl_list_for_each(v,&wm->views,link) {
+		const bool total=set_view_total(v,0,0,0);
+		if((set_view_status(v,0,0,0,"") || total) && wm->output && !v->dialog) place_shared(v);
+	}
 }
 
 static void map_pointer_refresh_window_icons(struct wl_client *client,struct wl_resource *resource) {
@@ -4582,6 +4699,8 @@ static const struct mothership_map_pointer_v1_interface map_pointer_requests={
 	.set_window_name=map_pointer_set_window_name,
 	.set_window_status=map_pointer_set_window_status,
 	.set_group_by_app=map_pointer_set_group_by_app,
+	.set_window_total=map_pointer_set_window_total,
+	.set_frame_load_total=map_pointer_set_frame_load_total,
 	.set_view_motion=map_pointer_set_view_motion,.set_view_anchor=map_pointer_set_view_anchor,
 };
 
@@ -5225,6 +5344,7 @@ static void present_stage(struct nested *wm) {
 }
 
 static bool flight_capture(struct nested *wm,struct stage_scale *scale,struct xdg_view *view,struct wlr_scene_tree *overlay) {
+	if(wm->tab_hold.id==view->id) tab_hold_clear(wm);
 	struct rect r=view->placement;
 	struct wlr_surface *surface=view->toplevel->base->surface;
 	struct owned_preview *owned=NULL;
@@ -5301,10 +5421,16 @@ static void on_view_capture_unmap(struct wl_listener *listener,void *data) {
 	(void)data;
 	struct xdg_view *view=wl_container_of(listener,view,capture_unmap);
 	struct nested *wm=view->wm;
-	// The next tab takes over a frame that stays.
 	struct xdg_view *stack[NODE_WINDOWS];
+	if(view->slot>=0 && view->frame->node.enabled && tab_members(view,stack)) {
+		// The next tab takes over a frame that stays. Its picture must be kept
+		// before the client's pixels go.
+		if(wm->tab_hold.id!=view->id &&
+				flight_capture(wm,&wm->tab_hold.sprite,view,wm->maximize_overlay)) wm->tab_hold.id=view->id;
+		return;
+	}
 	if(!window_motion_allowed(wm) || view->slot<0 || !view->frame->node.enabled ||
-			view->dialog || view->minimized || tray_closing(wm) || tab_members(view,stack)) return;
+			view->dialog || view->minimized || tray_closing(wm)) return;
 	struct rect r=view->placement;
 	const struct wlr_box output={0,0,wm->parent_window.width,wm->parent_window.height};
 	struct wlr_box bounds={r.x,r.y,r.width,r.height},visible;
@@ -5698,7 +5824,7 @@ static void remember_focus(void *data, struct wlr_surface *surface) {
 						if(!wm->stage_flight_count) {
 							strip_reveal_window(wm,view);
 							place_view(previous);
-							place_view(view);
+							place_shared(view);
 							wm->stage_painted=view;
 						}
 					} else {
@@ -6194,6 +6320,64 @@ static void tab_order(struct xdg_view *view) {
 	*layout_order(view)=++view->wm->next_layout_order;
 }
 
+static void tab_hold_clear(struct nested *wm) {
+	stage_scale_clear(&wm->tab_hold.sprite);
+	wm->tab_hold.id=0;
+}
+
+static bool tab_hold_blocks(struct wlr_scene_buffer *buffer,double *x,double *y) {
+	(void)buffer;(void)x;(void)y;
+	return false;
+}
+
+// Keep the frame's picture while the tab that takes it over redraws.
+static void tab_hold_start(struct xdg_view *from,struct xdg_view *to) {
+	struct nested *wm=from->wm;
+	if(from==to || !wm->output || wm->revealing || from->opening.started) return;
+	struct stage_scale *sprite=&wm->tab_hold.sprite;
+	if(sprite->tree && wm->tab_hold.id==from->id) {
+		// A closing tab, or a quick second switch: its picture moves along.
+		wlr_scene_node_reparent(&sprite->tree->node,to->frame);
+	} else {
+		tab_hold_clear(wm);
+		int x,y;
+		if(from->slot<0 || !from->mapped || !wlr_scene_node_coords(&from->frame->node,&x,&y) ||
+				!flight_capture(wm,sprite,from,to->frame)) return;
+	}
+	for(int i=0;i<sprite->count;i++) sprite->layers[i].buffer->point_accepts_input=tab_hold_blocks;
+	stage_scale_draw_box(sprite,(struct wlr_box){0,0,sprite->full.width,sprite->full.height});
+	wm->tab_hold.id=to->id;
+	wm->tab_hold.start=wm->tab_hold.redrawn=strip_now_ms();
+	wm->tab_hold.redraws=0;
+	wm->tab_hold.serial=to->toplevel->base->scheduled_serial;
+}
+
+static void tab_hold_redraw(struct xdg_view *view) {
+	struct nested *wm=view->wm;
+	if(wm->tab_hold.id!=view->id || !(view->toplevel->base->surface->current.committed&WLR_SURFACE_STATE_BUFFER)) return;
+	wm->tab_hold.redraws++;
+	wm->tab_hold.redrawn=strip_now_ms();
+}
+
+static void tab_hold_frame(struct nested *wm) {
+	if(!wm->tab_hold.id) return;
+	struct xdg_view *view=find_view(wm,wm->tab_hold.id);
+	const struct wlr_box full=wm->tab_hold.sprite.full;
+	const int64_t now=strip_now_ms();
+	if(!view || view->slot<0 || !view->mapped || !view->frame->node.enabled ||
+			view->placement.width!=full.width || view->placement.height!=full.height ||
+			window_tab_settled(view->toplevel->base->current.configure_serial==view->toplevel->base->scheduled_serial,
+				// A window that also got a new size needs one more redraw.
+				wm->tab_hold.redraws-(view->toplevel->base->scheduled_serial!=wm->tab_hold.serial),now-wm->tab_hold.start,now-wm->tab_hold.redrawn)) {
+		tab_hold_clear(wm);
+		return;
+	}
+	wlr_scene_node_raise_to_top(&wm->tab_hold.sprite.tree->node);
+	// The covered window gets no frame callback from the scene.
+	stage_prime(view);
+	wlr_output_schedule_frame(wm->output);
+}
+
 static void tab_handoff(struct xdg_view *from,struct xdg_view *to) {
 	struct nested *wm=from->wm;
 	if(from==to) return;
@@ -6237,6 +6421,11 @@ static void tab_handoff(struct xdg_view *from,struct xdg_view *to) {
 		break;
 	}
 	if(wm->strip_focus.to==from->id) wm->strip_focus.to=to->id;
+	if(wm->keys.id==from->id) {
+		// The key tab belongs to the frame, so it stays up.
+		if(from->chrome) window_chrome_keys(from->chrome,NULL,0);
+		wm->keys.id=to->id;
+	}
 	if(wm->picker_focus_id==from->id) wm->picker_focus_id=to->id;
 	if(wm->group_join.id==from->id) wm->group_join.id=to->id;
 }
@@ -6250,7 +6439,10 @@ static void tab_leave(struct xdg_view *view) {
 			if(part==view || part->tab_id!=view->tab_id || !part->mapped) continue;
 			if(!best || recent_rank(view->wm,part)>recent_rank(view->wm,best)) best=part;
 		}
-		if(best) tab_handoff(view,best);
+		if(best) {
+			tab_hold_start(view,best);
+			tab_handoff(view,best);
+		}
 	}
 	view->tab_id=0;
 	view->tab_open=false;
@@ -6283,6 +6475,7 @@ static int tabs_fold(struct nested *wm,struct xdg_view *list[NODE_WINDOWS],int n
 		if(!t[i].stack || done[i]) continue;
 		int frame;
 		const int open=window_tabs_open(t,n,t[i].stack,&frame);
+		tab_hold_start(list[frame],list[open]);
 		tab_handoff(list[frame],list[open]);
 		for(int j=0;j<n;j++) if(t[j].stack==t[i].stack) {
 			struct xdg_view *v=list[j],*front=list[open];
@@ -6783,7 +6976,8 @@ static void tab_drag_start(struct nested *wm,struct xdg_view *frame,double x,dou
 	const int n=tab_members(frame,stack);
 	const int i=window_chrome_tab_at(frame->chrome,x-frame->placement.x,y-frame->placement.y);
 	if(i<0 || i>=n) return;
-	wm->tab_grab=(__typeof__(wm->tab_grab)){.tab=stack[i]->id,.over=frame->id,.x=x,.y=y,.from_x=x,.from_y=y};
+	wm->tab_grab=(__typeof__(wm->tab_grab)){.tab=stack[i]->id,.over=frame->id,.x=x,.y=y,.from_x=x,.from_y=y,
+		.close=window_chrome_tab_close_at(frame->chrome,x-frame->placement.x,y-frame->placement.y)};
 }
 
 static void tab_drag_update(struct nested *wm,enum nested_move_phase phase,double x,double y) {
@@ -6799,7 +6993,8 @@ static void tab_drag_update(struct nested *wm,enum nested_move_phase phase,doubl
 	wm->tab_grab.over=over?over->id:0;
 	if(phase==MOVE_DROP) {
 		wm->tab_grab.tab=0;
-		if(!wm->tab_grab.moved) tab_show(wm,view);
+		if(!wm->tab_grab.moved && wm->tab_grab.close) request_window_close(view);
+		else if(!wm->tab_grab.moved) tab_show(wm,view);
 		else if(over && over!=front) tab_join(wm,view,over,false);
 		else if(!over) tab_separate(wm,view);
 	}
@@ -7824,6 +8019,12 @@ static void activate_chrome(void *data,struct nested_hit hit) {
 		if(flow_return_available(v)) strip_focus_view(wm,v);
 		return;
 	}
+	if(hit.chrome_action==WINDOW_CHROME_LOAD_SWITCH) {
+		set_load_total(wm,!wm->load_total);
+		if(media_events(wm) && wl_resource_get_version(wm->map_pointer)>=MOTHERSHIP_MAP_POINTER_V1_FRAME_LOAD_TOTAL_SINCE_VERSION)
+			mothership_map_pointer_v1_send_frame_load_total(wm->map_pointer,wm->load_total);
+		return;
+	}
 	if(hit.chrome_action==WINDOW_CHROME_GROUP_MINIMIZE) {request_view_minimize(v,true);return;}
 	if(hit.chrome_action==WINDOW_CHROME_CLOSE) {request_window_close(v);return;}
 	if(hit.chrome_action==WINDOW_CHROME_MINIMIZE) {request_view_minimize(v,false);return;}
@@ -8583,6 +8784,7 @@ static void on_view_unmap(struct wl_listener *listener, void *data) {
 	struct xdg_view *view = wl_container_of(listener, view, unmap);
 	struct nested *wm=view->wm;
 	tab_leave(view);
+	if(view->wm->tab_hold.id==view->id) tab_hold_clear(view->wm);
 	view->tab_apart=false;
 	screencast_window_remove(view->cast);
 	view->cast=NULL;
@@ -8640,6 +8842,7 @@ static void on_view_commit(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct xdg_view *view = wl_container_of(listener, view, commit);
 	struct wlr_surface *surface=view->toplevel->base->surface;
+	tab_hold_redraw(view);
 	// A callback, input-region or opaque-region-only commit doesn't
 	// change the pixels/viewport of an already-owned preview.
 	if(surface->current.committed & (WLR_SURFACE_STATE_BUFFER | WLR_SURFACE_STATE_SURFACE_DAMAGE |
@@ -8682,6 +8885,7 @@ static void on_view_destroy(struct wl_listener *listener, void *data) {
 	view->cast=NULL;
 	view->toplevel->base->data = NULL;
 	pin_forget(view->wm,view);
+	if(view->wm->tab_hold.id==view->id) tab_hold_clear(view->wm);
 	owned_preview_clear(&view->preview_copy);
 	detach_view_decoration(view);
 	view->mapped = false;

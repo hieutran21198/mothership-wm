@@ -58,4 +58,14 @@ static inline int window_tabs_open(const struct window_tab *t,int n,uint64_t sta
 	return t[from].open?from:recent;
 }
 
+// An app often redraws its title bar only after it has the keyboard, one frame
+// after a stale one. The old picture stays until the new tab has settled, so
+// a switch changes the frame once. An app that never redraws waits briefly.
+enum { TAB_HOLD_IDLE=64, TAB_HOLD_NEXT=50, TAB_HOLD_MOST=160 };
+static inline bool window_tab_settled(bool sized,int redraws,int64_t held,int64_t since_redraw) {
+	if(held>=TAB_HOLD_MOST) return true;
+	if(!sized) return false;
+	return redraws>1 || (redraws>0?since_redraw>=TAB_HOLD_NEXT:held>=TAB_HOLD_IDLE && since_redraw>=TAB_HOLD_NEXT);
+}
+
 #endif

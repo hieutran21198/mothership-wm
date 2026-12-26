@@ -48,6 +48,7 @@ right inside Mothership without falling back to the host desktop.
 | G-APP-STATUS-2 | **Recording.** The user can see which app's windows use the microphone or camera now. | [F-WSTAT-3](../flows/show-window-status.md#f-wstat-3) |
 | G-APP-STATUS-3 | **Waiting.** The window whose agent waits for the user says so on its frame. | [F-WSTAT-4](../flows/show-window-status.md#f-wstat-4) |
 | G-APP-STATUS-4 | **Stuck.** A focused app that stops answering is marked on its frame until it answers again. | [F-WSTAT-5](../flows/show-window-status.md#f-wstat-5) |
+| G-APP-STATUS-5 | **This or all.** On a frame that several processes share, the user chooses whether the load scales show the focused window or all of its windows together. | [F-WSTAT-7](../flows/show-window-status.md#f-wstat-7) |
 
 ## Flows
 

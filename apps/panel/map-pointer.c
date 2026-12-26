@@ -396,6 +396,27 @@ static void window_media_volume_event(void *d,struct mothership_map_pointer_v1 *
 	(void)d;(void)p;window_media_volume(((uint64_t)hi<<32)|lo,steps);
 }
 
+// Go: which shared frame a window is in, and the choice made on a frame.
+extern void panelWindowUnit(uint64_t window,uint64_t unit);
+extern void panelSaveFrameLoadTotal(gboolean on);
+static void window_unit_event(void *d,struct mothership_map_pointer_v1 *p,uint32_t hi,uint32_t lo,uint32_t unit_hi,uint32_t unit_lo) {
+	(void)d;(void)p;panelWindowUnit(((uint64_t)hi<<32)|lo,((uint64_t)unit_hi<<32)|unit_lo);
+}
+static gboolean frame_load_total;
+static void frame_load_total_event(void *d,struct mothership_map_pointer_v1 *p,uint32_t enabled) {
+	(void)d;(void)p;
+	frame_load_total=enabled!=0;
+	panelSaveFrameLoadTotal(frame_load_total);
+}
+gboolean map_pointer_window_total_available(void) {
+	return map_pointer_window_status_available() &&
+		mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_SET_WINDOW_TOTAL_SINCE_VERSION;
+}
+void map_pointer_set_window_total(uint64_t id,uint32_t cpu,uint32_t ram,uint32_t flags) {
+	if(map_pointer_window_total_available())
+		mothership_map_pointer_v1_set_window_total(pointer,id>>32,(uint32_t)id,cpu,ram,flags);
+}
+
 static void node_switch_step(void *d,struct mothership_map_pointer_v1 *p,int32_t direction) {
 	(void)d;(void)p;panel_node_switch_step(direction);
 }
@@ -639,6 +660,7 @@ static const struct mothership_map_pointer_v1_listener events={
 	.layout_row=layout_row,.layout_end=layout_end,
 	.focused_window=focused_window,.window_media_action=window_media_action_event,.window_media_volume=window_media_volume_event,
 	.window_icon_wanted=window_icon_wanted_event,
+	.window_unit=window_unit_event,.frame_load_total=frame_load_total_event,
 };
 
 static void apply_aim(void) {
@@ -691,6 +713,14 @@ static void apply_group_by_app(void) {
 void map_pointer_group_by_app(gboolean on) {
 	group_by_app=!!on;
 	apply_group_by_app();
+}
+static void apply_frame_load_total(void) {
+	if(pointer && mothership_map_pointer_v1_get_version(pointer)>=MOTHERSHIP_MAP_POINTER_V1_SET_FRAME_LOAD_TOTAL_SINCE_VERSION)
+		mothership_map_pointer_v1_set_frame_load_total(pointer,frame_load_total);
+}
+void map_pointer_frame_load_total(gboolean on) {
+	frame_load_total=!!on;
+	apply_frame_load_total();
 }
 void panel_set_preview_height(int height) {
 	preview_height=CLAMP(height,SHELL_PREVIEW_HEIGHT_MIN,SHELL_PREVIEW_HEIGHT_MAX);
@@ -762,6 +792,7 @@ static void watch(void) {
 	apply_picker_scale();
 	apply_preview_height();
 	apply_group_by_app();
+	apply_frame_load_total();
 	apply_cursor_size();
 	apply_attention_quiet();
 }

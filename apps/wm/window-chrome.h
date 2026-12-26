@@ -40,6 +40,7 @@ enum window_chrome_hit {
 	WINDOW_CHROME_MEDIA_SEEK,
 	WINDOW_CHROME_GROUP_MINIMIZE,
 	WINDOW_CHROME_TAB,
+	WINDOW_CHROME_LOAD_SWITCH,
 };
 
 enum { WINDOW_MEDIA_CAN_TOGGLE=1, WINDOW_MEDIA_CAN_PREVIOUS=2, WINDOW_MEDIA_CAN_NEXT=4, WINDOW_MEDIA_CAN_SEEK=8,
@@ -92,10 +93,15 @@ struct window_frame {
 	// show where there is room to spare. A high scale takes room from the title.
 	unsigned char cpu,ram;
 	bool load,cpu_high,ram_high,cpu_hot,ram_hot;
+	// The switch beside both scales, on a frame whose windows have different
+	// loads: whether they show the focused window or the total.
+	enum window_load_switch {WINDOW_LOAD_PLAIN,WINDOW_LOAD_FOCUSED,WINDOW_LOAD_TOTAL} load_switch;
 	// The app records now; each shows as an icon.
 	bool microphone,camera;
 };
 void window_chrome_update(struct window_chrome *,const struct window_frame *);
+// Whether a frame that asks for the load switch has room for it.
+bool window_chrome_load_switch_fits(const struct window_chrome *,const struct window_frame *);
 // The app's square ARGB8888 icon, copied; NULL for none. serial names the
 // image, so an unchanged one costs nothing. Set it before the next update.
 void window_chrome_icon(struct window_chrome *,struct wlr_buffer *,uint64_t serial);
@@ -138,6 +144,8 @@ enum window_chrome_hit window_chrome_hit_at(const struct window_chrome *,double 
 // The tab under a frame-local point, or -1. Where only the count fits, that is
 // the tab after the open one.
 int window_chrome_tab_at(const struct window_chrome *,double x,double y);
+// Whether that point is the tab's own Close.
+bool window_chrome_tab_close_at(const struct window_chrome *,double x,double y);
 // The tray card's plate with the number of windows in its frame.
 bool window_chrome_count_tile(struct wlr_scene_buffer *,double scale,int count);
 struct window_resize_preview *window_resize_preview_create(struct wlr_scene_tree *);

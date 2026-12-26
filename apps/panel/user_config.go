@@ -39,6 +39,7 @@ type panelPreferences struct {
 	nodeGuide         bool
 	nodeTelemetry     bool
 	groupByApp        bool
+	frameLoadTotal    bool // a shared frame's scales show all its windows
 	nodePreviewZoom   int
 	nodePreviewHeight int
 	toastMode         int
@@ -96,7 +97,7 @@ func loadPanelPreferences(paths panelConfigPaths, warn func(string, ...any)) pan
 	if node, err := doc.Child("node_panel"); err != nil {
 		warn("node_panel: %v", err)
 	} else {
-		for key, dest := range map[string]*bool{"show_keyboard_guide": &p.nodeGuide, "show_telemetry": &p.nodeTelemetry, "group_by_app": &p.groupByApp} {
+		for key, dest := range map[string]*bool{"show_keyboard_guide": &p.nodeGuide, "show_telemetry": &p.nodeTelemetry, "group_by_app": &p.groupByApp, "frame_load_total": &p.frameLoadTotal} {
 			raw, ok := node[key]
 			if !ok {
 				continue
@@ -320,6 +321,26 @@ func (p *panelPreferences) saveNodePanel(path string, show, telemetry, groupByAp
 	}
 	p.nodeGuide, p.nodeTelemetry, p.groupByApp, p.nodePreviewZoom, p.nodePreviewHeight = show, telemetry, groupByApp, zoom, height
 	return nil
+}
+
+// saveFrameLoadTotal keeps the choice made on a window frame.
+func (p *panelPreferences) saveFrameLoadTotal(path string, on bool) error {
+	p.frameLoadTotal = on
+	doc, _, err := userconfig.Read(path)
+	if err != nil {
+		return err
+	}
+	module, err := doc.Child("node_panel")
+	if err != nil {
+		return err
+	}
+	if err := module.Set("frame_load_total", on); err != nil {
+		return err
+	}
+	if err := doc.Set("node_panel", module); err != nil {
+		return err
+	}
+	return userconfig.Write(path, doc)
 }
 
 func patchWallpaperSettings(dst userconfig.Object, before, after wallpaperConfig, hasLaunchBaseline bool) (bool, error) {

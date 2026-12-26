@@ -68,6 +68,12 @@ when. At rest the edge shows the name, the title and, with room, two dim scales.
   name and title, about a 560 px frame. Beside a media deck they need 960 px.
   The rule does not follow the title's length, so a changing title never makes
   them blink.
+- **This or all.** On a frame that several processes share, a switch stands left
+  of CPU: two joined segments in a 54 × 19 px recess, one window and stacked
+  windows. The one in use is filled with the metal ink. It shows only with both
+  scales, needs 63 px more than they do, and leaves together with them. Its
+  target is as tall as the lower edge. ([Compared styles](window-frame-load-switch-preview.html),
+  style A, 2026-12-26.)
 - **Note.** One short line after the name, behind a slanted warning lamp. It
   replaces the title: **Not responding 12 s** or **Claude needs you**.
 - **Recording.** Small microphone and camera icons in the warning color follow
@@ -86,13 +92,16 @@ The [tabs flow](../flows/group-app-windows-as-tabs.md) owns which windows share
 a frame. A frame with one window looks as described above.
 
 - The app icon and its short name appear once, then one 19 px plate per window
-  with that window's title. Leave out the app name that many apps repeat at the
+  with that window's title. Every plate is 160 px wide, whatever its title; a
+  longer title ends in "…" (owner request, 2026-12-26). Leave out the app name that many apps repeat at the
   end of a title. Plates replace the frame's title.
 - Closed plates are dark recesses cut into the metal, with chamfered corners.
   The open plate is filled with the focus color, or brighter metal on an
   unfocused frame. A closed plate that needs attention carries the slanted
   warning lamp.
-- **Room.** Shorten long titles first, then drop the app name, then show closed
+- A titled plate ends in its own **Close**, a 22 px target that closes only that
+  window without opening it. A numbered plate has none.
+- **Room.** Narrow all plates equally first, then drop the app name, then show closed
   plates as their number, and last show one plate with the count. Beside a
   media deck, closed plates are always numbers. A deck too short for its title
   keeps only the play key.
@@ -100,6 +109,9 @@ a frame. A frame with one window looks as described above.
   moves the load scales or makes them blink.
 - A plate press opens the tab on release. A drag lifts a small ghost of the
   window, and four corners mark a frame that would accept it.
+- A switch or a close changes the frame once. The old picture stays until the
+  new window has redrawn with focus: normally two or three frames, at most
+  160 ms. Keyboard input moves at once. A raised key tab stays up.
 - A frame that takes a new tab, or opens another one, keeps its bounds, state
   and place in a group.
 
@@ -113,6 +125,10 @@ a frame. A frame with one window looks as described above.
 - The last member, at the hull's lower right, also carries **Group N** and one
   Minimize for the whole group. A maximized member fills the hull and carries
   that plate while the others are hidden.
+- A group whose windows have different processes shows one pair of load scales
+  with its switch on the member that carries the plate. The other members show
+  only a high scale of their own. If that member has no room for the pair and
+  the switch, every member shows its own load as usual.
 - Drag a rib to change its split. The whole rib is the target; three small
   cyan dots mark it. Center the column grip in the upper segment of a 2×2 grid
   so it clears the row grip. The target stays clear of client content. Show the

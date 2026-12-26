@@ -26,11 +26,14 @@ enum { SCALE_LABEL=29, SCALE_TICKS=10, SCALE_PITCH=5, SCALE_W=SCALE_LABEL+SCALE_
 	SCALE_GAP=12, SCALE_H=10, NOTE_LAMP=22,
 	// What quiet scales leave for the name and title, and the frame they need
 	// beside a deck.
-	QUIET_NAME=200, QUIET_DECK=960 };
-// Same-app tabs: engraved plates after the name. TAB_LEAST is the narrowest
-// plate that still says something; below it a plate keeps only its number.
-enum { TAB_H=19, TAB_CUT=5, TAB_PAD=10, TAB_GAP=5, TAB_LAMP=16, TAB_FIGURE=14, TAB_LEAST=64, TAB_WIDEST=220,
-	TAB_NUMBER=24, TAB_SLIM=17, TAB_COUNT=44, TAB_NAME=110, TAB_QUIET=120 };
+	QUIET_NAME=200, QUIET_DECK=960,
+	// The switch left of the scales, as tall as a tab: two segments in one slot.
+	SWITCH_W=54, SWITCH_PAD=2, SWITCH_GAP=9, SWITCH_CUT=4 };
+// Same-app tabs: engraved plates after the name, all TAB_FIXED wide, or an equal
+// share of a shorter edge. Under TAB_LEAST a plate keeps only its number. A
+// plate with a title ends in its own Close.
+enum { TAB_H=19, TAB_CUT=5, TAB_PAD=10, TAB_GAP=5, TAB_LAMP=16, TAB_FIGURE=14, TAB_LEAST=76, TAB_FIXED=160,
+	TAB_CLOSE=22, TAB_NUMBER=24, TAB_SLIM=17, TAB_COUNT=44, TAB_NAME=110 };
 // The key tab that rises from the lower edge while Meta is held.
 enum { KEYS_H=28, KEYS_CUT=12, KEYS_PAD=22 };
 struct point { double x,y; };
@@ -82,7 +85,7 @@ struct window_chrome {
 	bool clipped,transmit,stale;
 	struct window_frame look;
 	char *name,*title,*note;
-	struct chrome_tab {char *title;bool attention;int width;} tabs[WINDOW_TABS];
+	struct chrome_tab {char *title;bool attention;} tabs[WINDOW_TABS];
 	int name_width,note_width;
 	cairo_surface_t *icon;
 	uint64_t icon_serial;
@@ -227,27 +230,36 @@ static int marks_width(const struct window_chrome *c) {
 
 // The load scales, left of the actions: side by side, or stacked beside a deck.
 // The name and a note come first, so a narrow frame keeps only the higher
-// scale, then none.
-struct scales {struct wlr_box cpu,ram;int left;};
+// scale, then none. The switch shows only with both, and quiet scales give way
+// together with it.
+struct scales {struct wlr_box cpu,ram,change;int left;};
+static void scales_switch(const struct window_chrome *c,struct scales *s) {
+	s->change=(struct wlr_box){s->left-SWITCH_GAP-SWITCH_W,(int)(chin_middle(c)-TAB_H*.5),SWITCH_W,TAB_H};
+	s->left=s->change.x;
+}
 static struct scales scales_layout(const struct window_chrome *c) {
 	const struct window_frame *f=&c->look;
 	const int right=actions_left(c);
 	struct scales s={.left=right};
 	bool cpu=f->cpu_high,ram=f->ram_high;
 	const int y=(int)(chin_middle(c)-SCALE_H*.5),x=right-10-SCALE_W;
+	const int change=f->load_switch?SWITCH_W+SWITCH_GAP:0;
 	if(c->media.shown) {
-		if(f->load && c->w>=QUIET_DECK) cpu=ram=true;
+		// The deck is centred, so the switch takes its room twice.
+		const bool roomy=c->w>=QUIET_DECK+2*change;
+		if(f->load && roomy) cpu=ram=true;
 		if((!cpu && !ram) || c->w<560) return s;
 		const int rise=cpu && ram?9:0;
 		if(cpu) s.cpu=(struct wlr_box){x,y-rise,SCALE_W,SCALE_H};
 		if(ram) s.ram=(struct wlr_box){x,y+rise,SCALE_W,SCALE_H};
 		s.left=x;
+		if(cpu && ram && change && roomy) scales_switch(c,&s);
 		return s;
 	}
 	const int pair=2*SCALE_W+SCALE_GAP,spare=right-10-chin_left(c)-NAME_ICON-NAME_GAP-marks_width(c);
 	// Tabs reserve by their number, so a changing title never moves the scales.
 	const int n=f->tab_count,room=spare-(n?n*(TAB_NUMBER+TAB_GAP)+TAB_LEAST:c->note?180:100);
-	if(f->load && spare-(n?TAB_NAME+n*TAB_QUIET:QUIET_NAME)>=pair) cpu=ram=true;
+	if(f->load && spare-(n?TAB_NAME+n*(TAB_FIXED+TAB_GAP):QUIET_NAME)>=pair+change) cpu=ram=true;
 	if(cpu && ram && room<pair) {
 		if(f->ram>f->cpu) cpu=false;
 		else ram=false;
@@ -258,10 +270,11 @@ static struct scales scales_layout(const struct window_chrome *c) {
 		s.cpu=(struct wlr_box){ram?x-SCALE_GAP-SCALE_W:x,y,SCALE_W,SCALE_H};
 		s.left=s.cpu.x;
 	}
+	if(cpu && ram && change && room>=pair+change) scales_switch(c,&s);
 	return s;
 }
 
-// Where the plates sit. Titles shrink first, then the name goes, then closed
+// Where the plates sit. The plates shrink first, then the name goes, then closed
 // tabs keep only their number, and last a single plate counts them.
 struct tab_row {
 	int name,note,end,count;
@@ -289,23 +302,11 @@ static struct tab_row tabs_layout(const struct window_chrome *c) {
 		int rest=space;
 		if(numbers) {
 			for(int i=0;i<n;i++) if(i!=open) rest-=width[i]=TAB_NUMBER+(c->tabs[i].attention?TAB_LAMP:0);
-			width[open]=MIN(c->tabs[open].width+TAB_FIGURE,rest);
+			width[open]=MIN(TAB_FIXED,rest);
 			fits=rest>=TAB_LEAST;
 		} else {
-			// Short titles keep their width; the long ones share the rest.
-			bool set[WINDOW_TABS]={0};
-			int left_over=n;
 			fits=space>=n*TAB_LEAST;
-			for(bool again=true;fits && again && left_over;) {
-				again=false;
-				const int share=rest/left_over;
-				for(int i=0;i<n;i++) if(!set[i] && c->tabs[i].width<=share) {
-					set[i]=again=true;
-					rest-=width[i]=c->tabs[i].width;
-					left_over--;
-				}
-			}
-			for(int i=0;fits && i<n;i++) if(!set[i]) width[i]=rest/left_over;
+			for(int i=0;i<n;i++) width[i]=MIN(TAB_FIXED,space/n);
 		}
 		if(fits) {row.name=named?name:0;row.numbers=numbers;}
 	}
@@ -555,30 +556,64 @@ static void camera_mark(cairo_t *cr,double left,double center) {
 
 // A plate cut into the metal like the scales' slots. The open one is lit in
 // the focus color, or in plain metal ink while the window has no focus.
-static void draw_tab(cairo_t *cr,const struct window_chrome *c,struct wlr_box b,const char *number,
-		const char *title,bool open,bool attention,const struct hull_ink *ink) {
-	const double cut=TAB_CUT,x=b.x,y=b.y,w=b.width,h=b.height;
+// An engraved plate's outline; its lower wall catches the light.
+static void plate_path(cairo_t *cr,double x,double y,double w,double h,double cut) {
 	const struct point plate[]={{x+cut,y},{x+w,y},{x+w,y+h-cut},{x+w-cut,y+h},{x,y+h},{x,y+cut}};
-	// The lower wall catches the light.
-	cairo_save(cr);
-	cairo_translate(cr,.8,1);
 	path(cr,plate,6);
+}
+static void draw_plate(cairo_t *cr,struct wlr_box b,unsigned rgb,const struct hull_ink *ink) {
+	plate_path(cr,b.x+.8,b.y+1,b.width,b.height,TAB_CUT);
 	shell_ink(cr,ink->lip,shell.machined?.7:.28);
 	cairo_fill(cr);
-	cairo_restore(cr);
-	path(cr,plate,6);
-	const unsigned lit=c->look.focused?focus_ink():shell_mix(ink->text,ink->bottom,shell.machined?.25:.45);
-	const unsigned slot=shell_mix(ink->bottom,SHELL_BLACK,shell.machined?.34:.42);
-	shell_ink(cr,open?lit:slot,1);
+	plate_path(cr,b.x,b.y,b.width,b.height,TAB_CUT);
+	shell_ink(cr,rgb,1);
 	cairo_fill(cr);
+}
+static unsigned plate_slot(const struct hull_ink *ink) {
+	return shell_mix(ink->bottom,SHELL_BLACK,shell.machined?.34:.42);
+}
+
+// One window, or a stack of windows: what the scales measure. The lit segment
+// is the choice in use.
+static void draw_load_switch(cairo_t *cr,const struct window_chrome *c,struct wlr_box b,const struct hull_ink *ink) {
+	if(!b.width) return;
+	draw_plate(cr,b,plate_slot(ink),ink);
+	const double each=(b.width-2*SWITCH_PAD)*.5,middle=b.y+b.height*.5;
+	for(int i=0;i<2;i++) {
+		const bool on=i==(c->look.load_switch==WINDOW_LOAD_TOTAL);
+		const double x=b.x+SWITCH_PAD+i*each;
+		if(on) {
+			plate_path(cr,x,b.y+SWITCH_PAD,each,b.height-2*SWITCH_PAD,SWITCH_CUT);
+			shell_ink(cr,ink->text,c->look.focused?1:.75);
+			cairo_fill(cr);
+		}
+		// Whole pixels plus a half keep the thin outlines sharp.
+		const double left=floor(x+each*.5-(i?6.5:5)),top=floor(middle-(i?5:4));
+		if(i) {
+			cairo_rectangle(cr,left+.5,top+3.5,9,7);
+			cairo_move_to(cr,left+3.5,top+1.5);cairo_line_to(cr,left+3.5,top+.5);
+			cairo_line_to(cr,left+12.5,top+.5);cairo_line_to(cr,left+12.5,top+7.5);
+			cairo_line_to(cr,left+11.5,top+7.5);
+		} else cairo_rectangle(cr,left+.5,top+.5,10,8);
+		shell_ink(cr,on?shell.machined?SHELL_WHITE:ink->bottom:shell.machined?SHELL_WHITE:ink->text,on?1:.8);
+		cairo_set_line_width(cr,1.2);
+		cairo_stroke(cr);
+	}
+}
+
+static void draw_tab(cairo_t *cr,const struct window_chrome *c,struct wlr_box b,const char *number,
+		const char *title,bool open,bool attention,const struct hull_ink *ink) {
+	const double x=b.x,w=b.width;
+	const unsigned lit=c->look.focused?focus_ink():shell_mix(ink->text,ink->bottom,shell.machined?.25:.45);
+	draw_plate(cr,b,open?lit:plate_slot(ink),ink);
 	const unsigned rgb=open?shell.machined?SHELL_WHITE:shell_mix(shell.well,SHELL_BLACK,.4):
 		shell.machined?SHELL_WHITE:ink->text;
 	const double alpha=open?1:shell.machined?1:c->look.focused?.78:.9;
 	const double middle=b.y+b.height*.5;
 	cairo_save(cr);
-	path(cr,plate,6);
+	plate_path(cr,x,b.y,w,b.height,TAB_CUT);
 	cairo_clip(cr);
-	double at=x+TAB_PAD,end=x+w-(title?TAB_PAD-2:0);
+	double at=x+TAB_PAD,end=x+w-(title?TAB_CLOSE:0);
 	if(!title) at=x;
 	if(attention && w>=TAB_NUMBER+TAB_LAMP) {
 		// A lamp on the dark slot keeps the warning tone in every pack.
@@ -604,7 +639,19 @@ static void draw_tab(cairo_t *cr,const struct window_chrome *c,struct wlr_box b,
 		g_object_unref(layout);
 		at+=TAB_FIGURE;
 	}
+	if(title) {
+		const double cross=x+w-TAB_CLOSE*.5-1,arm=3.2;
+		cairo_move_to(cr,cross-arm,middle-arm);cairo_line_to(cr,cross+arm,middle+arm);
+		cairo_move_to(cr,cross+arm,middle-arm);cairo_line_to(cr,cross-arm,middle+arm);
+		shell_ink(cr,rgb,alpha*(open?.9:.8));
+		cairo_set_line_width(cr,1.3);
+		cairo_stroke(cr);
+	}
 	cairo_restore(cr);
+}
+
+static bool tab_titled(const struct window_chrome *c,const struct tab_row *row,int i) {
+	return row->count>1 && (!row->numbers || (i==c->look.tab_open && row->box[i].width>=TAB_LEAST));
 }
 
 static void draw_tabs(cairo_t *cr,const struct window_chrome *c,const struct tab_row *row,const struct hull_ink *ink) {
@@ -624,8 +671,7 @@ static void draw_tabs(cairo_t *cr,const struct window_chrome *c,const struct tab
 	}
 	for(int i=0;i<row->count;i++) {
 		snprintf(number,sizeof(number),"%d",i+1);
-		const bool title=!row->numbers || (i==open && row->box[i].width>=TAB_LEAST);
-		draw_tab(cr,c,row->box[i],row->numbers?number:NULL,title?c->tabs[i].title:NULL,i==open,
+		draw_tab(cr,c,row->box[i],row->numbers?number:NULL,tab_titled(c,row,i)?c->tabs[i].title:NULL,i==open,
 			c->tabs[i].attention,ink);
 	}
 }
@@ -1190,6 +1236,7 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 	for(int i=0;i<4;i++) button(cr,control(c,i),middle,i,tone.text,
 		(i==0&&c->look.floating)||(i==1&&c->look.maximized));
 	const struct scales load=scales_layout(c);
+	draw_load_switch(cr,c,load.change,&tone);
 	draw_scale(cr,c,load.cpu,"CPU",c->look.cpu,c->look.cpu_high,c->look.cpu_hot,&tone);
 	draw_scale(cr,c,load.ram,"RAM",c->look.ram,c->look.ram_high,c->look.ram_hot,&tone);
 	draw_group_plate(cr,c,&tone);
@@ -1837,7 +1884,7 @@ static bool same_look(const struct window_frame *a,const struct window_frame *b)
 		a->minimize==b->minimize && a->resizable==b->resizable &&
 		a->tab_count==b->tab_count && a->tab_open==b->tab_open &&
 		a->group==b->group && a->cpu==b->cpu && a->ram==b->ram &&
-		a->load==b->load && a->cpu_high==b->cpu_high && a->ram_high==b->ram_high &&
+		a->load==b->load && a->load_switch==b->load_switch && a->cpu_high==b->cpu_high && a->ram_high==b->ram_high &&
 		a->cpu_hot==b->cpu_hot && a->ram_hot==b->ram_hot &&
 		a->microphone==b->microphone && a->camera==b->camera;
 }
@@ -1876,13 +1923,17 @@ static void tabs_measure(struct window_chrome *c) {
 	cairo_t *cr=cairo_create(probe);
 	c->name_width=c->name?chin_text_width(cr,c->name):0;
 	c->note_width=c->note?chin_text_width(cr,c->note):0;
-	for(int i=0;i<c->look.tab_count;i++) {
-		struct chrome_tab *t=&c->tabs[i];
-		const int text=t->title?chin_text_width(cr,t->title)+1:0;
-		t->width=MAX(TAB_LEAST,MIN(TAB_WIDEST,text+2*TAB_PAD+(t->attention?TAB_LAMP:0)));
-	}
 	cairo_destroy(cr);
 	cairo_surface_destroy(probe);
+}
+
+bool window_chrome_load_switch_fits(const struct window_chrome *c,const struct window_frame *f) {
+	if(!c || !f) return false;
+	struct window_chrome next=*c;
+	next.look=*f;
+	next.w=f->width;next.h=f->height;
+	next.note=f->note && *f->note?(char *)f->note:NULL;
+	return scales_layout(&next).change.width>0;
 }
 
 void window_chrome_update(struct window_chrome *c,const struct window_frame *frame) {
@@ -2020,6 +2071,13 @@ int window_chrome_tab_at(const struct window_chrome *c,double x,double y) {
 	return -1;
 }
 
+bool window_chrome_tab_close_at(const struct window_chrome *c,double x,double y) {
+	const int i=window_chrome_tab_at(c,x,y);
+	if(i<0) return false;
+	const struct tab_row row=tabs_layout(c);
+	return i<row.count && tab_titled(c,&row,i) && x>=row.box[i].x+row.box[i].width-TAB_CLOSE;
+}
+
 enum window_chrome_hit window_chrome_hit_at(const struct window_chrome *c,double x,double y) {
 	if (!c||!c->tree->node.enabled||x<0||y<0||x>=c->w||y>=c->h||
 			(c->clipped&&!inside(c->aperture,x,y))) return WINDOW_CHROME_NONE;
@@ -2045,6 +2103,12 @@ enum window_chrome_hit window_chrome_hit_at(const struct window_chrome *c,double
 		return WINDOW_CHROME_FRAME;
 	}
 	if(window_chrome_tab_at(c,x,y)>=0) return WINDOW_CHROME_TAB;
+	struct wlr_box change=scales_layout(c).change;
+	if(change.width) {
+		// The target is as tall as the lower edge, like the actions.
+		change.y=c->h-chrome_bottom(c);change.height=chrome_bottom(c);
+		if(inside(change,x,y)) return WINDOW_CHROME_LOAD_SWITCH;
+	}
 	// The lower edge is the move handle, and so is the slim upper edge.
 	if (y<WINDOW_CHROME_EDGE || y>=c->h-chrome_bottom(c)) return WINDOW_CHROME_TITLE;
 	if (x<WINDOW_CHROME_EDGE || x>=c->w-WINDOW_CHROME_EDGE) return WINDOW_CHROME_FRAME;

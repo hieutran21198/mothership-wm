@@ -1,7 +1,9 @@
 package main
 
 import (
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"mothership-wm/internal/domainipc"
@@ -47,22 +49,29 @@ func statusTicks(shown int, percent float64) int {
 	return n
 }
 
-// quietLoad is one app's reading for the scales while its load is ordinary.
+// quietLoad is one reading for the scales while the load is ordinary.
 type quietLoad struct {
 	at       time.Time
-	used     uint64 // windowLoad.used at that time
+	used     uint64  // windowLoad.used at that time
+	percent  float64 // the CPU share behind cpu
 	cpu, ram int
 	known    bool
 }
 
-// windowLoad follows the host share of each process tree that owns a window.
+// windowLoad follows the host share of each process tree that owns a window,
+// and the total of each frame that shows windows of several processes. A total
+// is measured like an app, under the key of its PIDs, so it has marks of its own.
 type windowLoad struct {
 	prev  map[int]uint64 // CPU ticks per process at the last read
 	at    time.Time
 	used  map[int]uint64 // accumulated CPU ticks per window PID
 	marks reactorSampler
-	heavy map[int]bool // window PIDs whose RAM scale is high
-	quiet map[int]*quietLoad
+	heavy map[string]bool // keys whose RAM scale is high
+	quiet map[string]*quietLoad
+	units map[uint64]uint64 // the frame each window is in; the caller sets it
+	// The last read's totals by frame. A frame of one process has an empty
+	// one; a frame without an entry is not measured yet.
+	totals map[uint64]frameStatus
 }
 
 const (
@@ -100,7 +109,7 @@ func (l *windowLoad) update(procs []procStat, windows []domainipc.Window, now ti
 	fresh := l.prev == nil || now.Sub(l.at) > 2*windowLoadGap
 	ticks := make(map[int]uint64, len(procs))
 	if l.used == nil {
-		l.used, l.heavy, l.quiet = make(map[int]uint64), make(map[int]bool), make(map[int]*quietLoad)
+		l.used, l.heavy, l.quiet = make(map[int]uint64), make(map[string]bool), make(map[string]*quietLoad)
 	}
 	ram := make(map[int]uint64)
 	own := owners(procs, windows)
@@ -120,25 +129,27 @@ func (l *windowLoad) update(procs []procStat, windows []domainipc.Window, now ti
 	l.prev, l.at = ticks, now
 	out := make(map[int]frameStatus)
 	keep := make(map[string]reactorReading, len(ram))
-	for pid, bytes := range ram {
-		key := strconv.Itoa(pid)
-		r := l.marks.update(key, reactor.Counters{UsageUsec: l.used[pid] * 10000}, now, ncpu, memTotal)
+	read := func(key string, used, bytes uint64, seed float64) frameStatus {
+		r := l.marks.update(key, reactor.Counters{UsageUsec: used * 10000}, now, ncpu, memTotal)
 		keep[key] = r
 		share := 0.
 		if memTotal > 0 {
 			share = float64(bytes) / float64(memTotal) * 100
 		}
-		q := l.quiet[pid]
+		q := l.quiet[key]
 		if q == nil {
-			q = &quietLoad{at: now, used: l.used[pid]}
-			l.quiet[pid] = q
+			q = &quietLoad{at: now, used: used}
+			if seed >= 0 {
+				q.percent, q.cpu, q.ram, q.known = seed, statusTicks(0, seed), statusTicks(0, share), true
+			}
+			l.quiet[key] = q
 		}
 		if span := now.Sub(q.at); fresh {
-			q.at, q.used = now, l.used[pid]
+			q.at, q.used = now, used
 		} else if span >= windowLoadGap || (!q.known && span > 0) {
-			cpu := float64(l.used[pid]-q.used) / (span.Seconds() * 100 * float64(max(1, ncpu))) * 100
-			q.cpu, q.ram = statusTicks(q.cpu, cpu), statusTicks(q.ram, share)
-			q.at, q.used, q.known = now, l.used[pid], true
+			q.percent = float64(used-q.used) / (span.Seconds() * 100 * float64(max(1, ncpu))) * 100
+			q.cpu, q.ram = statusTicks(q.cpu, q.percent), statusTicks(q.ram, share)
+			q.at, q.used, q.known = now, used, true
 		}
 		s := frameStatus{load: q.known}
 		if q.known {
@@ -147,36 +158,78 @@ func (l *windowLoad) update(procs []procStat, windows []domainipc.Window, now ti
 		if r.mark.shown {
 			s.cpu, s.highCPU, s.hotCPU = statusTicks(0, float64(r.mark.value)), true, r.mark.hot
 		}
-		l.heavy[pid] = share >= reactorMarkOn || (l.heavy[pid] && share >= windowRAMOff)
-		if l.heavy[pid] {
+		l.heavy[key] = share >= reactorMarkOn || (l.heavy[key] && share >= windowRAMOff)
+		if l.heavy[key] {
 			s.ram, s.highRAM, s.hotRAM = statusTicks(q.ram, share), true, share >= reactorMarkHot
 		}
-		if s != (frameStatus{}) {
+		return s
+	}
+	for pid, bytes := range ram {
+		if s := read(strconv.Itoa(pid), l.used[pid], bytes, -1); s != (frameStatus{}) {
 			out[pid] = s
+		}
+	}
+	l.totals = make(map[uint64]frameStatus)
+	for unit, pids := range unitPIDs(windows, l.units) {
+		var key []string
+		var used, bytes uint64
+		seed := 0.
+		for _, pid := range pids {
+			app, live := ram[pid]
+			if !live {
+				continue
+			}
+			key = append(key, strconv.Itoa(pid))
+			used, bytes = used+l.used[pid], bytes+app
+			// A new frame starts from its apps' own last readings.
+			if q := l.quiet[key[len(key)-1]]; q.known && seed >= 0 {
+				seed += q.percent
+			} else {
+				seed = -1
+			}
+		}
+		if len(key) < 2 {
+			l.totals[unit] = frameStatus{}
+		} else if s := read(strings.Join(key, "+"), used, bytes, seed); s.load {
+			l.totals[unit] = s
 		}
 	}
 	l.marks.prune(keep)
 	for pid := range l.used {
 		if _, live := ram[pid]; !live {
 			delete(l.used, pid)
-			delete(l.heavy, pid)
 		}
 	}
-	for pid := range l.quiet {
-		if _, live := ram[pid]; !live {
-			delete(l.quiet, pid)
+	for key := range l.quiet {
+		if _, live := keep[key]; !live {
+			delete(l.quiet, key)
+			delete(l.heavy, key)
 		}
+	}
+	return out
+}
+
+// unitPIDs lists the processes behind each frame once, in order.
+func unitPIDs(windows []domainipc.Window, units map[uint64]uint64) map[uint64][]int {
+	out := make(map[uint64][]int)
+	for _, w := range windows {
+		if unit := units[w.ID]; unit != 0 && w.Mapped && w.PID > 0 && !slices.Contains(out[unit], w.PID) {
+			out[unit] = append(out[unit], w.PID)
+		}
+	}
+	for _, pids := range out {
+		slices.Sort(pids)
 	}
 	return out
 }
 
 // quietLoads keeps the last scales without their marks, so a return from Home
 // neither flashes an old mark nor waits for the first reading.
-func quietLoads(load map[int]frameStatus) map[int]frameStatus {
-	out := make(map[int]frameStatus, len(load))
-	for pid, s := range load {
+func quietLoads[K comparable](load map[K]frameStatus) map[K]frameStatus {
+	out := make(map[K]frameStatus, len(load))
+	for key, s := range load {
 		if s.load {
-			out[pid] = frameStatus{cpu: s.cpu, ram: s.ram, load: true}
+			out[key] = frameStatus{cpu: s.cpu, ram: s.ram, load: true}
 		}
 	}
 	return out
@@ -205,6 +258,26 @@ func captureOwners(caps []capture, windows []domainipc.Window, parent func(int) 
 		}
 	}
 	return kinds
+}
+
+// windowTotals returns the total each window's frame may show. Until a changed
+// frame is measured, its windows keep what the WM was last sent.
+func windowTotals(windows []domainipc.Window, units map[uint64]uint64, totals map[uint64]frameStatus, sent map[uint64]frameStatus) map[uint64]frameStatus {
+	out := make(map[uint64]frameStatus)
+	for _, w := range windows {
+		if !w.Mapped || w.ID == 0 {
+			continue
+		}
+		var total frameStatus
+		if unit := units[w.ID]; unit != 0 {
+			var known bool
+			if total, known = totals[unit]; !known {
+				total = sent[w.ID]
+			}
+		}
+		out[w.ID] = total
+	}
+	return out
 }
 
 // windowStatuses joins the sources for every mapped window. Load and capture

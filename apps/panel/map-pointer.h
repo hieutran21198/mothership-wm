@@ -48,6 +48,9 @@ gboolean map_pointer_preview_height_supported(void);
 // Show windows of one app as tabs in one frame. Kept for a later connection.
 void map_pointer_group_by_app(gboolean on);
 gboolean map_pointer_group_by_app_supported(void);
+// Whether the scales of a shared frame show all its windows or the focused one.
+// Kept for a later connection.
+void map_pointer_frame_load_total(gboolean on);
 void map_pointer_set_window_icon(uint64_t id,int fd,uint32_t size);
 // The app's own name for its window frame; NULL when the app is unknown.
 void map_pointer_set_window_name(uint64_t id,const char *name);
@@ -56,6 +59,9 @@ void map_pointer_set_window_name(uint64_t id,const char *name);
 // when the compositor cannot take it now.
 gboolean map_pointer_window_status_available(void);
 gboolean map_pointer_set_window_status(uint64_t id,uint32_t cpu,uint32_t ram,uint32_t flags,const char *note);
+// The load of all windows in this window's frame; no LOAD flag, no total.
+gboolean map_pointer_window_total_available(void);
+void map_pointer_set_window_total(uint64_t id,uint32_t cpu,uint32_t ram,uint32_t flags);
 void map_pointer_refresh_window_icons(void);
 void map_pointer_set_cursor_size(int);
 gboolean map_pointer_dock_gap_available(void);

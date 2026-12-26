@@ -44,6 +44,12 @@ int main(void) {
 	window_tabs_join(side,3,&next);
 	assert(!side[0].stack && side[1].stack==3 && side[2].stack==3);
 	assert(window_tabs_open(side,3,3,&frame)==2 && frame==1);
+
+	// The old picture gives way after the second redraw, never the stale first.
+	assert(!window_tab_settled(true,0,0,0) && !window_tab_settled(true,1,20,15));
+	assert(window_tab_settled(true,2,20,0) && window_tab_settled(true,1,70,TAB_HOLD_NEXT));
+	assert(window_tab_settled(true,0,TAB_HOLD_IDLE,TAB_HOLD_IDLE));
+	assert(!window_tab_settled(false,3,90,0) && window_tab_settled(false,0,TAB_HOLD_MOST,0));
 	puts("Verified same-app window tabs: joining, the open tab, separated and side-by-side windows.");
 	return 0;
 }

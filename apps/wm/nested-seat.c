@@ -950,7 +950,10 @@ static void keyboard_key(void *data, struct wl_keyboard *keys, uint32_t serial,
 	note_activity(seat);
 	bool was_held = seat->keys_held[key];
 	seat->keys_held[key] = state == WL_KEYBOARD_KEY_STATE_PRESSED;
-	if(seat->meta && was_held!=seat->keys_held[key]) seat->meta(seat->data,meta_only(seat));
+	// Stepping through tabs keeps Meta down, so it restarts the wait for the key
+	// guide but never lowers one that is up.
+	if(seat->meta && was_held!=seat->keys_held[key])
+		seat->meta(seat->data,key==KEY_GRAVE?any_meta_held(seat):meta_only(seat));
 	// Escape cancels a pointer drag (a beam, pin or window move) and
 	// swallows the button release that would otherwise end it.
 	if(key==KEY_ESC && seat->moving && seat->keys_held[key] && !was_held) {
