@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mothership_map_pointer_v1">
-  <interface name="mothership_map_pointer_v1" version="52">
+  <interface name="mothership_map_pointer_v1" version="53">
     <description summary="nested Home fleet and shell input">
       Route primary-button sequences inside the focused Home frame to the
       shell. Coordinates are logical and local to the viewport. Arcade can
@@ -865,10 +865,12 @@
     <request name="set_window_status" since="52">
       <description summary="what a window's frame should point out">
         Replaces the status of one window. cpu and ram are the lit ticks of its
-        load scales, 0 to 10, where 0 hides the scale. flags says which of them
-        are hot and what the app captures now, shown as icons. note is one short line that needs the person's attention, at
-        most 128 bytes, or empty. The compositor may show its own note, such
-        as a client that stopped answering, before this one.
+        load scales, 0 to 10. A high scale is always shown and takes room from
+        the title. With the load flag both readings are known, and a frame with
+        room to spare shows both. flags also says which scales are hot and what
+        the app captures now, shown as icons. note is one short line that needs
+        the person's attention, at most 128 bytes, or empty. The compositor may show its own
+        note, such as a client that stopped answering, before this one.
       </description>
       <arg name="id_high" type="uint"/><arg name="id_low" type="uint"/>
       <arg name="cpu" type="uint"/>
@@ -881,6 +883,9 @@
       <entry name="ram_hot" value="2"/>
       <entry name="microphone" value="4"/>
       <entry name="camera" value="8"/>
+      <entry name="load" value="16" since="53"/>
+      <entry name="cpu_high" value="32" since="53"/>
+      <entry name="ram_high" value="64" since="53"/>
     </enum>
   </interface>
 </protocol>

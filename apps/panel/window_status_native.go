@@ -58,8 +58,10 @@ func sampleWindowLoad(host homeSample) {
 	now := time.Now()
 	var load map[int]frameStatus
 	if windows := windowStatusView(); len(windows) == 0 {
-		// A mark from before a visit to Home must not flash on return.
 		windowLoads = windowLoad{}
+		windowStatus.Lock()
+		load = quietLoads(windowStatus.load)
+		windowStatus.Unlock()
 	} else if !windowLoads.due(now, host.cpuPct) {
 		return
 	} else {
@@ -143,6 +145,7 @@ func sendWindowStatus(id uint64, s frameStatus) {
 	text := C.CString(note)
 	defer C.free(unsafe.Pointer(text))
 	// MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_*
-	flags := btoi(s.hotCPU) | btoi(s.hotRAM)<<1 | btoi(s.captures&captureMic != 0)<<2 | btoi(s.captures&captureCam != 0)<<3
+	flags := btoi(s.hotCPU) | btoi(s.hotRAM)<<1 | btoi(s.captures&captureMic != 0)<<2 | btoi(s.captures&captureCam != 0)<<3 |
+		btoi(s.load)<<4 | btoi(s.highCPU)<<5 | btoi(s.highRAM)<<6
 	C.map_pointer_set_window_status(C.uint64_t(id), C.uint32_t(s.cpu), C.uint32_t(s.ram), C.uint32_t(flags), text)
 }

@@ -2784,6 +2784,9 @@ static void place_view(struct xdg_view *view) {
 				.scale=(double)wm->parent_window.scale_120/120,.name=app,
 				.title=window_status_title(view->app_name,view->toplevel->title,title,sizeof(title))?title:NULL,
 				.note=view->status.note,.cpu=view->status.cpu,.ram=view->status.ram,
+				.load=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_LOAD,
+				.cpu_high=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_CPU_HIGH,
+				.ram_high=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_RAM_HIGH,
 				.cpu_hot=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_CPU_HOT,
 				.ram_hot=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_RAM_HOT,
 				.microphone=view->status.flags&MOTHERSHIP_MAP_POINTER_V1_WINDOW_FLAG_MICROPHONE,
@@ -2794,7 +2797,6 @@ static void place_view(struct xdg_view *view) {
 			if(view->hung_since) {
 				window_status_hung(window_chrome_now_ms()-view->hung_since,hung,sizeof(hung));
 				look.note=hung;
-				look.cpu=look.ram=0;
 			}
 			if(grouped) {
 				// Members are cut from one sheet of metal. The last one, at its lower
@@ -4225,7 +4227,7 @@ static void map_pointer_set_window_status(struct wl_client *client,struct wl_res
 	struct nested *wm=wl_resource_get_user_data(resource);
 	struct xdg_view *v=authenticated_panel(wm,resource)?find_view(wm,((uint64_t)hi<<32)|lo):NULL;
 	if(!v || strlen(note)>128) return;
-	if(set_view_status(v,cpu>10?10:cpu,ram>10?10:ram,flags&15,note) && v->slot>=0 && wm->output && !v->dialog)
+	if(set_view_status(v,cpu>10?10:cpu,ram>10?10:ram,flags&127,note) && v->slot>=0 && wm->output && !v->dialog)
 		place_view(v);
 }
 

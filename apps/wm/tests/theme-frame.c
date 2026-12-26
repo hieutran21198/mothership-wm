@@ -194,7 +194,22 @@ static void check_status(void) {
   window_chrome_show(chrome,true);
   assert(!scales_layout(chrome).cpu.width && !scales_layout(chrome).ram.width);
   assert(!strcmp(chrome->title,"task wm:test") && !chrome->note);
-  f.cpu=5;f.ram=2;
+  // Quiet scales come and go together, and leave the name and title 200 px.
+  f.load=true;f.ram=1;
+  window_chrome_update(chrome,&f);
+  assert(scales_layout(chrome).cpu.width && scales_layout(chrome).ram.width);
+  assert(name_room(chrome)>=QUIET_NAME);
+  f.width=600;
+  window_chrome_update(chrome,&f);
+  assert(scales_layout(chrome).cpu.width && scales_layout(chrome).ram.width);
+  f.width=500;
+  window_chrome_update(chrome,&f);
+  assert(!scales_layout(chrome).cpu.width && !scales_layout(chrome).ram.width);
+  // There a high scale still shows, alone.
+  f.cpu=5;f.cpu_high=true;
+  window_chrome_update(chrome,&f);
+  assert(scales_layout(chrome).cpu.width && !scales_layout(chrome).ram.width);
+  f.width=700;f.ram=2;f.ram_high=true;
   window_chrome_update(chrome,&f);
   struct scales s=scales_layout(chrome);
   assert(s.cpu.width==SCALE_W && s.ram.width==SCALE_W && s.cpu.x+s.cpu.width<s.ram.x);

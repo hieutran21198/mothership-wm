@@ -75,9 +75,10 @@ struct window_frame {
 	// The window's title after the name, and the one note that needs attention,
 	// which replaces it. Either may be NULL.
 	const char *title,*note;
-	// Lit ticks of the engraved load scales, 0 to 10; 0 hides a scale.
+	// Lit ticks of the engraved load scales, 0 to 10. load: both are known and
+	// show where there is room to spare. A high scale takes room from the title.
 	unsigned char cpu,ram;
-	bool cpu_hot,ram_hot;
+	bool load,cpu_high,ram_high,cpu_hot,ram_hot;
 	// The app records now; each shows as an icon.
 	bool microphone,camera;
 };

@@ -139,7 +139,7 @@ are a meter, not frame data; pointer events stay in the WM.
 
 ### Window status
 
-Implemented 2026-12-26, map-pointer v52. The Panel owns process load, captures
+Implemented 2026-12-26, map-pointer v52; v53 adds quiet scales. The Panel owns process load, captures
 and agents and sends `set_window_status` (lit scale ticks, flags and one note)
 for a window when it changes. The WM owns the title and whether a client
 answers `xdg_wm_base` pings, and shows its own note first. See the

@@ -23,7 +23,10 @@ enum { CUT=10, LIGHT_BAR=3, CORNER_WELL=16, CHIN_PAD=14, NAME_ICON=16, NAME_GAP=
 enum { CHIN_TEXT=13, CHIN_LABEL=11 };
 // An engraved load scale: its label, then ten slanted ticks. The lamp marks a note.
 enum { SCALE_LABEL=29, SCALE_TICKS=10, SCALE_PITCH=5, SCALE_W=SCALE_LABEL+SCALE_TICKS*SCALE_PITCH+2,
-	SCALE_GAP=12, SCALE_H=10, NOTE_LAMP=22 };
+	SCALE_GAP=12, SCALE_H=10, NOTE_LAMP=22,
+	// What quiet scales leave for the name and title, and the frame they need
+	// beside a deck.
+	QUIET_NAME=200, QUIET_DECK=960 };
 // The key tab that rises from the lower edge while Meta is held.
 enum { KEYS_H=28, KEYS_CUT=12, KEYS_PAD=22 };
 struct point { double x,y; };
@@ -224,9 +227,10 @@ static struct scales scales_layout(const struct window_chrome *c) {
 	const struct window_frame *f=&c->look;
 	const int right=actions_left(c);
 	struct scales s={.left=right};
-	bool cpu=f->cpu>0,ram=f->ram>0;
+	bool cpu=f->cpu_high,ram=f->ram_high;
 	const int y=(int)(chin_middle(c)-SCALE_H*.5),x=right-10-SCALE_W;
 	if(c->media.shown) {
+		if(f->load && c->w>=QUIET_DECK) cpu=ram=true;
 		if((!cpu && !ram) || c->w<560) return s;
 		const int rise=cpu && ram?9:0;
 		if(cpu) s.cpu=(struct wlr_box){x,y-rise,SCALE_W,SCALE_H};
@@ -234,8 +238,10 @@ static struct scales scales_layout(const struct window_chrome *c) {
 		s.left=x;
 		return s;
 	}
-	const int room=right-10-chin_left(c)-NAME_ICON-NAME_GAP-marks_width(c)-(c->note?180:100);
-	if(cpu && ram && room<2*SCALE_W+SCALE_GAP) {
+	const int pair=2*SCALE_W+SCALE_GAP,spare=right-10-chin_left(c)-NAME_ICON-NAME_GAP-marks_width(c);
+	const int room=spare-(c->note?180:100);
+	if(f->load && spare-QUIET_NAME>=pair) cpu=ram=true;
+	if(cpu && ram && room<pair) {
 		if(f->ram>f->cpu) cpu=false;
 		else ram=false;
 	}
@@ -402,15 +408,16 @@ static void slant(cairo_t *cr,double x,double y,double w,double h) {
 }
 
 // Ten ticks cut into the metal; the lit ones show the app's share of the host.
+// Only a high scale takes the focus or warning color.
 static void draw_scale(cairo_t *cr,const struct window_chrome *c,struct wlr_box b,const char *label,
-		int lit,bool hot,const struct hull_ink *ink) {
+		int lit,bool high,bool hot,const struct hull_ink *ink) {
 	if(!b.width) return;
-	const double alpha=c->look.focused?1:.75;
+	const double alpha=(c->look.focused?1:.75)*(high?1:.7);
 	PangoLayout *layout=text_layout(cr,CHIN_LABEL,true);
 	pango_layout_set_text(layout,label,-1);
 	int height;
 	pango_layout_get_pixel_size(layout,NULL,&height);
-	shell_ink(cr,ink->text,.75);
+	shell_ink(cr,ink->text,high?.8:.6);
 	cairo_move_to(cr,b.x,b.y+(b.height-height)*.5);
 	pango_cairo_show_layout(cr,layout);
 	g_object_unref(layout);
@@ -419,7 +426,7 @@ static void draw_scale(cairo_t *cr,const struct window_chrome *c,struct wlr_box 
 		const double x=b.x+SCALE_LABEL+i*SCALE_PITCH;
 		if(i<lit) {
 			slant(cr,x,b.y,2.6,b.height);
-			shell_ink(cr,hot?warn_ink():focus_ink(),alpha);
+			shell_ink(cr,hot?warn_ink():high?focus_ink():ink->text,alpha);
 			cairo_fill(cr);
 			continue;
 		}
@@ -1015,8 +1022,8 @@ static void render(cairo_t *cr,struct window_chrome *c,int strip) {
 	for(int i=0;i<4;i++) button(cr,control(c,i),middle,i,tone.text,
 		(i==0&&c->look.floating)||(i==1&&c->look.maximized));
 	const struct scales load=scales_layout(c);
-	draw_scale(cr,c,load.cpu,"CPU",c->look.cpu,c->look.cpu_hot,&tone);
-	draw_scale(cr,c,load.ram,"RAM",c->look.ram,c->look.ram_hot,&tone);
+	draw_scale(cr,c,load.cpu,"CPU",c->look.cpu,c->look.cpu_high,c->look.cpu_hot,&tone);
+	draw_scale(cr,c,load.ram,"RAM",c->look.ram,c->look.ram_high,c->look.ram_hot,&tone);
 	draw_group_plate(cr,c,&tone);
 	if(c->look.resizable) {
 		shell_ink(cr,tone.text,.8);
@@ -1628,6 +1635,7 @@ static bool same_look(const struct window_frame *a,const struct window_frame *b)
 		a->floating==b->floating && a->maximized==b->maximized && a->small_actions==b->small_actions &&
 		a->minimize==b->minimize && a->resizable==b->resizable &&
 		a->group==b->group && a->cpu==b->cpu && a->ram==b->ram &&
+		a->load==b->load && a->cpu_high==b->cpu_high && a->ram_high==b->ram_high &&
 		a->cpu_hot==b->cpu_hot && a->ram_hot==b->ram_hot &&
 		a->microphone==b->microphone && a->camera==b->camera;
 }

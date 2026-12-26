@@ -57,11 +57,17 @@ like the preview tray's cards. Leave app artwork to the client. See the
 ### Status
 
 The [window status flow](../flows/show-window-status.md) owns what appears and
-when. At rest the edge shows only the name and title.
+when. At rest the edge shows the name, the title and, with room, two dim scales.
 
 - **Scales.** CPU and RAM are an 11 px label and ten slanted ticks cut into
-  the metal, left of the actions. Each lit tick is 10% of the machine, in the
-  focus color, or the warning color when hot. There are no numbers.
+  the metal, left of the actions. The [steps](../flows/show-window-status.md)
+  are finer at the low end: five lit ticks are 15% of the machine, eight are
+  50%. Lit ticks are dim metal ink while quiet, the focus color when high and
+  the warning color when hot. There are no numbers.
+- **Room.** Quiet scales come and go as a pair and must leave 200 px for the
+  name and title, about a 560 px frame. Beside a media deck they need 960 px.
+  The rule does not follow the title's length, so a changing title never makes
+  them blink.
 - **Note.** One short line after the name, behind a slanted warning lamp. It
   replaces the title: **Not responding 12 s** or **Claude needs you**.
 - **Recording.** Small microphone and camera icons in the warning color follow
@@ -71,8 +77,8 @@ when. At rest the edge shows only the name and title.
   frame. Nothing here blinks, moves or takes the pointer.
 - Beside a media deck the scales stack, the title is hidden, and a frame under
   960 px keeps only the note's lamp.
-- When space runs out, drop the lower scale, then the other, then shorten the
-  name. Keep the note, the icons and the actions.
+- When space runs out, drop quiet scales, then the lower high scale, then the
+  other, then shorten the name. Keep the note, the icons and the actions.
 
 ### Groups
 
